@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
-  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
+  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCandidateDecision, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
   MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryConversation, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
   MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
@@ -246,7 +246,7 @@ export class MemoryService {
 
   candidates(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
   async propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { this.assertKept(caller); return this.candidateFacts.propose(caller, input, options); }
-  accept(caller: MemoryCaller, candidateId: string, input: { text?: string; expected_version?: number } = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> { return this.candidateFacts.accept(caller, candidateId, input); }
+  accept(caller: MemoryCaller, candidateId: string, input: Omit<MemoryCandidateDecision, "candidate_id"> = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> { return this.candidateFacts.accept(caller, candidateId, input); }
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> { return this.candidateFacts.discard(caller, candidateId, expectedVersion); }
 
   changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }

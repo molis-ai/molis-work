@@ -291,7 +291,7 @@ test("A2-M1 C1 Assistant remember proposes replacing the target returned by list
     JSON.stringify(toolResults(seen[2]!)));
   const proposal = (await manager.invoke(memoryActions.candidates, {})).candidates.find(candidate => candidate.supersedes === modelTarget);
   assert.equal(proposal?.text, newText);
-  const accepted = await manager.invoke(memoryActions.accept, { candidate_id: proposal!.candidate_id, expected_version: proposal!.version });
+  const accepted = await manager.invoke(memoryActions.accept, { candidate_id: proposal!.candidate_id, expected_version: proposal!.version, expected_target_version: result.items[0]!.version });
   assert.deepEqual([accepted.memory?.memory_id, accepted.memory?.text], [modelTarget, newText]);
   assert.ok(!canonical(seen[0]!).some(entry => entry.text === oldText));
   assert.ok(canonical(seen[2]!).some(entry => entry.text === oldText), "opened, it stands until the person accepts what replaces it");

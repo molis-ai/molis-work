@@ -238,7 +238,7 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
   return { root, page, notices, press, pressPage, edit, refresh, show, document };
 }
 
-const memoryRow = (text: string) => ({ memory_id: "m", spaces: ["*"], state: "active", text, cards: [], character: null });
+const memoryRow = (text: string) => ({ memory_id: "m", version: 1, spaces: ["*"], state: "active", text, cards: [], character: null });
 const boardOf = (text: string) => ({ rows: [memoryRow(text)], projects: [], characters: [], categories: [], waiting: [] });
 
 for (const changed of [true, false]) test(`erase keeps the chosen words until a different text is received (refreshed: ${changed})`, async () => {

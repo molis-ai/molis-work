@@ -1,4 +1,5 @@
 import type { MemoryBoard, MemoryCandidate, MemoryChange, MemoryPair } from "@molis-ai/molis-work-contracts/services/memory";
+import { correctionWords } from "./correction.js";
 import { say, store } from "./store.js";
 import { act, e, isOver, shortDay } from "./words.js";
 
@@ -10,10 +11,17 @@ export function askHtml(board: MemoryBoard, waiting: readonly MemoryCandidate[] 
   const [one] = waiting;
   if (!one) return "";
   const old = one.supersedes ? board.rows.find(row => row.memory_id === one.supersedes) : undefined;
+  const review = old && correctionWords(say, one, old);
+  const attrs = { "data-memory-version": String(one.version) };
+  const keep = one.supersedes && !old ? act(say("workbench.memory-page.read-again"), "reload", "", { disabled: store.reading })
+    : review && !review.canUpdate ? act(say("workbench.memory-page.did-look"), "open", one.supersedes!)
+    : act(say(old ? "workbench.memory-page.ask-yes-replace" : "workbench.memory-page.ask-yes"), "keep", one.candidate_id,
+      { variant: "primary", attrs: { ...attrs, ...(old ? { "data-memory-target-version": String(old.version) } : {}) } });
+  const title = review?.title ?? (one.supersedes ? one.text : say("workbench.memory-page.ask-keep", { text: one.text }));
   const why = one.hold_reason ?? one.why, into = one.new_card ? say("workbench.memory-page.ask-new-card", { card: one.new_card.name, keeps: one.new_card.keeps }) : "";
-  return `<section class="memory-ask" aria-label="${e(say("workbench.memory-page.asks"))}"><p class="memory-ask__q">${e(old ? say("workbench.memory-page.ask-replace", { old: old.text, text: one.text }) : say("workbench.memory-page.ask-keep", { text: one.text }))}</p>
-    ${[why, into].filter(Boolean).map(words => `<p class="memory-ask__why">${e(words)}</p>`).join("")}
-    <div class="memory-actions">${act(say(old ? "workbench.memory-page.ask-yes-replace" : "workbench.memory-page.ask-yes"), "keep", one.candidate_id, { variant: "primary" })}${act(say("workbench.memory-page.ask-no"), "decline", one.candidate_id)}${more(waiting.length - 1)}</div></section>`;
+  return `<section class="memory-ask" aria-label="${e(say("workbench.memory-page.asks"))}"><p class="memory-ask__q">${e(title)}</p>
+    ${[one.supersedes && !old ? say("workbench.memory.error.not-found") : review?.note, why, into].filter(Boolean).map(words => `<p class="memory-ask__why">${e(words)}</p>`).join("")}
+    <div class="memory-actions">${keep}${act(say("workbench.memory-page.ask-no"), "decline", one.candidate_id, { attrs })}${more(waiting.length - 1)}</div></section>`;
 }
 
 /** Two that say the same, or that cannot both hold: which one stays is the person's to say. */

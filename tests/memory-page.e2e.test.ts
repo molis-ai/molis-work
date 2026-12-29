@@ -505,6 +505,35 @@ test("past its day a memory is offered nothing but another day", { timeout: 120_
   assert.deepEqual([now.state, now.expires_at], ["active", null]);
 });
 
+test("only the correction being confirmed shows the latest original again, from the page and from the side", { timeout: 120_000 }, async t => {
+  const f = await opened(t), service = memoryHostFor(f.env.host)!.service;
+  const author = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "assistant" as const, current_scene: "assistant" as const };
+  const kept = await f.write("通知先写时间"), other = await f.write("另一条约定");
+  const text = "通知先写日期";
+  await service.propose(author, { text, kind: "convention", basis: "inferred", why: "改过三次", from: "work", supersedes: kept.memory_id, card_id: NOTICES });
+  await service.propose(author, { text: "入口靠右", kind: "fact", basis: "inferred", why: "提过两次", from: "work", card_id: NOTICES });
+  await f.open();
+  const ask = (root: string) => root + " .memory-ask", compare = (root: string, old: string) =>
+    f.until(`${f.at(ask(root))}?.textContent.includes(${JSON.stringify(say("ask-replace", { old, text }))})`);
+  const page = "[data-memory-page]", side = "[data-side-memory]", keep = ' [data-memory-act="keep"]';
+  await compare(page, kept.text);
+  await f.page.click(f.row(other.memory_id) + ' [data-memory-act="select"]');
+  const edit = (words: string) => f.own.invoke(memoryActions.change, { action: "update", memory_id: kept.memory_id, text: words });
+  await edit("通知要注明地点");
+  await f.page.click(ask(page) + keep);
+  await compare(page, "通知要注明地点");
+  await f.until(`${f.at(f.row(other.memory_id) + " .memory-row__check")}.getAttribute('aria-checked') === "true"`);
+  await f.page.click('[data-memory-act="tidied"]');
+  await compare(side, "通知要注明地点");
+  await edit("通知还要注明电话");
+  await f.page.click(ask(side) + keep);
+  await compare(side, "通知还要注明电话");
+  assert.equal((await f.stored()).find(item => item.memory_id === kept.memory_id)?.text, "通知还要注明电话");
+  await f.page.click(ask(side) + keep);
+  await f.until(`${f.at(ask(side))}?.textContent.includes("入口靠右")`);
+  assert.deepEqual((await f.stored()).map(item => item.text).sort(), [text, other.text].sort());
+});
+
 test("what waits is asked one at a time, on a new card when none fits; what was tidied is listed with its way back", { timeout: 120_000 }, async t => {
   const f = await opened(t), service = memoryHostFor(f.env.host)!.service, assistant = (operation_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "assistant" as const, current_scene: "assistant" as const, operation_id });
   const short = await f.write("用短句");

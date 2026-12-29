@@ -141,8 +141,6 @@ export async function restoreBatch(batch: string): Promise<void> {
   window.molisToast?.(message, { tone: unknown || expired ? "warning" : "success" });
 }
 
-// The board itself has no versions. Only responses for an edit still on screen can order overlapping receipts.
-const editedVersions = new WeakMap<MemoryBoardRow, number>();
 interface Change { memory_id: string; action: string; [field: string]: unknown }
 /** One change of one memory; everything is read again behind it. Refused, it throws, for whoever still holds the person's words. */
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
@@ -150,10 +148,10 @@ export async function applyChange(body: Change, done?: string): Promise<MemoryCh
   const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined;
   const saved = result.memory;
   if (before && board && saved?.memory_id === body.memory_id) {
-    const row = store.row(body.memory_id), version = row && editedVersions.get(row);
-    if (row && (version === undefined ? row.text === before.text : version < saved.version)) {
-      const current = { ...row, text: saved.text, source: saved.source, basis: saved.basis };
-      editedVersions.set(current, saved.version);
+    const row = store.row(body.memory_id);
+    if (row && row.version < saved.version) {
+      const current = { ...row, version: saved.version, text: saved.text, source: saved.source, basis: saved.basis,
+        state: saved.state, state_reason: saved.state_reason, expires_at: saved.expires_at };
       board = { ...board, rows: board.rows.map(one => one === row ? current : one) };
     }
   }
@@ -180,11 +178,15 @@ export async function applyCards(body: MemoryCardChange, done?: string, undo?: M
 export const changeCards = (body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult | undefined> => applyCards(body, done, undo).catch(error => { failed(error); return undefined; });
 
 /** Answers one of what waits: kept, or not wanted. */
-export async function settle(id: string, keep: boolean): Promise<void> {
+export async function settle(id: string, keep: boolean, seen: DOMStringMap): Promise<void> {
   const candidate: MemoryCandidate | undefined = board?.waiting?.find(one => one.candidate_id === id);
   if (!candidate) return;
+  // A newer board can arrive before the old button is replaced. Use only the comparison on that button.
+  const expected_version = Number(seen.memoryVersion), expected_target_version = Number(seen.memoryTargetVersion);
+  const correcting = keep && !!candidate.supersedes;
+  if (!expected_version || correcting && !expected_target_version) return store.load();
   try {
-    await send(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${keep ? "accept" : "discard"}`, { expected_version: candidate.version });
+    await send(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${keep ? "accept" : "discard"}`, { expected_version, ...(correcting ? { expected_target_version } : {}) });
     if (board?.waiting) board = { ...board, waiting: board.waiting.filter(one => one.candidate_id !== candidate.candidate_id) };
     changed();
   } catch (error) { failed(error); }

@@ -183,7 +183,7 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
       (call(memoryActions.candidates, {}) as Promise<{ candidates: MemoryBoard["waiting"] }>).then(one => one.candidates, error => { if (abort.signal.aborted) throw error; return null; }),
       host.projectNames(),
     ]);
-    return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
+    return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, version: item.version, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
       source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.check_first ? { check_first: true as const } : {}),
       character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null, said: item.evidence.find(one => one.kind === "said")?.text ?? null })) } satisfies MemoryBoard };
   }
@@ -243,7 +243,8 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
     if (session) throw memoryErrors.forbidden("Session routes cannot change who may use memories", { key: "workbench.memory.error.preferences-page" });
     return { status: 200, body: { readers: await call(memoryActions.saveReader, body) } };
   }
-  if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "accept") return { status: 200, body: await call(memoryActions.accept, { candidate_id: parts[1], expected_version: body.expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) }) };
+  if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "accept") return { status: 200, body: await call(memoryActions.accept, { candidate_id: parts[1], expected_version: body.expected_version,
+    ...(body.expected_target_version === undefined ? {} : { expected_target_version: body.expected_target_version }), ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) }) };
   if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "discard") return { status: 200, body: await call(memoryActions.discard, { candidate_id: parts[1], expected_version: body.expected_version }) };
   if (parts.length === 3 && parts[0] === "changes" && parts[2] === "undo") return { status: 200, body: await call(memoryActions.undo, { change_id: parts[1] }) };
   if (parts.length === 1 && parts[0] === "erase") return { status: 200, body: await call(memoryActions.erase, { memory_id: body.memory_id, passage: body.passage }) };

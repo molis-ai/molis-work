@@ -175,7 +175,7 @@ test("MEM-FORM cross-kind correction and dynamic task retain one frozen canonica
   const [held] = await env.memory.candidates(person, { spaces: ["project-a"] });
   assert.equal(held!.supersedes, target.memory_id);
   assert.deepEqual(held!.applies, { task: "发布说明" });
-  const accepted = await env.memory.accept(person, held!.candidate_id, { expected_version: held!.version });
+  const accepted = await env.memory.accept(person, held!.candidate_id, { expected_version: held!.version, expected_target_version: target.version });
   assert.equal(accepted.memory!.memory_id, target.memory_id);
   assert.equal(accepted.memory!.version, target.version + 1);
   assert.equal(accepted.memory!.kind, "convention");
@@ -193,7 +193,14 @@ test("MEM-FORM later edit and deletion never rebase a replacement or turn its ac
     if (mode === "edit") await env.memory.change(person, { memory_id: target.memory_id, expected_version: target.version, action: "update", text: "本人后来的不同要求" });
     else await env.raw(person).remove({ memory_id: target.memory_id, expected_version: target.version, operation_id: "external-removal" });
     const before = await env.raw(person).list();
-    await assert.rejects(env.memory.accept({ ...person, operation_id: `accept-${mode}` }, id, { expected_version: 1 }), { code: mode === "edit" ? "STORAGE_CONFLICT" : "memory.conflict" });
+    await assert.rejects(env.memory.accept({ ...person, operation_id: `accept-${mode}` }, id, { expected_version: 1, expected_target_version: target.version }), { code: mode === "edit" ? "STORAGE_CONFLICT" : "memory.conflict" });
+    if (mode === "edit") {
+      const pending = (await env.memory.candidates(person)).find(item => item.candidate_id === id)!;
+      assert.equal(pending.fixed_target_version, target.version);
+      const current = before.find(item => item.memory_id === target.memory_id)!;
+      await assert.rejects(env.memory.accept({ ...person, operation_id: "confirm-after-edit" }, id,
+        { expected_version: pending.version, expected_target_version: current.version }), { code: "memory.conflict", text_key: "workbench.memory.error.correction-expired" });
+    }
     assert.deepEqual(await env.raw(person).list(), before);
   }
 });

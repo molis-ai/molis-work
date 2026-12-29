@@ -51,7 +51,7 @@ async function acceptSpokenCorrection(memory: MemoryService, result: MemoryWrite
   const current = (await memory.list(owner)).items.find(item => item.memory_id === original.memory_id);
   assert.deepEqual([current?.text, current?.version], [original.text, original.version]);
   const candidate = result.candidate!;
-  const accepted = await memory.accept(owner, candidate.candidate_id, { expected_version: candidate.version });
+  const accepted = await memory.accept(owner, candidate.candidate_id, { expected_version: candidate.version, expected_target_version: original.version });
   assert.deepEqual([accepted.memory?.memory_id, accepted.memory?.text, accepted.memory?.source], [original.memory_id, text, "accepted"]);
   return accepted.memory!;
 }
@@ -413,7 +413,7 @@ test("what an AI would change without the person's words behind it waits across 
   assert.equal(pending!.candidate_id, held.candidate!.candidate_id);
   assert.equal(pending!.state, "pending");
   await assert.rejects(reopened.accept(assistant(), pending!.candidate_id), { code: "memory.forbidden", text_key: "workbench.memory.error.person-only" });
-  const accepted = await reopened.accept(person(), pending!.candidate_id);
+  const accepted = await reopened.accept(person(), pending!.candidate_id, { expected_version: pending!.version, expected_target_version: automatic.memory!.version });
   assert.equal(accepted.memory!.memory_id, automatic.memory!.memory_id);
   assert.equal(accepted.memory!.kind, "experience");
   assert.equal(accepted.memory!.source, "accepted");
@@ -721,7 +721,7 @@ test("undoing an automatic write cannot delete what the person has since said, a
   // A suggestion the person accepts that corrects it.
   const fourth = await auto("周会放在周三");
   const suggestion = await memory.propose(assistant(), { text: "周会放在周四", kind: "convention", basis: "inferred", why: "改期了", from: "work", supersedes: fourth.memory!.memory_id });
-  await memory.accept(person(), suggestion.candidate_id);
+  await memory.accept(person(), suggestion.candidate_id, { expected_version: suggestion.version, expected_target_version: fourth.memory!.version });
   assert.equal((await change(fourth.change_id)).undoable, false);
   assert.ok((await sources()).some(([text, source]) => text === "周会放在周四" && source === "accepted"));
 
@@ -942,13 +942,13 @@ test("a correction or a suggestion that differs from a memory only by a symbol o
 
   // The person's exact correction reverses the comparison. They can accept it on the original entry.
   const flipped = await keep(memory, work(2), { text: "金额<1000要先问我", said: "金额<1000要先问我", replaces: bound.memory_id });
-  await acceptSpokenCorrection(memory, flipped, bound, "金额<1000要先问我");
+  const current = await acceptSpokenCorrection(memory, flipped, bound, "金额<1000要先问我");
   assert.deepEqual(await texts(), ["金额<1000要先问我 · accepted"]);
 
   // The same correction put in the Assistant's words is its suggestion: it waits instead of being dropped as a repeat, and accepted by the person it changes what the memory says.
   const loose = await keep(memory, work(3), { text: "金额>1000要先问我", said: "金额大于1000要先问我", replaces: bound.memory_id });
   assert.deepEqual([loose.outcome, loose.candidate?.text, loose.candidate?.supersedes], ["candidate", "金额>1000要先问我", bound.memory_id]);
-  const accepted = await memory.accept(person(), loose.candidate!.candidate_id);
+  const accepted = await memory.accept(person(), loose.candidate!.candidate_id, { expected_version: loose.candidate!.version, expected_target_version: current.version });
   assert.deepEqual([accepted.memory!.memory_id, accepted.memory!.text, accepted.memory!.source], [bound.memory_id, "金额>1000要先问我", "accepted"]);
   assert.deepEqual(await texts(), ["金额>1000要先问我 · accepted"]);
 

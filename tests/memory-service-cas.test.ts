@@ -182,12 +182,12 @@ test("accepting a correction uses candidate and target CAS together; a ledger fa
   const proposed = await env.service.propose(caller("proposal"), { text: "Prefer summaries in the evening", kind: "preference",
     basis: "explicit", why: "The person corrected the time", from: "extraction", supersedes: saved.memory!.memory_id });
   const who = caller("accept-a"), fail = t.mock.method(env.ledger, "addRevision", () => { throw new Error("ledger interrupted"); });
-  await assert.rejects(env.service.accept(who, proposed.candidate_id, { expected_version: proposed.version }), /ledger interrupted/);
+  await assert.rejects(env.service.accept(who, proposed.candidate_id, { expected_version: proposed.version, expected_target_version: saved.memory!.version }), /ledger interrupted/);
   assert.deepEqual(await env.raw.candidates.list(), [], "the SDK accepted the suggestion before the ledger failed");
   assert.equal((await env.raw.list())[0]!.version, 2);
   fail.mock.restore(); await env.close(); env = await setup.open();
   try {
-    const result = await env.service.accept(who, proposed.candidate_id, { expected_version: proposed.version });
+    const result = await env.service.accept(who, proposed.candidate_id, { expected_version: proposed.version, expected_target_version: saved.memory!.version });
     assert.equal(result.memory!.version, 2); assert.ok(result.candidate.version > proposed.version, "the retry reports the settled suggestion, not its old version");
     assert.deepEqual(env.ledger.revisions(saved.memory!.memory_id).map(row => row.version), [1, 2]);
     assert.equal((await env.raw.list()).length, 1);

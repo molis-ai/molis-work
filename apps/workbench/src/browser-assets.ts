@@ -85,7 +85,8 @@ const frames = readDist("settings-frames.js", true);
 const homeSettings = readDist("home-model-settings.js", true);
 
 export const RUNTIME_PLAN_CLIENT_SCRIPT = `;${runtime}(${escapeHtml});`;
-export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `;${frames}(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle }) => [id, { id, plugin_id, bundle }]))}, ${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});`;
+const pluginFrame = (factory: string) => `;${frames}(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle }) => [id, { id, plugin_id, bundle }]))}, ${factory});`;
+export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = pluginFrame(UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT);
 
 export const SETTINGS_CLIENT_SCRIPT =
   SETTINGS_REREAD_CLIENT_SCRIPT +
@@ -129,9 +130,9 @@ const shell = readDist("shell-client.js", true);
 const packs = deferredSurfaceClients().map(({ id, plugin_id, bundle }) => ({ id, plugin_id, bundle }));
 
 /** Only the host catalog and other packages' browser factories need to cross the build boundary. */
-export const CLIENT_SCRIPT = `
+const shellClient = (factory: string) => `
 ;${shell}({
-  mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),
+  mountPluginClient: (${factory})(),
   relay() { ${FRAME_VISIBILITY_RELAY_SCRIPT} },
   renderFilePreview: (() => { ${FILE_PREVIEW_CLIENT_SCRIPT} return renderFilePreview; })(),
   interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
@@ -140,3 +141,8 @@ export const CLIENT_SCRIPT = `
   packs: ${JSON.stringify(packs)}
 });
 `;
+export const CLIENT_SCRIPT = shellClient(UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT);
+
+// The workbench embeds both clients. Share the factory in the page closure, never the mount instances.
+export const WORKBENCH_PLUGIN_FRAME = `const createMount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});${pluginFrame("createMount")}`;
+export const WORKBENCH_SHELL = shellClient("createMount");

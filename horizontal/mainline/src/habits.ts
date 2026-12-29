@@ -14,19 +14,21 @@ const ON_DAYS = 3, SHOWN_DAYS = 3;
 
 /** `itself`: the object the matter is. It is no thing in it, and does not go into another one. */
 export interface HabitMatter { readonly item_id: string; readonly things: readonly ActionSubject[]; readonly itself?: ActionSubject | undefined }
-interface Used { readonly item_id: string; readonly subject: ActionSubject; readonly surface: string; /** The minutes it was before them, the earliest first. */ readonly minutes: readonly number[] }
+interface Used { readonly item_id: string; readonly subject: ActionSubject; readonly surface: string; /** The minutes it was before them, the earliest first. */ readonly minutes: readonly Minute[] }
+/** `day`: the one on which that sitting began. Past midnight it is still the same evening. */
+interface Minute { readonly at: number; readonly day: string }
 
 const keyOf = ({ kind, id }: ActionSubject): string => JSON.stringify([kind, id]);
 
-function minutesOf(views: readonly ObjectView[]): number[] {
+function minutesOf(views: readonly ObjectView[]): Minute[] {
   const stays: { readonly minutes: number[]; seconds: number }[] = [];
   for (const { at, seconds } of views) {
     const minute = Date.parse(at), last = stays.at(-1);
     if (last && minute - last.minutes.at(-1)! <= WITHIN_MS) { last.minutes.push(minute); last.seconds += seconds; } else stays.push({ minutes: [minute], seconds });
   }
-  return stays.flatMap(stay => stay.seconds >= STAYS_SECONDS ? stay.minutes : []);
+  return stays.flatMap(({ minutes, seconds }) => { const day = localDate(new Date(minutes[0]!)); return seconds >= STAYS_SECONDS ? minutes.map(at => ({ at, day })) : []; });
 }
-const dayOf = (at: number): string => localDate(new Date(at)), daysOf = (minutes: readonly number[]): Set<string> => new Set(minutes.map(dayOf));
+const daysOf = (minutes: readonly Minute[]): Set<string> => new Set(minutes.map(({ day }) => day));
 
 /**
  * Two things, each in one open matter and not both in one, that the person had before them within half an hour on three days or more. On at least half
@@ -50,13 +52,13 @@ export function openedTogether(matters: readonly HabitMatter[], views: readonly 
 }
 
 function pairOf(a: Used, b: Used): FoundRelation[] {
-  /** Of each day, when the two came closest. */
+  // Of each day, when the two came closest.
   const together = new Map<string, readonly [number, number]>();
   let near = 0;
-  for (const at of a.minutes) {
-    while (near + 1 < b.minutes.length && Math.abs(b.minutes[near + 1]! - at) <= Math.abs(b.minutes[near]! - at)) near += 1;
-    const other = b.minutes[near]!, best = together.get(dayOf(at)), apart = Math.abs(other - at);
-    if (apart <= WITHIN_MS && (!best || apart < Math.abs(best[1] - best[0]))) together.set(dayOf(at), [at, other]);
+  for (const { at, day } of a.minutes) {
+    while (near + 1 < b.minutes.length && Math.abs(b.minutes[near + 1]!.at - at) <= Math.abs(b.minutes[near]!.at - at)) near += 1;
+    const other = b.minutes[near]!.at, best = together.get(day), apart = Math.abs(other - at);
+    if (apart <= WITHIN_MS && (!best || apart < Math.abs(best[1] - best[0]))) together.set(day, [at, other]);
   }
   if (together.size < ON_DAYS || together.size * 2 < new Set([...daysOf(a.minutes), ...daysOf(b.minutes)]).size) return [];
   const latest = [...together.values()].slice(-SHOWN_DAYS);

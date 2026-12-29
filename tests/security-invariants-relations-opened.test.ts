@@ -53,6 +53,17 @@ test("S-observation-records 15: that the person opens two things together is tol
   for (const [who, caller] of Object.entries(f.others).filter(([who]) => who !== "someone else")) await assert.rejects(undoRelation(running(caller), items, { relation_id }), { code: "mainline.relation_changed", message: "The relation no longer stands as it was shown" }, who);
   await f.undo(relation_id);
   assert.equal((await find(f.person)).relations[0]?.relation_id, relation_id);
+  // Asked and answered through the Host, as their page does: others may read the work records, and find nothing of it there.
+  await f.client.invoke(f.person, relationActions.find, { also: [relation_id] });
+  await f.client.invoke(f.person, relationActions.decide, { relation_id, choice: "join", into: f.show });
+  await f.client.invoke(f.person, relationActions.undo, { relation_id });
+  const { records } = await f.client.invoke(f.agent(), observationActions.recordsQuery, { use: "assistant", fact: "action.call", limit: 200 }), theirs = records.filter(record => String(record.detail.action).startsWith("relations."));
+  assert.deepEqual(new Set(theirs.map(record => record.detail.action)), new Set(["relations.find", "relations.decide", "relations.undo"]));
+  for (const record of theirs) {
+    assert.ok(!JSON.stringify(record).includes(relation_id));
+    const { items } = await f.client.invoke(f.agent(), observationActions.evidenceGet, { use: "assistant", record_id: record.record_id });
+    assert.deepEqual(items.map(item => item.status === "missing" ? item.reason : item.status), ["by_rule", "by_rule"], String(record.detail.action));
+  }
   // The Host's own directory, as an Assistant's round calls it.
   assert.deepEqual((await f.client.invoke(f.agent(), relationActions.find, {})).relations, []);
 });

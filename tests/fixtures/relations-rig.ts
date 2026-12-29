@@ -46,7 +46,8 @@ export async function relationsRig(t: TestContext) {
     /** Another round of it began. */
     goesOn: (session: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.run", stage: "started", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }] }),
     find: (request: RelationsFindRequest = {}, caller = person) => findRelations(running(caller), client, items, relations, request),
-    decide: (input: Parameters<typeof decideRelation>[4]) => decideRelation(running(person), client, items, relations, input),
+    /** `beforeEffect`: what happens after it was looked at, and before it is written. */
+    decide: (input: Parameters<typeof decideRelation>[4], beforeEffect?: () => Promise<void>) => decideRelation({ ...running(person), ...(beforeEffect ? { beforeEffect } : {}) }, client, items, relations, input),
     undo: (relation_id: string) => undoRelation(running(person), items, { relation_id }),
     suggest: (request: RelationSuggestRequest, caller = agent("s-1")) => suggestRelation(running(caller), client, items, request),
     /** What stands in the way of this conversation changing the thing. */

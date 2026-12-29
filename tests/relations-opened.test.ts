@@ -29,6 +29,8 @@ test("122-3 two things are said to be used together only when that is a habit, a
     ["one was only passed by", days.flatMap(day => [view("plan", day, 9), view("list", day, 9, 20, 9)]), apart, []],
     ["passed by several times in one sitting, it was used", days.flatMap(day => [view("plan", day, 9), view("list", day, 9, 20, 5), view("list", day, 9, 25, 5)]), apart, ["together A-B 3"]],
     ["on less than half of the days they had either", [...both, ...[18, 19, 20, 21].map(day => view("plan", day, 9))], apart, []],
+    ["on two evenings that went on past midnight", [3, 9].flatMap(day => [view("plan", day, 23, 50), view("list", day, 23, 55), view("plan", day + 1, 0, 10), view("list", day + 1, 0, 15)]), apart, []],
+    ["on three of them", [3, 9, 15].flatMap(day => [view("plan", day, 23, 50), view("list", day, 23, 55), view("plan", day + 1, 0, 10), view("list", day + 1, 0, 15)]), apart, ["together A-B 3"]],
     ["one is open every day", [...days.map(day => view("plan", day, 9)), ...daily], [{ item_id: "A", things: [plan] }, { item_id: "B", things: [home] }], []],
     ["both are in one matter as well", both, [{ item_id: "A", things: [plan, list] }, { item_id: "B", things: [list] }], []],
     ["one is in two matters", both, [...apart, { item_id: "C", things: [list] }], []],
@@ -70,6 +72,12 @@ test("122-3 what is opened together may go into one matter as well, stays in the
   await f.undo(one!.relation_id);
   assert.deepEqual([await f.held(f.show), await f.held(f.rent), await f.told()], [["plan"], ["list"], ["together open"]]);
 
+  // Put in by hand in another window while this one is answered: it stays there, whatever becomes of the answer.
+  await assert.rejects(f.decide({ relation_id: one!.relation_id, choice: "join", into: f.show }, async () => { await f.put(f.list, f.show); }), { code: "mainline.relation_changed" });
+  await assert.rejects(f.undo(one!.relation_id), { code: "mainline.relation_changed" });
+  assert.deepEqual(await f.held(f.show), ["list", "plan"]);
+  await f.client.invoke(f.person, mainlineItemActions.holdsRelease, { subject: f.list, target: { kind: WORK_ITEM_KIND, id: f.show } });
+
   // Taken out by hand, the person has said that it does not belong there.
   await f.decide({ relation_id: one!.relation_id, choice: "join", into: f.show });
   await f.client.invoke(f.person, mainlineItemActions.holdsRelease, { subject: f.list, target: { kind: WORK_ITEM_KIND, id: f.show } });
@@ -81,8 +89,11 @@ test("122-3 not wanted, the two are not told of again, whichever matters they ar
   await f.decide({ relation_id, choice: "dismiss" });
   assert.deepEqual(await f.told(), []);
   const other = await f.matter("布置场地");
-  await f.client.invoke(f.person, mainlineItemActions.holdsRelease, { subject: f.list, target: { kind: WORK_ITEM_KIND, id: f.rent } }); await f.put(f.list, other);
+  await f.client.invoke(f.person, mainlineItemActions.remove, { item_id: f.rent }); await f.put(f.list, other);
   assert.deepEqual(await f.told(), [], "it is said of the two things");
+  await f.client.invoke(f.person, mainlineItemActions.restore, { item_id: f.rent });
+  await f.client.invoke(f.person, mainlineItemActions.holdsRelease, { subject: f.list, target: { kind: WORK_ITEM_KIND, id: other } });
+  assert.deepEqual(await f.told(), []);
   // Other answers are cleared away after ninety days, when the next one is written.
   withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => { writer.prepare("UPDATE mainline_links SET decided_at = '2020-01-01T00:00:00.000Z'").run(); return undefined; });
   f.note("guide", "入场指引"); const one = f.talk("改指引", f.show), two = f.talk("改清单", f.rent);
@@ -91,6 +102,28 @@ test("122-3 not wanted, the two are not told of again, whichever matters they ar
   assert.ok((await f.told()).every(kind => !kind.startsWith("together")));
   await f.undo(relation_id);
   assert.ok((await f.told()).includes("together open"), "until they take it back");
+});
+
+test("122-3 not wanted of two things, the next two of the same matters do not take their place", { timeout: 90_000 }, async t => {
+  const f = await opened(t);
+  for (const [id, title, item, minute] of [["chairs", "座椅数量", f.show, 5], ["lamps", "灯光清单", f.rent, 25]] as const) { await f.put(f.note(id, title), item); await f.looked(id, past(3, minute)); }
+  const { relations: [one, ...rest] } = await f.find();
+  assert.deepEqual([rest, one!.kind], [[], "together"]);
+  await f.decide({ relation_id: one!.relation_id, choice: "dismiss" });
+  assert.deepEqual(await f.told(), []);
+  await f.undo(one!.relation_id);
+  assert.deepEqual((await f.find()).relations.map(({ relation_id }) => relation_id), [one!.relation_id]);
+  await f.decide({ relation_id: one!.relation_id, choice: "join", into: f.show });
+  assert.deepEqual(await f.told(), ["together open"], "wanted, there may be more of them");
+});
+
+test("122-3 where another page shows something of the same id, it is the one it opens on that is told of and answered", { timeout: 90_000 }, async t => {
+  const f = await opened(t);
+  await f.looked("plan", past(5, 0), { surface: "elsewhere" }); await f.looked("list", past(5, 20));
+  const { relations: [one, ...rest] } = await f.find();
+  assert.deepEqual([rest, one!.habit!.days], [[], 3]);
+  await f.decide({ relation_id: one!.relation_id, choice: "dismiss" });
+  assert.deepEqual(await f.told(), []);
 });
 
 test("122-3 what presses more comes before a habit, a habit before merely sharing a thing, and what opens elsewhere is not taken for it", { timeout: 90_000 }, async t => {

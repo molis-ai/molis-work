@@ -139,25 +139,25 @@ const MISSING_SCHEMA = { type: "array", items: { type: "object", properties: { c
 const SUGGEST_PART = { type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA,
   quote: { type: "string", minLength: 1, maxLength: 600, description: "One sentence of that thing, copied word for word." }, mark: { type: "string", minLength: 1, maxLength: 80, description: "The few words inside quote that matter, copied word for word." } }, required: ["item_id", "subject", "quote", "mark"] } as const;
 
-/** No plugin is offered any of them: what the person is working on is told to a plugin only through `context.*` (S-plugin-context). */
+/** No plugin is offered any of them: what the person is working on is told to a plugin only through `context.*` (S-plugin-context). `theirs`: some of it is told to nobody but the person. */
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [], plugin: false as const };
 const byId = inputSchemaFor<RelationUndoRequest>()({ type: "object", properties: { relation_id: id }, required: ["relation_id"] } as const), justId = { type: "object", properties: { relation_id: id }, required: ["relation_id"] } as const;
-const settles = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
+const theirs = { person_only: true as const }, settles = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 
 export const relationActions = {
-  find: { capability_id: "relations.find", operation: "query", action: { ...metadata,
+  find: { capability_id: "relations.find", operation: "query", action: { ...metadata, ...theirs,
     title: "Find how work items are related", description: "Find which open work items wait for each other, change the same thing, rest on something that changed since, or use the same thing, with the evidence, and what an assistant suggested from reading them (reason read). Give item_id or subject to ask about one. missing names records that could not be looked at: then no result does not mean unrelated.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     result_items: { list: "relations", id: "relation_id" },
     input_schema: inputSchemaFor<RelationsFindRequest>()({ type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA, also: { type: "array", maxItems: 100, items: id, description: "Relations to tell by their id besides, also when another one is told between the same two." }, across: { type: "boolean", description: "Only for the page of the person's personal space; nothing is told to anyone else." } } } as const),
     output_schema: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, since: at, also: { type: "array", items: RELATION_SCHEMA }, free: { type: "array", items: { type: "object", properties: { relation_id: id, by: ACTION_SUBJECT_SCHEMA }, required: ["relation_id", "by"] } },
       missing: MISSING_SCHEMA, across: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, missing: MISSING_SCHEMA }, required: ["relations", "missing"] } }, required: ["relations", "since", "missing"] } } } as ActionDefinition<RelationsFindRequest, RelationsFindResult>,
-  decide: { capability_id: "relations.decide", operation: "command", action: { ...settles,
+  decide: { capability_id: "relations.decide", operation: "command", action: { ...settles, ...theirs,
     title: "Settle how two work items are related", description: "Record the person's answer to one relation from relations.find: put one work item before the other (choice first, with its item_id in first; an order they set can be turned round the same way), or put the relation away (dismiss). join answers what only the person is shown. Use only when the person says so. Refused once what it rests on has changed.",
     input_schema: inputSchemaFor<RelationDecideRequest>()({ type: "object", properties: { relation_id: id, choice: { enum: ["first", "dismiss", "join"] }, first: id, into: id }, required: ["relation_id", "choice"] } as const),
     output_schema: { type: "object", properties: { relation_id: id, state: { enum: ["linked", "dismissed", "joined"] } }, required: ["relation_id", "state"] },
     undo: { capability_id: "relations.undo", input: { relation_id: "relation_id" } } } } as ActionDefinition<RelationDecideRequest, RelationDecideResult>,
-  undo: { capability_id: "relations.undo", operation: "command", action: { ...settles,
+  undo: { capability_id: "relations.undo", operation: "command", action: { ...settles, ...theirs,
     title: "Take back a relation answer", description: "Take back what was settled with relations.decide: the order no longer holds, or the relation is shown again while it still stands.",
     input_schema: byId, output_schema: justId } } as ActionDefinition<RelationUndoRequest, RelationUndoRequest>,
   suggest: { capability_id: "relations.suggest", operation: "command", action: { ...settles, audiences: ["agent" as const],

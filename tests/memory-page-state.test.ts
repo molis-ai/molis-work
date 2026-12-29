@@ -137,6 +137,36 @@ test("a card reply belongs to its draft, including after more typing, a failed s
   save(); await refresh();
   assert.deepEqual(writes.at(-1), { action: "add-card", category_id: "two", name: "another card", keeps: "" });
   assert.ok(!root.innerHTML.includes("data-memory-add"));
+
+  const select = (view: string) => events.get("molis-work:select-item")!({ detail: { view } });
+  select("one");
+  assert.ok(!root.innerHTML.includes("data-memory-add"), "the first card was saved while away");
+  open(); form.keeps = "when asked  ·  🦉"; type("a   draft");
+  select("two"); open(); form.keeps = "elsewhere"; type("second");
+  select("one");
+  assert.ok(root.innerHTML.includes("a   draft") && root.innerHTML.includes("when asked  ·  🦉"));
+  assert.ok(!root.innerHTML.includes("elsewhere"));
+  saving = Promise.withResolvers<void>();
+  form.keeps = "when asked  ·  🦉"; form.name = "a   draft";
+  save(); type("a   draft + 夜"); select("two");
+  saving.resolve(); await refresh();
+  assert.ok(root.innerHTML.includes("second") && root.innerHTML.includes("elsewhere"));
+  select("one");
+  assert.ok(root.innerHTML.includes("a   draft + 夜"));
+  saving = Promise.withResolvers<void>();
+  save(); select("two"); saving.reject(new Error("offline")); await refresh();
+  assert.ok(root.innerHTML.includes("second"));
+  select("one");
+  assert.ok(root.innerHTML.includes("a   draft + 夜"));
+  saving = Promise.withResolvers<void>();
+  save(); saving.resolve(); await refresh();
+  assert.ok(!root.innerHTML.includes("data-memory-add"));
+  assert.deepEqual(writes.slice(4), [
+    { action: "add-card", category_id: "one", name: "a   draft", keeps: form.keeps },
+    ...Array(2).fill({ action: "edit", id: "new-card", name: "a   draft + 夜", keeps: form.keeps }),
+  ]);
+  select("two"); open(); select("one"); select("two");
+  assert.ok(!root.innerHTML.includes("data-memory-add"), "explicitly cancelled drafts stay closed");
 });
 
 test("batch restore follows individual receipts, expiry and duplicate presses", async () => {

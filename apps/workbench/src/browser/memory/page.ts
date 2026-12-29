@@ -7,6 +7,8 @@ import { openSide } from "./open.js";
 import { change, changeCards, forget, restoreBatch, say, settle, store, takeBack } from "./store.js";
 import { act, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, onCards, samePlaces, tagOf, UNFILED } from "./words.js";
 
+interface CardDraft { category_id: string; id?: string; words: { name: string; keeps: string } }
+
 interface PageState {
   category: string;
   /** Undefined: the category is shown. */
@@ -14,8 +16,6 @@ interface PageState {
   selected: Set<string>;
   /** The cards whose put-away rows are open. */
   opened: Set<string>;
-  /** The card being added, as far as it is written. */
-  adding: { category_id: string; id?: string; words: { name: string; keeps: string } } | undefined;
   /** What the selection bar has open under it. */
   choosing: "cards" | "places" | undefined;
 }
@@ -45,13 +45,18 @@ function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], sta
 const found = (board: MemoryBoard, query: string) => { const words = query.trim().toLowerCase(); return words ? store.rows().filter(row => `${row.text}\n${row.said ?? ""}`.toLowerCase().includes(words)) : board.rows.slice(0, 0); };
 
 export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
-  const state: PageState = { category: "", query: undefined, selected: new Set(), opened: new Set(), adding: undefined, choosing: undefined };
+  const state: PageState = { category: "", query: undefined, selected: new Set(), opened: new Set(), choosing: undefined };
+  const drafts = new Map<string, CardDraft>();
   const surface = root.closest<HTMLElement>("[data-work-surface]") ?? root;
   let front: string | undefined;
   /** 「整理过的」 is open beside the page and asks there: a question is on screen once. */
   let askedBeside = false;
 
   const category = (board: MemoryBoard) => state.category === UNFILED ? undefined : board.categories.find(one => one.category_id === state.category) ?? board.categories[0];
+  const currentDraft = () => {
+    const here = state.query === undefined && store.board && category(store.board);
+    return here ? drafts.get(here.category_id) : undefined;
+  };
   /** What waits for the person in the category in front. A suggestion for no card, or for one that is gone, waits with what is unfiled. */
   const waitingHere = (board: MemoryBoard) => { const here = category(board), cards = cardsById(board);
     return (board.waiting ?? []).filter(one => (one.new_card?.category_id ?? (one.card_id ? cards.get(one.card_id)?.category.category_id : undefined)) === here?.category_id); };
@@ -75,8 +80,8 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true)).join("")
       : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false);
     const empty = !board.rows.length && !(board.waiting?.length) && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";
-    const adding = state.adding?.category_id === here?.category_id ? state.adding : undefined;
-    const add = here ? adding ? `<form class="memory-add" data-memory-add><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required autocomplete="off" value="${e(adding.words.name)}" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
+    const adding = here && drafts.get(here.category_id);
+    const add = here ? adding ? `<form class="memory-add" data-memory-add="${e(here.category_id)}"><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required autocomplete="off" value="${e(adding.words.name)}" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
         <label>${e(say("workbench.memory-page.keeps"))}<input class="mw-input" name="keeps" autocomplete="off" value="${e(adding.words.keeps)}" placeholder="${e(say("workbench.memory-page.keeps-example"))}"></label>
         <div class="memory-actions">${cardActions(!!adding.id)}</div></form>`
       : act(say("workbench.memory-page.add-card"), "add-card", "", { variant: "ghost", icon: "plus", className: "memory-fold" }) : "";
@@ -111,7 +116,8 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     const batches = root.querySelector<HTMLElement>("[data-memory-batches]");
     if (batches && (held?.matches("[data-memory-find]") || held?.closest("[data-memory-add]"))) batches.innerHTML = batchActions();
     if (state.query !== undefined && held?.matches("[data-memory-find]") && store.board) { root.querySelector("[data-memory-found]")!.innerHTML = results(store.board); return; }
-    if (state.adding && held?.closest("[data-memory-add]")) return;
+    const adding = currentDraft();
+    if (adding && held?.closest<HTMLElement>("[data-memory-add]")?.dataset.memoryAdd === adding.category_id) return;
     for (const id of state.selected) if (!store.board?.rows.some(one => one.memory_id === id)) state.selected.delete(id);
     if (!state.selected.size) state.choosing = undefined;
     root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}"><div data-memory-batches>${batchActions()}</div>${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
@@ -159,7 +165,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     "add-card": () => {
       const here = store.board && category(store.board);
       if (!here) return;
-      state.adding = state.adding?.category_id === here.category_id ? undefined : { category_id: here.category_id, words: { name: "", keeps: "" } };
+      if (!drafts.delete(here.category_id)) drafts.set(here.category_id, { category_id: here.category_id, words: { name: "", keeps: "" } });
       paint();
       root.querySelector<HTMLElement>("[data-memory-add] input, [data-memory-act='add-card']")?.focus();
     },
@@ -183,29 +189,33 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
   root.addEventListener("input", event => {
     const box = (event.target as Element).closest<HTMLInputElement>("[data-memory-find]"), form = (event.target as Element).closest<HTMLFormElement>("[data-memory-add]");
     // Half written, it is there after whatever else is pressed.
-    if (form && state.adding) state.adding.words = cardWords(form);
+    const draft = currentDraft();
+    if (form && draft) draft.words = cardWords(form);
     if (box && store.board) { state.query = box.value; root.querySelector("[data-memory-found]")!.innerHTML = results(store.board); }
   }, { signal });
   root.addEventListener("submit", event => {
-    const form = (event.target as Element).closest<HTMLFormElement>("[data-memory-add]"), here = store.board && category(store.board);
-    if (!form || !here) return;
+    const form = (event.target as Element).closest<HTMLFormElement>("[data-memory-add]");
+    if (!form) return;
     event.preventDefault();
-    const draft = state.adding;
-    if (making || !draft || draft.category_id !== here.category_id) return;
+    const draft = currentDraft();
+    if (making || !draft) return;
     const words = cardWords(form);
     draft.words = words;
     void make(draft.id ? { action: "edit", id: draft.id, ...words } : { action: "add-card", category_id: draft.category_id, ...words }).then(result => {
-      if (!result?.id || state.adding !== draft) return;
+      if (!result?.id || drafts.get(draft.category_id) !== draft) return;
+      const here = currentDraft() === draft;
       // New words belong to the same card. Leave its fields, selection and composition in place.
       if (draft.words !== words) {
         if (!draft.id) {
           draft.id = result.id;
-          const buttons = root.querySelector<HTMLElement>("[data-memory-add] .memory-actions");
+          const buttons = here && root.querySelector<HTMLElement>("[data-memory-add] .memory-actions");
           if (buttons) buttons.innerHTML = cardActions(true);
         }
         return;
       }
-      state.adding = undefined; paint();
+      drafts.delete(draft.category_id);
+      if (!here) return;
+      paint();
       root.querySelector<HTMLElement>(`[data-memory-card="${CSS.escape(result.id)}"] [data-memory-act]`)?.focus();
     });
   }, { signal });
@@ -232,7 +242,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
   surface.addEventListener("molis-work:select-item", event => {
     const { view } = (event as CustomEvent<{ view?: string }>).detail ?? {};
     if (view === undefined || view === state.category && state.query === undefined) return;
-    Object.assign(state, { category: view, query: undefined, adding: undefined, choosing: undefined });
+    Object.assign(state, { category: view, query: undefined, choosing: undefined });
     state.selected.clear();
     paint();
     root.scrollTop = 0;

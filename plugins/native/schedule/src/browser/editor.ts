@@ -2,7 +2,8 @@ import { recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
+import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
+import { mountRecurrenceEditor, type RecurrenceDraft, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CreatedOnPage, ScheduleItem } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
@@ -67,6 +68,12 @@ function validateAndBuildSaveInput(draft: Draft): { readonly ok: true; readonly 
   return { ok: true, input };
 }
 
+// This compares the editor's two projections. The stored rule may use a different key order,
+// list weekdays in another order, or spell out a default the controls leave implicit.
+const sameRepeat = (a: RecurrenceDraft, b: RecurrenceDraft): boolean =>
+  a.start === b.start && a.time === b.time && a.time_zone === b.time_zone
+  && a.rule.until === b.rule.until && a.rule.count === b.rule.count && sameRecurrenceDays(a.rule, b.rule);
+
 function mountDraftRecurrence(
   box: HTMLElement,
   draft: Draft,
@@ -78,10 +85,15 @@ function mountDraftRecurrence(
   const editor = mountRecurrenceEditor(box, {
     value: draft.repeat,
     signal: AbortSignal.any([host.scope.signal, life.signal]),
-    // Keep the original rule until it is edited. Reading back untouched controls can lose a second end condition.
-    onChange: value => { draft.repeat = value; onChange(); },
+    onChange: value => {
+      const initial = draft.initialRepeat;
+      draft.repeat = initial && sameRepeat(initial.shown, value) ? initial.original : value;
+      onChange();
+    },
     ...(readable ? { read: text => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.repeat.start }) } : {}),
   });
+  // Keep the first projection across switching to Once and back, and across validation errors.
+  draft.initialRepeat ??= { original: draft.repeat, shown: editor.value() };
   return [editor, life];
 }
 

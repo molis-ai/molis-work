@@ -247,6 +247,67 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast] [data-toast-action]'))"), false, "nothing offers to undo it");
 });
 
+test("restoring a repeat time before saving keeps a paused schedule off and preserves newer rules", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, client, caller } = page;
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const base = { start: day(2), time: "10:00", time_zone: "Asia/Shanghai" };
+  const ends = { count: 3, until: day(900) };
+  const tasks: ScheduleItem[] = [];
+  for (const rule of [
+    { unit: "week", every: 1, weekdays: [4, 2], ...ends },
+    { unit: "month", every: 1, day: { on: "date", date: 31 }, missing: "last", ...ends },
+    { unit: "year", every: 1, month: 6, day: { on: "date", date: 15 }, missing: "skip", ...ends },
+  ]) {
+    const task = await page.create("检查报名", { repeat: { rule, ...base } });
+    await client.invoke(caller, scheduleActions.setEnabled, { id: task.id, enabled: false });
+    tasks.push(task);
+  }
+  await page.open();
+  const edit = async () => {
+    await child.waitFor(`document.querySelector('${act("edit")}')?.checkVisibility()`);
+    await child.click(act("edit"));
+    await child.waitFor("document.querySelector('[data-rec=time]')");
+  };
+  const set = (name: string, value: string) => child.evaluate(`(() => {
+    const control = document.querySelector('[data-rec="${name}"]');
+    control.value = ${JSON.stringify(value)};
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const save = async (id: string) => {
+    await child.click(act("save"));
+    await child.waitFor("!document.querySelector('[data-schedule-form]')");
+    const saved = (await page.list()).find(item => item.id === id);
+    assert.ok(saved);
+    return saved;
+  };
+  for (const task of tasks) {
+    await child.click(row(task.id));
+    await edit();
+    await set("time", "11:30");
+    await child.click('[data-schedule-mode="once"]');
+    await child.click('[data-schedule-mode="repeat"]');
+    await set("time", base.time);
+    await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value = '报名进展'");
+    const saved = await save(task.id);
+    assert.deepEqual([saved.title, saved.repeat, saved.state, saved.next_at], ["报名进展", task.repeat, "paused", null]);
+  }
+  const last = tasks.at(-1)!;
+  await edit();
+  await set("time", "12:00");
+  await set("time", base.time);
+  const latest = { ...base, rule: { unit: "day", every: 1, ...ends } };
+  await client.invoke(caller, scheduleActions.update, { task_id: last.id, repeat: latest });
+  await client.invoke(caller, scheduleActions.setEnabled, { id: last.id, enabled: false });
+  await child.evaluate("document.querySelector('[data-schedule-form]').elements.instructions.value = '列出新增报名'");
+  const updated = await save(last.id);
+  assert.deepEqual([updated.instructions, updated.repeat, updated.state], ["列出新增报名", latest, "paused"]);
+  await edit();
+  await set("count", "4");
+  const changed = await save(last.id);
+  assert.deepEqual([changed.repeat?.rule, changed.state], [{ ...latest.rule, count: 4 }, "on"]);
+});
+
 test("changing a repeat time keeps both limits until the person selects just one", { timeout: 120_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child } = page;

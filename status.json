@@ -1,6 +1,6 @@
 {
-  "revision": "e5c2f94e0c83ccc9e06690a2e3d259a0608932b3",
-  "generatedAt": "2026-12-29T19:00:49Z",
+  "revision": "a1e62b1de350aa98b1dfe924683e5956074d965d",
+  "generatedAt": "2026-12-29T19:07:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9069,7 +9069,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e5c2f94e0c83ccc9e06690a2e3d259a0608932b3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a1e62b1de350aa98b1dfe924683e5956074d965d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10126,10 +10126,6 @@
     {
       "number": 4642,
       "title": "工作台标签组菜单恢复 18px 色点，保留触控范围"
-    },
-    {
-      "number": 4644,
-      "title": "换语言的组件板用例不再超时：量颜色先读完再写，只打开要按的两章"
     },
     {
       "number": 4645,

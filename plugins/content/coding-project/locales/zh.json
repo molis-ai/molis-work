@@ -8,7 +8,7 @@
     "coding-project.work": "阅读和修改代码，核对差异后提交改动，把后续任务记入待办清单。",
     "coding-project.inputs": "本地代码文件夹",
     "coding-project.outputs": "已审查、可提交的代码改动及后续待办清单",
-    "coding-project.first-result": "代码结构概览与建议优先处理的三项任务",
+    "coding-project.first-result": "项目用途、代码位置、运行和检查方法",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "差异对比",
@@ -18,7 +18,7 @@
     "coding-project.step.change": "修改代码并查看差异",
     "coding-project.step.share": "推送代码并创建 PR",
     "coding-project.task.title": "了解当前代码库",
-    "coding-project.task.input": "请概述这个代码库的结构，列出建议优先处理的三项任务。如果文件夹是空的，请先问我想做什么项目。",
+    "coding-project.task.input": "请介绍这个项目是做什么的，代码放在哪里，以及怎么运行和检查这个项目。如果文件夹是空的，请先问我想做什么项目。",
     "coding-project.task.location": "Coding 的新对话"
   }
 }

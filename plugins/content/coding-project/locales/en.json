@@ -8,7 +8,7 @@
     "coding-project.work": "Read and edit code, review diffs, commit changes, and track follow-up tasks.",
     "coding-project.inputs": "A local code folder",
     "coding-project.outputs": "Reviewed changes ready to commit and a list of follow-up tasks",
-    "coding-project.first-result": "An overview of the codebase and three suggested first steps",
+    "coding-project.first-result": "What the project does, where the code lives, and how to run and check it",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
@@ -18,7 +18,7 @@
     "coding-project.step.change": "Edit code and review diffs",
     "coding-project.step.share": "Push changes and open pull requests",
     "coding-project.task.title": "Understand this codebase",
-    "coding-project.task.input": "Summarize how this codebase is organized and suggest three tasks to prioritize. If the folder is empty, first ask me what I want to build.",
+    "coding-project.task.input": "Explain what this project does, where to find the code, and how to run the project and its checks. If the folder is empty, first ask me what I want to build.",
     "coding-project.task.location": "A new session in Coding"
   }
 }

@@ -226,7 +226,7 @@ export function renderCleanTab(S: WorkRecordsState): string {
   return `${top}<section><h2>${esc(readText("workbench.settings-work-records.auto-clean-heading"))}</h2>${settingsHtml(periodRow)}${needsHtml}</section><section><h2>${esc(readText("workbench.settings-work-records.manual-clean-heading"))}</h2>${settingsHtml(settingHtml("wr-manual", readText("workbench.settings-work-records.manual-row-title"), readText("workbench.settings-work-records.manual-row-note"), btnHtml(readText("workbench.settings-work-records.choose-btn"), { icon: "trash", attrs: { "data-wr-act": "openDlg" }, disabled: S.busy })))}</section><section><h2>${esc(readText("workbench.settings-work-records.samples-heading"))}</h2>${settingsHtml(settingHtml("wr-samples", readText("workbench.settings-work-records.samples-row-title"), readText("workbench.settings-work-records.samples-row-note", { days: fmtNum(holds.retention_days) }), renderBadge({ label: readText("workbench.settings-work-records.samples-badge", { count: fmtNum(holds.count) }), tone: "neutral" })))}</section>`;
 }
 
-export function renderSpaceTab(S: WorkRecordsState, projects: readonly WorkRecordsProject[]): string {
+export function renderSpaceTab(S: WorkRecordsState): string {
   const readText = globalThis.t.text;
   const sp = S.space!, settings = S.settings!;
   const remBytes = settings.space_reminder_bytes, remGb = remBytes != null ? remBytes / 1e9 : null;
@@ -253,9 +253,8 @@ export function renderSpaceTab(S: WorkRecordsState, projects: readonly WorkRecor
   });
   const [numWord, unitWord] = statParts(sp.total_bytes);
   const earliest = settings.recording.earliest_record_at ? fmtDate(settings.recording.earliest_record_at, "month-day") : "";
-  const projCount = sp.by_project.filter((p) => p.project_id).length;
   const deltaWord = earliest
-    ? readText("workbench.settings-work-records.space-delta", { since: earliest, count: fmtNum(Math.max(projCount, projects.length || 0)) })
+    ? readText("workbench.settings-work-records.space-delta", { since: earliest, count: fmtNum(sp.by_project.length) })
     : readText("workbench.settings-work-records.space-delta-empty");
   const statHtml = `<article class="mw-stat"><p>${esc(readText("workbench.settings-work-records.used-by-work-records"))}</p><strong>${esc(numWord)}<small>${esc(unitWord)}</small></strong><p class="mw-stat__delta">${esc(deltaWord)}</p>${barHtml}</article>`;
   const on = remGb != null || S.editingRem;

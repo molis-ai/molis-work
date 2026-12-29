@@ -130,6 +130,38 @@ test("work records require confirmation before applying an automatic cleanup per
   assert.equal(await mode(), "manual");
 });
 
+test("work record storage counts only projects with stored records", async t => {
+  const home = await serveHomeRuntime(t);
+  const observation = home.host.observation;
+  assert.ok(observation);
+  const active = await home.project("Tracked");
+  observation.sink("agent").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: active.project_id, entry: "agent" })
+    .record({ fact: "agent.usage", outcome: "succeeded", occurred_at: new Date().toISOString() });
+  observation.layer.flush();
+  await home.web.post("/api/observation/settings/set", { paused: true });
+  await home.project("Created while paused");
+  await home.project("Also empty");
+  const { by_project } = await home.web.post<{ by_project: { project_id: string }[] }>("/api/observation/space", {});
+  assert.ok(by_project.some(item => item.project_id === active.project_id));
+  const { recording } = await home.web.post<ObservationSettingsView>("/api/observation/settings", {});
+  assert.ok(recording.earliest_record_at);
+
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+  await page.wait("document.querySelector('[data-wr-use]')");
+  assert.ok(await page.evaluate<number>("JSON.parse(document.querySelector('[data-wr-projects]').dataset.wrProjects).length") > by_project.length);
+  await page.click('[data-wr-tab="space"]');
+  const expected = await page.evaluate(`(() => {
+    const at = ${JSON.stringify(recording.earliest_record_at)};
+    const style = new Date(at).getFullYear() === new Date().getFullYear() ? "month-day" : "date";
+    const since = t.text("common.generated.formatted", { value: { kind: "date", at, style } });
+    return t.text("workbench.settings-work-records.space-delta", { since, count: { kind: "number", number: ${by_project.length}, style: "decimal" } });
+  })()`);
+  assert.equal(await page.evaluate("document.querySelector('[data-wr-panel] .mw-stat__delta').textContent"), expected);
+});
+
 test("cleanup waits for a preview matching the current selection and retries a failed preview in the dialog", async t => {
   const home = await serveHomeRuntime(t);
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });

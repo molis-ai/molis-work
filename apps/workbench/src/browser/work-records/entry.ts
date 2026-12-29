@@ -310,7 +310,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     panel.setAttribute("aria-labelledby", "wr-tab-" + S.tab);
     if (!S.settings || !S.space || !S.coverage) return;
     const focusSelector = panelFocusSelector(panel);
-    panel.innerHTML = S.tab === "clean" ? renderCleanTab(S) : S.tab === "space" ? renderSpaceTab(S, projects) : S.tab === "gaps" ? renderGapsTab(S) : renderScopeTab(S);
+    panel.innerHTML = S.tab === "clean" ? renderCleanTab(S) : S.tab === "space" ? renderSpaceTab(S) : S.tab === "gaps" ? renderGapsTab(S) : renderScopeTab(S);
     if (focusSelector) panel.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
     renderCleanupDialog(dlg, S, projects);
   };

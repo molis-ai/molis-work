@@ -379,6 +379,32 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
 });
 
+test("Schedule creation no longer exposes an invisible undo to keyboard users once the offer expires", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser } = page;
+  await page.open();
+  await child.click(act("new"));
+  await child.waitFor("document.querySelector('[data-schedule-form]')");
+  await child.evaluate(`(() => {
+    const { elements } = document.querySelector('[data-schedule-form]');
+    elements.title.value = "周报";
+    elements.instructions.value = "列出上周工作。";
+  })()`);
+  await child.click(act("save"));
+  await browser.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 }, browser.sessionId);
+  await browser.waitFor("document.querySelector('[data-toast].is-visible [data-toast-action]')");
+  const created = await page.list();
+  assert.equal(created.length, 1);
+  await browser.waitFor("!document.querySelector('[data-toast].is-visible')", 15_000);
+  assert.equal(await browser.evaluate(`(() => {
+    const offered = document.querySelector('[data-toast] [data-toast-action]');
+    if (!offered) return false;
+    offered.focus();
+    return document.activeElement === offered;
+  })()`), false, "an expired action must no longer accept focus");
+  assert.deepEqual(await page.list(), created);
+});
+
 test("Schedule keeps a task edited elsewhere when undoing its creation", { timeout: 120_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser, caller, client } = page;

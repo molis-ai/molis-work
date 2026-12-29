@@ -732,6 +732,20 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   toastNode.dispatchEvent({ type: "focusin" });
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已同步", { tone: "success" });
   assert.equal(timers.size, 1, "passive replacement toast clears stale hover/focus pause flags and auto-dismisses");
+  // An expired or replaced undo must neither stay in the tab order nor fire from a late click.
+  const showUndo = () => (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已记录", { undo: () => { undone = true; } });
+  showUndo();
+  const expired = toastNode.querySelector("[data-toast-action]")!;
+  [...timers.values()][0]!.fn();
+  assert.equal(toastNode.querySelector("[data-toast-action]"), null);
+  expired.dispatchEvent({ type: "click" });
+  assert.equal(undone, false);
+  showUndo();
+  const replaced = toastNode.querySelector("[data-toast-action]")!;
+  showUndo();
+  replaced.dispatchEvent({ type: "click" });
+  assert.equal(undone, false);
+  assert.ok(toastNode.classList.contains("is-visible"));
   // Verify undo click triggers callback
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("可撤销", { undo: () => { undone = true; } });
   toastNode.querySelector("[data-toast-action]")!.dispatchEvent({ type: "click" });

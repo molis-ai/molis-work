@@ -15979,6 +15979,8 @@
     "workbench.matters.away-yours": "{n} 件需要你处理",
     "workbench.matters.away-none": "没有需要你处理的事项",
     "workbench.matters.away-not-read": "未读取",
+    "workbench.matters.away-partial": "只读到部分事项",
+    "workbench.matters.away-last-read": "上次读取",
     "workbench.matters.away-go": "去「{project}」处理",
     "workbench.matters.away-join": "加入「{project}」",
     "workbench.matters.away-leave": "移出",

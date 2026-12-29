@@ -31,6 +31,20 @@ const STANDING = { unread: "workbench.matters.away-unread", reading: "workbench.
 const STANDING_NAMED = { unread: "workbench.matters.away-unread-named", failed: "workbench.matters.away-failed-named", stale: "workbench.matters.away-stale-named", kept: "workbench.matters.away-kept-named" } as const;
 const standingWords = (project: ElsewhereProject): string[] => { const its = standingOf(project); return its === "now" ? [] : [t.text(STANDING[its], { when: project.line ? dayWords(project.line.read_at) : "" })]; };
 
+function projectMark(project: ElsewhereProject): string {
+  const { joined, line } = project;
+  if (joined) return t.text("workbench.matters.away-is-joined");
+  if (!line) return t.text("workbench.matters.away-not-read");
+  if (line.partial) return t.text("workbench.matters.away-partial");
+  if (standingOf(project) !== "now") return t.text("workbench.matters.away-last-read");
+  return line.yours ? t.text("workbench.matters.away-yours", { n: line.yours }) : t.text("workbench.matters.away-none");
+}
+
+function projectStatus(project: ElsewhereProject, empty: boolean): string[] {
+  if (project.line?.partial) return [t.text("workbench.project-line.part-not-read")];
+  return empty && standingOf(project) === "now" ? [t.text("workbench.matters.clear")] : [];
+}
+
 /** `choosing`: the person has every project before them, not only those that are joined. */
 export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
   const personal = host.projectId === PERSONAL_SPACE_PROJECT_ID;
@@ -117,8 +131,8 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
       });
       const more = line ? (line.yours ?? 0) - rows.filter(({ state }) => state === "you").length : 0;
       return { id: project.project_id, name: title, rows, notes: [
-        ...(line && !rows.length ? [t.text("workbench.matters.clear")] : []), ...(more > 0 ? [t.text("workbench.matters.away-more", { n: more, project: title })] : []),
-        ...(line?.partial ? [t.text("workbench.project-line.part-not-read")] : []), ...standingWords(project)] };
+        ...projectStatus(project, !rows.length), ...(more > 0 ? [t.text("workbench.matters.away-more", { n: more, project: title })] : []),
+        ...standingWords(project)] };
     }),
     /** What the line says of them at its end: how old what is not open is. */
     notes: (): string[] => joined().flatMap(project => {
@@ -136,12 +150,12 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
         const { line, title } = project, its = first(project), reason = its && reasonOf(its), own = reason && ownReason(reason), way = its && "way" in its && its.way.code !== "waiting" && its.way.code !== "resting" ? its.way : undefined;
         const since = own && ("at" in own ? own.at : "since" in own ? own.since : undefined), when = since ? dayWords(since) : way && "at" in way && way.at ? dayWords(way.at) : "", others = line ? line.rows.filter(row => row !== its).map(row => row.title) : [];
         return { id: project.project_id, caption: [reason ? leadOf(reason) : "", when].filter(Boolean).join(" · "), first: its?.title ?? "", lines: [
-          ...(line && !its ? [t.text("workbench.matters.clear")] : []), ...(others.length ? [t.text("workbench.matters.away-also", { titles: listArg(others.map(title => t.text("workbench.matters.away-title", { title }))) })] : []),
+          ...projectStatus(project, !its), ...(others.length ? [t.text("workbench.matters.away-also", { titles: listArg(others.map(title => t.text("workbench.matters.away-title", { title }))) })] : []),
           ...standingWords(project),
           t.text(!project.joined ? "workbench.matters.away-adds" : read!.everything ? "workbench.matters.away-everything" : "workbench.matters.away-added", { project: title })] };
       });
       const at = projects.find(project => project.project_id === on), press = (what: string, label: string) => renderSceneChoice(what, label), settings = press("settings", t.text("workbench.matters.away-settings"));
-      return { says, names: projects.map(({ project_id, title, joined, line }) => ({ id: project_id, name: title, on: project_id === on, joined, mark: joined ? t.text("workbench.matters.away-is-joined") : !line ? t.text("workbench.matters.away-not-read") : line.yours ? t.text("workbench.matters.away-yours", { n: line.yours }) : t.text("workbench.matters.away-none") })),
+      return { says, names: projects.map(project => ({ id: project.project_id, name: project.title, on: project.project_id === on, joined: project.joined, mark: projectMark(project) })),
         actions: !at ? "" : !at.joined ? renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.away-join", { project: at.title }), attrs: { "data-mt-scene": "join" } }) + settings : (read!.everything ? "" : press("leave", t.text("workbench.matters.away-leave"))) + settings };
     },
     /** There is a project to join, or one is. */

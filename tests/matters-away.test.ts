@@ -4,15 +4,32 @@ import type { ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@mol
 import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
 import { createAway } from "../apps/workbench/src/browser/matters/away.js";
 import { buildPathView } from "../apps/workbench/src/browser/matters/model.js";
-import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 // The other projects' matters as the personal space's page holds them (122-3 ⑤, specs/work-mainline/contract-design.md §12): what is read when,
 // what is said of a line that did not come, and one row for each matter that waits.
 
 const row = (title: string, way: ProjectLineRow["way"], more: Partial<ProjectLineRow> = {}): ProjectLineRow => ({ title, subjects: [{ kind: "todo_item", id: title }], way, open: null, ...more });
-const project = (id: string, more: Partial<ElsewhereProject> = {}): ElsewhereProject => ({ project_id: id, title: `项目${id}`, joined: true, live: true, line: { read_at: "2026-12-20T02:00:00.000Z", past: null, now: null, rows: [], waiting: 0, yours: 0 }, ...more });
+const readAt = new Date(2020, 0, 2, 14, 35).toISOString();
+const project = (id: string, more: Partial<ElsewhereProject> = {}): ElsewhereProject => ({ project_id: id, title: `项目${id}`, joined: true, live: true, line: { read_at: readAt, past: null, now: null, rows: [], waiting: 0, yours: 0 }, ...more });
 const inChinese = <T>(run: () => T): T => withPagePacks("zh", chinesePagePacks(), run);
 const empty: WorkPath = { done: [], now: [], ahead: [], idle: [] };
+
+function eachLocale(check: (text: ReturnType<typeof pageTextForPacks>, when: string) => void) {
+  for (const locale of ["zh", "en", "ja"]) {
+    const packs = [shippedPagePack("workbench", locale)];
+    withPagePacks(locale, packs, () => check(pageTextForPacks(locale, packs), format.date(readAt, "date") + " " + format.date(readAt, "time")));
+  }
+}
+
+function expectNotes(away: ReturnType<typeof createAway>, ...keys: string[]) {
+  eachLocale((text, when) => {
+    const expected = keys.map(key => [text(key, { when })]);
+    assert.deepEqual(away.groups().map(group => group.notes), expected);
+    for (const [index, row] of away.scene("").says.entries()) assert.deepEqual(row.lines.slice(0, -1), expected[index]);
+  });
+}
 
 /** The page's side of the read: each call waits until it is answered here. */
 function page() {
@@ -68,24 +85,45 @@ test("an open project that was never kept is waited for: what it has may go befo
   assert.equal(away.ready(), false);
   await calls[1]!.fail();
   assert.equal(away.ready(), true);
-  assert.deepEqual(inChinese(() => away.groups().map(group => group.notes.at(-1)!.replace(/ .*，/, "…"))), ["截至…刚才未能读取最新内容。", "暂时无法读取该项目的事项。"], "with nobody answering, neither passes for read just now");
+  expectNotes(away, "workbench.matters.away-stale", "workbench.matters.away-failed");
   const other = page();
   void other.away.now(); await other.calls[0]!.answer([project("甲"), project("乙", { live: false, line: null })]);
   assert.equal(other.away.ready(), true, "one that is asleep is not waited for");
 });
 
 test("an open project that does not answer is said not to have, not that it was never opened, and stays so until it answers", async () => {
-  const { away, calls } = page(), notes = () => inChinese(() => away.groups().map(group => group.notes));
+  const { away, calls } = page();
   void away.now(); await calls[0]!.answer([project("甲", { line: null })]);
-  assert.deepEqual(notes(), [["正在读取该项目的事项。"]]);
+  expectNotes(away, "workbench.matters.away-reading");
   await calls[1]!.answer([project("甲", { line: null, unread: true })]);
-  assert.deepEqual(notes(), [["暂时无法读取该项目的事项。"]]);
+  expectNotes(away, "workbench.matters.away-failed");
   void away.now(); await calls[2]!.answer([project("甲")]);
-  assert.match(notes()[0]!.join(), /截至 .*，刚才未能读取最新内容。/, "what was kept is answered without asking it");
+  expectNotes(away, "workbench.matters.away-stale");
   await calls[3]!.answer([project("甲")]);
-  assert.deepEqual(notes(), [["当前没有需要你处理的事项"]]);
+  expectNotes(away, "workbench.matters.clear");
   void away.now(); await calls[4]!.answer([project("甲", { live: false, line: null })]);
-  assert.deepEqual(notes(), [["尚未读取。打开该项目一次后，会在这里显示。"]]);
+  expectNotes(away, "workbench.matters.away-unread");
+  await calls[5]!.answer([project("甲", { live: false })]);
+  expectNotes(away, "workbench.matters.away-kept");
+});
+
+test("a partial project never claims to be clear, even without a first row", async () => {
+  const { away, calls } = page();
+  const partial = { ...project("甲").line!, partial: true as const };
+  void away.open();
+  const ready = [project("甲", { line: partial }), project("乙", { joined: false, line: partial }),
+    project("丙", { joined: false, live: false }), project("丁", { joined: false })];
+  await calls[0]!.answer(ready);
+  await calls[1]!.answer(ready);
+  eachLocale(text => {
+    assert.deepEqual(away.groups()[0]?.notes, [text("workbench.project-line.part-not-read")]);
+    const { says, names } = away.scene("");
+    assert.deepEqual(says[1]?.lines.slice(0, -1), [text("workbench.project-line.part-not-read")]);
+    assert.deepEqual(names.map(entry => entry.mark), [
+      text("workbench.matters.away-is-joined"), text("workbench.matters.away-partial"),
+      text("workbench.matters.away-last-read"), text("workbench.matters.away-none"),
+    ]);
+  });
 });
 
 test("every matter of theirs that waits for another one has its row, however many there are", async () => {

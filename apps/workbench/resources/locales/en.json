@@ -17325,6 +17325,8 @@
     },
     "workbench.matters.away-none": "Nothing needs you",
     "workbench.matters.away-not-read": "Not read yet",
+    "workbench.matters.away-partial": "Some items couldn’t load",
+    "workbench.matters.away-last-read": "Last known items",
     "workbench.matters.away-go": "Go to “{project}”",
     "workbench.matters.away-join": "Add “{project}”",
     "workbench.matters.away-leave": "Remove",

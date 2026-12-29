@@ -15844,6 +15844,8 @@
     "workbench.matters.away-yours": "対応が必要：{n} 件",
     "workbench.matters.away-none": "対応が必要な項目なし",
     "workbench.matters.away-not-read": "未読み込み",
+    "workbench.matters.away-partial": "一部のみ読み込み",
+    "workbench.matters.away-last-read": "前回の内容",
     "workbench.matters.away-go": "「{project}」で対応",
     "workbench.matters.away-join": "「{project}」を追加",
     "workbench.matters.away-leave": "外す",

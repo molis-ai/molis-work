@@ -9010,7 +9010,7 @@
     "workbench.project-settings-folds.copy-location": "复制路径",
     "workbench.project-settings-folds.data-file": "数据文件",
     "workbench.project-settings-folds.data-that-plugins-keep-project-deleted": "以下数据将一并删除。",
-    "workbench.project-settings-folds.default-output-folder-goes-its-files-including-code": "默认位置的文件夹及全部内容将永久删除，包括未提交的代码。",
+    "workbench.project-settings-folds.default-output-folder-goes-its-files-including-code": "默认文件夹及其内容、插件为该文件夹创建的工作副本都会永久删除，包括未提交的代码。",
     "workbench.project-settings-folds.default-output-folder-stays-mac": "文件已保留在本机",
     "workbench.project-settings-folds.default-output-folder-stays-mac-after-deleting-ll": "文件夹及其内容将保留在本机。删除项目后会显示文件夹路径。",
     "workbench.project-settings-folds.default-output-folder-still-has-files-what-should": "项目的默认位置还有文件。是否保留？",

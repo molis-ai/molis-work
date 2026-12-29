@@ -8885,7 +8885,7 @@
     "workbench.project-settings-folds.copy-location": "パスをコピー",
     "workbench.project-settings-folds.data-file": "データファイル",
     "workbench.project-settings-folds.data-that-plugins-keep-project-deleted": "次のデータも削除されます。",
-    "workbench.project-settings-folds.default-output-folder-goes-its-files-including-code": "既定のフォルダーとその中のファイルを、未コミットのコードも含めて完全に削除します。",
+    "workbench.project-settings-folds.default-output-folder-goes-its-files-including-code": "既定のフォルダーとその内容、プラグインがこのフォルダー用に作成した作業用コピーを完全に削除します。未コミットのコードも削除されます。",
     "workbench.project-settings-folds.default-output-folder-stays-mac": "ファイルはこの端末に残っています",
     "workbench.project-settings-folds.default-output-folder-stays-mac-after-deleting-ll": "フォルダーとその内容はこの端末に残ります。プロジェクトの削除後にパスを表示します。",
     "workbench.project-settings-folds.default-output-folder-still-has-files-what-should": "プロジェクトの既定のフォルダーにあるファイルを残しますか？",

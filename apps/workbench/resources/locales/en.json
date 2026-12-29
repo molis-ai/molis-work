@@ -9743,7 +9743,7 @@
     "workbench.project-settings-folds.copy-location": "Copy path",
     "workbench.project-settings-folds.data-file": "Data file",
     "workbench.project-settings-folds.data-that-plugins-keep-project-deleted": "The following data will also be deleted.",
-    "workbench.project-settings-folds.default-output-folder-goes-its-files-including-code": "The default folder and everything in it will be permanently deleted, including uncommitted code.",
+    "workbench.project-settings-folds.default-output-folder-goes-its-files-including-code": "This permanently deletes the default folder, its contents and any working copies that plugins created for this folder, including uncommitted code.",
     "workbench.project-settings-folds.default-output-folder-stays-mac": "Files kept on this device",
     "workbench.project-settings-folds.default-output-folder-stays-mac-after-deleting-ll": "The folder and its contents will stay on this device. You’ll see the path after deleting the project.",
     "workbench.project-settings-folds.default-output-folder-still-has-files-what-should": "Keep the files in the project’s default folder?",

@@ -51,7 +51,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   readonly bodyEl: HTMLElement;
   scope: SessionScopeWithMeta | null;
   scopeSeq: number;
-  filingEpoch: number;
+  filings: { started: number; latestSaved: number };
   invalidate: () => void;
   saved: (next: SessionScopeWithMeta) => void;
   readonly droidBar: HTMLElement;
@@ -384,8 +384,8 @@ async function applySurfaceAttribution(
   signal?: AbortSignal,
 ): Promise<void> {
   // A scope reset retires pending assignments. A metadata read for another row does not.
-  const epoch = ctx.filingEpoch, chosen = ctx.dirtyChoices.get(row.session_key);
-  const current = () => epoch === ctx.filingEpoch && !signal?.aborted;
+  const { filings } = ctx, order = ++filings.started, chosen = ctx.dirtyChoices.get(row.session_key);
+  const current = () => filings === ctx.filings && !signal?.aborted;
   // Keep the tool's matching order even when the person has already started another search.
   const refresh = async (changed: ExternalSessionRow) => {
     if (ctx.listRead?.state === "loading") ctx.listRead.tool?.assigned.set(changed.session_key, changed);
@@ -403,6 +403,8 @@ async function applySurfaceAttribution(
   if (!current()) return;
   if (ctx.dirtyChoices.get(row.session_key) === chosen) ctx.dirtyChoices.delete(row.session_key);
   ctx.liveSuggestions.delete(row.session_key);
+  if (order < filings.latestSaved) return refresh(updated);
+  filings.latestSaved = order;
   undo.replaceChildren();
   if (decision.kind === "project" && updated.attribution.state === "manual") {
     const button = document.createElement("button");
@@ -456,7 +458,7 @@ function createScopeLifecycle(
   function scopeSaved(scope?: SessionScopeWithMeta) {
     invalidateDirectory();
     ++ctx.scopeSeq;
-    ++ctx.filingEpoch;
+    ctx.filings = { started: 0, latestSaved: 0 };
     resetOrganizer();
     document.dispatchEvent(new Event("molis-work:sessions-scope-changed"));
     undoEl.replaceChildren();
@@ -515,7 +517,7 @@ function mountSessionsSurface(
   });
   ctx = {
     root, sourcesEl: q("[data-sessions-sources]"), sourceButton: q("[data-sources-toggle]"), bodyEl: q("[data-sessions-body]"),
-    detailEl: q("[data-sessions-detail]"), scope: null, scopeSeq: 0, filingEpoch: 0, invalidate: () => lifecycle.scopeSaved(), saved: (next) => scopeSheet.notify(next),
+    detailEl: q("[data-sessions-detail]"), scope: null, scopeSeq: 0, filings: { started: 0, latestSaved: 0 }, invalidate: () => lifecycle.scopeSaved(), saved: (next) => scopeSheet.notify(next),
     toolSelect: q("[data-sessions-tool-filter]"), searchInput: q("[data-sessions-search]"),
     droidBar: q("[data-sessions-droid-bar]"), droidHint: q("[data-sessions-droid-hint]"),
     unfiledBadge: q("[data-sessions-unfiled-count]"), attrDialog: ensureAttributionDialog(), poller,

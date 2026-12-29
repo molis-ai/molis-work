@@ -445,8 +445,9 @@ for (const [viewName, expected] of [["unfiled", ["one", "two"]], ["project", ["f
   });
 }
 
-for (const both of [false, true]) {
-  test("SRB-15: file body matches and undo only the last without losing search order or selections — " + (both ? "overlapping" : "single"), async () => {
+for (const order of ["single", "overlap", "reversed"]) {
+  test("SRB-15: file body matches and undo only the last without losing search order or selections — " + order, async () => {
+    const both = order !== "single";
     const { body, hint, result, choose, root, next, calls, refresh } = await searchIn("unfiled");
     result.resolve({ sessions: structuredClone(toolHits), skipped_count: 0 });
     await setImmediate();
@@ -459,15 +460,15 @@ for (const both of [false, true]) {
     assert.deepEqual(last.body, { session_key: "two", decision: { kind: "project", project_id: "beta" } });
     if (first) {
       assert.equal(first.body.session_key, "one");
-      first.resolve({ ...one, attribution: manual });
-    }
-    const earlier = first && await next("scope?counts=0");
-    last.resolve({ ...two, attribution: manual });
-    await setImmediate();
-    if (earlier) earlier.resolve(scope);
-    await setImmediate();
-    if (calls[0]?.name === "scope?counts=0") await refresh();
-    else { (await next("list")).resolve(noTitles); await setImmediate(); }
+      const replyOne = () => first.resolve({ ...one, attribution: manual });
+      const replyTwo = () => last.resolve({ ...two, attribution: manual });
+      (order === "reversed" ? replyTwo : replyOne)();
+      const earlier = await next("scope?counts=0");
+      (order === "reversed" ? replyOne : replyTwo)();
+      await setImmediate();
+      earlier.resolve(scope);
+    } else last.resolve({ ...two, attribution: manual });
+    await refresh();
     const at = (key: string) => body.innerHTML.indexOf('data-session-key="' + key + '"');
     assert.equal(at("two"), -1);
     assert.equal(at("one") >= 0, !both);

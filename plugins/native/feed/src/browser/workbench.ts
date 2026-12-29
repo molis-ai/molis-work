@@ -1,11 +1,12 @@
 import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import type { FeedAttachmentView } from "../attachments.js";
+import { readerBar, sourceIconName } from "./reader.js";
+export { renderPersistedFeedItemDetail } from "./reader.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText, renderDirectoryPage, renderSettingRow, renderSettingsSection, renderStateRing, renderStatusMark, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_DISPOSITION_IDS, FEED_PLUGIN_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, feedRunFailure, INBOX_ADMIT_OPTION_ID, visibleFeedDispositionIds, type FeedRunFailure } from "../constants.js";
-import { feedDisplayTitle, pullFrequencyChoices, pullFrequencyText } from "../helpers.js";
-import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, FeedUiProvider, FeedUiConnectorStatus, PersistedFeedDetailModel } from "../ui.js";
+import { FEED_PLUGIN_ID, feedRunFailure, type FeedRunFailure } from "../constants.js";
+import { pullFrequencyChoices, pullFrequencyText } from "../helpers.js";
+import type { FeedUiEntry, FeedUiModel, FeedUiPrimitives, FeedUiSource, FeedUiProvider, FeedUiConnectorStatus } from "../ui.js";
 
 function entrySourceId(entry: FeedUiEntry): string {
   return entry.item?.source_id || "";
@@ -55,7 +56,7 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
     head: {
       title: uiText.text("feed.directory.name"), count: uiText.text("feed.ui.count-count", { count: total }), countAttrs: { "data-feed-result-count": true },
       search: { label: uiText.text("feed.ui.search-titles-sources"), attrs: { "data-feed-search": true } },
-      actions: renderFeedFilters(model) + renderFeedSourceControls(model),
+      actions: renderFeedSourceControls(model) + renderFeedFilters(model),
     },
     views: {
       label: uiText.text("feed.ui.message-filter"),
@@ -147,8 +148,7 @@ function renderFeedStageItem(entry: FeedUiEntry, model: FeedUiModel): string {
 function renderFeedStageDetailPane(entry: FeedUiEntry, model: FeedUiModel): string {
   const p = model.primitives;
   return `<article class="feed-stage-detail" data-feed-entry-detail="${p.escape(entry.entry_id)}" hidden>
-    <header class="plugin-stage-detail-bar feed-reader-bar" data-stage-back-only><button class="plugin-stage-back" type="button" data-feed-collapse aria-label="${uiText("feed.ui.back-feed-list")}" title="${uiText("feed.ui.back-feed-list")}">${p.icon("chevron-left")}</button><span class="feed-reader-source">${p.icon(sourceIconName(entry.provider))}${p.escape(entry.source_label)}</span></header>
-    <div class="feed-stage-item-detail" id="feed-reading-${p.escape(entry.entry_id)}" data-feed-item-slot></div>
+    <div class="feed-stage-item-detail" id="feed-reading-${p.escape(entry.entry_id)}" data-feed-item-slot>${readerBar(p)}</div>
   </article>`;
 }
 
@@ -157,71 +157,6 @@ function sortedFeedEntries(model: FeedUiModel): FeedUiEntry[] {
   return [...model.entries]
     .filter((entry) => entry.preset === model.preset)
     .sort((left, right) => right.attention_rank - left.attention_rank || right.updated_at.localeCompare(left.updated_at));
-}
-
-/** A size the way people say it, in the page's own digits. */
-function sizeText(bytes: number): string {
-  const [value, key] = bytes < 1024 * 1024 ? [Math.max(1, Math.round(bytes / 1024)), "feed.attachment.size-kb"] as const
-    : [bytes / (1024 * 1024) < 10 ? Math.round(bytes / (1024 * 1024) * 10) / 10 : Math.round(bytes / (1024 * 1024)), "feed.attachment.size-mb"] as const;
-  return uiText.text(key, { size: value });
-}
-
-/** What is worth saying beside the size: why a file is not here, or that a kind is not opened. Nothing about one that is simply here. */
-function attachmentNote(file: FeedAttachmentView): string {
-  switch (file.state) {
-    case "coming": return uiText.text("feed.attachment.coming");
-    case "gone": return uiText.text("feed.attachment.gone");
-    case "no_space": return uiText.text("feed.attachment.no-space");
-    case "account": return uiText.text("feed.attachment.account");
-    case "failed": return uiText.text("feed.attachment.failed");
-    default: return file.opens !== null ? "" : uiText.text(file.asks ? "feed.attachment.ask-only" : "feed.attachment.kept-only");
-  }
-}
-
-const ATTACHMENT_ICONS = { "image/": "image", "video/": "play", "audio/": "play" } as const;
-
-function renderAttachments(itemId: string, files: readonly FeedAttachmentView[], p: FeedUiPrimitives): string {
-  const rows = files.map(file => {
-    const about = [file.byte_length === null ? "" : sizeText(file.byte_length), attachmentNote(file)].filter(Boolean).join(" · ");
-    const icon = Object.entries(ATTACHMENT_ICONS).find(([kind]) => file.media_type.startsWith(kind))?.[1] ?? "note";
-    const button = (action: "ask" | "open", label: string, said: string) =>
-      `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-feed-attachment-action="${action}" aria-label="${p.escape(said)}">${label}</button>`;
-    // Gone at the service, there is nothing to open or ask about; everything else can be tried again by the same press.
-    const usable = file.state !== "gone";
-    return `<li class="feed-attachment" data-feed-attachment="${p.escape(file.attachment_id)}" data-feed-item-id="${p.escape(itemId)}" data-feed-subject="${p.escape(file.subject_id)}" data-feed-name="${p.escape(file.name)}" data-feed-file="${p.escape(file.file)}" data-feed-opens="${file.opens ?? ""}" data-feed-state="${file.state}">
-      ${p.icon(icon)}<div><strong>${p.escape(file.name)}</strong>${about ? `<small data-feed-attachment-note>${p.escape(about)}</small>` : ""}</div>
-      <span class="feed-attachment-actions">${usable && file.asks ? button("ask", uiText("feed.attachment.ask"), uiText.text("feed.attachment.ask-about", { name: file.name })) : ""}${usable && file.opens ? button("open", uiText("feed.attachment.open"), uiText.text("feed.attachment.open-named", { name: file.name })) : ""}</span></li>`;
-  }).join("");
-  return `<section class="feed-attachments" aria-labelledby="feed-attachments-title"><h2 id="feed-attachments-title">${uiText("feed.attachment.title")}</h2><ul>${rows}</ul><p>${uiText("feed.attachment.about")}</p></section>`;
-}
-
-export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, selected = true): string {
-  const { item, primitives: p } = model;
-  const itemUrl = p.safeExternalHref(item.url);
-  const body = p.richText(item.body || item.summary) || `<p>${uiText("feed.ui.message-has-no-displayable-body")}</p>`;
-  const title = feedDisplayTitle(item);
-  // Some sources repeat the title as the summary or take it from the first words of the body.
-  const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
-  const summary = oneLine(item.body ?? "").startsWith(oneLine(item.summary)) ? "" : p.plainText(item.summary);
-  const lead = oneLine(summary) === oneLine(title) ? "" : summary;
-  const effectiveDisposition = item.disposition === "inbox" ? "feed" : item.disposition;
-  const actions = renderItemActions(item, model.inbox_active, model.promote_available !== false, p);
-  const destination = destinationCopy(model.inbox_active ? "inbox" : effectiveDisposition);
-  const materials = item.materials.length ? item.materials.map((material) => {
-    const href = p.safeExternalHref(material.canonical_url);
-    return `<li><span>${p.icon("link")}</span><div><strong>${p.escape(material.title || material.source_name)}</strong><small>${p.escape([material.source_name, material.published_at ? p.formatDate(material.published_at) : ""].filter(Boolean).join(" · "))}</small>${material.preview ? `<p>${p.escape(material.preview)}</p>` : ""}${material.content ? `<details class="feed-material-content" data-feed-material-content="${p.escape(material.material_id)}"><summary>${uiText("feed.ui.view-retained-full-content")}</summary><div>${p.escape(material.content)}</div></details>` : material.content_ref && !material.content_available ? `<small class="feed-material-unavailable">${uiText("feed.ui.full-content-currently-unavailable")}</small>` : ""}</div>${href ? `<a href="${p.escape(href)}" target="_blank" rel="noopener noreferrer" aria-label="${uiText("feed.ui.open-source-material")}">${p.icon("arrow")}</a>` : ""}</li>`;
-  }).join("") : `<li class="feed-material-empty">${p.icon("archive")}<p>${uiText("feed.ui.item-has-no-attached-materials-its-body-source")}</p></li>`;
-  const sourceTime = item.source_updated_at ?? item.source_created_at;
-  // One page on the reading measure (`--measure-reading`), not a card on the page: the bar above already names the source and the
-  // footer says where the message stands, so the head is the title, who and when, and the summary as its lead.
-  return `<article class="feed-reader" data-feed-detail="${p.escape(model.entry_id)}" data-feed-detail-item-type="feed" data-feed-detail-read="${item.read_at ? "read" : "unread"}"${selected ? "" : " hidden"}>
-    <header class="feed-reader-head"><h1>${p.escape(title)}</h1>${lead ? `<p>${p.escape(lead)}</p>` : ""}<div class="feed-detail-meta">${item.source_kind === "web_query" ? `<span>${uiText("feed.sources.web-search")}</span>` : ""}${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}${sourceTime ? `<time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>` : ""}${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
-    <section class="feed-detail-body"><h2>${uiText("feed.ui.content")}</h2><div class="feed-rich-content">${body}</div>${item.body_omitted ? `<p class="feed-body-omitted">${uiText("feed.reader.body-omitted")}</p>` : ""}</section>
-    ${model.attachments?.length ? renderAttachments(item.item_id, model.attachments, p) : ""}
-    ${item.tags.length ? `<section class="feed-detail-tags" aria-label="${uiText("feed.ui.tags")}">${item.tags.map((tag) => `<span>${p.escape(tag)}</span>`).join("")}</section>` : ""}
-    ${item.materials.length ? `<details class="feed-materials"><summary>${p.icon("link")}<span>${uiText("feed.ui.attachments")}</span><small>${uiText("feed.ui.count-count-2", { count: item.materials.length })}</small>${p.icon("chevron-down")}</summary><ul>${materials}</ul>${model.material_next_cursor != null ? `<button type="button" class="mw-btn mw-btn--secondary" data-feed-material-page="${p.escape(model.material_next_cursor)}">${uiText("feed.ui.show-more")}</button>` : ""}</details>` : ""}
-    <footer class="feed-reader-footer"><section class="feed-destination-strip" data-destination-state="${p.escape(model.inbox_active ? "inbox" : effectiveDisposition)}"><span>${p.icon("rss")}${uiText("feed.ui.current-destination")}</span><strong>${p.escape(destination[0])}</strong><small>${p.escape(destination[1])}</small></section><div class="feed-reader-actions" data-feed-actions>${actions}</div><p class="feed-reader-status" data-feed-action-status role="status" hidden></p></footer>
-  </article>`;
 }
 
 export function renderSourceWorkbench(model: FeedUiModel): string {
@@ -451,46 +386,6 @@ function renderSourceDetail(source: FeedUiSource, selected: boolean, model: Feed
   return `<article class="source-detail" data-source-detail="${sourceId}" data-real-source-id="${sourceId}"${selected ? "" : " hidden"}><header class="source-detail-header"><span class="source-detail-mark" aria-hidden="true">${p.icon(sourceIconName(source.ui_kind))}</span><div><small>${p.escape(source.type_label)}</small><h1>${p.escape(source.name)}</h1>${source.description ? `<p>${p.escape(source.description)}</p>` : ""}</div></header>${renderSourceFacts(source, p)}${renderSourceSettings(source, model)}${latest}</article>`;
 }
 
-function renderItemActions(item: FeedUiItem, inboxActive: boolean, promoteAvailable: boolean, p: FeedUiPrimitives): string {
-  if (item.disposition === "archived") {
-    return `<button class="mw-btn mw-btn--secondary" type="button" data-feed-action="restore" data-feed-restore-target="feed" data-feed-item-id="${p.escape(item.item_id)}" data-feed-revision="${item.revision}">${uiText("feed.ui.restore-feed")}</button>`;
-  }
-  const shown = (inboxActive
-    ? [...FEED_CAPTURE_DISPOSITION_IDS]
-    : visibleFeedDispositionIds(item.suggested_behavior_ids, true)).filter((id) => promoteAvailable || id !== FEED_PROMOTE_OPTION_ID);
-  const manualAdmission = !inboxActive && !shown.includes(INBOX_ADMIT_OPTION_ID)
-    ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-action="inbox" data-feed-item-id="${p.escape(item.item_id)}" data-feed-revision="${item.revision}">${uiText("feed.ui.add-inbox-manually")}</button>` : "";
-  const convert = `<button class="mw-btn mw-btn--ghost" type="button" data-feed-convert="${p.escape(item.item_id)}">${uiText("feed.ui.convert-other")}</button>`;
-  return shown.map((id, index) => dispositionButton(item, id, index === 0, inboxActive, p)).join("") + manualAdmission + convert;
-}
-
-function dispositionButton(
-  item: FeedUiItem,
-  optionId: string,
-  primary: boolean,
-  inboxActive: boolean,
-  p: FeedUiPrimitives,
-): string {
-  const itemId = p.escape(item.item_id);
-  const revision = item.revision;
-  if (optionId === INBOX_ADMIT_OPTION_ID) {
-    const cls = primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--secondary";
-    return `<button class="${cls}" type="button" data-feed-action="inbox" data-feed-item-id="${itemId}" data-feed-revision="${revision}"${inboxActive ? " disabled" : ""}>${p.icon("inbox")}${inboxActive ? uiText("feed.ui.added-inbox") : uiText("feed.ui.add-inbox")}</button>`;
-  }
-  if (optionId === FEED_SAVE_OPTION_ID) {
-    const saved = item.disposition === "saved";
-    const cls = primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--secondary";
-    return `<button class="${cls}" type="button" data-feed-action="save" data-feed-item-id="${itemId}" data-feed-revision="${revision}"${saved ? " disabled" : ""}>${saved ? uiText("feed.ui.saved-material") : uiText("feed.ui.save-material")}</button>`;
-  }
-  if (optionId === FEED_PROMOTE_OPTION_ID) {
-    const cls = primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--secondary";
-    return `<button class="${cls}" type="button" data-feed-action="promote" data-feed-item-id="${itemId}" data-feed-revision="${revision}">${p.icon("target")}${item.linked_goal_id ? uiText("feed.ui.view-goal") : uiText("feed.ui.promote-goal")}</button>`;
-  }
-  if (optionId !== FEED_ARCHIVE_OPTION_ID) return "";
-  const cls = primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--ghost";
-  return `<button class="${cls}" type="button" data-feed-action="archive" data-feed-item-id="${itemId}" data-feed-item-title="${p.escape(feedDisplayTitle(item))}" data-feed-revision="${revision}">${uiText("feed.ui.ignore")}</button>`;
-}
-
 function dispositionLabel(value: string): string {
   const labels: Record<string, string> = {
     feed: uiText.text("feed.ui.feed-only"),
@@ -517,7 +412,7 @@ function renderFeedEntryStatus(entry: FeedUiEntry): string {
     } as const;
     const mark = marks[entry.disposition as keyof typeof marks] ?? { icon: "dot" as const };
     return renderStatusMark({
-      // The row's line is short: 「已保存」, as the list's own filter says it; the reader's footer names it in full.
+      // The row's line is short: 「已保存」, as the list's own filter says it; the reader names it in full.
       label: entry.disposition === "saved" ? uiText.text("feed.ui.saved") : dispositionLabel(entry.disposition),
       tone: "quiet",
       icon: mark.icon, state: entry.disposition === "saved" ? "material" : entry.disposition === "archived" ? "archived" : undefined,
@@ -533,21 +428,6 @@ function renderFeedEntryStatus(entry: FeedUiEntry): string {
     className: "mw-entry-status feed-entry-read",
     labelAttrs: { "data-feed-read-state": true },
   });
-}
-
-function destinationCopy(value: string): readonly [string, string] {
-  const copy: Record<string, readonly [string, string]> = {
-    feed: [uiText.text("feed.ui.kept-feed-only"), uiText.text("feed.ui.does-not-occupy-inbox-original-message-source-remain")],
-    inbox: [uiText.text("feed.ui.added-inbox"), uiText.text("feed.ui.inbox-stores-only-attention-reference-original-message-remains")],
-    saved: [uiText.text("feed.ui.saved-material"), uiText.text("feed.ui.full-message-source-existing-materials-remain-linked")],
-    promoted: [uiText.text("feed.ui.promoted-goal"), uiText.text("feed.ui.goal-uses-message-traceable-input")],
-    archived: [uiText.text("feed.ui.ignored"), uiText.text("feed.ui.hidden-default-list-restore-status-filter")],
-  };
-  return copy[value] ?? [value, uiText.text("feed.ui.original-message-retained")];
-}
-
-function sourceIconName(kind: FeedUiSource["ui_kind"]) {
-  return kind === "github" ? "tree" : kind === "gmail" ? "mail" : kind === "subscription" ? "rss" : "link";
 }
 
 function configurationFields(source: FeedUiSource, p: FeedUiPrimitives): string {

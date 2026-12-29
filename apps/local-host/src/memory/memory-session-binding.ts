@@ -8,17 +8,12 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isMemorySessionBindingAction, type MemorySessionBinding, type MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
-import { memoryErrors } from "@molis-ai/molis-work-service-memory";
+import { memoryErrors, type AssistantMemoryBindingProjection } from "@molis-ai/molis-work-service-memory";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { installedPluginManifest } from "../installed-stage-identity.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isMemorySessionScene } from "@molis-ai/molis-work-contracts/services/memory";
 
-export interface AssistantMemoryBindingProjection {
-  session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean;
-  /** The plugin's own conversation that carries the work now: what is said and kept is said and kept there. */
-  carried_by?: { plugin_id: string; session_id: string };
-}
 export type AssistantMemoryBindingReader = (id: string) => AssistantMemoryBindingProjection;
 export interface MemorySessionOwnerView {
   readonly kind: MemorySessionTarget["kind"];

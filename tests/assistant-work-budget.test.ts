@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { combineAgentUsageCoverage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { stopInWords } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { stopInWords } from "../horizontal/assistant/dist/assistant-service.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 

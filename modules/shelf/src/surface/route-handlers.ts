@@ -322,9 +322,12 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       return { status: 200, bytes: Buffer.from(file.bytes_base64, "base64"), filename: file.name, mime: file.mime };
     },
     // What a Word or Excel file says, for the page to show: read when it is opened and never kept on the item, whose readers may not read documents.
-    "shelf.text": async ({ params }) => {
-      const { content, truncated } = await call(shelfActions.readDocument, { subject_id: requireItemId(params.item_id), page_size: DOCUMENT_PREVIEW });
-      return { status: 200, body: { text: content, truncated } };
+    "shelf.text": async ({ params, request }) => {
+      const number = request.query.get("slide");
+      const { content, truncated, slide } = await call(shelfActions.readDocument, {
+        subject_id: requireItemId(params.item_id), page_size: DOCUMENT_PREVIEW, ...(number !== null && { slide: Number(number) }),
+      });
+      return { status: 200, body: { text: content, truncated, ...(slide && { slide }) } };
     },
   };
 }

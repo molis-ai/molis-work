@@ -10,7 +10,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-
 import type { AssistantNameable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
-import { invalidateExecutorOffers, knownExecutors } from "../apps/local-host/dist/work-executor.js";
+import { invalidateExecutorOffers, knownExecutors } from "../apps/local-host/dist/executor-offers.js";
 import { consentsChanged } from "../apps/local-host/dist/entry-user-action.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { platformChanged } from "../apps/local-host/dist/platform-sync-catalog.js";

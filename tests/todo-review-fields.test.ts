@@ -10,10 +10,9 @@ import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/serv
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createTodoPlugin, TODO_ACTIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { installTextForTest, pluginTextOwner, say } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { StoredCard } from "../apps/local-host/dist/assistant/assistant-store.js";
-import { cardView } from "../apps/local-host/dist/assistant/assistant-view-html.js";
+import type { StoredCard } from "../horizontal/assistant/dist/assistant-store.js";
 import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
-import { projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { projectAssistantReview, cardView } from "../horizontal/assistant/dist/assistant-present.js";
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 
 type Locale = "zh" | "en" | "ja";

@@ -27,8 +27,7 @@ export interface WorkRecordsState {
   coverage: ObservationCoverageGetOutput | null;
   busy: boolean;
   periodDraft?: ObservationRetentionMode;
-  editingRem: boolean;
-  remDraftGb: number;
+  reminderDraft?: { gb: string };
   cleanupDone: ObservationCleanupResult | null;
   scopeFilter: ObservationCoverageScopeFilter;
   versionFilter: string;
@@ -251,14 +250,14 @@ export function renderSpaceTab(S: WorkRecordsState): string {
     ? readText("workbench.settings-work-records.space-delta", { since: earliest, count: fmtNum(sp.by_project.length) })
     : readText("workbench.settings-work-records.space-delta-empty");
   const statHtml = `<article class="mw-stat"><p>${esc(readText("workbench.settings-work-records.used-by-work-records"))}</p><strong>${esc(numWord)}<small>${esc(unitWord)}</small></strong><p class="mw-stat__delta">${esc(deltaWord)}</p>${barHtml}</article>`;
-  const on = remGb != null || S.editingRem;
-  const draftVal = S.editingRem ? S.remDraftGb : (remGb ?? 2);
+  const on = remGb != null || !!S.reminderDraft;
+  const draftVal = S.reminderDraft?.gb ?? remGb ?? 2;
   const numCtl = `<div class="mw-number" data-slot="number-field">${iconBtnHtml(readText("workbench.settings-work-records.decrease"), "minus", { "data-wr-step": "-0.5" })}<input class="mw-input" data-slot="input" type="number" data-wr-rem-input value="${esc(String(draftVal))}" min="0" step="any" required aria-label="GB">${iconBtnHtml(readText("workbench.settings-work-records.increase"), "plus", { "data-wr-step": "0.5" })}</div>`;
-  const remCtl = (on ? `${numCtl}<span class="wr-sub">GB</span>${S.editingRem ? btnHtml(readText("common.control.save"), { v: "primary", attrs: { "data-wr-act": "remSave" }, disabled: S.busy }) : ""}` : "")
+  const remCtl = (on ? `${numCtl}<span class="wr-sub">GB</span>${S.reminderDraft ? btnHtml(readText("common.control.save"), { v: "primary", attrs: { "data-wr-act": "remSave" }, disabled: S.busy }) : ""}` : "")
     + switchHtml(on, 'data-wr-act="remToggle" aria-labelledby="wr-rem"', S.busy);
   const remRow = settingHtml("wr-rem", readText("workbench.settings-work-records.rem-row-title"), on ? readText("workbench.settings-work-records.rem-note-on") : readText("workbench.settings-work-records.rem-note-off"), remCtl);
   const pct = remBytes ? Math.round(((sp.total_bytes || 0) / remBytes) * 100) : 0;
-  const meterRow = remBytes != null && remBytes > 0 && !S.editingRem
+  const meterRow = remBytes != null && remBytes > 0 && !S.reminderDraft
     ? settingHtml("wr-meter", readText("workbench.settings-work-records.rem-pct", { pct: fmtNum(pct) }), "", `<meter class="mw-meter" data-slot="meter" min="0" max="${remBytes}" value="${Math.min(sp.total_bytes || 0, remBytes)}" aria-labelledby="wr-meter"></meter>`)
     : "";
   const expiryRow = settingHtml("wr-expiry", readText("workbench.settings-work-records.expiry-row-title"), readText("workbench.settings-work-records.expiry-row-note", { mode: periodLabel(settings.retention.mode) }),

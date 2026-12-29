@@ -197,8 +197,8 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (stepBtn?.dataset.wrStep) {
       const input = root.querySelector<HTMLInputElement>("[data-wr-rem-input]")!;
       if (!input.reportValidity()) return;
-      S.remDraftGb = Math.max(0, Math.round((input.valueAsNumber + Number(stepBtn.dataset.wrStep)) * 1e9)) / 1e9;
-      S.editingRem = true;
+      const gb = Math.max(0, Math.round((input.valueAsNumber + Number(stepBtn.dataset.wrStep)) * 1e9)) / 1e9;
+      S.reminderDraft = { gb: String(gb) };
       render();
       return;
     }
@@ -237,17 +237,23 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
       return;
     }
     if (act === "editRem") {
-      S.tab = "space"; S.editingRem = true;
-      S.remDraftGb = S.settings?.space_reminder_bytes != null ? S.settings.space_reminder_bytes / 1e9 : 2;
+      S.tab = "space";
+      S.reminderDraft ??= { gb: String(S.settings?.space_reminder_bytes != null ? S.settings.space_reminder_bytes / 1e9 : 2) };
       render();
       return;
     }
     if (act === "remSave") {
       const inputEl = root.querySelector<HTMLInputElement>("[data-wr-rem-input]");
       if (!inputEl?.reportValidity()) return;
-      S.remDraftGb = inputEl.valueAsNumber;
-      void updateSettings({ space_reminder_bytes: Math.round(S.remDraftGb * 1e9) });
+      S.reminderDraft = { gb: inputEl.value };
+      void updateSettings({ space_reminder_bytes: Math.round(inputEl.valueAsNumber * 1e9) });
     }
+  });
+
+  // Keep each edit, including a return to the same digits before the pending save finishes.
+  root.addEventListener("input", (e) => {
+    const input = e.target;
+    if (input instanceof HTMLInputElement && input.hasAttribute("data-wr-rem-input")) S.reminderDraft = { gb: input.value };
   });
 
   root.addEventListener("change", (e) => {
@@ -266,13 +272,13 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
       return;
     }
     if (t instanceof HTMLInputElement && t.dataset.wrAct === "remToggle") {
-      if (t.checked) { S.editingRem = true; S.remDraftGb = 2; render(); } else void updateSettings({ space_reminder_bytes: null });
+      if (t.checked) { S.reminderDraft = { gb: "2" }; render(); } else void updateSettings({ space_reminder_bytes: null });
       return;
     }
     if (t instanceof HTMLInputElement && t.hasAttribute("data-wr-rem-input")) {
       if (!t.reportValidity()) return;
-      S.remDraftGb = t.valueAsNumber;
-      if (!S.editingRem) { S.editingRem = true; render(); }
+      S.reminderDraft = { gb: t.value };
+      if (!root.querySelector("[data-wr-act=remSave]")) render();
       return;
     }
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-ver")) {
@@ -299,7 +305,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
 
 function initialWorkRecordsState(): WorkRecordsState {
   return {
-    tab: "scope", open: {}, settings: null, space: null, coverage: null, busy: false, editingRem: false, remDraftGb: 2,
+    tab: "scope", open: {}, settings: null, space: null, coverage: null, busy: false,
     cleanupDone: null, scopeFilter: "all", versionFilter: "all", dlgOpen: false, dlgRange: "before",
     dlgBefore: todayStr(90), dlgSince: todayStr(90), dlgUntil: todayStr(0), dlgProject: "all",
     dlgKinds: { user: true, ai: true, content: true, flow: true, present: true }, preview: null, previewSeq: 0,
@@ -401,6 +407,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   const updateSettings = async (patch: WorkRecordsPatch, msg = "") => {
     if (S.busy) return;
     ++loadSeq;
+    const submitted = S.reminderDraft;
     let confirmed = false;
     S.busy = true; showError(null); render();
     try {
@@ -427,7 +434,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
           } else if (patch.space_reminder_bytes !== undefined && receipt.value && typeof receipt.value === "object" && !Array.isArray(receipt.value)) {
             const bytes = receipt.value.bytes;
             S.settings = { ...S.settings, space_reminder_bytes: typeof bytes === "number" ? bytes : null };
-            S.editingRem = false;
+            if (S.reminderDraft === submitted) S.reminderDraft = undefined;
           }
         }
         S.settings = await postObservation<ObservationSettingsView>("settings");
@@ -438,7 +445,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       }
       const [space] = await Promise.all([postObservation<ObservationSpaceView>("space"), fetchCoverage()]);
       S.space = space;
-      if (patch.space_reminder_bytes !== undefined) S.editingRem = false;
+      if (patch.space_reminder_bytes !== undefined && S.reminderDraft === submitted) S.reminderDraft = undefined;
       if (msg) window.molisAnnounce?.(msg);
     } catch (err) {
       if (!confirmed && (err as { status?: number } | null)?.status === 409 && root.isConnected) {

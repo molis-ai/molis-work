@@ -1044,6 +1044,69 @@ test("the saved space reminder stays on screen if the follow-up request fails", 
   assert.equal(root.querySelector("meter")!.getAttribute("max"), "3500000000");
 });
 
+for (const timing of ["during write", "during refresh", "after a failed refresh", "after a refused write"]) {
+  test("space reminder keeps later input " + timing + " until the person saves it", async t => {
+    const { root, mountWorkRecords, provide } = await recordsSettings(t, "space");
+    const key = "observation.space_reminder";
+    const gate = Promise.withResolvers<void>();
+    let stored = 2e9, reads = 0;
+    const writes: { change: { set: { bytes: number } }; expected_revision: string }[] = [];
+    requestHandler = async (url, init) => {
+      if (url.endsWith("/settings")) {
+        if (++reads === 2 && timing === "during refresh") await gate.promise;
+        if (reads === 2 && timing === "after a failed refresh") throw makeError("Reload failed");
+        return { retention: { mode: "90" }, recording: {}, space_reminder_bytes: stored };
+      }
+      if (url.endsWith("/preferences/write")) {
+        writes.push(init!.body as typeof writes[number]);
+        if (timing !== "during refresh") await gate.promise;
+        if (writes.length === 1 && timing === "after a refused write") throw makeError("Not saved");
+        stored = writes.at(-1)!.change.set.bytes;
+      }
+      if (url.includes("/preferences/")) return { values: [{ key, state: "ok", value: { bytes: stored }, revision: String(stored) }] };
+      if (url.endsWith("/space")) return { by_kind: [], by_project: [], total_bytes: 1000 };
+      if (url.endsWith("/coverage")) return {};
+      assert.fail(url);
+    };
+    provide(FakeElement.prototype, { reportValidity: () => true });
+    assert.ok(root instanceof HTMLElement);
+    mountWorkRecords(root);
+    await flush();
+    const field = () => root.querySelector("[data-wr-rem-input]")!;
+    const save = () => root.querySelector("[data-wr-act=remSave]");
+    field().value = "3";
+    field().dispatchEvent(new FakeEvent("change"));
+    save()!.click();
+    await flush();
+    assert.equal(field().disabled, false);
+    field().value = "5.0";
+    field().dispatchEvent(new FakeEvent("input"));
+    const step = timing === "during write", same = timing === "during refresh";
+    if (step) root.querySelector('[data-wr-step="0.5"]')!.click();
+    if (same) { field().value = "3"; field().dispatchEvent(new FakeEvent("input")); }
+    gate.resolve();
+    await flush();
+    const before = timing === "after a refused write" ? 2e9 : 3e9;
+    assert.equal(stored, before);
+    const expected = step ? "5.5" : same ? "3" : "5.0";
+    assert.equal(field().value, expected);
+    assert.equal(save()?.disabled, false);
+    if (timing.startsWith("after")) {
+      root.querySelector("[data-wr-act=reload]")!.click();
+      await flush();
+      assert.equal(field().value, expected);
+      assert.equal(save()?.disabled, false);
+    }
+    assert.deepEqual(writes.map(w => w.change.set.bytes), [3e9]);
+    save()!.click();
+    await flush();
+    assert.equal(writes[1]?.expected_revision, String(before));
+    assert.equal(stored, Number(expected) * 1e9);
+    assert.equal(writes.length, 2);
+    assert.equal(save(), null);
+  });
+}
+
 const linkedDirectory = (name: string) => ({
   workspace_id: name, canonical_path: "/folders/" + name, display_name: name,
   access: "read_write", default: name === "output", state: "ok", realpath_verified: true,

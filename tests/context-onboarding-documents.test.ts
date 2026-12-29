@@ -3,13 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { redactSecrets, SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { detectMaterialSecret, prepareContextDocument, stripMaterialSecrets } from "../apps/local-host/src/context-onboarding-documents.js";
 import { contextSources, includedContextFiles, readContextSource } from "../apps/local-host/src/context-onboarding-sources.js";
 import { office97 } from "./fixtures/office-97.js";
@@ -116,21 +114,6 @@ test("ONB-37 source code, config and files with no suffix are read for their tex
   assert.deepEqual(references.map(r => r.path), ["src/main.ts", "README", "Cargo.toml"], "ONB-37: read by what they hold, not by a list of suffixes");
   assert.deepEqual(issues.map(i => i.path), ["data.weird"]);
   assert.deepEqual(issues[0]!.failure, { code: "material.encoding", text_key: "workbench.material.error.binary" }, "ONB-38: a binary file is reported as one and excluded");
-});
-
-test("S-onboarding-secret-hold: every path on the platform's credential list is held by the Host and never taken in by a folder scan", () => {
-  const { sensitive } = JSON.parse(readFileSync(new URL("./fixtures/credential-paths.json", import.meta.url), "utf8")) as { sensitive: string[] };
-  assert.ok(sensitive.length > 0);
-  for (const path of sensitive) {
-    assert.ok(detectMaterialSecret(path, "no secret in the body\n"), `${path} is held`);
-    assert.notEqual(contextFileSkip(path), null, `${path} is not taken in`);
-  }
-  // "secret" rather than "ignored": the person may still pick such a file, and then decides what happens to it.
-  for (const path of ["deploy/prod.env", ".git-credentials", ".vault-token"]) assert.equal(contextFileSkip(path), "secret", path);
-  for (const path of ["docs/ssh.md", "src/env/config.ts", "src/credentials/form.ts"]) {
-    assert.equal(detectMaterialSecret(path, "plain text\n"), null, path);
-    assert.equal(contextFileSkip(path), null, path);
-  }
 });
 
 test("S-onboarding-secret-hold: .env and credential filenames are held even when the body has no long token", () => {

@@ -1,6 +1,6 @@
 {
-  "revision": "226d08677fe1cf7a49c549463ad4c8d947d17aa2",
-  "generatedAt": "2026-12-29T03:59:52Z",
+  "revision": "2414c38bafa36ee9da30a6588eb0774b2d29dd71",
+  "generatedAt": "2026-12-29T04:23:18Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8981,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/226d08677fe1cf7a49c549463ad4c8d947d17aa2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2414c38bafa36ee9da30a6588eb0774b2d29dd71/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10126,16 +10126,8 @@
       "title": "设置按用途直达，技能与工具分列，助理支持 @ 多个技能"
     },
     {
-      "number": 4547,
-      "title": "122-3 ⑤：个人空间看到已加入项目的事项，处理时回原项目"
-    },
-    {
       "number": 4548,
       "title": "逐项复验 57 项，修复项目首次加载、设置恢复和插件安装，移除 13 项待办"
-    },
-    {
-      "number": 4551,
-      "title": "重启后答完帮手的问题，原对话可以继续"
     },
     {
       "number": 4558,
@@ -10170,10 +10162,6 @@
       "title": "Jelly 移动月末日程时保留最后一次的备注和完成状态"
     },
     {
-      "number": 4571,
-      "title": "让数据表数字块和表格合计保持相同精度"
-    },
-    {
       "number": 4572,
       "title": "区分数据表的行数与标识为 rows 的列合计"
     },
@@ -10184,10 +10172,6 @@
     {
       "number": 4574,
       "title": "按发送顺序一次统计旧附件的同名序号"
-    },
-    {
-      "number": 4575,
-      "title": "统一工作台中文引号，简化密钥未使用提示"
     },
     {
       "number": 4576,
@@ -10204,6 +10188,10 @@
     {
       "number": 4581,
       "title": "把「花园与陶器」设为默认皮肤，统一组件板、工作台和插件的浅深配色"
+    },
+    {
+      "number": 4583,
+      "title": "校正项目成员版本、评测代理和窄窗目录的测试条件"
     }
   ]
 }

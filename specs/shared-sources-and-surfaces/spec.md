@@ -144,6 +144,8 @@ interface RecentMaterial {
 
 **撤销添加。** 两个窗口同时添加不同目录时，从旧列表与新列表比较，可能把另一窗口先加的关联撤掉。目录服务沿用同一事务中建立关联的结果。设置页只用本次回执中仍在列表的确切目录编号提供「撤销」。重复添加、确认原有关联或单纯刷新都不应让人误撤原有关联。只解除本项目的关联，文件保持原状。目录读写权限和观察版本规则不变。用 `tests/project-directories.test.ts`、`tests/pr34-settings-failures.test.ts` 验证交错添加、同一目录重复添加和真正撤销后的结果。
 
+**保留后写路径。** 等候添加成功时，清空的只能是本人没再改过的那份路径。系统选择窗口返回时，如本人已继续输入，保留现在的路径，说明没有添加刚才选择的文件夹。较早返回的选择不能代替较新的选择或另一次提交。本人未改动时仍在选择后按原流程添加，取消不写入。用 `tests/pr34-settings-failures.test.ts` 核对延迟提交、改回、交错选择、取消、失败重试和实际写入对象。
+
 - 建项目时先关联自带的默认位置，文件夹等首次写入或执行才创建。
 - **没选文件夹就用默认工作目录，不拦也不先问（用户 2026-12-23）。** 默认位置还没建（`not_created`）时，读的地方当空文件夹，开工的地方先建好再用，都不当成「没有文件夹」。只有 `missing` 才是真的不在了。助理也一样：本人自己发的话没选文件夹，这一轮就在默认文件夹里做，写文件逐笔批准（S-assistant-round-folder）。助理接着做的（自己接着，或本人按下重新问、重做、交还浏览器）跟着上一轮：上一轮在默认文件夹就用现在的默认文件夹，上一轮是本人选的就还用那个，直到本人再说话；用不了时说出来，不换到别处；和上一轮不是同一个时，对话里写明，助理也知道。要用本人已有的文件夹时，界面留一个能换的入口。
 - **同步来的项目也走这一步，不用首次读取时再建。** 同步的内容里确实没有目录（`portable-project.ts` 只投影 id、标题、时间和插件清单，本机路径不同步，这条不变），但本机这一行项目记录不是同步写的：`personal-catalog-sync.ts:23` 的 `prepare` 先经 `ensureSyncedProject` → `ManagedProjectFiles.createProject(input, true)` → `lifecycle.register(record, "project.sync_prepared")` 建好，`apply` 只更新已有的行（没有就拒绝）。个人空间、演示项目、绑定运行上下文时建的项目也都经 `register`（`modules/projects/src/project-service.ts:68`）。所以默认输出目录写在 `register` 这一处的事务里，已有 output 就不动，建项目的路都覆盖到。不在读取时建：`projects.directories.get@1` 是查询，查询不写。跨空间复制目前只有回执和内容接口（`project-copy-journal.ts`、`runtime-project-copy.ts`），没有建目标项目的入口；将来有了也要经 `register`。

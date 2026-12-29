@@ -6,7 +6,7 @@ declare const molisWorkWriteCheckers: ((host: WriteCheckersHost) => void) | unde
 
 /** `page` is the route's drawing half, one shape with the Host (`ProjectDirectoryPage`). */
 type Answer = ProjectDirectories & { page: ProjectDirectoryPage & { tool_brought_ids?: readonly string[] } };
-type Say = Record<"loading" | "failed" | "stale" | "added" | "removed" | "read_write" | "read_only" | "default_now" | "repaired" | "mapped" | "unmapped"
+type Say = Record<"loading" | "failed" | "stale" | "path_changed" | "added" | "removed" | "read_write" | "read_only" | "default_now" | "repaired" | "mapped" | "unmapped"
   | "remove_named" | "access_named" | "default_named" | "change_named" | "unmap_named" | "default_name" | "source_folder" | "source_former_default" | "stands"
   | "instructions_on" | "instructions_off" | "instructions_default" | "instructions_unconfirmed" | "confirmed" | "confirm_named" | "undo", string>;
 type Change = { change: "add" | "remove" | "set_access" | "set_default" | "repair" | "map_source" | "unmap_source" | "set_instructions"; input: Record<string, unknown> };
@@ -106,12 +106,12 @@ function undoAddButton(label: string, workspaceId: string): HTMLButtonElement {
 async function handleDirectoryAction(
   act: string, workspace: string, source: string, state: Answer | null, names: Names, say: Say,
   pathField: HTMLInputElement, form: HTMLFormElement,
-  pick: () => Promise<string | null>, change: (body: Change, done: (answer: Answer) => string) => Promise<Outcome>,
+  pick: (adding?: boolean) => Promise<string | null>, change: (body: Change, done: (answer: Answer) => string) => Promise<Outcome>,
 ): Promise<void> {
   const nameOf = (id: string) => { const dir = state?.directories.find(item => item.workspace_id === id); return dir ? names.nameOf(dir) : ""; };
   switch (act) {
     case "pick": {
-      const path = await pick();
+      const path = await pick(true);
       if (path) { pathField.value = path; form.requestSubmit(); }
       return;
     }
@@ -170,6 +170,8 @@ export function bindProjectDirectories(root: HTMLElement): void {
   const checkers: WriteCheckersHost = { section: root.querySelector<HTMLElement>("[data-write-checkers]"), prefix, load: null };
   if (typeof molisWorkWriteCheckers === "function") molisWorkWriteCheckers(checkers);
   let state: Answer | null = null, busy = false;
+  let edits = 0, picker = 0;
+  pathField.addEventListener("input", () => { edits++; });
   const names = directoryNames(say, () => state);
   const tell = (text: string, tone: "done" | "error" | "" = "") => { status.textContent = text; status.dataset.tone = tone; };
   const fail = (error: unknown, where: HTMLElement = status) => { molisWorkRequest.show(where, error, say.failed); where.dataset.tone = "error"; };
@@ -195,6 +197,7 @@ export function bindProjectDirectories(root: HTMLElement): void {
 
   async function change(body: Change, done: (answer: Answer) => string): Promise<Outcome> {
     if (busy || !state) return "refused";
+    picker++;
     busy = true;
     root.setAttribute("aria-busy", "true");
     try {
@@ -207,11 +210,18 @@ export function bindProjectDirectories(root: HTMLElement): void {
     } finally { busy = false; root.removeAttribute("aria-busy"); }
   }
 
-  async function pick(): Promise<string | null> {
+  async function pick(adding = false): Promise<string | null> {
+    if (busy || !state) return null;
+    const turn = ++picker, edited = edits, before = pathField.value;
     try {
       const picked = await molisWorkRequest<{ path?: string; cancelled?: boolean }>(prefix + "/api/workspaces/pick", { body: {}, fallback: say.failed });
-      return picked.cancelled || !picked.path ? null : picked.path;
-    } catch (error) { fail(error); return null; }
+      if (turn !== picker || picked.cancelled || !picked.path) return null;
+      if (adding && (edited !== edits || before !== pathField.value)) {
+        window.molisToast?.(say.path_changed);
+        return null;
+      }
+      return picked.path;
+    } catch (error) { if (turn === picker) fail(error); return null; }
   }
 
   root.addEventListener("click", async event => {
@@ -236,14 +246,14 @@ export function bindProjectDirectories(root: HTMLElement): void {
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const path = pathField.value.trim();
-    if (!path) return;
+    const edited = edits, submitted = pathField.value, path = submitted.trim();
+    if (!path || busy || !state) return;
     const submit = form.querySelector<HTMLButtonElement>("[type=submit]")!;
     submit.disabled = true;
     // The path stays in the field when the folder is refused, so it can be corrected. Choosing the folder is the person's consent: nothing
     // asks again (D-16), and the line that says it was added offers to take it back in one click.
     if (await change({ change: "add", input: { workspace_path: path } }, answer => fill(say.added, { name: names.folderNamed(answer, { workspace_path: path }, path) })) === "done") {
-      form.reset();
+      if (edits === edited && pathField.value === submitted) form.reset();
       const added = state?.added_workspace_id;
       if (added && state?.directories.some(item => item.workspace_id === added)) status.append(" ", undoAddButton(say.undo, added));
     }

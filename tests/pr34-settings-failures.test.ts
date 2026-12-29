@@ -988,7 +988,10 @@ async function directoryPanel(t: import("node:test").TestContext) {
     return reply.promise;
   };
   bindProjectDirectories(document.querySelector<HTMLElement>("[data-project-directories]")!);
-  return { root, field, form, status, edit, submit, calls };
+  const notices: string[] = [];
+  provide(window, { molisToast: (message: string) => notices.push(message) });
+  const pick = () => root.querySelector("[data-act=pick]")!.click();
+  return { root, field, form, status, edit, submit, calls, pick, notices };
 }
 
 test("project directories undo removes only this addition when the earlier window's folder sorts first", async t => {
@@ -1021,6 +1024,82 @@ test("project directories do not offer undo when another window already linked t
   assert.ok(!page.status.querySelector("button"));
   assert.ok(page.root.querySelector("[data-directories-list] [data-directory-row=B]"));
   assert.equal(page.calls.length, 2);
+});
+
+for (const next of ["/folders/Next  draft", "/folders/B", ""]) {
+  test("project directories preserve the next input while adding or picking, including " + JSON.stringify(next), async t => {
+    const page = await directoryPanel(t);
+    page.calls[0]!.reply.resolve(directoryList());
+    await flush();
+    page.edit("/folders/B");
+    page.submit();
+    page.edit("/folders/Other");
+    page.edit(next);
+    page.calls[1]!.reply.resolve({ ...directoryList("B"), added_workspace_id: "B" });
+    await flush();
+    assert.equal(page.field.value, next);
+    assert.equal(doc.activeElement, page.field);
+    page.pick();
+    assert.equal(page.calls[2]!.url, "/projects/p/api/workspaces/pick");
+    page.edit("/folders/Later");
+    page.edit(next);
+    page.calls[2]!.reply.resolve({ path: "/folders/From picker" });
+    await flush();
+    assert.equal(page.field.value, next);
+    assert.equal(page.calls.length, 3);
+    assert.deepEqual(page.notices, ["The path changed. The selected folder wasn’t added."]);
+    page.status.querySelector("button")!.click();
+    assert.deepEqual(page.calls[3]!.body, { change: "remove", input: { workspace_id: "B", expected_revision: "v1" } });
+    page.calls[3]!.reply.resolve(directoryList());
+    await flush();
+    assert.equal(page.field.value, next);
+  });
+}
+
+test("project directories ignore an earlier picker after a later choice or an explicit add", async t => {
+  const page = await directoryPanel(t);
+  page.calls[0]!.reply.resolve(directoryList());
+  await flush();
+  page.edit("/folders/B");
+  page.pick();
+  page.pick();
+  page.calls[2]!.reply.resolve({ cancelled: true });
+  page.calls[1]!.reply.resolve({ path: "/folders/A" });
+  await flush();
+  assert.equal(page.field.value, "/folders/B");
+  assert.equal(page.calls.length, 3);
+  page.pick();
+  page.submit();
+  page.calls[4]!.reply.resolve({ ...directoryList("B"), added_workspace_id: "B" });
+  await flush();
+  page.calls[3]!.reply.resolve({ path: "/folders/A" });
+  await flush();
+  assert.equal(page.field.value, "");
+  assert.deepEqual(page.calls[4]!.body, { change: "add", input: { workspace_path: "/folders/B", expected_revision: "v0" } });
+  assert.equal(page.calls.length, 5);
+  assert.ok(page.status.querySelector("button"));
+});
+
+test("project directories add the chosen path once and retain it on refusal for correction", async t => {
+  const page = await directoryPanel(t);
+  page.calls[0]!.reply.resolve(directoryList());
+  await flush();
+  page.pick();
+  page.calls[1]!.reply.resolve({ path: "/folders/A" });
+  await flush();
+  assert.equal(page.calls.length, 3);
+  assert.deepEqual(page.calls[2]!.body, { change: "add", input: { workspace_path: "/folders/A", expected_revision: "v0" } });
+  page.calls[2]!.reply.reject(new Error("Folder missing"));
+  await flush();
+  assert.equal(page.status.textContent, "Folder missing");
+  assert.equal(page.field.value, "/folders/A");
+  page.edit("/folders/B");
+  page.submit();
+  assert.deepEqual(page.calls[3]!.body, { change: "add", input: { workspace_path: "/folders/B", expected_revision: "v0" } });
+  page.calls[3]!.reply.resolve({ ...directoryList("B"), added_workspace_id: "B" });
+  await flush();
+  assert.equal(page.field.value, "");
+  assert.equal(page.status.textContent, "Linked “B”. Undo");
 });
 
 async function projectNames(t: import("node:test").TestContext) {

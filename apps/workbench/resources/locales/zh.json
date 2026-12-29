@@ -8938,6 +8938,7 @@
     "workbench.project-directories-section.couldn-t-change-folders": "未能更改文件夹设置",
     "workbench.project-directories-section.folders-were-just-changed-elsewhere": "目录刚在别处改过，已重新读取。请再改一次。",
     "workbench.project-directories-section.name-added": "已关联「{name}」。",
+    "workbench.project-directories-section.path-changed": "路径已更改，未添加刚才选的文件夹。",
     "workbench.project-directories-section.name-removed-nothing-disk-changes": "已取消「{name}」与此项目的关联，磁盘上的文件不受影响。",
     "workbench.project-directories-section.name-now-read-write": "已将「{name}」设为可读写。",
     "workbench.project-directories-section.name-now-read-only": "已将「{name}」设为只读：后续任务仅可读取，无法写入文件或运行命令。",

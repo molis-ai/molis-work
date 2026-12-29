@@ -8813,6 +8813,7 @@
     "workbench.project-directories-section.couldn-t-change-folders": "フォルダーを変更できませんでした",
     "workbench.project-directories-section.folders-were-just-changed-elsewhere": "フォルダーが別の場所で変更されたため、読み込み直しました。もう一度変更してください。",
     "workbench.project-directories-section.name-added": "「{name}」を追加しました。",
+    "workbench.project-directories-section.path-changed": "パスが変更されたため、選択したフォルダーは追加しませんでした。",
     "workbench.project-directories-section.name-removed-nothing-disk-changes": "「{name}」とこのプロジェクトの関連付けを解除しました。ディスク上のファイルは変更されません。",
     "workbench.project-directories-section.name-now-read-write": "「{name}」を読み書き可能に設定しました。",
     "workbench.project-directories-section.name-now-read-only": "「{name}」を読み取り専用に設定しました。以降のタスクは読み取りのみで、書き込みやコマンド実行は行いません。",

@@ -9671,6 +9671,7 @@
     "workbench.project-directories-section.couldn-t-change-folders": "Couldn’t change the folders",
     "workbench.project-directories-section.folders-were-just-changed-elsewhere": "The folders were just changed elsewhere and have been read again. Please make the change once more.",
     "workbench.project-directories-section.name-added": "Linked “{name}”.",
+    "workbench.project-directories-section.path-changed": "The path changed. The selected folder wasn’t added.",
     "workbench.project-directories-section.name-removed-nothing-disk-changes": "Unlinked “{name}” from this project. Files on disk aren’t affected.",
     "workbench.project-directories-section.name-now-read-write": "“{name}” is now set to read-write.",
     "workbench.project-directories-section.name-now-read-only": "“{name}” is now set to read-only. Future tasks can read files there but can’t write files or run commands.",

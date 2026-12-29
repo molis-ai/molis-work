@@ -72,6 +72,7 @@ export function renderProjectDirectoriesSection(readText: Say, prefix: string): 
     loading: uiText.text("workbench.project-directories-section.reading-folders"),
     failed: uiText.text("workbench.project-directories-section.couldn-t-change-folders"),
     stale: uiText.text("workbench.project-directories-section.folders-were-just-changed-elsewhere"),
+    path_changed: uiText.text("workbench.project-directories-section.path-changed"),
     added: uiText.text("workbench.project-directories-section.name-added"),
     removed: uiText.text("workbench.project-directories-section.name-removed-nothing-disk-changes"),
     read_write: uiText.text("workbench.project-directories-section.name-now-read-write"),

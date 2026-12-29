@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import type { Node, Slice } from "prosemirror-model";
-import { EditorState, NodeSelection, type Transaction } from "prosemirror-state";
-import { pagesSchema as s, pasteMarkdown } from "@molis-ai/molis-work-plugin-pages";
+import { EditorState, NodeSelection, TextSelection, type Transaction } from "prosemirror-state";
+import { pagesSchema as s, pasteMarkdown, selectEnclosingBlock } from "@molis-ai/molis-work-plugin-pages";
 import { commitDrag, dragLayoutSource, previewRowPairs } from "../plugins/native/pages/dist/drag-preview.js";
 import { hoverHandlePlugin } from "../plugins/native/pages/dist/editor-block-handle.js";
-import { hoverKey } from "../plugins/native/pages/dist/editor-block-menu.js";
+import { hoverKey, hoveredGroup } from "../plugins/native/pages/dist/editor-block-menu.js";
+import { pagesKeymap } from "../plugins/native/pages/dist/editor-input.js";
 import { writeSpanClipboard } from "../plugins/native/pages/dist/editor-plugins.js";
 import { deleteSpan, dragRows, nudgeSpan, previewSpan, spanRoots } from "@molis-ai/molis-work-plugin-pages";
 
@@ -14,6 +15,77 @@ const localRequire = createRequire(new URL("../plugins/native/pages/package.json
 const { history, undo, redo } = localRequire("prosemirror-history");
 
 const p = (text: string) => s.node("paragraph", null, s.text(text));
+
+function selectAdjacentItems(doc: Node, first: number, reverse: boolean) {
+  const rows = dragRows(doc);
+  const anchor = rows[first + Number(reverse)].pos, head = rows[first + Number(!reverse)].pos;
+  const keys = pagesKeymap(() => {}), handle = hoverHandlePlugin(undefined, () => {});
+  let state = EditorState.create({ doc, selection: TextSelection.create(doc, anchor + 2), plugins: [keys, handle, history()] });
+  const dispatch = (tr: Transaction) => { state = state.apply(tr); };
+  const view = { get state() { return state; }, dispatch, hasFocus: () => true } as unknown as Parameters<typeof hoveredGroup>[0];
+  const press = (key: string, shiftKey: boolean) => {
+    const event = { key, shiftKey, preventDefault() {} } as KeyboardEvent;
+    assert.ok([keys, handle].some(plugin => plugin.props.handleKeyDown?.call(plugin, view, event)));
+    state.doc.check();
+  };
+  assert.ok(selectEnclosingBlock(state, dispatch));
+  press(reverse ? "ArrowUp" : "ArrowDown", true);
+  assert.deepEqual(hoveredGroup(view), { anchor, head });
+  return { view, tab: (shift = false) => press("Tab", shift) };
+}
+
+test("Tab moves the selected rows together and Shift+Tab immediately brings them back", () => {
+  for (const kind of ["bullet_list", "ordered_list", "task_list"]) {
+    const row = (text: string, child?: Node) => s.node(kind === "task_list" ? "task_item" : "list_item",
+      { checked: text === "丙" }, child ? [p(text), child] : p(text));
+    const children = s.node(kind, { note: "下层", order: 3 }, row("已有"));
+    const second = row("乙"), third = row("丙");
+    for (const nested of [true, false]) for (const reverse of [true, false]) {
+      const list = s.node(kind, { note: "上层", order: 7 }, [row("甲", nested ? children : undefined), second, third, row("丁")]);
+      const original = s.node("doc", null, list);
+      const { view, tab } = selectAdjacentItems(original, nested ? 2 : 1, reverse);
+      tab();
+      const moved = view.state.doc;
+      const inner = s.node(kind, nested ? children.attrs : null, nested ? [row("已有"), second, third] : [second, third]);
+      assert.ok(moved.eq(s.node("doc", null, s.node(kind, list.attrs, [row("甲", inner), row("丁")]))));
+      const group = hoveredGroup(view)!;
+      assert.ok(moved.nodeAt(group.anchor)?.eq(reverse ? third : second));
+      assert.ok(moved.nodeAt(group.head)?.eq(reverse ? second : third));
+      tab(true);
+      assert.ok(view.state.doc.eq(original));
+    }
+  }
+});
+
+test("Shift+Tab does not pull just the last selected item out of a different list", () => {
+  const list = (label: string) => s.node("bullet_list", { note: label }, s.node("list_item", null, p(label)));
+  const original = s.node("doc", null, [list("甲"), list("乙")]);
+  for (const reverse of [true, false]) {
+    const { view, tab } = selectAdjacentItems(original, 0, reverse);
+    tab(true);
+    assert.ok(view.state.doc.eq(original));
+  }
+});
+
+test("a selection including the first row cannot sink, and both rows lift in a single edit", () => {
+  const rows = ["甲", "乙", "丙"].map(text => s.node("list_item", null, p(text)));
+  const original = s.node("doc", null, s.node("bullet_list", { note: "原备注" }, rows));
+  for (const reverse of [true, false]) {
+    const { view, tab } = selectAdjacentItems(original, 0, reverse);
+    tab();
+    assert.ok(view.state.doc.eq(original));
+    tab(true);
+    const moved = view.state.doc;
+    assert.ok(moved.eq(s.node("doc", null, [p("甲"), p("乙"), s.node("bullet_list", { note: "原备注" }, rows[2])])));
+    const group = hoveredGroup(view)!;
+    assert.equal(moved.nodeAt(group.anchor)?.textContent, reverse ? "乙" : "甲");
+    assert.equal(moved.nodeAt(group.head)?.textContent, reverse ? "甲" : "乙");
+    assert.ok(undo(view.state, view.dispatch));
+    assert.ok(view.state.doc.eq(original));
+    assert.ok(redo(view.state, view.dispatch));
+    assert.ok(view.state.doc.eq(moved));
+  }
+});
 
 test("live drag correspondence follows rows through nesting and real column reflow", () => {
   const a = p("段落甲"), b = p("段落乙"), tail = p("末段");

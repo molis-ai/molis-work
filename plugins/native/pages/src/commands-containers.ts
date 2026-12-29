@@ -505,70 +505,25 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   return selectionIn(tr, newPos + (origin - run.from));
 }
 
-/** Tab nesting has to cover to-do items too, not just bullet and numbered lists. */
-function listItemSpan(state: EditorState) {
-  const { from, to } = state.selection;
-  const $from = state.doc.resolve(from);
-  let listDepth = 0;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const name = $from.node(depth).type.name;
-    if (name === "bullet_list" || name === "ordered_list" || name === "task_list") {
-      listDepth = depth;
-      break;
-    }
-  }
-  if (!listDepth) return null;
-  const list = $from.node(listDepth);
-  const listPos = $from.before(listDepth);
-  const items: { index: number; pos: number; node: Node }[] = [];
-  list.forEach((node, offset, index) => {
-    const pos = listPos + 1 + offset;
-    const end = pos + node.nodeSize;
-    const hit = from === to ? pos < from && end > from : pos < to && end > from;
-    if (hit) items.push({ index, pos, node });
+/** Let ProseMirror map both ends of the selection through the move, also for task lists. */
+function moveItemGroup(state: EditorState, command: (type: NodeType) => Command): Transaction | "blocked" | null {
+  const { $from, $to } = state.selection;
+  const range = $from.blockRange($to, parent => {
+    const type = parent.firstChild?.type;
+    return type === pagesSchema.nodes.list_item || type === pagesSchema.nodes.task_item;
   });
-  if (items.length < 2) return null;
-  for (let i = 1; i < items.length; i += 1) {
-    if (items[i].index !== items[i - 1].index + 1) return null;
-  }
-  return { list, listPos, items };
+  if (!range || range.endIndex - range.startIndex < 2) return null;
+  let moved: Transaction | null = null;
+  command(range.parent.firstChild!.type)(state, tr => { moved = tr; });
+  return moved ?? "blocked";
 }
 
-/** Nest a run of sibling items under the item above them. The first item of a list cannot move. */
-export function indentItemGroup(state: EditorState): Transaction | "blocked" | null {
-  const found = listItemSpan(state);
-  if (!found) return null;
-  const { list, listPos, items } = found;
-  if (items[0].index === 0) return "blocked";
-  let prevPos = listPos + 1;
-  for (let i = 0; i < items[0].index - 1; i += 1) prevPos += list.child(i).nodeSize;
-  const prev = list.child(items[0].index - 1);
-  const children: Node[] = [];
-  prev.forEach((child) => children.push(child));
-  const last = children[children.length - 1];
-  const taken = items.map((item) => item.node);
-  if (last && last.type === list.type) {
-    const merged: Node[] = [];
-    last.forEach((child) => merged.push(child));
-    merged.push(...taken);
-    children[children.length - 1] = last.type.create(last.attrs, merged);
-  } else {
-    const attrs = list.type.name === "ordered_list" ? { order: 1 } : null;
-    children.push(list.type.create(attrs, taken));
-  }
-  const nextPrev = prev.type.create(prev.attrs, children);
-  const end = items[items.length - 1].pos + items[items.length - 1].node.nodeSize;
-  const tr = state.tr.replaceWith(prevPos, end, nextPrev);
-  return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(prevPos + 1, tr.doc.content.size)), 1));
+export function indentItemGroup(state: EditorState) {
+  return moveItemGroup(state, sinkListItem);
 }
 
-/** Lift a run of items out of a nested list, back beside their parent item. */
-export function outdentItemGroup(state: EditorState): Transaction | "blocked" | null {
-  const found = listItemSpan(state);
-  if (!found) return null;
-  let lifted: Transaction | null = null;
-  liftRows(found.items[0].node.type)(state, (tr) => { lifted = tr; });
-  return lifted ?? "blocked";
+export function outdentItemGroup(state: EditorState) {
+  return moveItemGroup(state, liftRows);
 }
 
 export const indentListItem: Command = (state, dispatch) => {

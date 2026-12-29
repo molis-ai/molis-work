@@ -312,6 +312,51 @@ test("Todo defers a selection only once while the batch is pending and keeps lat
   await untilPasses(() => assert.deepEqual(dates(), ["2031-12-31", "2031-12-31"]), { timeout: 10_000 });
 });
 
+test("Todo keeps batch Undo and reports the saved change if the list read fails", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
+  assert.ok(projectId && localHost);
+  const project = molisWorkHostProjectReference({ databasePath, projectId });
+  const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
+  const { item } = await user.invoke(todoActions.create, { title: "Send the quote", due_date: "2031-12-31" });
+  const due = async () => (await user.invoke(todoActions.get, { id: item.id })).item.due_date;
+  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
+  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
+  const open = '[data-work-surface-open="' + plugin + '"]';
+  await browser.waitFor("document.querySelector(" + JSON.stringify(open) + ")");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== plugin) await browser.click("[data-plugin-strip] " + open);
+  await waitFor("document.querySelector('[data-todo-pick]')");
+  await click("[data-todo-pick]");
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.batchReadsFailed = false;
+    window.batchWrites = 0;
+    window.restoreBatchReads = () => { window.molisWorkRequest = request; };
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const path = String(url).split("?")[0];
+      if (init.method === "POST" && path.endsWith("/batch")) window.batchWrites++;
+      if (init.method === "GET" && path.endsWith("/items")) {
+        if (init.signal) throw new DOMException("Aborted", "AbortError");
+        window.batchReadsFailed = true;
+        throw new Error("list unavailable");
+      }
+      return request(url, init);
+    }, request);
+  })()`);
+  await click("[data-todo-batch-action=shift]");
+  await waitFor("window.batchReadsFailed && !document.querySelector('[data-todo-note]').hidden");
+  assert.equal(await due(), "2032-01-01");
+  assert.equal(await evaluate("window.batchWrites"), 1);
+  assert.equal(await evaluate("document.querySelector('[data-todo-undo]').hidden"), false);
+  const zh = pageText("zh", "todo");
+  assert.equal(await evaluate("document.querySelector('[data-todo-note-text]').textContent"),
+    zh("todo.note.batch-refresh-failed", { result: zh("todo.note.batch-shift", { count: 1 }) }));
+  await evaluate("window.restoreBatchReads()");
+  await click("[data-todo-undo]");
+  await untilPasses(async () => assert.equal(await due(), item.due_date), { timeout: 10_000 });
+});
+
 test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; ticked rows leave with the keyboard on the next; a refused tick puts the row back", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;

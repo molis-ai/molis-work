@@ -89,8 +89,8 @@ ${STAGE} {
   /* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
      above the measured dock so the last action is reachable without clearing the question. */
   & .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
-  & ${SHEET_BODY}>*{border-radius:0;background:none;mask-image:${FADE}}
 }
+${STAGE} ${SHEET_BODY}>*{border-radius:0;background:none;mask-image:${FADE}}
 ${SETTINGS}{background:none}
 ${STAGE} ${FOOT}>*{bottom:var(--foot);block-size:auto}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{mask-image:none}

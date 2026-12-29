@@ -12,7 +12,7 @@ import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fix
 
 const script = buildSync({
   stdin: { resolveDir: join(process.cwd(), "plugins/native/issues/src/browser"), contents:
-    'export { installCapture, installDetail, installReview, retainDraft } from "./detail.ts"; export { installList } from "./list.ts";' },
+    'export { installCapture, installDetail, installReview, retainDraft } from "./detail.ts"; export { installList } from "./list.ts"; export { renderIssuesWorkbench } from "./workbench.ts";' },
   bundle: true, platform: "browser", format: "iife", globalName: "capture", write: false,
 }).outputFiles[0]!.text;
 
@@ -234,3 +234,24 @@ test("Issues restores the exact description when undoing a manual save with a lo
   assert.equal(p.store.list({}).items.length, 0);
   assert.equal(p.desc.value, description);
 });
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("VUX-56 Issues explains model use and possible charges beside both commands in " + locale, () => {
+    const packs = ["workbench", "issues"].map(owner => shippedPagePack(owner, locale));
+    const word = pageTextForPacks(locale, packs);
+    const render = runInNewContext(pageTextScriptForPacks(locale, packs) + "\n" + script + "\ncapture.renderIssuesWorkbench",
+      { document: { documentElement: { lang: locale } } }) as (root: Element, side: boolean) => void;
+    for (const side of [true, false]) {
+      const root = new Element();
+      render(root, side);
+      for (const [form, key, button] of [["composer", "issues.composer.model-use", "submit"], ["editor", "issues.editor.model-use", "redo"]] as const) {
+        const content = root.innerHTML.split("data-issue-" + form)[1]!.split("</form>")[0]!;
+        const [before, after] = content.split("data-issue-" + button);
+        assert.ok(after);
+        assert.ok(before!.includes(word(key)));
+        assert.ok(before!.includes(word("issues.shots.model-use")));
+        assert.equal(content.split(word(key)).length - 1, 1);
+      }
+    }
+  });
+}

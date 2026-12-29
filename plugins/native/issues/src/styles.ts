@@ -13,7 +13,8 @@ export const ISSUES_STYLES = `
 .issues-tip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
 .issues-tip.is-error{order:-1;flex-basis:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere;color:var(--red)}
 .issues-tip.is-error+button{margin-inline-start:auto}
-.issues-shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.issues-shots:empty{display:none}
+.issues-shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.issues-shots:empty,.issues-shots:empty+[data-issue-model-use] span{display:none}
+[data-issue-model-use]{overflow-wrap:anywhere}
 .issues-shots figure{position:relative;margin:0}
 .issues-shots figure>button:first-child{display:block;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface-soft);cursor:zoom-in}
 .issues-shots img{display:block;width:64px;height:64px;object-fit:cover}

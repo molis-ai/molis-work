@@ -64,6 +64,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await capture.press("[data-issue-edit]");
   await capture.until("$('[data-issue-editor] [name=title]').checkVisibility()");
   const editorFits = async () => {
+    assert.equal(await capture.ask("$('[data-issue-editor] [data-issue-model-use]').checkVisibility() && !$('[data-issue-editor] [data-issue-model-use] span').checkVisibility()"), true);
     assert.deepEqual(await capture.ask(`[...d.querySelectorAll('[data-issue-editor] :is(input,textarea,button), .issues-detail-bar button')]
       .filter(node => node.checkVisibility()).flatMap(node => {
         const box = node.getBoundingClientRect();
@@ -260,8 +261,20 @@ test("Issues shows the full screenshot error in the editor and preserves the tex
   for (const [locale, width] of [["en", 390], ["ja", 1024], ["zh", 1440]] as const) {
     await browser.setViewport(width, 920);
     await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(ISSUES_PAGE) }, browser.sessionId));
+    const words = pageText(locale, "issues");
+    const disclosure = (form: string) => "document.querySelector('[data-issue-" + form + "] [data-issue-model-use]')";
+    await main.waitFor(disclosure("composer") + "?.checkVisibility()");
+    assert.equal(await main.evaluate(disclosure("composer") + ".innerText.trim()"), words("issues.composer.model-use"));
     await main.click("[data-issue-saved]");
     await main.click("[data-issue-edit]");
+    const editor = disclosure("editor");
+    await main.evaluate(pasteScreenshot("price.png", "[data-issue-editor] [name=description]"));
+    await main.waitFor(editor + ".querySelector('span').checkVisibility()");
+    assert.equal(await main.evaluate(editor + ".querySelector('span').innerText.trim()"), words("issues.shots.model-use"));
+    assert.ok(await main.evaluate(`((p) => p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight)(${editor})`));
+    await main.click("[data-issue-edit-shots] [data-remove]");
+    await main.waitFor("!" + editor + ".querySelector('span').checkVisibility()");
+    assert.equal(await main.evaluate(editor + ".innerText.trim()"), words("issues.editor.model-use"));
     await main.evaluate(`(() => {
       const clipboardData = new DataTransfer();
       clipboardData.items.add(new File(["invalid"], "capture.png", { type: "image/png" }));

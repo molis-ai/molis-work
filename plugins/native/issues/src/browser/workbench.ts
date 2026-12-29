@@ -6,9 +6,12 @@ const types = (name: string) => `<div class="mw-toggle-group" role="group" aria-
   .map(value => `<button type="button" aria-pressed="false" data-type="${value}">${t(KINDS[value]!)}</button>`).join("")}</div>`;
 const shots = (key: string) => `<div class="issues-shots" data-issue-${key}></div>`;
 
+const modelUse = (id: string, words: string) =>
+  `<p class="issues-meta" id="${id}" data-issue-model-use>${words}<span> ${t("issues.shots.model-use")}</span></p>`;
+
 /**
  * One column everywhere (side panel, stage, full page): write at the top, your Issues below, a record replaces the
- * list when opened. A capture needs words or a picture and one keystroke; the Assistant names it after it is sent.
+ * list when opened. A capture needs words or a picture and one keystroke; the selected model suggests the title and type after it is sent.
  */
 export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
   root.dataset.issues = "workbench";
@@ -21,10 +24,11 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
       <form class="issues-composer" data-issue-composer>
         <textarea data-fit name="description" rows="3" aria-label="${t("issues.composer.label")}" placeholder="${t("issues.composer.placeholder")}"></textarea>
         ${shots("thumbs")}
+        ${modelUse("issues-record-use", t("issues.composer.model-use"))}
         <div class="issues-bar">
           <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-pick aria-label="${t("issues.composer.add-shot")}" title="${t("issues.composer.add-shot")}">${icon("image")}</button>
           <span class="issues-tip" data-issue-tip role="status"></span>
-          <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-issue-submit>${t("issues.composer.record")}<span class="mw-btn__key" data-issue-key></span></button>
+          <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-issue-submit aria-describedby="issues-record-use">${t("issues.composer.record")}<span class="mw-btn__key" data-issue-key></span></button>
         </div>
       </form>
       <p class="mw-alert mw-alert--danger" data-issue-list-error role="alert" hidden></p>
@@ -52,11 +56,12 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
           ${types("edit")}
           <textarea class="mw-textarea" data-fit name="description" aria-label="${t("issues.editor.description")}" placeholder="${t("issues.editor.description")}"></textarea>
           ${shots("edit-shots")}
+          ${modelUse("issues-organize-use", t("issues.editor.model-use"))}
           <div class="issues-bar">
             <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-pick aria-label="${t("issues.composer.add-shot")}" title="${t("issues.composer.add-shot")}">${icon("image")}</button>
             <span class="issues-tip" data-issue-tip role="status"></span>
             <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-issue-cancel>${t("issues.editor.cancel")}</button>
-            <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-issue-redo hidden>${t("issues.editor.redo")}</button>
+            <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-issue-redo aria-describedby="issues-organize-use" hidden>${t("issues.editor.redo")}</button>
             <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-issue-save>${t("issues.editor.save")}</button>
           </div>
         </form>

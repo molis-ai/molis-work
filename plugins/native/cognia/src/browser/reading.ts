@@ -411,17 +411,16 @@ function putAway(page: CogniaPage): void {
 /** Back keeps a stored draft. Explicit discard or a draft that could not be kept requires confirmation. */
 export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<void> {
   const editing = page.editing;
-  if (!editing || editing.saving) return;
+  if (!editing || (editing.saving && !discard)) return;
   page.opening?.abort();
   const reading = page.cur, top = editorForm(page).scrollTop;
   if (unsaved(page) && (discard || page.drafts.state !== "ready")) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
       cancelLabel: uiText.text("cognia.edit.keep-writing"), tone: "danger" }) || page.editing !== editing) return;
     page.savingEdits?.delete(editing.id);
-    const cleared = editing.kept.clear();
-    if (editing.id) markRead(page, editing.id);
     putAway(page);
-    await cleared;
+    if (editing.id) markRead(page, editing.id);
+    await editing.kept.clear();
     if (page.editing || page.cur !== reading) return;
   } else closeEditor(page);
   notice(page, "");

@@ -43,7 +43,9 @@ class Element {
   }
   appendChild(field: Element) { this.fields.push(field); field.form = this; return field; }
   querySelectorAll() { return this.fields.filter(field => field.tagName === "TEXTAREA"); }
-  querySelector(key: string): Element | null { return this.fields.find(field => key === "[name=" + field.name + "]") ?? null; }
+  querySelector(key: string): Element | null {
+    return this.fields.find(field => key === "[name=" + field.name + "]" || key === field.tagName.toLowerCase()) ?? null;
+  }
 }
 
 const script = buildSync({
@@ -88,7 +90,16 @@ function mount(t: TestContext, locale = "zh") {
     settleRecheck(page: object, button: object, refresh: () => Promise<void>): Promise<void>;
   };
   const sheet = new Element("form"), root = new Element(), button = new Element("button");
-  root.querySelector = key => key === "[data-cognia-editor]" ? sheet : key === "[data-cognia-save]" ? button : new Element();
+  function control(label: string) {
+    const node = new Element("button");
+    node.appendChild(new Element(label));
+    return node;
+  }
+  const controls: Record<string, Element> = {
+    "[data-cognia-editor]": sheet, "[data-cognia-save]": button, "[data-cognia-action=edit-material]": control("span"),
+    ".plugin-stage-back": control("span"), ".cognia-sources": control("small"),
+  };
+  root.querySelector = key => controls[key] ?? new Element();
   const local = new Map<string, string>();
   const storage = {
     read: async (key: string) => local.get(key) ?? null,
@@ -103,7 +114,7 @@ function mount(t: TestContext, locale = "zh") {
   let hold = true, fail = false, readStatus = 0;
   const writes: Material[] = [];
   const page = {
-    root, seq: 0, outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
+    root, seq: 0, trail: [], outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
     host: { scope: { alive: true, signal: new AbortController().signal }, pluginRoute: () => "", confirm: async () => true,
       showToast: (message: string, options?: { undo?: () => void }) => toast.push({ message, ...options }) },
     state: { domains: [], materials: [], rechecks: [] as ReturnType<CogniaStore["rechecks"]>["items"], sources: [], drafts: [] },

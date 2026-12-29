@@ -55,7 +55,8 @@ const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id
 
 async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
   history?: readonly { role: string; body: string }[];
-  beforeAnswer?: (path: string) => Promise<void>;
+  beforeAnswer?: (path: string, method: string) => Promise<void>;
+  list?: () => Response | null;
   discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string }; describe?: () => Response | null } = {}) {
   const store = new Map<string, Spark>(initial.map(item => [item.id, item]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown>; keepalive?: boolean; stored_updated_at?: Record<string, string> }> = [];
@@ -91,10 +92,10 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     const parsed = new URL(url, "http://lingguang.test"), method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ method, path: parsed.pathname, body, keepalive: init?.keepalive });
-    if (options.beforeAnswer) await options.beforeAnswer(parsed.pathname);
+    if (options.beforeAnswer) await options.beforeAnswer(parsed.pathname, method);
     if (parsed.pathname === "/api/placement/describe") return options.describe?.() ?? json({ associations: [] });
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks") {
-      if (method === "GET") return json({ items: [...store.values()].filter(item => item.status === "inbox"), next_cursor: null });
+      if (method === "GET") return options.list?.() ?? json({ items: [...store.values()].filter(item => item.status === "inbox"), next_cursor: null });
       created += 1;
       const made = spark(`S${created}`, String(body.title ?? ""), String(body.body ?? ""));
       store.set(made.id, made);
@@ -311,6 +312,104 @@ for (const delayed of ["A", "conversations"]) {
     } finally { hold.resolve(); page.restore(); }
   });
 }
+
+for (const failed of [false, true]) {
+  test("Lingguang saves typing during a brainstorm request before showing the talk, failed=" + failed, async () => {
+    const opening = Promise.withResolvers<void>(), saving = Promise.withResolvers<void>();
+    let fail = failed;
+    const page = await mounted([spark("A", "Window", "First line")], {
+      beforeAnswer: async (path, method) => {
+        if (path.endsWith("/sparks/conversations")) await opening.promise;
+        if (method === "POST" && path.endsWith("/sparks/A")) await saving.promise;
+      },
+      update: () => fail ? json({ error: "Save failed" }, 503) : null,
+    });
+    try {
+      await page.openRow("A");
+      const talk = page.fire(click(BRAINSTORM));
+      await page.elapse();
+      assert.ok(page.calls.some(call => call.path.endsWith("/sparks/conversations")));
+      await page.write({ body: "First line\n  继续写" });
+      opening.resolve();
+      await page.elapse();
+      assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false);
+      assert.ok(page.calls.some(call => call.method === "POST" && call.path.endsWith("/sparks/A")));
+      const last = "First line\n  继续写\n待っている間";
+      await page.write({ title: "Two windows", body: last });
+      saving.resolve();
+      await talk;
+      if (failed) {
+        assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false);
+        assert.equal(page.part("[data-lingguang-note]").hidden, false);
+        assert.equal(page.context()?.unsaved, true);
+        assert.equal(page.store.get("A")?.body, "First line");
+        assert.equal(page.part("[data-lingguang-body]").value, last);
+        fail = false;
+        await page.fire(click(BRAINSTORM));
+      }
+      assert.equal(page.part("[data-lingguang-pane=chat]").hidden, false);
+      assert.equal(page.context()?.unsaved, undefined);
+      assert.equal(page.store.get("A")?.body, last);
+      assert.equal(page.store.get("A")?.title, "Two windows");
+      await page.fire(click("[data-lingguang-back]"));
+      await page.openRow("A");
+      assert.equal(page.part("[data-lingguang-body]").value, last);
+      assert.equal(page.part("[data-lingguang-title]").value, "Two windows");
+    } finally { opening.resolve(); saving.resolve(); page.restore(); }
+  });
+}
+
+for (const next of ["select", "return", "edit", "file", "hide"]) {
+  test("Lingguang a late create keeps the newer choice and draft, " + next, async () => {
+    const hold = Promise.withResolvers<void>();
+    const page = await mounted([spark("A", "Window", "First line")], {
+      beforeAnswer: async (path, method) => { if (method === "POST" && path.endsWith("/sparks")) await hold.promise; },
+      reading: { text: "Note\n  from the file" },
+    });
+    try {
+      if (next === "edit") await page.openRow("A");
+      const create = next === "file" ? titleKeptFrom(page, "Reading.md") : page.fire(click("[data-lingguang-capture]"));
+      await page.elapse();
+      assert.ok(page.calls.some(call => call.method === "POST" && call.path.endsWith("/sparks")));
+      if (next !== "edit" && next !== "hide") await page.openRow("A");
+      const last = "First line\n  New draft";
+      if (next === "hide") { page.lifetime.hideSurface(); await page.elapse(); page.lifetime.showSurface(); }
+      else await page.write({ body: last });
+      if (next === "return") await page.fire(click("[data-lingguang-back]"));
+      hold.resolve();
+      await create;
+      await page.elapse();
+      if (next === "return" || next === "hide") assert.equal(page.context()?.object, undefined);
+      else {
+        assert.equal(page.context()?.object?.id, "A");
+        assert.equal(page.part("[data-lingguang-body]").value, last);
+      }
+      await page.saveNow();
+      assert.equal(page.store.get("A")?.body, next === "hide" ? "First line" : last);
+      if (next === "file") {
+        assert.equal(page.store.get("S1")?.status, "inbox");
+        await page.openRow("S1");
+        assert.ok(page.part("[data-lingguang-body]").value.startsWith("Note\n  from the file"));
+      } else assert.equal(page.store.get("S1")?.status, "discarded");
+    } finally { hold.resolve(); page.restore(); }
+  });
+}
+
+test("Lingguang opens the created idea even when the next list read fails", async () => {
+  let offline = false;
+  const page = await mounted([], { list: () => offline ? json({ error: "List unavailable" }, 503) : null });
+  try {
+    offline = true;
+    await page.fire(click("[data-lingguang-capture]"));
+    assert.equal(page.context()?.object?.id, "S1");
+    await page.write({ body: "Stay in this idea" });
+    offline = false;
+    await page.fire(click("[data-lingguang-back]"));
+    await page.openRow("S1");
+    assert.equal(page.part("[data-lingguang-body]").value, "Stay in this idea");
+    assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks")).length, 1);
+  } finally { page.restore(); }
+});
 
 test("BCDR-01 BCDR-03 a scoped refresh updates an open spark, preserves typing and stops on unload", async () => {
   const page = await mounted([spark("S1", "Spark", "Original")]);

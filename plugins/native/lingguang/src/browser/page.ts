@@ -32,6 +32,8 @@ export interface Reading { text: string; title?: string; partial?: boolean; issu
 export interface ConversationPayload { conversation: Conversation; sparks?: readonly Spark[]; messages?: readonly Message[] }
 
 export type SaveState = "saved" | "unsaved" | "saving" | "failed";
+/** A creation may finish in the same space after the person has chosen another idea. */
+export interface Opening { here(): boolean; current(): boolean }
 
 /** Elements shared by the page modules after mounting. */
 export interface Elements {
@@ -80,6 +82,8 @@ export interface LingguangState {
   composing: boolean;
   conversation: Conversation | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
+  openSeq: number;
+  editSeq: number;
   listSeq: number;
   nextCursor: string | null;
   saveQueue: Promise<unknown>;
@@ -125,6 +129,9 @@ export interface LingguangPage {
   placed(detail: { verb: string; title: string; object: { kind: string; id: string } }): void;
   // Installed by the editor part.
   fillEditor(record: Spark): void;
+  /** A later selection, including a trip back to the same view, supersedes a delayed opening. */
+  beginOpening(view: "create" | "brainstorm"): Opening;
+  createSpark(opening: Opening, reading?: { title: string; body: string }): Promise<boolean>;
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
@@ -147,7 +154,7 @@ export interface LingguangPage {
   // Installed by the material part.
   readMaterial(path: string, payload: Record<string, unknown>): Promise<Reading | null>;
   askLink(): Promise<string | null>;
-  keepReading(reading: Reading, fallbackTitle: string, origin: string): Promise<void>;
+  keepReading(reading: Reading, fallbackTitle: string, origin: string, opening: Opening): Promise<void>;
   // Installed by the chat part.
   refreshConversation(signal: AbortSignal): Promise<void>;
   /** Talks about these sparks; about the open one, its text stays one press away. */
@@ -208,7 +215,7 @@ function elementsOf(workbench: HTMLElement): Elements {
 const freshState = (): LingguangState => ({
   records: [], picks: new Set(), selected: null, editorBase: null, composing: false, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
   saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), loadingFor: null,
-  wantedId: null, wantedByLink: false,
+  wantedId: null, wantedByLink: false, openSeq: 0, editSeq: 0,
 });
 
 /** The page the parts share. The parts that draw and load install their operations on it before the page is used. */

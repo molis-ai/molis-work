@@ -142,13 +142,18 @@ export function installChat(page: LingguangPage): void {
   };
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
-    const editor = s.editorBase, place = host.placeKey;
-    const current = () => page.life.alive && host.placeKey === place && s.editorBase === editor;
+    const { here, current } = page.beginOpening("brainstorm");
     await page.save();
     if (!current()) return;
     const payload = await request<ConversationPayload>("POST", `${api}/conversations`, { spark_ids: ids });
+    if (!here()) return;
     ids.forEach(id => s.fresh.delete(id));
-    if (!current()) return;
+    // The text remained editable during the request and while each save was on its way.
+    while (current() && !s.composing && !s.conversation && (s.saveState === "unsaved" || s.saveState === "saving")) {
+      if (s.saveState === "saving" && s.writing) await s.writing;
+      else await page.save();
+    }
+    if (!current() || s.composing || s.saveState !== "saved") return;
     if (s.selected && ids.includes(s.selected.id)) host.view.onClosing(null);
     const own = s.selected && ids.length === 1 && s.selected.id === ids[0] ? s.selected : null;
     s.conversation = payload.conversation;
@@ -165,6 +170,7 @@ export function installChat(page: LingguangPage): void {
   };
   page.closeBrainstorm = () => {
     if (!s.selected) return;
+    s.openSeq += 1;
     s.conversation = null;
     page.showChat(false);
     window.molisFit?.(el.bodyInput);
@@ -250,7 +256,7 @@ export function installChat(page: LingguangPage): void {
 
 /** Reading a file or a page into a spark: the progress dialog, the link question and the import. */
 export function installMaterial(page: LingguangPage): void {
-  const { el, request, api } = page;
+  const { el, api } = page;
   /** Read a file or a page with its progress shown; closing the dialog stops it. The reading, or null when stopped. */
   page.readMaterial = async (path, payload) => {
     const controller = new AbortController();
@@ -283,15 +289,11 @@ export function installMaterial(page: LingguangPage): void {
   required(el.linkDialog, "[data-lingguang-link-cancel]").addEventListener("click", () => el.linkDialog.close("cancel"));
 
   /** A reading becomes one spark, its origin and anything it could not read said in it. */
-  page.keepReading = async (reading, fallbackTitle, origin) => {
+  page.keepReading = async (reading, fallbackTitle, origin, opening) => {
     const issues = reading.partial && reading.issues && reading.issues.length
       ? uiText.text("lingguang.reading.issues", { issues: listArg(reading.issues) }) : "";
     const body = [reading.text, origin, issues].filter(Boolean).join("\n\n");
-    const payload = await request<{ spark: Spark }>("POST", api, { title: reading.title || fallbackTitle, body });
-    await page.loadList();
-    page.fillEditor(payload.spark);
-    page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
-    if (reading.partial) page.showNote(uiText.text("lingguang.reading.partial"));
+    if (await page.createSpark(opening, { title: reading.title || fallbackTitle, body }) && reading.partial) page.showNote(uiText.text("lingguang.reading.partial"));
   };
 
   el.fileInput.addEventListener("change", () => {
@@ -299,11 +301,12 @@ export function installMaterial(page: LingguangPage): void {
     el.fileInput.value = "";
     if (!file) return;
     void (async () => {
+      const opening = page.beginOpening("create");
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
       for (let start = 0; start < bytes.length; start += 32768) binary += String.fromCharCode(...bytes.subarray(start, start + 32768));
       const reading = await page.readMaterial(`${api}/material`, { file_name: file.name, data_base64: btoa(binary) });
-      if (reading) await page.keepReading(reading, file.name.replace(/\.[^.]+$/, ""), uiText.text("lingguang.reading.origin-file", { name: file.name }));
+      if (reading) await page.keepReading(reading, file.name.replace(/\.[^.]+$/, ""), uiText.text("lingguang.reading.origin-file", { name: file.name }), opening);
     })().catch((error: unknown) => page.showFailure(error));
   });
 }

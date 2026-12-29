@@ -207,7 +207,10 @@ export function installEditor(page: LingguangPage): void {
   const resetSaveLine = () => { clearSaveStatus(el.saveStatus); watchSave(); };
 
   page.dropBlank = id => dropBlankSpark(page, id);
-  page.leaveBlank = () => leaveBlankSpark(page);
+  page.leaveBlank = () => {
+    s.openSeq += 1;
+    return leaveBlankSpark(page);
+  };
   page.leaveOnFold = () => queueMicrotask(() => {
     if (el.workbench.getAttribute("data-expanded") === "false") void page.leaveBlank().catch(() => {});
   });
@@ -216,6 +219,28 @@ export function installEditor(page: LingguangPage): void {
     revealEditor(el);
     page.markSelected(id);
     publishEditorContext(page, s.saveState !== "saved");
+  };
+  page.beginOpening = view => {
+    const seq = ++s.openSeq, edit = s.editSeq, editor = s.editorBase, place = page.host.placeKey;
+    const here = () => life.alive && page.host.placeKey === place;
+    s.wantedId = null;
+    return { here, current: () => here() && s.openSeq === seq && s.editorBase === editor && (view === "brainstorm" || s.editSeq === edit) };
+  };
+  page.createSpark = async (opening, reading) => {
+    if (!opening.here()) return false;
+    const { spark } = await page.request<{ spark: Spark }>("POST", page.api, reading ?? {});
+    if (!opening.here()) return false;
+    // The write has succeeded. A failed list read has its own retry and must not ask for a second creation.
+    await page.loadList().catch(error => { if (opening.here()) page.listFailed(error); });
+    if (!opening.here()) return false;
+    if (!reading && !s.conversation?.spark_ids.includes(spark.id)) s.fresh.set(spark.id, spark.title);
+    if (!opening.current() || s.composing) {
+      if (!reading && s.selected?.id !== spark.id && s.wantedId !== spark.id) await page.dropBlank(spark.id);
+      return false;
+    }
+    page.fillEditor(spark);
+    page.placed({ verb: "created", title: spark.title, object: { kind: "lingguang_spark", id: spark.id } });
+    return true;
   };
   page.fillEditor = record => {
     const left = s.selected && s.selected.id !== record.id ? s.selected.id : undefined;
@@ -236,6 +261,7 @@ export function installEditor(page: LingguangPage): void {
     void page.dropBlank(left);
   };
   page.closeWorkspace = () => {
+    s.openSeq += 1;
     clearTimeout(s.saveTimer);
     page.switchRequest();
     s.selected = null;
@@ -276,6 +302,7 @@ export function installEditor(page: LingguangPage): void {
     }
   };
   page.queueSave = () => {
+    s.editSeq += 1;
     setEditorSave(page, "unsaved");
     saveWatcher.markDirty();
     clearTimeout(s.saveTimer);

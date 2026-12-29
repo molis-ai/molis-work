@@ -1,4 +1,4 @@
-import type { LingguangPage, Spark } from "./page.js";
+import type { LingguangPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -70,26 +70,24 @@ function bindOpenRequests(page: LingguangPage, back: () => Promise<void>): void 
 
 /** What a click on the workbench means, in the order the buttons are tried; the first match answers. */
 export function installCommands(page: LingguangPage): void {
-  const { el, s, request, api } = page;
+  const { el, s, api } = page;
   const capture = async () => {
-    s.wantedId = null;
-    if (!await page.leaveEditing() || !page.life.alive) return;
-    const payload = await request<{ spark: Spark }>("POST", api, {});
-    s.fresh.set(payload.spark.id, payload.spark.title);
-    await page.loadList();
-    page.fillEditor(payload.spark);
+    const opening = page.beginOpening("create");
+    if (!await page.leaveEditing() || !opening.current() || !await page.createSpark(opening)) return;
     el.titleInput.focus();
     el.titleInput.select();
-    page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
   };
   const readLink = async () => {
+    const opening = page.beginOpening("create");
     await page.save();
+    if (!opening.current()) return;
     const url = await (page.host.pickMaterialText ? page.host.pickMaterialText() : page.askLink());
     if (!url) return;
     const reading = await page.readMaterial(`${api}/source`, { url });
-    if (reading) await page.keepReading(reading, url, uiText.text("lingguang.reading.origin-link", { url }));
+    if (reading) await page.keepReading(reading, url, uiText.text("lingguang.reading.origin-link", { url }), opening);
   };
   const back = () => page.work.inTurn(async () => {
+    s.openSeq += 1;
     s.wantedId = null;
     if (!await page.leaveEditing() || !page.life.alive) return;
     const left = s.selected?.id;

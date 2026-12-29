@@ -325,12 +325,31 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
 
   // The text and the talk stand on one edge, and what is half written survives looking at the other.
   const edge = await left("[data-lingguang-title]") + 12;
+  await evaluate(`{
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const reply = await request(url, init);
+      if (init?.method === "POST" && String(url).endsWith("/sparks/conversations")) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releaseTalk = resolve);
+      }
+      return reply;
+    }, request);
+  }`);
   await click("[data-lingguang-brainstorm-current]");
+  await waitFor("typeof window.releaseTalk === 'function'");
+  await click("[data-lingguang-body]");
+  await evaluate("(body => body.setSelectionRange(body.value.length, body.value.length))(document.querySelector('[data-lingguang-body]'))");
+  const later = "\n  At the window.";
+  await frameCommand("Input.insertText", { text: later });
+  await evaluate("window.releaseTalk()");
   await waitFor(seen("[data-lingguang-chat-input]"));
+  assert.equal((await api("/sparks/" + lamp.id)).spark.body, written + later);
   assert.ok(Math.abs(await left("[data-lingguang-chat-input]") - edge) <= 1.5);
   await frameCommand("Input.insertText", { text: "Which moment to keep?" });
   await click("[data-lingguang-text]");
   await waitFor(seen("[data-lingguang-body]"));
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-body]').value"), written + later);
   await click("[data-lingguang-brainstorm-current]");
   await waitFor(seen("[data-lingguang-chat-input]"));
   const input = "document.querySelector('[data-lingguang-chat-input]').value";

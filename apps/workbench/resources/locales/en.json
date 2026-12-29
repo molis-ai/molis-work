@@ -776,6 +776,7 @@
     "workbench.assistant.error.work-detached": "The work was archived, transferred or taken back. Check the original work.",
     "workbench.agent-host.error.handout-elsewhere": "This sub-task was handed to another owner and can’t be added to here.",
     "workbench.agent-host.error.handout-declined": "You did not agree to hand this work to another plugin.",
+    "workbench.agent-host.error.handout-looks": "This conversation’s role only looks and changes nothing, so it can hand work only to a role that does the same.",
     "workbench.agent-host.error.handout-let-withdrawn": "Permission to delegate to this plugin was withdrawn. The task didn’t start.",
     "workbench.agent-host.error.handout-folder": "This plugin cannot work in that folder. Choose another one.",
     "workbench.agent-host.error.handout-withdrawn": "This task was withdrawn before it started. Delegate it again if needed.",

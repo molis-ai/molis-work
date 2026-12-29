@@ -278,6 +278,8 @@ export interface AgentHandoutPending {
   materials: Array<{ title: string; text: string }>;
   /** What the scene wants back when it starts the part, as it gave it (JSON). */
   scene?: Record<string, unknown>;
+  /** A round that may change nothing gave it (`AgentDelegation.looking`): it starts only where nothing is changed. */
+  looks?: true;
 }
 
 /** What a conversation handed to another one, kept with the conversation that did (`SessionIndex.handed_out`). */

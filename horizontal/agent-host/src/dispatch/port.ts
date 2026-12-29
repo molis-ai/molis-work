@@ -53,7 +53,8 @@ export interface DispatchTaker {
   /** Its name, as the person knows it. */
   readonly title: string;
   /** Its own roles that take work, in the words it has for each; none while it can take no work (no model, no folder, turned off). */
-  readonly roles: readonly { readonly role_id: string; readonly title: string; readonly purpose?: string; /** It changes files. */ readonly changes_files?: true }[];
+  readonly roles: readonly { readonly role_id: string; readonly title: string; readonly purpose?: string; /** It changes files. */ readonly changes_files?: true;
+    /** It is declared to change nothing at all (`execution`). */ readonly read_only?: true; /** What its conversations have as their mode while they work so. */ readonly mode?: string }[];
   /** The folders it can work in, and the one it works in when nobody says; none for one that works in no folder. */
   readonly folders: readonly { readonly workspace_id: string; readonly name: string }[];
   readonly folder: string | null;
@@ -98,7 +99,7 @@ export interface DispatchPermission {
 }
 
 /** What a part is handed: its assignment, and for a follow-up what to change. */
-export type DispatchInput = Pick<AgentHandoutPending, "original" | "brief" | "acceptance" | "materials" | "scene">;
+export type DispatchInput = Pick<AgentHandoutPending, "original" | "brief" | "acceptance" | "materials" | "scene" | "looks">;
 
 type StartInput = Parameters<AgentDelegation["start"]>[0];
 

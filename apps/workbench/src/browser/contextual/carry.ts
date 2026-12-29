@@ -192,8 +192,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
   };
   const over = (x: number, y: number) => {
     boxes.look();
-    aside?.look();
     const next = placeAt(x, y);
+    if (aside && !(next?.kind === "light" && next.place.id === ASIDE)) { aside.end(); aside = null; }
     if (next?.element !== place?.element) {
       leave();
       place = next;
@@ -334,8 +334,8 @@ function theBox(carried: Carried, ports: CarryPorts, changed: (place: LightPlace
   const look = () => { if (box.current()) return; box = make(carried, ports); take(); tell(); };
   take();
   told = JSON.stringify([box.title, no || undefined]);
-  // A pointer held still says nothing, and the box can turn meanwhile.
-  const watch = setInterval(look, 250);
+  // A message box can change receiver. A discussion drop stays with the topic named when the pointer entered.
+  const watch = id === ASIDE ? undefined : setInterval(look, 250);
   return {
     now, look, end() { over = true; clearInterval(watch); },
     places(): LightPlace[] {

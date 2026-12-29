@@ -113,15 +113,15 @@ export function discussionBox(carried: Carried, ports: CarryPorts): MessageBox {
   const what: DiscussionBrings | null = files ? null : quotes ?? given(carried as SurfaceFocus), box = what && room && givenTo(room.intake)(what);
   if (!box) return refusing(name, giveTo(name), files ? text("workbench.carry.no-files") : text("workbench.carry.not-taken", { name }), mine, ports);
   // While a conclusion is written in its place, what is put there would not be seen. Gone to look something up, or with the panel away, the box is there.
-  const covered = () => room!.intake.state.note && !document.querySelector("[data-discussion-input]")?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
   const plain = { assistant: false, name, title: giveTo(name), current: () => mine() && box.current() };
+  const covered = () => !plain.current() || document.querySelector("[data-discussion-pane][data-stepping]") ? text("workbench.carry.not-taken", { name })
+    : room!.intake.state.note && !document.querySelector("[data-discussion-input]")?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
   if (shelf) return shelfBox(plain, shelf, { why: quotable, ready: async () => covered() ?? box.refuses(),
     take: async () => { const why = covered(); return why ? { added: 0, refused: why, undo: () => undefined } : box.put(); } }, ports);
   return { ...plain, checks: true, refuses: async () => covered() ?? box.refuses(),
     async put() {
       const why = covered();
       if (why) { ports.refused(why, ""); return; }
-      if (!plain.current()) return ports.refused(text("workbench.carry.not-taken", { name }), "");
       const side = document.querySelector("[data-side-block]:not([hidden])");
       const { added, refused, undo } = await box.put();
       if (!added) return ports.refused(refused || text("workbench.carry.already-there"), "");

@@ -10,7 +10,7 @@ import { INSTALL_DETAIL_STYLES } from "./install-details.js";
  * The middle can scroll when a package asks for more than the cap holds.
  * A tile that lists exact addresses (`[data-addresses]`: the sites a package reaches, a service it reaches with the person's account) is
  * its name and note, then one 16px monospaced line per address, at most three, the last folding the rest.
- * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and the
+ * Under 480px (the area's narrow step) the foot stacks, its buttons keep a 44px target on touchscreens and the
  * named author has a separate line. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
  */
 export const PACKAGE_INSTALL_AREA_STYLES = `
@@ -91,7 +91,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__sum{min-width:0;overflow:hidden;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
 .install-sheet__sum.is-note{color:var(--ink)}
 .install-sheet__acts{display:flex;flex:none;gap:8px}
-.install-sheet .mw-btn{flex:none;height:36px;min-height:0;margin-block:0}
+.install-sheet .mw-btn{flex:none;height:auto;min-height:var(--compact-h);margin-block:0}
 .install-steps{display:flex;align-items:center;max-width:100%;margin:0 auto;padding:0;overflow:hidden;list-style:none}
 .install-steps li{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-size:12px;font-weight:var(--weight-control,560);transition:color var(--dur-move) var(--ease-quint)}
 .install-steps li>span{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:16px}
@@ -122,7 +122,6 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__foot{flex-direction:column;align-items:stretch;justify-content:center;gap:6px;height:96px;padding:0 12px}
 .install-sheet__sum{text-align:center}
 .install-sheet__foot .install-sheet__acts{display:grid;grid-template-columns:auto minmax(0,1fr)}
-.install-sheet .mw-btn{height:44px}
 .install-steps li{gap:4px}
 .install-steps li+li::before{width:8px;margin:0 2px}
 .install-tile__addresses [data-address-more]>button{height:44px;margin:-14px 0}

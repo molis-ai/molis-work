@@ -64,6 +64,14 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
   assert.ok(item);
   await open(url + "&openItem=" + encodeURIComponent(item));
   await side.waitFor("document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()");
+  await side.waitFor("document.querySelector('[data-rk-value=review]')?.checkVisibility()");
+  assert.deepEqual(await side.evaluate("[...document.querySelectorAll('.rk-shortcuts .mw-btn')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)"), [28, 28, 28, 28]);
+  for (const name of ["owner_name", "treatment", "impact"]) {
+    await side.click(`[data-rk-act=edit][data-rk-value=${name}]`);
+    await side.waitFor(name === "impact" ? "document.activeElement?.dataset.rkAct === 'draft-impact'" : `document.activeElement?.name === "${name}"`);
+    await side.click("[data-rk-act=cancel-edit]");
+    await side.waitFor("!document.querySelector('[data-rk-form=edit]')");
+  }
   await side.click("[data-rk-act=edit]");
   await side.waitFor("document.querySelector('[data-rk-form=edit] input[name=title]')?.checkVisibility()");
   assert.equal(await side.evaluate("document.querySelector('[data-rk-form=edit] input[name=title]').value"), title);

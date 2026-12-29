@@ -18,7 +18,7 @@ const button = (label: string, attrs: Record<string, string>, variant: "primary"
  * `undo`: it was just put away.
  */
 export interface MatterLinkView { readonly id: string; readonly words: readonly [before: string, name: string, after: string]; readonly order?: true; readonly suggested?: true; readonly undo?: true; readonly settled?: true }
-/** `matter_id`: the matter a row is of, on the first row of each. `pair`: it is one of the two that are drawn together. `link`: the words, on both: the later one says them, and where there is no room at its end the first one does, under it. */
+/** `matter_id`: the matter a row is of, on the first row of each. `pair`: it is one of the two that are drawn together. `link`: the words, each row's own: the later one says them, and where there is no room at its end the first one does, under it. */
 export interface Linkable { readonly pair?: "first" | "later"; readonly matter_id?: string; readonly link?: MatterLinkView }
 const pairOf = ({ pair, matter_id }: Linkable) => (pair ? ` data-mt-pair="${pair}"` : "") + (matter_id === undefined ? "" : ` data-mt-matter="${e(matter_id)}"`);
 /** Two threads that come together, where the rows themselves are not drawn together. */

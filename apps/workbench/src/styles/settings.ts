@@ -26,7 +26,7 @@ export const SETTINGS_STYLES = `
   .settings-navigation a > span { min-width: 0; display: grid; }
   .settings-navigation strong { font-size: 13px; }
   .settings-navigation small { color: var(--muted); font-size: 11px; }
-  .project-settings-back { min-height: 38px !important; margin-bottom: 12px; color: var(--muted) !important; }
+  .project-settings-back { min-height: var(--compact-h) !important; margin-bottom: 12px; color: var(--muted) !important; }
   .project-settings-back svg { transform: rotate(180deg); }
   .project-settings-navigation .settings-nav-label { padding-top: 4px; }
   .settings-content { container: settings-content / inline-size; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--paper); }
@@ -97,7 +97,7 @@ export const SETTINGS_STYLES = `
     .appearance-document .settings-segmented:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
   }
   @media (max-width: 760px), (pointer: coarse) {
-    .appearance-document .settings-segmented > :is(button, a), .appearance-choices .mw-btn[data-appearance-restore] { min-height: 44px; }
+    .appearance-document .settings-segmented > :is(button, a), .appearance-choices .mw-btn[data-appearance-restore] { min-height: var(--compact-h); }
   }
   .settings-record-title { min-width: 0; display: flex; align-items: flex-start; gap: 12px; }
   .settings-record-title h3 { margin: 0; font-size: 13px; font-weight: var(--weight-control, 500); }
@@ -325,7 +325,7 @@ export const SETTINGS_STYLES = `
   .project-manager-empty { margin: 16px 12px; color: var(--muted); font-size: 12px; }
   .project-manager-index-actions { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px 16px; }
   .project-manager-index-actions > * {
-    min-height: 34px;
+    min-height: var(--compact-h);
     padding: 0 12px;
     border: 0;
     border-radius: 6px;
@@ -453,7 +453,7 @@ export const SETTINGS_STYLES = `
     .project-manager-detail { padding: 24px 16px 72px; }
     .project-manager-hero { flex-direction: column; align-items: stretch; gap: 16px; }
     .project-manager-hero h1, .project-manager-hero h2 { font-size: 24px; }
-    .project-manager-open, .project-manager-index-actions > *, .project-manager-danger-actions button, .project-settings-fold > summary { min-height: 44px; }
+    .project-manager-open, .project-manager-danger-actions button, .project-settings-fold > summary { min-height: var(--compact-h); }
     .project-manager-create-form input, .project-settings-identity input { font-size: 16px; }
     .project-settings-fold-body .guidance-aside { grid-template-columns: 1fr; gap: 16px; }
   }
@@ -556,7 +556,7 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
     .guidance-section { grid-template-columns: 1fr; gap: 16px; }
     .guidance-section-heading { position: static; }
     .guidance-aside { grid-template-columns: 1fr; gap: 0; }
-    .guidance-entry-actions .mw-btn { min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
+    .guidance-entry-actions .mw-btn { min-height: var(--compact-h); padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
     .guidance-entry-actions { gap: 4px; }
     .guidance-inactive-list .guidance-entry-actions { margin-top: 4px; }
     .guidance-history-entry > summary { min-height: 44px; }

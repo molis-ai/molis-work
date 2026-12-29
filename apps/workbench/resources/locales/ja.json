@@ -15742,6 +15742,7 @@
     "workbench.matters.link-both": "どちらも「{thing}」を変更中",
     "workbench.matters.link-wants": "どちらも「{thing}」を変更しようとしています",
     "workbench.matters.link-basis": "参照元「{thing}」が変更済み",
+    "workbench.matters.link-basis-other": "「{thing}」を使う項目は要確認",
     "workbench.matters.link-first": "「{name}」を先に完了",
     "workbench.matters.link-none": "順番を付けませんでした",
     "workbench.matters.link-checked": "確認済み",

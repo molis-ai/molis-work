@@ -1088,11 +1088,10 @@ test("project rename keeps the saved name and the next draft when the menu canno
   assert.equal(shownCalls.length, 0);
 });
 
-async function guidanceEditor(t: import("node:test").TestContext) {
-  const { provide } = mockMatterDom(t);
-  doc.body.innerHTML = `<section data-route-prefix="/projects/p1">
+const guidanceForm = `<section class="guidance-document" data-route-prefix="/projects/p1">
     <script data-project-guidance-json></script><button data-guidance-edit="g1"></button>
-    <div data-guidance-receipt hidden><span data-guidance-receipt-text></span></div>
+    <button data-guidance-new></button><p data-current></p>
+    <div data-guidance-receipt hidden><span data-guidance-receipt-text></span><button data-guidance-undo hidden></button></div>
     <div data-guidance-editor hidden>
       <h2 data-guidance-editor-title></h2><p data-guidance-editor-description></p>
       <form data-guidance-form>
@@ -1101,6 +1100,10 @@ async function guidanceEditor(t: import("node:test").TestContext) {
         <button type="submit"></button><button data-guidance-editor-close></button>
       </form>
     </div></section>`;
+
+async function guidanceEditor(t: import("node:test").TestContext) {
+  const { provide } = mockMatterDom(t);
+  doc.body.innerHTML = guidanceForm;
   const scope = doc.body.firstElementChild!;
   scope.querySelector("[data-project-guidance-json]")!.textContent = JSON.stringify({
     entries: [{ guidance_id: "g1", kind: "context", content: "Before", active: true }],
@@ -1194,6 +1197,125 @@ test("project guidance leaves Escape to the input method until composition ends"
   assert.equal(editor.hidden, true);
   assert.equal(doc.activeElement, edit);
   assert.deepEqual(writes, []);
+});
+
+async function guidanceDirectory() {
+  const page = new FakeDocument();
+  page.body.innerHTML = `<section data-directory-panel="project-settings"><nav data-settings-directory-nav></nav></section>
+    <main data-work-surface="project-settings"><section data-settings-panel="general"><input value="Other"></section></main>`;
+  const root = page.querySelector("main")!;
+  const storage = new Map<string, string>();
+  const writes: unknown[] = [];
+  const reads: PromiseWithResolvers<string>[] = [];
+  const save = Promise.withResolvers<void>();
+  const realm = {
+    document: page, HTMLElement: FakeElement, CustomEvent: FakeEvent, navigator: { platform: "" },
+    location: { origin: "http://localhost", pathname: "/projects/p1/", hash: "", search: "" },
+    window, CSS, URL, URLSearchParams, queueMicrotask, setTimeout, clearTimeout, requestAnimationFrame, t: sdkUi.t,
+    matchMedia: () => ({ matches: true }),
+    sessionStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
+    DOMParser: class {
+      parseFromString(current: string) {
+        const temp = page.createElement("div");
+        temp.innerHTML = guidanceForm;
+        temp.querySelector("[data-project-guidance-json]")!.textContent = JSON.stringify({ entries: [] });
+        temp.querySelector("[data-current]")!.textContent = current;
+        Object.assign(temp.querySelector("form")!, { reset: () => {} });
+        return temp;
+      }
+    },
+    molisWorkRequest: Object.assign(async (url: string, init: { body?: { content: string } }) => {
+      if (url === "/projects/p1/settings/guidance?embed=1") {
+        const read = Promise.withResolvers<string>();
+        reads.push(read);
+        if (reads.length === 1) read.resolve("Before");
+        return read.promise;
+      }
+      if (url !== "/projects/p1/api/project-guidance" || !init.body) throw new Error("Unexpected request " + url);
+      writes.push(init.body.content);
+      await save.promise;
+      return { changed: true, entry: { guidance_id: "fresh", content: init.body.content } };
+    }, { show: (target: FakeElement, error: Error) => { target.textContent = error.message; } }),
+  };
+  browserModule("settings/reread", realm);
+  Object.assign(realm, { molisWorkBindProjectGuidance: browserModule("settings/project/guidance", realm).mount });
+  const directory = browserModule("shell/settings-directory", realm).createSettingsDirectory({ projectId: "p1" });
+  const open = (section: "general" | "guidance") => directory.loadProjectSection(section);
+  await open("guidance");
+  root.querySelector("[data-guidance-new]")!.click();
+  const form = root.querySelector("form")!;
+  const content = form.querySelector("textarea")!;
+  content.value = "My  draft";
+  return { open, form, content, root, save, writes, reads, submit: () => form.dispatchEvent(new FakeEvent("submit")) };
+}
+
+test("project guidance saved while away reopens the saved version and undo after a read-only retry", async () => {
+  const { open, root, save, reads, writes, submit } = await guidanceDirectory();
+  submit();
+  await open("general");
+  const other = root.querySelector("input")!;
+  other.value = "Other draft";
+  save.resolve();
+  await flush();
+  assert.equal(root.querySelector("input"), other);
+  const returning = open("guidance");
+  assert.equal(reads.length, 2);
+  reads[1]!.reject(new Error("Read failed"));
+  await returning;
+  const error = root.querySelector("[role=alert]")!;
+  assert.equal(error.querySelector("p")!.textContent, "Read failed");
+  error.querySelector("button")!.click();
+  reads[2]!.resolve("My  draft");
+  await flush();
+  assert.equal(root.querySelector("[data-current]")!.textContent, "My  draft");
+  assert.equal(root.querySelector("[data-guidance-editor]")!.hidden, true);
+  assert.equal(root.querySelector("[data-guidance-receipt]")!.hidden, false);
+  assert.equal(root.querySelector("[data-guidance-undo]")!.hidden, false);
+  assert.deepEqual(writes, ["My  draft"]);
+  await open("general");
+  assert.equal(root.querySelector("input")!.value, "Other draft");
+});
+
+test("project guidance keeps unsent and failed edits through switches, ready for further input", async () => {
+  const { open, root, form, content, save, reads, writes, submit } = await guidanceDirectory();
+  const reason = form.querySelector("[name=reason]")!;
+  reason.value = "Why";
+  await open("general");
+  await open("guidance");
+  assert.equal(root.querySelector("textarea")!.value, "My  draft");
+  content.value += " continued";
+  submit();
+  await open("general");
+  save.reject(new Error("Not saved"));
+  await flush();
+  await open("guidance");
+  assert.equal(root.querySelector("[data-guidance-editor-error]")!.textContent, "Not saved");
+  assert.equal(root.querySelector("textarea")!.value, "My  draft continued");
+  assert.equal(root.querySelector("[name=reason]")!.value, "Why");
+  assert.equal(content.disabled, false);
+  assert.equal(form.querySelector("button")!.disabled, false);
+  assert.deepEqual(writes, ["My  draft continued"]);
+  assert.equal(reads.length, 1);
+});
+
+test("project guidance ignores a read returning after the person switched, reopened and started another draft", async () => {
+  const { open, root, save, reads, writes, submit } = await guidanceDirectory();
+  submit();
+  save.resolve();
+  await flush();
+  assert.equal(reads.length, 2);
+  await open("general");
+  const returning = open("guidance");
+  assert.equal(reads.length, 3);
+  reads[2]!.resolve("New version");
+  await returning;
+  root.querySelector("[data-guidance-new]")!.click();
+  root.querySelector("textarea")!.value = "Another draft";
+  reads[1]!.resolve("Earlier version");
+  await flush();
+  assert.equal(root.querySelector("[data-current]")!.textContent, "New version");
+  assert.equal(root.querySelector("textarea")!.value, "Another draft");
+  assert.deepEqual(writes, ["My  draft"]);
 });
 
 test("MLC-06 an open project chooser updates a renamed suffix and keeps the project selected", async t => {

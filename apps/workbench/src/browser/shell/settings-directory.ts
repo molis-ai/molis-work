@@ -229,7 +229,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   const sectionPath = options.sectionPath(section);
   const pluginPage = options.kind === "settings" && settingsRow(section)?.dataset.settingsPluginPage !== undefined;
   if (
-    cached && !load.fresh && !staleFrame && !staleStamp &&
+    cached && !load.fresh && cached.dataset.settingsNeedsRead !== "1" && !staleFrame && !staleStamp &&
     defaultAddress(fetchPath, sectionPath, pluginPage) &&
     defaultAddress(cached.dataset.settingsAddress || cached.dataset.settingsSource, sectionPath, pluginPage)
   ) {

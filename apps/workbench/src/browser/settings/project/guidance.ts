@@ -298,8 +298,11 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       } catch {
         /* The write stands without its receipt. */
       }
-      ctx.saving = false;
+      // The settings directory may detach this page before the write or its reread completes.
+      const panel = form.closest<HTMLElement>('[data-settings-panel="guidance"]');
+      if (panel) panel.dataset.settingsNeedsRead = "1";
       await globalThis.molisWorkRereadSettings?.(form);
+      ctx.saving = false;
     },
     openEditor(mode, guidanceId = "", trigger = null) {
       if (ctx.saving) return;

@@ -8267,6 +8267,7 @@
     "workbench.home.ask.interrupt-hint": "Stop generating and continue with the new message, keeping your earlier instructions in context.",
     "workbench.home.ask.queued": "Queued. Each request will be sent when the one before it finishes.",
     "workbench.home.ask.cancel-queue": "Cancel queued requests",
+    "workbench.home.ask.removed": "Block removed. View your requests and drafts",
     "workbench.home.ask.returned": "View unapplied requests",
     "workbench.home.ask.unavailable": "Your editing target is unavailable. Wait for the home page to refresh before sending.",
     "workbench.home.draw.saving": "Saving the block. New requests will be handled after it’s saved.",

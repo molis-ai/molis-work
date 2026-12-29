@@ -24,9 +24,6 @@ export interface AskingBoxPort {
   root: HTMLElement;
   visible(): boolean;
   target(): AskingTarget | null;
-  /** The words not sent yet, kept by the page: they outlast a turn to another tab. */
-  words(key: string): string;
-  keep(key: string, words: string): void;
   send(key: string, words: string, mode: AgentSteerMode): void;
   stop(key: string): void;
 }
@@ -42,6 +39,8 @@ export function ideasFor(standing: readonly Standing[], suggested?: readonly str
 export function createAskingBox(port: AskingBoxPort) {
   // The page can be open in two panes, each with its own place in the input's list.
   const mine = crypto.randomUUID(), returned = new Map<string, string[]>();
+  // The layout and each block have their own draft for as long as this page is open.
+  const drafts = new Map<string, string>();
   let release: (() => void) | null = null, now: AskingTarget | null = null, drawn = "", wanted = false;
   let bound: { handle: ComposerHandle; field: HTMLTextAreaElement; retitle(): void } | null = null;
 
@@ -61,7 +60,7 @@ export function createAskingBox(port: AskingBoxPort) {
       labels,
       notice: () => ({ tone: "info", text: homeWord("workbench.home.ask.cost") }),
       suggestions: () => now?.ideas ?? [],
-      draft: { adapter: { read: async () => port.words(key), write: async words => port.keep(key, words) } },
+      draft: { adapter: { read: async () => drafts.get(key) ?? "", write: async words => { if (words) drafts.set(key, words); else drafts.delete(key); } } },
       receiver: () => now && { label: now.name, icon: now.icon },
       delivery: () => ({
         "next-boundary": { available: true },
@@ -74,6 +73,7 @@ export function createAskingBox(port: AskingBoxPort) {
         const target = port.target();
         if (!target || target.key !== key) return { state: "failed", message: homeWord("workbench.home.ask.unavailable") };
         if (target.saving && sent.delivery === "interrupt") return { state: "failed", message: homeWord("workbench.home.draw.saving") };
+        drafts.delete(key);
         port.send(key, sent.text.trim(), sent.delivery ?? "next-boundary");
         return { state: "sent" };
       },
@@ -121,13 +121,20 @@ export function createAskingBox(port: AskingBoxPort) {
   return {
     sync, focus,
     returned: (key: string) => returned.get(key),
+    /** If the block is gone, its input can no longer show these words. Undo brings the input back. */
+    removed(blocks: readonly { id: string }[]): string[] {
+      const keys = new Set([...returned.keys(), ...drafts.keys()]);
+      keys.delete("arrange");
+      for (const block of blocks) keys.delete("draw:" + block.id);
+      return [...keys].flatMap(key => [...returned.get(key) ?? [], drafts.get(key) ?? ""]).filter(Boolean);
+    },
     /** Nothing came of the words: they are where they were written, unless the person wrote something since. */
     giveBack(key: string, words: string): void {
-      if (port.words(key) || now?.key === key && bound?.field.value) {
+      if (drafts.has(key) || now?.key === key && bound?.field.value) {
         returned.set(key, [...returned.get(key) ?? [], words]);
         return;
       }
-      port.keep(key, words);
+      drafts.set(key, words);
       if (now?.key !== key || !bound || bound.field.value) return;
       bound.field.value = words; bound.field.dispatchEvent(new Event("input", { bubbles: true }));
     },

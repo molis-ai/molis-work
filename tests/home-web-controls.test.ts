@@ -275,3 +275,47 @@ for (const when of ["before retry", "during retry"]) test("a drawing superseded 
   assert.ok(!view.html().includes("layout:save-again"));
   assert.deepEqual(view.sent, [request]);
 });
+
+for (const [when, locale] of [["generating", "zh"], ["saving", "en"], ["retrying", "ja"]] as const) {
+  test("requests remain readable after the block is removed elsewhere while " + when, async t => {
+    const view = await drawing(t, locale);
+    const remove = () => view.away({ blocks: [] });
+    await view.field.submit({ text: "Then <blue>", delivery: "after-run" });
+    await view.draft.write("Separate  draft");
+    if (when === "generating") { remove(); await view.refresh(); }
+    view.source.save = async () => {
+      if (when === "retrying") throw new Error("Offline");
+      remove();
+      throw Object.assign(new Error("Changed"), { code: "actions.subject_changed", status: 409 });
+    };
+    view.reply.resolve(answer); await setImmediate();
+    if (when === "retrying") { remove(); view.click("layout:retry"); await setImmediate(); }
+    const html = view.html();
+    for (const words of [request, "Then &lt;blue&gt;", "Separate  draft"]) {
+      assert.equal(html.split(words).length - 1, 1, words);
+    }
+    assert.ok(html.includes(view.word("workbench.home.ask.removed")));
+    assert.equal(await view.receiver()!.draft.adapter.read(), "");
+    assert.equal(view.piece("web"), undefined);
+    assert.deepEqual(view.sent, [request]);
+    assert.deepEqual(view.calls, when === "generating" ? [] : when === "saving" ? ["save"] : ["save", "read"]);
+  });
+}
+
+test("undo puts a removed block's request back in its own input, leaving the layout draft alone", async t => {
+  const view = await drawing(t);
+  view.click("cell:remove:web"); await setImmediate();
+  assert.ok(view.html().includes(view.word("workbench.home.ask.removed")));
+  assert.ok(view.html().includes(request));
+  const layoutDraft = view.receiver()!.draft.adapter;
+  assert.equal(await layoutDraft.read(), "");
+  await layoutDraft.write("Keep layout draft");
+  view.click("layout:undo"); await setImmediate();
+  assert.ok(!view.html().includes(view.word("workbench.home.ask.removed")));
+  assert.equal(await layoutDraft.read(), "Keep layout draft");
+  assert.equal(await view.draft.read(), request);
+  view.reply.resolve(answer); await setImmediate();
+  assert.deepEqual(view.calls, ["save", "undo"]);
+  assert.deepEqual(view.sent, [request]);
+  assert.deepEqual(view.piece("web"), page("before").content);
+});

@@ -483,8 +483,6 @@ export function mountHome(host: HomeHost) {
   /** What went wrong, by the name it has on the page, for the words and the way on the Host gives it. */
   const faults = new Map<string, unknown>();
   const faultOf = (error: unknown) => { const name = String(++turns); faults.set(name, error); return name; };
-  // What the person wrote for the assistant and has not sent, for the page and for each drawn block.
-  const requests = new Map<string, string>();
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
   let going = goingTasks(attentionStore().read().tasks?.tasks);
   // Let the first account check reach the Host before the overview starts reading every source.
@@ -534,7 +532,7 @@ export function mountHome(host: HomeHost) {
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.reconcile() }, pending: unsaved ? "save" : needsCheck ? "read" : null, undone, sourcesOpen,
       cells: { editing, open: openCell, figures: figures.values, media: (plugin, path) => mediaAddress(host, plugin, path),
         picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, queued: asking.queued, returned: box.returned, staysHere: id => result.stays_here?.includes(id) ?? false },
-      asking: { busy: asking.arranging() !== null, queued: asking.queued(), returned: box.returned("arrange"), ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
+      asking: { busy: asking.arranging() !== null, queued: asking.queued(), returned: box.returned("arrange"), removed: editing ? box.removed(blocks()) : undefined, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
     standings = page.standings; keepFocus(groups, () => keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup))); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
@@ -628,7 +626,7 @@ export function mountHome(host: HomeHost) {
     const id = change.replacing?.block_id, content = change.pieces?.[0]?.content;
     if (!id || content?.kind !== "page" || asking.drawing(id)) return;
     box.giveBack("draw:" + id, content.asked);
-    tell(homeWord("workbench.home.draw.changed"), "");
+    if (blocks().some(block => block.id === id)) tell(homeWord("workbench.home.draw.changed"), "");
     redraw();
   }
   const arrange = async (change: LayoutChange, focus?: string, drawn?: () => void) => {
@@ -637,8 +635,11 @@ export function mountHome(host: HomeHost) {
     if (change.change === "save") undone = false;
     holdingText = change.change === "reset" || change.change === "undo" ? new Map() : null;
     drawingWrite = change.change === "save" ? change.replacing : undefined;
+    const writing = drawingWrite && asking.drawing(drawingWrite.block_id);
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
-      sync: () => sync(), repaint, drop: denied, superseded, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
+      // A conflict retires the live drawing when we undo the preview. A subsequent refresh may remove its block.
+      superseded(change) { if (writing?.state !== "failed") superseded(change); },
+      sync: () => sync(), repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
       settled(layout) {
         if (drawingWrite) { drawingRevision++; drawingWrite = undefined; }
         finishTyping();
@@ -882,9 +883,7 @@ export function mountHome(host: HomeHost) {
   // Said in the workbench's input: about the page, or about the drawn block whose tools are open.
   const box = createAskingBox({
     root, visible,
-    words: key => requests.get(key) ?? "",
-    keep(key, words) { if (words) requests.set(key, words); else requests.delete(key); },
-    send(key, words, mode) { requests.delete(key); if (key === "arrange") void asking.arrange(words, mode); else void asking.draw(key.slice("draw:".length), words, mode); },
+    send(key, words, mode) { if (key === "arrange") void asking.arrange(words, mode); else void asking.draw(key.slice("draw:".length), words, mode); },
     stop: key => asking.stop(key === "arrange" ? undefined : key.slice("draw:".length)),
     target(): AskingTarget | null {
       if (!editing || !shared[0]) return null;

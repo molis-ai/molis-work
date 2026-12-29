@@ -121,7 +121,7 @@ export interface EditBarView {
   /** The last step was taken back, so the way back from here is forward. */
   undone: boolean;
   /** Asking for an arrangement, which is said in the workbench's input: that it is thought about, or why nothing came of it. */
-  asking: { busy: boolean; queued?: boolean; returned?: readonly string[]; trouble?: string; fault?: string };
+  asking: { busy: boolean; queued?: boolean; returned?: readonly string[]; removed?: readonly string[]; trouble?: string; fault?: string };
   proposal?: { why: string; changes: readonly string[] };
 }
 
@@ -131,8 +131,8 @@ const proposalBar = ({ why, changes }: NonNullable<EditBarView["proposal"]>): st
     `<span class="home-ask__change">${e(change)}<button type="button" data-home-control="ask:leave:${index}" aria-label="${e(word("workbench.home.ask.leave-out", { name: change }))}">${icon("x")}</button></span>`).join("")}</div><div class="home-edit__acts">${
     control(word("workbench.home.ask.drop"), "ask:drop")}${renderButton({ label: word("workbench.home.ask.agree"), variant: "primary", size: "sm", attrs: { "data-home-control": "ask:agree" } })}</div></div>`;
 
-const askLine = ({ busy, queued, returned, trouble, fault }: EditBarView["asking"]): string => busy || trouble || returned?.length ? `<div class="home-ask" data-home-cell="ask">${
-  busy ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.ask.busy"))}</span>${control(word("workbench.home.ask.stop"), "ask:stop")}` : ""}${queued ? `<span role="status">${e(word("workbench.home.ask.queued"))}</span>` : ""}${trouble ? troubleHtml(trouble, fault) : ""}${requestHistory(returned)}</div>` : "";
+const askLine = ({ busy, queued, returned, removed, trouble, fault }: EditBarView["asking"]): string => busy || trouble || returned?.length || removed?.length ? `<div class="home-ask" data-home-cell="ask">${
+  busy ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.ask.busy"))}</span>${control(word("workbench.home.ask.stop"), "ask:stop")}` : ""}${queued ? `<span role="status">${e(word("workbench.home.ask.queued"))}</span>` : ""}${trouble ? troubleHtml(trouble, fault) : ""}${requestHistory(returned)}${requestHistory(removed, true)}</div>` : "";
 
 /** The line over the page while it is being customized: how to, what went wrong, the ways back, and asking for an arrangement. */
 export function editBar(state: EditBarView): string {

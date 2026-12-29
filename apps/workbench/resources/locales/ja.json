@@ -7589,6 +7589,7 @@
     "workbench.home.ask.interrupt-hint": "生成を止め、これまでの依頼を踏まえて新しいメッセージに沿って続けます。",
     "workbench.home.ask.queued": "順番待ちです。前の依頼が完了すると自動で送信します。",
     "workbench.home.ask.cancel-queue": "順番待ちを取り消す",
+    "workbench.home.ask.removed": "削除されたブロックの依頼と下書きを確認",
     "workbench.home.ask.returned": "反映されなかった依頼を確認",
     "workbench.home.ask.unavailable": "編集していた場所が見つかりません。ホームの更新後に送信してください。",
     "workbench.home.draw.saving": "ブロックを保存中です。新しい依頼は保存後に処理します。",

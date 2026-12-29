@@ -39,11 +39,11 @@ const act = (label: string, name: string) => renderButton({ label, variant: "gho
 const press = (label: string, name: string, on: boolean) =>
   `<button type="button" class="mw-toggle${on ? " is-current" : ""}" data-home-control="${e(name)}" aria-pressed="${on}">${e(label)}</button>`;
 
-/** The tools of what is in the block, over its look and size. */
-export function requestHistory(requests?: readonly string[]): string {
-  return requests?.length ? `<details class="home-ask__returned"><summary>${e(word("workbench.home.ask.returned"))}</summary>${requests.map(text => `<p>${e(text)}</p>`).join("")}</details>` : "";
+export function requestHistory(requests?: readonly string[], removed = false): string {
+  return requests?.length ? `<details class="home-ask__returned"><summary>${e(word(removed ? "workbench.home.ask.removed" : "workbench.home.ask.returned"))}</summary>${requests.map(text => `<p>${e(text)}</p>`).join("")}</details>` : "";
 }
 
+/** The tools of what is in the block, over its look and size. */
 export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: HomePieceContent | undefined, view: PieceView): string {
   const of = encodeURIComponent(block.id);
   if (piece?.kind === "picture") {

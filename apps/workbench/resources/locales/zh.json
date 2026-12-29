@@ -7634,6 +7634,7 @@
     "workbench.home.ask.interrupt-hint": "停止当前生成，让助理结合前面的要求，按新消息继续。",
     "workbench.home.ask.queued": "已排队，前一条完成后自动发送。",
     "workbench.home.ask.cancel-queue": "取消排队",
+    "workbench.home.ask.removed": "原区块已移除，查看保留的要求",
     "workbench.home.ask.returned": "查看未采用的要求",
     "workbench.home.ask.unavailable": "暂时找不到原来的编辑位置。请等首页更新后再发送。",
     "workbench.home.draw.saving": "正在保存区块，保存完成后再处理新要求。",

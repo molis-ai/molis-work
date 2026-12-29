@@ -17,7 +17,7 @@ import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, parseComposerDraftKey } from "@molis-ai/molis-work-design-system";
 import { localizeActionErrorResponse, localizeWebErrorMessage, logPreviewFailure, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions, type SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
-import { subjectContextAction, subjectContextInput, subjectContextText, isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextAction, subjectContextInput, subjectContextText, isExactAction, actionReferenceOf, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, safeExternalHref, say, t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { promptOverrideActions } from "./agent-definitions/kit-report.js";
@@ -60,9 +60,9 @@ const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|type
 
 /** Whitelist only the FileContent contract fields; never forward untrusted plugin-supplied fields like `url` or `raw` (C-05/C-10). */
 function safeFileContent(raw: unknown): FileContent | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!isRecord(raw)) return null;
   const record = raw as Partial<FileContent>;
-  if (!record.subject || typeof record.subject !== "object" || Array.isArray(record.subject)) return null;
+  if (!isRecord(record.subject)) return null;
   const subject = record.subject as Partial<FileContent["subject"]>;
   if (typeof subject.kind !== "string" || !subject.kind || typeof subject.id !== "string" || !subject.id) return null;
   if (typeof record.revision !== "string" || typeof record.title !== "string" || typeof record.media_type !== "string") return null;
@@ -127,7 +127,7 @@ async function firstPages(ports: SideFilesPorts, listed: readonly ActionView[], 
       return { ...described(view), state: "unavailable" as const, reason };
     }
     try { return { ...described(view), state: "ready" as const, page: await read(view) as FileEntriesPage }; } catch (error) {
-      return { ...described(view), state: "failed" as const, error: localizeWebErrorMessage(error, "common.error.unavailable"), code: (error as { code?: string })?.code ?? "" };
+      return { ...described(view), state: "failed" as const, error: localizeWebErrorMessage(error, "common.error.unavailable"), code: errorCode(error) ?? "" };
     }
   }));
 }
@@ -590,7 +590,7 @@ function documentData(version: ArtifactVersionRecord) {
   // The payload is the version's body, read from the 成果库's store for the version (batch 111-3b); a version without it shows none.
   if (!isImportedDocumentVersion(version) || version.availability !== "available") return;
   const payload = version.payload;
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return;
+  if (!isRecord(payload) || typeof payload.content !== "string") return;
   const source = safeExternalHref(payload.source_url);
   return {
     content: payload.content,

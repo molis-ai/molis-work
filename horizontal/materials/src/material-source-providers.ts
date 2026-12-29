@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHostname, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SiteReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
@@ -10,7 +10,7 @@ import {
   type MaterialExtraction, type MaterialSource,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes, createExecutionLifetime, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, createExecutionLifetime, isAbortError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { extractHomeMaterial, extractMaterial, materialErrors, type HomeMaterialOptions } from "./material-extraction.js";
 import { decodePageText } from "./material-text-core.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
@@ -72,7 +72,7 @@ function localPageUrl(value: string, reason = materialErrors.url): URL {
 
 /** A numeric loopback address needs no resolver; `localhost` must resolve to loopback addresses only, each of which is then connected to directly. */
 async function loopbackAddresses(url: URL, lookup: NonNullable<MaterialLocalPageOptions["lookup"]>): Promise<readonly LoopbackAddress[]> {
-  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  const host = bareHostname(url.hostname);
   if (host !== "localhost") return [{ address: host, family: host.includes(":") ? 6 : 4 }];
   let answers: readonly LoopbackAddress[];
   try { answers = await lookup(host); } catch { throw materialLocalPageErrors.not_local("Localhost did not resolve to a loopback address", { key: "workbench.material.error.local-unresolved" }); }
@@ -100,7 +100,7 @@ async function connectFirstLoopback(addresses: readonly LoopbackAddress[], url: 
   for (const { address } of addresses) {
     try { return await sendLocalPageRequest(url, address, signal); }
     catch (error) {
-      if (signal.aborted || (error as NodeJS.ErrnoException).code !== "ECONNREFUSED") throw error;
+      if (signal.aborted || errorCode(error) !== "ECONNREFUSED") throw error;
       last = error;
     }
   }

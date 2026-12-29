@@ -6,7 +6,7 @@ import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { actionKey, directEligible } from "../apps/local-host/dist/change-undos.js";
+import { actionKey, directEligible } from "../horizontal/assistant/dist/change-undos.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
@@ -36,15 +36,15 @@ import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionCallContext, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
+import { ASSISTANT_PROMPTS } from "../horizontal/assistant/dist/assistant-agent.js";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { managementGoals } from "./goal-management-caller.js";
 import { watchSettlements } from "./fixtures/settlements.js";
-import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { workReference } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
+import { presentActivity, TOOL_ACTIVITY_VERBS } from "../horizontal/assistant/dist/assistant-service.js";
+import { workReference } from "../horizontal/assistant/dist/assistant-service-shared.js";
 import { projectGuidanceEntries } from "../apps/local-host/dist/project-guidance-actions.js";
 import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS, gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
@@ -822,7 +822,7 @@ test("the Assistant combines its folder reads with the gateway and still checks 
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "first round");
     const work = f.store.get("web-user", sent.work.work_id);
     const session = { session_id: work.session_id!, runtime_id: "prologue" };
-    const { ASSISTANT_ROLE_ID } = await import("../apps/local-host/dist/assistant/assistant-agent.js");
+    const { ASSISTANT_ROLE_ID } = await import("../horizontal/assistant/dist/assistant-agent.js");
     const base = { ...(await f.adapter.readSession(session)).owner, session, role_id: ASSISTANT_ROLE_ID, task: "Report the available tools." };
     const authority = { ...await f.ports.authority(work), authorizedDirectories: [f.home] };
     const directory = { canonical_path: f.home, realpath_verified: true };
@@ -3754,7 +3754,7 @@ test("erase-from-memory where the person did not start the round is refused befo
 
 test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and array i18n choices in background context and render in en/ja/zh", async () => {
   const { assistantReviewHtml, renderAgentReviewSurface } = await import("@molis-ai/molis-work-app-workbench");
-  const { assistantReviewDisplay, projectAssistantReview } = await import("../apps/local-host/dist/assistant/assistant-present.js");
+  const { assistantReviewDisplay, projectAssistantReview } = await import("../horizontal/assistant/dist/assistant-present.js");
   const { reviewPrimitives } = await import("./fixtures/agent-review-row.js");
 
   // Run outside any UI locale (background agent turn: no active UI locale, so tryUiText returns undefined).

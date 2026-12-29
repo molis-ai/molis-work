@@ -6,7 +6,7 @@ import { agentHostNoticeText, type AgentTurnView } from "@molis-ai/molis-work-co
 import { hostSupplement } from "@molis-ai/molis-work-service-agent-host";
 import { applyRunEvent, emptyPrologueStreamState, projectHostInput, queuedInput, supplementContext, supplementIdentity, type PrologueEvent, type SupplementContext } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundEntries } from "../plugins/native/coding/src/browser/main/run-entries.js";
-import { shownInQueue, spokenTurns } from "../apps/local-host/src/assistant/assistant-present.js";
+import { shownInQueue, spokenTurns } from "../horizontal/assistant/dist/assistant-present.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const WORDING = "The person declined this action. Do not retry it.\nBEGIN_HOST_1\n{\"source\":\"review-rejected\",\"review_id\":\"prologue:p-1\"}\nEND_HOST_1";

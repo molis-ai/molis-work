@@ -9,7 +9,7 @@ import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -517,6 +517,8 @@ export interface AssistantWorkView {
   terminal?: AssistantTerminal;
   /** 「每步先问我」 (PWA-156): once a step is finished, the work asks the person before it starts the next. Absent: this work has no such switch, or it cannot be read now. */
   ask_each_step?: boolean;
+  /** 「完成条件」: what the person wrote down as done for this conversation, as they typed it; empty while they wrote none. Absent: this work has no such line (a part of another one, a comment's reply, a plugin's conversation, an archived one), or it cannot be read now. How far it is comes with the board. */
+  done_when?: string;
   /** 无痕 of this work's conversation. Absent: it has no such switch (a comment's reply), or this Home keeps no memory. */
   remembering?: MemoryConversation;
   /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
@@ -633,6 +635,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   work_item_id?: string;
   /** For a new work: 无痕 from its first message on. An existing work keeps its own. */
   remembering?: MemoryConversation;
+  /** For a new work: what counts as done, as the person typed it. */
+  done_when?: string;
   /** The role whose instructions this and later rounds follow (null: none); omitted keeps the work's choice (a new work takes the effective default). */
   character?: AssistantCharacterRef | null;
   /** A new work defaults to the page's partition. An existing work keeps its own. */
@@ -940,3 +944,10 @@ export interface AssistantReplyDelivery {
 /** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
 export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
   ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });
+
+/** A review as the Assistant's card shows it: a field in the words a review document carries, or a text of its own format. */
+export interface FormattedReviewField { readonly label: AgentReviewWords; readonly value: string; readonly format: "sh" | "diff" | "json" | "exact" }
+export type AssistantReviewField =
+  | { readonly label: AgentReviewWords; readonly value: AgentReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string }
+  | FormattedReviewField;
+export interface AssistantReviewDisplay { readonly summary: AgentReviewWords; readonly fields: readonly AssistantReviewField[] }

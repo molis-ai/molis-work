@@ -5,7 +5,7 @@ import {
   ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, READ_ONLY_EFFECTS, WORKFLOW_CONTENT_SCHEMAS,
   actionViewFor, bindActionHandler, narrowAllowedEffects, requireSynchronous,
   type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding,
-  type ActionRegistryPort, type ActionSubjectContext, type ActionView, type BoundActionClient, type WorkflowItemRef,
+  type ActionRegistryPort, type ActionSubjectContext, type ActionView, type BoundActionClient, type WorkflowItemRef, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -68,8 +68,7 @@ export function placementCallPorts(ports: PlacementPorts, origin: ActionExecutio
   const assertAlive = () => { if (!alive()) throw new ActionError("actions.expired", "Placement service closed", { text_key: "common.error.conflict" }); };
   const assertCurrent = () => {
     assertAlive();
-    origin.signal?.throwIfAborted();
-    requireSynchronous(origin.assert_authority_current?.(), "Final authority check must be synchronous");
+    assertCallerCurrent(origin);
   };
   return { ...ports,
     beforeEffect: async () => { await origin.beforeEffect(); assertCurrent(); },

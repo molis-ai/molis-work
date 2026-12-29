@@ -1,6 +1,6 @@
 # Shelf 置物架入口
 
-文件入库与提取任务沿原 Action 传递 signal/beforeEffect；PDF 预览、文字层和 OCR 由 Host 注入公共材料口。所有选中材料逐项提取并保留不完整提示，取消/撤权/副本变化不保存迟到结果或失败成果。视觉布局不变。
+文件入库与提取任务沿原 Action 传递 signal/beforeEffect；PDF 预览、文字层和 OCR 由 Host 注入公共材料口。所有选中材料逐项提取并保留不完整提示，取消/撤权/副本变化不保存迟到结果或失败成果。右栏按材料、结果、剪贴板分组，单击在当前行下方展开，重复单击收起。放大阅读、编辑副本、确认和对照在原面板内完成。
 
 置物架将材料、结果和剪贴板接入 Molis 的目录与工作面。交互关系和通用视觉见[设计指南](../../docs/design/DESIGN.md#product-surfaces)。
 
@@ -56,7 +56,7 @@ pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test
   - 文件夹放入整个不超过 32 MB（各文件之和；Store、桌面壳 `shelf_http.rs` 与面板三处同一个数，超了整个拒绝并说「拆成几个小一点的文件夹」，Shelf S3 起由 64 MB 改小；文件夹路由的请求体上限 45 MB，留给 base64 的膨胀）。
   - `shelf.items.admit` 和 `shelf.items.admit-folder` 接收文件字节。仅本机界面可经 `shelf.items.original` 和 `materials:original` 登记原件，平台的 `materials.claimOriginal` 保管路径，Shelf 只记哈希并提示原件变动（D3）。`shelf.items.capture` 与 `shelf.clipboard.material` 都声明 `materials:fetch` 和 `materials:fetch_local`。`shelf.items.admit` 使用 `shelf:write` 与 `materials:read`（D8）。
   - `shelf.subject.read` 是 `shelf_item` 的默认读取动作。只授予 `shelf:read` 的 MCP 客户端也能分页读取文字副本，遇到文档时会收到使用 `shelf.documents.read` 的提示。后者需要 `shelf:read` 和 `materials:read`，把文档副本的文件句柄交给 `services.materials.extract` 读取。两者都在 Home 并发执行，向用户、工作流、Agent 和 MCP 返回相同格式的正文页，无模型费用。
-  - 预览：PDF 与 PNG、JPEG、WebP、GIF 由工作台的 `host.loadMedia` 取插件路由 `shelf.file` 的字节显示（PDF 先核对文件头）；其他格式显示抽取出的文字，加「下载这份文件」和（桌面壳里）「用系统打开」。
+  - 预览：PDF 与 PNG、JPEG、WebP、GIF 由工作台的 `host.loadMedia` 取插件路由 `shelf.file` 的字节显示（PDF 先核对文件头）；PPTX 由本人在页面通过 `shelf.documents.read` 的 `slide` 参数按页查看，按演示顺序返回文字，即使无字也保留页码。第一页可带文件内已有的 PNG 或 JPEG 封面，限 512 KiB。只取当前页，不访问外链，不向模型发送封面。常规整份提取、比较和模型读取仍用原本的全文路径。
   - 不依赖 Goals 或 Artifacts 实现；交给项目的文字材料是过程项，由 Host 注入的公开端口写入，未绑项目时不能发布。
   - 个人架子的编辑、隐藏或移除不改项目里的旧版本。
   - 首次打开时架子里放着一份「试用示例.pdf」，是有意的首次使用引导，不是演示数据：只在架子从未放过任何材料时，由平台部件实例在自己的 `start` 里（`createShelfPart`，`files.write(initializeShelfFiles)`，动作之外凭固定平台身份）放一次，读快照不写（`seeded_sample`；删掉以后重启实例、重新授权也不放回；放入任何材料或示例本身之后，用户删除、隐藏都不会自动放回，设置里的「使用指南」可由用户主动再放一份），写在用户 Home 的个人架子里，不进任何项目库，不读不写用户的内容。它让「提取文字、拖走结果」在没有 Agent、没有授权、没有网络时也能走完一遍（[Shelf 插件需求](../../specs/archive/shelf-plugin/spec.md)「动作与引导」）。保留是 W2-18 决定 12（2026-10-09）：不改成空状态按钮，不删除。

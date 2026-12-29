@@ -32,13 +32,13 @@ import {
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
 import { AGENT_WORKS_HOME_TABLES } from "./agent-works-store.js";
 import { PAGE_LETTERS_HOME_TABLES } from "./page-letters-tables.js";
-import { CHANGE_UNDOS_HOME_TABLES } from "./change-undos.js";
+import { ASSISTANT_HOME_TABLES, CHANGE_UNDOS_HOME_TABLES } from "@molis-ai/molis-work-service-assistant";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { charactersOwner } from "./character-runs.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import {
-  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES, homeRestoreLeftovers,
+  AGENT_DEFINITIONS_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES, homeRestoreLeftovers,
 } from "./home-plugin-store.js";
 import { CONNECTORS_HOME_TABLES, OUTBOUND_MCP_HOME_TABLES, WEB_SEARCH_HOME_TABLES } from "@molis-ai/molis-work-service-connectors";
 import { RUN_HOME_STORE } from "./host-endpoint.js";

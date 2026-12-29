@@ -398,6 +398,7 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
   let lastHtml = "";
   const note = { textContent: "", append() {} };
   const refreshBtn = { disabled: false, matches: () => false };
+  const list = Object.assign(new EventTarget(), { scrollTop: 0 });
   const sourcesEl = { innerHTML: "", hidden: true };
   const body = {
     get innerHTML() { return lastHtml; },
@@ -417,7 +418,8 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
     setAttribute() {},
     innerHTML: "",
     querySelector: (selector: string) =>
-      selector === "[data-companion-refresh]" ? refreshBtn
+      selector === "[data-companion-list]" ? list
+        : selector === "[data-companion-refresh]" ? refreshBtn
         : selector === "[data-companion-content]" ? body
           : selector === "[data-companion-status]" ? note
             : selector === "[data-diff-sources]" ? sourcesEl

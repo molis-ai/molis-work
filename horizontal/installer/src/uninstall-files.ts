@@ -3,7 +3,7 @@ import { promises as fs, type Stats } from "node:fs";
 import path from "node:path";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { hostErrors, readWorkbenchText, exists, lstatOrNull, readTextOrNull } from "@molis-ai/molis-work-host-base";
@@ -177,7 +177,7 @@ export async function pathFingerprint(target: string, omit?: (name: string, info
     if (!state.isFile()) return `special:${state.dev}:${state.ino}:${state.mode}`;
     return `file:${digest(await fs.readFile(target))}`;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
 }
@@ -203,7 +203,7 @@ export async function existingPaths(paths: string[]): Promise<string[]> {
 export async function removeEmptyDirectory(target: string): Promise<boolean> {
   try { await fs.rmdir(target); return true; }
   catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTEMPTY" || code === "EEXIST") return false;
     throw error;
   }

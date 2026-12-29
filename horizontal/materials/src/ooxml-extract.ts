@@ -328,9 +328,7 @@ function extractDrawingParagraphs(
   return paragraphs;
 }
 
-function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OfficeArchiveLimits, signal?: AbortSignal): string {
-  const budget = new OutputBudget(limits.maxExpandedBytes);
-  const readEntryText = createEntryTextReader(bytes, entries, accounting, limits, signal);
+function presentationSlides(entries: Map<string, ZipEntry>, readEntryText: ReturnType<typeof createEntryTextReader>, limits: OfficeArchiveLimits, signal?: AbortSignal): string[] {
 
   const presentationXml = readEntryText("ppt/presentation.xml");
   const fallbackSlides = [...entries.keys()]
@@ -353,7 +351,35 @@ function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
       },
     }, signal);
   }
-  if (slidePaths.length === 0) slidePaths.push(...fallbackSlides);
+  return slidePaths.length ? slidePaths : fallbackSlides;
+}
+
+/** One slide, not the speaker notes. Never fetch a linked image or interpret active content in the archive. */
+export function readPresentationSlide(bytes: Buffer, number: number) {
+  const limits = OFFICE_ARCHIVE_LIMITS;
+  const entries = inspectOfficeZip(bytes, limits);
+  const accounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
+  const read = createEntryTextReader(bytes, entries, accounting, limits);
+  const slides = presentationSlides(entries, read, limits);
+  const path = slides[number - 1];
+  if (!path) throw new OoxmlExtractionError("invalid_zip", "Slide not found");
+  const xml = read(path)!;
+  const text = extractDrawingParagraphs(xml, limits, false, new OutputBudget(limits.maxExpandedBytes)).join("\n");
+  const result = { number, total: slides.length, text };
+  const cover = number === 1 && ["docProps/thumbnail.jpeg", "docProps/thumbnail.jpg", "docProps/thumbnail.png"].find(name => entries.has(name));
+  const entry = cover && entries.get(cover);
+  // A cover is optional. Keep the raster under 512 KiB so a preview never ships the full presentation as JSON.
+  if (!entry || entry.uncompressedSize > 512 * 1024) return result;
+  const image = readZipEntryBytes(bytes, entry, accounting, limits);
+  const mime = image.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) ? "image/png"
+    : image[0] === 255 && image[1] === 216 && image[2] === 255 ? "image/jpeg" : null;
+  return mime ? { ...result, preview: { mime, base64: image.toString("base64") } } : result;
+}
+
+function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OfficeArchiveLimits, signal?: AbortSignal): string {
+  const budget = new OutputBudget(limits.maxExpandedBytes);
+  const readEntryText = createEntryTextReader(bytes, entries, accounting, limits, signal);
+  const slidePaths = presentationSlides(entries, readEntryText, limits, signal);
 
   const slides: string[] = [];
   for (let idx = 0; idx < slidePaths.length; idx += 1) {

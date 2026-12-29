@@ -494,9 +494,9 @@ test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpret
   const root = new URL("../apps/local-host/src/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, root), "utf8");
   // Reading materials, the service connections and the models were split out of the Host, and the external tools' drivers moved out of it; they are held to the same rule.
-  const materials = "../../../horizontal/materials/src/", connectors = "../../../horizontal/connectors/src/", models = "../../../horizontal/models/src/", sessions = "../../../horizontal/sessions/src/";
+  const materials = "../../../horizontal/materials/src/", connectors = "../../../horizontal/connectors/src/", models = "../../../horizontal/models/src/", sessions = "../../../horizontal/sessions/src/", assistant = "../../../horizontal/assistant/src/";
   const files = [...readdirSync(root, { recursive: true }) as string[],
-    ...[materials, connectors, models, sessions].flatMap(directory => (readdirSync(new URL(directory, root), { recursive: true }) as string[]).map(name => directory + name))].filter(name => name.endsWith(".ts"));
+    ...[materials, connectors, models, sessions, assistant].flatMap(directory => (readdirSync(new URL(directory, root), { recursive: true }) as string[]).map(name => directory + name))].filter(name => name.endsWith(".ts"));
   assert.ok(files.includes(`${connectors}oauth.ts`) && files.includes(`${materials}material-source-reader.ts`));
   for (const name of files) {
     const text = read(name);

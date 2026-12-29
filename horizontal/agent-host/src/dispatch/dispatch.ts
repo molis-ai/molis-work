@@ -1,6 +1,7 @@
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -136,9 +137,9 @@ export class Dispatches {
   }
 
   /** The person stopped `of`: what was not started of it is withdrawn, and what its parts hand back waits for the person's next round. */
-  async hold(of: DispatchConversation, control: AgentActionReviewControl): Promise<void> {
+  async hold(of: DispatchConversation, control: AgentActionReviewControl, person: string): Promise<void> {
     control.assertCurrent();
-    if (of.handed_on) return this.starts.withdraw(of, control);
+    if (of.handed_on) return this.starts.withdraw(of, control, person);
     if (!of.board) return;
     const { adapter, boards } = await boardsOf(this.scene), { board } = of;
     await inHandoutEffect(adapter, control, () => boards.hold({ taskboard_id: board, note: "The user stopped this work; delegated subtask results await the user's next round" }));
@@ -382,9 +383,20 @@ export class Dispatches {
         return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...(left_out.length ? { left_out } : {}) };
       } } : {}),
       stop: async (id, signal) => {
-        const { boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
-        if (handout.pending) await starts.withdraw(part, checked(assertCurrent), "conversation");
-        await scene.stop(part, assertCurrent);
+        const { adapter, boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
+        if (handout.pending) await starts.withdraw(part, checked(assertCurrent));
+        assertCurrent();
+        const steps = partSteps(await boards.read(board), handout.node_id), at = openSteps(steps).length ? await atWork(part, steps) : {}, step = at.run && at.node_id;
+        const say = (control: ReturnType<typeof checked>, change: (stopped: readonly string[]) => readonly string[]) =>
+          inHandoutEffect(adapter, control, () => boards.handouts.write(session_id, id, now => now && { ...now, stopped: change(now.stopped ?? []) }, control.assertCurrent));
+        // Said before its round is stopped, as the step may end at once and does not say itself who stopped it. Taken back where that round goes on as
+        // before: one that took the stop and is not over yet ends by it all the same.
+        if (step) await say(checked(assertCurrent), before => [...before, step]);
+        try { await scene.stop(part, assertCurrent); } catch (error) {
+          const taken = error instanceof ActionError && error.details?.control_accepted === true, now = !step || taken ? undefined : await atWork(part, steps).catch(() => undefined);
+          if (now?.run?.run_id === at.run?.run_id && now?.run) await say(NO_CHECK, before => before.filter(one => one !== step));
+          throw error;
+        }
         return view(scene.conversation(id) ?? part, boards.handouts.of(session_id).find(one => one.part_id === id) ?? handout, await boards.read(board));
       },
     };

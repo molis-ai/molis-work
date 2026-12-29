@@ -1,3 +1,4 @@
+import { errorCode } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import type { MemoryCardsApi } from "./cards.js";
 import { formatLocalDate, parseLocalDayBoundary } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type {
@@ -284,7 +285,7 @@ export function createMemoryLearning(ports: LearningPorts) {
           learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });
         }
       } catch (error) {
-        const value = error && typeof error === "object" && "code" in error ? error.code : undefined;
+        const value = errorCode(error);
         const code = typeof value === "string" && /^(?:(?:memory|agent)\.[a-z_]+|[A-Z][A-Z0-9_]{0,79})$/.test(value) ? value : "memory.conflict";
         return { learned, formation, recording_error: { code } };
       }

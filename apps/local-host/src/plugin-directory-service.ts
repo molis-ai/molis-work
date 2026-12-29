@@ -9,12 +9,12 @@ import type { DirectoryReadOrigin, PluginDirectoryEntry, PluginDirectoryGrant, P
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { DIRECTORY_NOTICE_KEYS } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { pageByKey, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey, pageCaller, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, localDate, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { assistantWords } from "./assistant/assistant-errors.js";
+import { assistantWords } from "@molis-ai/molis-work-service-assistant";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { withPersonNotices } from "./notifications/person-notices.js";
 import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
@@ -98,7 +98,7 @@ export async function readGrantedDirectory(root: string, request: PluginDirector
         } finally { await handle.close(); }
       } catch (error) {
         check();
-        const code = (error as NodeJS.ErrnoException).code;
+        const code = errorCode(error);
         if (code === "ENOENT") return { outcome: "missing" };
         return { outcome: "denied" };
       }

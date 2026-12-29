@@ -5,7 +5,7 @@ import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { showProblem, stopEdit } from "./preview.js";
+import { showProblem, stopEdit, turnSlide } from "./preview.js";
 import { applySnapshot, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
@@ -88,6 +88,18 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
     return;
   }
   if (closest(event, INPUTS + ",select,.mw-media-zoom")) return;
+  if (stageBusy(page)) return;
+  if (page.bench.dataset.expanded === "true" && event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    page.bench.querySelector<HTMLButtonElement>("[data-shelf-collapse]")!.click();
+    return;
+  }
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && page.bench.querySelector("[data-shelf-pager]:not([hidden])")) {
+    event.preventDefault();
+    turnSlide(page, event.key === "ArrowRight" ? 1 : -1);
+    return;
+  }
   if (page.bench.dataset.expanded === "true" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { await walkList(page, event); return; }
   if (matchesPanelKey(page, event, "copy")) {
     event.preventDefault();
@@ -152,7 +164,7 @@ export function installPageEvents(page: ShelfPage): void {
     const id = (event as CustomEvent<{ itemId?: string } | null>).detail?.itemId;
     if (!id) return;
     event.preventDefault();
-    if (page.selected?.item_id === id || page.selClip?.clip_id === id) return;
+    if (page.bench.dataset.expanded === "true" && (page.selected?.item_id === id || page.selClip?.clip_id === id)) return;
     try {
       if (page.editing) await stopEdit(page);
       if (!lifetime.alive || stageBusy(page)) return;

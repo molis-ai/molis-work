@@ -3,7 +3,7 @@ import { lstat, mkdtemp, open, readdir, readFile, realpath, rm, stat } from "nod
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller, type PermissionDecision } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { projectSettingsCapabilities, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -152,7 +152,7 @@ export function workspaceLanguageHandlers(home: string | undefined, files: Proje
         } finally { await client.close(); }
       } catch {
         return { outcome: "service-unavailable" };
-      } finally { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }
+      } finally { assertCallerCurrent(caller); }
     }),
   ];
 }

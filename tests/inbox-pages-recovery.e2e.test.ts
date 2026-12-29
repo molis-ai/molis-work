@@ -200,7 +200,19 @@ test("Inbox paging keeps the directory and restored tab on the entry even when i
   // Back activates the list tab. A reload must not return to the last paged item.
   const listTab = `document.querySelector('[data-tab-kind=plugin][data-plugin="${owner}"][aria-current]')`;
   const list = "document.querySelector('[data-inbox-list]')?.checkVisibility()";
-  await inbox.click("[data-inbox-detail]:not([hidden]) [data-inbox-collapse]");
+  const back = "[data-inbox-detail]:not([hidden]) [data-inbox-collapse]";
+  const { result } = await inbox.frameCommand<{ result: { objectId: string } }>(
+    "Runtime.evaluate", { expression: `document.querySelector('${back}')`, returnByValue: false });
+  try {
+    const { nodes } = await inbox.frameCommand<{ nodes: { role?: { value: string }; name?: { value: string } }[] }>(
+      "Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+    const action = await inbox.evaluate<string>(`document.querySelector('${back}').title`);
+    assert.ok(action);
+    assert.equal(nodes.find(node => node.role?.value === "button")?.name?.value, action, "Announce the return action");
+  } finally {
+    await inbox.frameCommand("Runtime.releaseObject", { objectId: result.objectId });
+  }
+  await inbox.click(back);
   await b.waitFor(`${listTab} && !document.querySelector('[data-directory-plugin="${owner}"][data-directory-row][aria-current]')`);
   await inbox.waitFor(list);
   await b.reloadPage();

@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiLanguageCatalog, UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -18,6 +19,8 @@ export interface PlatformText {
   readonly modelFailureText: (reason: string, localeOverride?: string | null) => string | undefined;
   /** Maps `model_provider.<reason>` to its typed recovery action, supplied by the Host alongside `modelFailureText`. */
   readonly modelFailureRecovery: (reason: string) => ActionRecovery | undefined;
+  /** A plugin's words by its UUID alone: the package its installation runs. Null where there is none. */
+  readonly pluginWords: (pluginId: string) => PluginTextReader | null;
 }
 
 let provided: { readonly text: PlatformText; readonly locales: readonly UiLanguageTag[] } | undefined;
@@ -69,7 +72,7 @@ function inLocaleScope<T>(locale: string | null, fn: () => T, options?: Partial<
   const end = () => { scope.ended = true; };
   let result: T;
   try { result = scopeStore.run(scope, fn); } catch (error) { end(); throw error; }
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(end, end);
+  if (isThenable(result)) void result.then(end, end);
   else end();
   return result;
 }
@@ -108,6 +111,15 @@ export function runWithPluginText<T>(activation: PluginInstance, fn: () => T): T
 export function runWithRegisteredText<T>(registered: PluginTextReader, fn: () => T): T {
   const { locale, noContext } = textScope();
   return inLocaleScope(locale, fn, { registered, noContext });
+}
+
+/**
+ * Draws a card about a plugin's action with that plugin's dictionary in hand, beside the platform's: the page it is drawn in is not that
+ * plugin's, so its words are read from the package its installation runs.
+ */
+export function drawWithPluginWords<T>(pluginId: string | undefined, draw: () => T): T {
+  const reader = pluginId === undefined ? null : platformText().pluginWords(pluginId);
+  return reader ? runWithRegisteredText(reader, draw) : draw();
 }
 
 /** The language of the scope still under way here: `null` once it ended, so a timer started in a request does not keep that page's language. */

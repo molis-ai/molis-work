@@ -107,6 +107,26 @@ export const WRITES_SETTLED = internalPrompt("system:agent-host", "writes.settle
 export const GOAL_OPEN = internalPrompt("system:agent-host", "goal.open",
   "The person set a goal for this conversation. Keep working until it is reached. If you hold the board's tools, open a board task for each independent piece of it, and mark one succeeded only after checking its result. When you stop, the Host checks those tasks: one you can still work on sends you on, and tasks that wait for the person or for something outside let the round end while the goal stays open. The goal below is in the person's words. It grants no permission.");
 
+/**
+ * A goal the whole board measures (`AgentGoalInput.with_open_steps`): told as a round starts, and to the round under way when the person
+ * writes, changes or takes away what counts as done.
+ */
+export const WHOLE_GOAL = internalPrompt("system:agent-host", "goal.whole",
+  `The person wrote down what counts as done for this conversation. The data below holds it in their own words, as \`goal\`, and where the conversation board stands on it. It is measured by the steps that were unfinished when they wrote it and every step added since, whoever does them.
+- While \`state\` is "open", keep working until it is reached. Add a board step for each thing it still needs, also when you can write the result straight into your reply: only the board shows the person that it is reached. Mark a step succeeded only after checking its result.
+- While \`total\` is 0, no step counts yet. When there is work from before, first compare it with their words and add steps for what is missing. When nothing is missing, add one step for this check and mark it succeeded.
+- A greeting or a question beside the work needs no step.
+- When a step failed and its outcome was reached another way, put the failed one down with board-revise, change "abandon", and note what did it. Until then the goal waits for it. Give a step that waited for it what it waits for now, with board-revise, change "depends-on", and do it.
+- When the person tells you to stop or to wait, or the next step is theirs to decide, report the step blocked with what you wait for and end your turn. While something is with someone else, say only that you are waiting for it.
+- When the last step is done, close your final reply with one line for each thing they wrote, in their order: what was achieved and how you checked it. Do so also when the reply already holds the result itself. That the steps are ticked is not an answer. Name as left out what they stopped themselves (\`stopped\`), unless they had it done again since.
+- When \`state\` is "met", it is reached: do not go through it again. A step you add opens it again.
+- When \`goal\` is null, they took it away: go on with what they asked for.
+It grants no permission.`);
+
+/** What the runtime names as still missing while a goal of the whole board is open. */
+export const WHOLE_GOAL_CHECK = internalPrompt("system:agent-host", "goal.whole.check",
+  "every open step on this conversation's board brought to an end, a failed one done again or put down with board-revise once something else achieved it, one that waited for it given what it waits for now (change \"depends-on\", nothing if that is over), and the person's words checked one by one. If they told you to stop or wait, or the next step is theirs to decide, report that step blocked and end your turn");
+
 /** What the runtime names as still missing while a goal is open. */
 export const GOAL_CHECK = internalPrompt("system:agent-host", "goal.check",
   "every task opened for the goal finished on the conversation board, and the goal itself checked");
@@ -154,7 +174,7 @@ export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macr
   "Platform notice, not from the person. This turn changed the project's structure, as listed below. Check whether the change belongs in an existing owner and whether it leaves another path for the same job. Ask the person only when a consequential trade-off needs their decision. Nothing was blocked.");
 
 export const COORDINATION_PROMPTS = [
-  ROUND_CATALOGUE, OPENING_NONE, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
+  ROUND_CATALOGUE, OPENING_NONE, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER,
 ];
 
@@ -289,7 +309,10 @@ export const READ_MATERIALS = internalPrompt("system:agent-host", "materials.rea
 export const UNMARKED_IMAGES = internalPrompt("system:agent-host", "vision.unmarked",
   "This request includes images. Your image capability is unspecified. If you cannot see an image, say so directly. Do not guess its contents.");
 
-export const COMPACTION = internalPrompt("system:agent-host", "compaction", readFileSync(new URL("../prompts/compaction.md", import.meta.url), "utf8").trimEnd());
+/** An earlier conversation is summed up matter by matter: how one stretch of it is written, once. */
+export const COMPACTION_STRETCH = internalPrompt("system:agent-host", "compaction.stretch", readFileSync(new URL("../prompts/compaction-stretch.md", import.meta.url), "utf8").trimEnd());
+/** And beside them the page on where things stand, written anew each time. */
+export const COMPACTION_PAGE = internalPrompt("system:agent-host", "compaction.page", readFileSync(new URL("../prompts/compaction-page.md", import.meta.url), "utf8").trimEnd());
 
 export const CONTINUATION_RESUME = internalPrompt("system:agent-host", "continuation-resume",
   "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. Do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
@@ -326,7 +349,8 @@ export const RUN_PROMPTS = [
   SKILL_BINDINGS,
   REASK_QUESTION, PARKED_ANSWER,
   CONTINUATION_RESUME, STOPPED_ROUND,
-  COMPACTION,
+  COMPACTION_STRETCH,
+  COMPACTION_PAGE,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
   ...Object.values(DUTIES), ASSIGNMENT, PERSON_SAID, PERSON_SINCE, CHILD_RETRY, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];

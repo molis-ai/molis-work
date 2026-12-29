@@ -96,9 +96,10 @@ export {
   capturePageTransport,
   captureWebSessionAuthority,
   connectionClosed,
-  controlTokenMatches,
+  secretMatches,
   currentWebRequest,
   handleWebSessionHttp,
+  outsideCaller,
   outsideWebSessionRequest,
   pageOwnRequest,
   pageSessionForbidden,
@@ -132,6 +133,7 @@ export {
   pageLocale,
   platformLanguage,
   platformText,
+  drawWithPluginWords,
   providePlatformText,
   readText,
   requestDateTimeLocale,
@@ -159,3 +161,4 @@ export {
   type CommonErrorKey,
   type GatewayActionErrorOptions,
 } from "./ui-error-words.js";
+export { insertedText } from "./inserted-text.js";

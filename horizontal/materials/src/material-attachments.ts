@@ -10,7 +10,7 @@ import {
   materialTypeOf, materialFormatOf,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, sqlPlaceholders, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { boundedMaterialText, extractHomeMaterial, formatMaterialTextIssue, readMaterialBytes, readMaterialFile, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./activation-partition.js";
@@ -218,7 +218,7 @@ async function stillMatches(target: string, file: Offered, signal?: AbortSignal)
   try {
     if ((await stat(target)).size !== file.size) return false;
     return await digestOfFile(target, signal) === file.sha256;
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
+  } catch (error) { if (errorCode(error) === "ENOENT") return false; throw error; }
 }
 
 function attachmentOf(row: AttachmentRow): ConversationAttachment {

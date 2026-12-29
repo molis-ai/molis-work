@@ -136,30 +136,16 @@ function parseCoverage(grant: PermissionGrantRecord): StoredConsentCoverage | un
 export function pluginConsentsFromGrant(grant: PermissionGrantRecord): Array<PluginConsentRecord & { readonly seq?: number }> {
   const cov = parseCoverage(grant);
   if (!cov) return [];
-  const plugin_id = grant.subjectKey.slice("plugin:".length);
-  const prior = (cov.prior ?? []).map(item => ({
-    consent_id: item.consent_id,
-    plugin_id: item.plugin_id,
-    kind: item.kind,
-    subject: item.subject,
-    manifest_digest: item.manifest_digest,
-    granted_at: item.granted_at,
-    granted_by: item.granted_by,
-    revoked_at: item.revoked_at,
-    ...(typeof item.seq === "number" ? { seq: item.seq } : {}),
-  }));
-  const current: PluginConsentRecord & { readonly seq?: number } = {
-    consent_id: grant.grantId,
-    plugin_id,
-    kind: cov.kind,
-    subject: cov.subject,
-    manifest_digest: cov.manifest_digest,
-    granted_at: cov.granted_at,
-    granted_by: cov.granted_by,
-    revoked_at: cov.revoked_at,
+  const prior = (cov.prior ?? []).map(item => ({ ...stripSeq(item), ...(typeof item.seq === "number" ? { seq: item.seq } : {}) }));
+  return [...prior, currentConsent(grant, cov)];
+}
+
+function currentConsent(grant: PermissionGrantRecord, cov: StoredConsentCoverage): PluginConsentRecord & { readonly seq?: number } {
+  return {
+    consent_id: grant.grantId, plugin_id: grant.subjectKey.slice("plugin:".length), kind: cov.kind, subject: cov.subject,
+    manifest_digest: cov.manifest_digest, granted_at: cov.granted_at, granted_by: cov.granted_by, revoked_at: cov.revoked_at,
     ...(cov.seq !== undefined ? { seq: cov.seq } : {}),
   };
-  return [...prior, current];
 }
 
 function stripSeq(row: PluginConsentRecord & { readonly seq?: number }): PluginConsentRecord {
@@ -282,23 +268,8 @@ export class PermissionConsentLedger implements PluginConsentLedger {
       const priorMatch = cov.prior?.find(item => item.consent_id === consentId);
       if (priorMatch) return stripSeq(priorMatch);
       if (grant.grantId !== consentId) continue;
-      const plugin_id = grant.subjectKey.slice("plugin:".length);
-      if (grant.effect === "deny") {
-        return {
-          consent_id: grant.grantId, plugin_id, kind: cov.kind, subject: cov.subject,
-          manifest_digest: cov.manifest_digest, granted_at: cov.granted_at, granted_by: cov.granted_by, revoked_at: cov.revoked_at,
-        };
-      }
-      const nextCoverage: StoredConsentCoverage = {
-        kind: cov.kind,
-        subject: cov.subject,
-        manifest_digest: cov.manifest_digest,
-        granted_by: cov.granted_by,
-        granted_at: cov.granted_at,
-        revoked_at: at,
-        ...(cov.seq !== undefined ? { seq: cov.seq } : {}),
-        ...(cov.prior ? { prior: cov.prior } : {}),
-      };
+      if (grant.effect === "deny") return stripSeq(currentConsent(grant, cov));
+      const nextCoverage: StoredConsentCoverage = { ...cov, revoked_at: at };
       // Atomic allow→deny transition preserving consent_id, emitting `onRevoked` after COMMIT (C-09, S-77).
       backend.applySync(CONSENT_PERSON_CALLER, [{
         kind: "store",
@@ -313,10 +284,7 @@ export class PermissionConsentLedger implements PluginConsentLedger {
           coverage: nextCoverage as unknown as Readonly<Record<string, unknown>>,
         },
       }]);
-      return {
-        consent_id: grant.grantId, plugin_id, kind: cov.kind, subject: cov.subject,
-        manifest_digest: cov.manifest_digest, granted_at: cov.granted_at, granted_by: cov.granted_by, revoked_at: at,
-      };
+      return stripSeq(currentConsent(grant, nextCoverage));
     }
     return null;
   }

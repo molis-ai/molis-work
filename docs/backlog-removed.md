@@ -6,6 +6,10 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-home-36a6-acceptance | 委托验收通过 | 2026-12-28，[首页五种状态、插件新建、来源提示与窄窗重试均可用](qa/2026-12-28/ninth-pass.md)。 |
+| BL-b58-subtask-acceptance | 委托验收通过 | 2026-12-28，[父子与兄弟子任务可分别保留草稿和位置，停止结果未知时可核对再继续](qa/2026-12-28/ninth-pass.md)。 |
+| BL-b103-acceptance | 委托验收通过 | 2026-12-28，[补验终端运行与释放、创作台归属、设置重开及同机打开速度后，项目休眠与唤醒通过](qa/2026-12-28/ninth-pass.md)。 |
+| BL-segmented-compaction | 已实现 | 2026-12-28，旧对话按事情分段压缩随换包 [#4577](https://github.com/molis-ai/molis-work/pull/4577) 换上（[决定 131](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-131)）；对比脚本和三次成绩在 [long-conversations](../scripts/evaluation/long-conversations/README.md)。 |
 | BL-b118-3-acceptance | 委托验收通过 | 2026-12-27，[首次设置给出目录和默认位置提示，首个编程任务在所选文件夹落盘](qa/2026-12-27/eighth-pass.md)。 |
 | BL-b36-roles-acceptance | 委托验收通过 | 2026-12-27，[角色停用与撤销、原件变更与项目跟随、助理和 Coding 选角](qa/2026-12-27/eighth-pass.md)。 |
 | BL-directory-group-tools-acceptance | 委托验收通过 | 2026-12-27，[订阅读到下一条前保持原文，保留历史可查，收件箱搜索和窄窗返回](qa/2026-12-27/eighth-pass.md)。 |
@@ -43,10 +47,16 @@
 | BL-017 | 历史已结，清除重复待办 | 2026-12-26，[已接受侧栏验证，私人站点未登录](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-105 | 委托验收通过 | 2026-12-26，[项目选择、开场、引导与更新页](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-delete-files-writer-worktrees | 已完成 | 2026-12-28，删项目并选连同文件删除时，默认输出文件夹旁边写手用过的副本一起删，不动别的项目的；仓库登记随文件夹里的 `.git` 一起没有了。路上遇到链接就不删、留着重试，见 [S-102](system/security-invariants/S-102.md)。本人自己关联的文件夹旁边的副本不在此列，那些文件夹不随项目删。 |
+| BL-test-install-pty-permissions | 已完成 | 2026-12-29：`node-pty` 自带的 `spawn-helper` 没有执行位，终端首次启动会给安装来源里的那份补上，而安装摘要把权限算在内，同一份安装因此被判为 refreshed。现在安装出来的那份一律带执行位，摘要也按带执行位算；`tests/install.test.ts` 有用例。 |
+| BL-item-contents-type-names | 已完成 | 2026-12-29 核对：随 [#4302](https://github.com/molis-ai/molis-work/pull/4302) 改为按插件自己的名字分组（`work-item-contents.ts` 的 `renderContentsEntries`），不再显示类型代号。 |
 | BL-944 | 已完成 | 2026-12-29 核对：资料标题和项目名都已没有字数上限，长标题与表情字符整条存入、原样读回（`tests/artifact-document-import.test.ts` SLIM-20）；RAC-438 已递归检查宿主全部子目录（B27G-08，[#2010](https://github.com/molis-ai/molis-work/pull/2010)）；删除项目时比较 `fresh.path !== target.path` 的那段代码已随 [#2371](https://github.com/molis-ai/molis-work/pull/2371) 删除，T-365 没有对象可测。 |
 | BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
 | BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
+| BL-text-provider-conflict | 已不会发生 | 2026-12-29 按代码核对（没有重现当时的页面）：一份文档只装一次文字上下文，语言脚本再执行一次会直接返回（`language-entry.ts` 的 `installLanguageAssets`）；服务端重复安装同一个提供者不报错（SDK `installUiText`）。 |
 | BL-532 | 不再需要 | 2026-12-28 核对：保留了哪些规则已在卸载结果里说明（BL-915）；插件带来的规则只能用在它自己声明的用途上，别处选不到（`judgment-uses.ts` 的 `other_use`），卸载时没有另外的绑定会丢。确认框已说明数据会一并删除。 |
+| BL-prologue-queue-timer-overflow | 上游已修 | 2026-12-29 核对：队列的计时器只负责唤醒，触发时先重读当前时钟，再按它安排下一项（Prologue `9a2229db5`，`queue.ts` 的 `rearm`）；上游用例「overdue work and the next alarm survive a real Node restart」覆盖停机后恢复。现用的 `bbefe8b6b4` 包已含这处修改。 |
+| BL-skill-category-prompt-text | 已完成 | 2026-12-29 核对：`skill-connector-categories.ts` 已删除，给模型的类别信息改为结构化字段（`skill-catalog.ts` 的 `skillConnections`），不再有中英两份硬写的说明。 |
+| BL-092 | 文案已改 | 2026-12-29 核对：侧栏现在写「这个插件没有提供预览，可以在插件中打开。」（`workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin`），不再把日程叫成文件。 |
 | BL-b35-stored-text-keys | 已完成 | 2026-12-28 核对：引导读不了外部会话的原因已存键（`context-onboarding-sources.ts` 的 `sessionReadRefusal`）；看图能力没标注时的提示已是平台唯一一条英文内部提示 `vision.unmarked`。 |
 | BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |
 | BL-platform-live-announcer | 已完成 | 2026-12-28，播报原语已随 [#2524](https://github.com/molis-ai/molis-work/pull/2524) 进平台；最后一处在同一行上切换角色的审批卡改用它。各页面自己固定角色的状态行保留。 |

@@ -39,7 +39,10 @@ function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, w
   else if (writers.get(node)?.cites !== cites) writers.set(node, { cites, write: writtenHtml(options) });
   const html = turnHtml(turn, writers.get(node)?.write ?? (text => renderRichText(text, options)));
   if (html && window.molisStreamText) {
-    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
+    // A session can open on a running round. Its existing turns are history until the follow stream adds text.
+    const reveal = turn.kind === "assistant" && writing &&
+      (page.s.live?.run_id === run.ref.run_id || page.s.freshRuns?.has(run.ref.run_id));
+    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
   } else {
     setContentHtml(node, html);
   }

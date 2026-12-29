@@ -23,7 +23,7 @@ import {
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { pageCaller, pageCursor, searchEntriesPage, redactSecrets, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, pageCursor, searchEntriesPage, redactSecrets, sha256Json, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter, hasSessionAdapter } from "./adapters/index.js";
 import { isDirectoryInLinkedProjectsScope, sessionKeyForIdentity, toRowSummary } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
@@ -154,7 +154,7 @@ export async function runHistoryAuthorize(
       return [key, revision, session.directory_key] as const;
     });
     // Compare against the picker's row order first. The authorization itself is independent of selection order.
-    sessions.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    sessions.sort(([a], [b]) => compareCodeUnits(a, b));
     return { scope_revision, revision: sha256Json([scope_revision, sessions]) };
   });
 }

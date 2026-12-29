@@ -1,4 +1,4 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -111,8 +111,7 @@ export const pluginContextSettingsActions = {
     },
   }, async (entry, input, caller) => {
     const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       entry.assertCurrent();
     };
     check();

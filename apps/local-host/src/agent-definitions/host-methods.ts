@@ -6,7 +6,7 @@ import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/plat
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SHELF_PLUGIN_ID, shelfManifest, shelfMethods } from "@molis-ai/molis-work-module-shelf/surface";
 import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
+import { completeContentPackagePayload, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readKeptPackage, type ContentKeptPackage, type KeptPackage } from "../plugin-package.js";
 import { platformSurfaceText } from "../ui-text-provider.js";
@@ -120,7 +120,7 @@ export function systemSkillPacks(directory = systemSkillsDirectory()): readonly 
       if (default_state !== "auto" && default_state !== "manual") throw new Error("Skill default_state must be auto or manual");
       let skill_default_states: Record<string, "auto" | "manual"> | undefined;
       if (rawOverrides !== undefined) {
-        if (!rawOverrides || typeof rawOverrides !== "object" || Array.isArray(rawOverrides)) {
+        if (!isRecord(rawOverrides)) {
           throw new Error("Skill skill_default_states must be an object");
         }
         skill_default_states = {};

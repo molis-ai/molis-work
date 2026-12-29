@@ -564,6 +564,30 @@ test("ignore answered after the person opened another message still offers undo 
   assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
 });
 
+test("a failed save in the reader keeps the message, releases the button and admits one retry", async (t) => {
+  const first = deferred<Record<string, unknown>>();
+  let attempts = 0;
+  const h = await createStageHarness(t, { apiImpl: async () => ++attempts === 1 ? first.promise : {} });
+  const button = createArchiveAction("item-1");
+  button.dataset.feedAction = "save";
+  const save = () => h.stage.click(button, { preventDefault: () => {} });
+  const saving = save();
+  assert.equal(button.disabled, true);
+  await save();
+  assert.equal(attempts, 1, "a second press cannot start a second write");
+  const failure = new Error("Cannot save this message");
+  first.reject(failure);
+  await saving;
+  assert.deepEqual(h.errorCalls, [failure]);
+  assert.equal(h.refreshCalls.length, 0);
+  assert.equal(h.row1.removed, false);
+  assert.equal(button.disabled, false);
+  await save();
+  assert.deepEqual(h.apiCalls, Array(2).fill({ path: "/items/item-1/save", method: "POST" }));
+  assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
+  assert.equal(h.toasts.length, 0);
+});
+
 test("save answered after the person moved on draws nothing over the new view, says it saved and reads the list again", async (t) => {
   const save = deferred<Record<string, unknown>>();
   const h = await createStageHarness(t, { apiImpl: async () => await save.promise });

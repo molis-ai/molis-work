@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
 import { onPictureArrived, pictureArrived } from "./editor-pictures.js";
@@ -15,8 +16,8 @@ const PART_CHARS = 1_500_000;
 interface PicturePart { readonly ref: string; readonly part: number; readonly parts: number; readonly data: string }
 
 export function picturePart(value: JsonValue): PicturePart | null {
-  const given = value && typeof value === "object" && !Array.isArray(value) ? value.picture : undefined;
-  if (!given || typeof given !== "object" || Array.isArray(given)) return null;
+  const given = isRecord(value) ? value.picture : undefined;
+  if (!isRecord(given)) return null;
   const { ref, part, parts, data } = given;
   return isPictureRef(ref) && typeof part === "number" && typeof parts === "number" && Number.isSafeInteger(part) && Number.isSafeInteger(parts)
     && part >= 0 && part < parts && parts <= 64 && typeof data === "string" ? { ref, part, parts, data } : null;

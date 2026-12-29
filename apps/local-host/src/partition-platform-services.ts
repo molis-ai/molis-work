@@ -272,7 +272,6 @@ export function platformDueEntries(home: string, ownerId: string) {
     },
   };
 }
-export type PlatformDueEntries = ReturnType<typeof platformDueEntries>;
 
 const overviewKey = (library: OverviewLibrary) => JSON.stringify([library.partition_id, library.install_id]);
 

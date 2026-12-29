@@ -1,3 +1,4 @@
+import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { importedFileOf, isLibraryKeptVersion } from "@molis-ai/molis-work-module-artifacts";
@@ -22,7 +23,7 @@ export function projectSavedFiles(home: string, stores: (projectId: string) => P
     const { content, selection } = pinnedFile(caller, record, request.workspace_file, request.snapshot);
     const current = () => {
       const now = versionOf(request)?.record;
-      return now !== undefined && now.content_digest === record.content_digest && now.availability === "available" && now.lifecycle_state === "active";
+      return now?.content_digest === record.content_digest && isUsableVersion(now);
     };
     if (selection) return undefined;
     if (content) return { name: content.path.at(-1)!, data: Buffer.from(content.text), current };

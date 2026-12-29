@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { PLATFORM_RECEIVE_STATION, UI_VIEW_HUES } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   UI_TRANSFER_ANCHOR_KINDS,
@@ -62,7 +63,7 @@ const shortField = (given: Record<string, unknown>, key: string) => {
 
 /** A place named by a frame: one of the twelve kinds, with short string fields only. */
 export function checkAnchor(value: unknown): UiTransferAnchor | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   const given = value as Record<string, unknown>;
   if (!(UI_TRANSFER_ANCHOR_KINDS as readonly unknown[]).includes(given.kind)) return null;
   switch (given.kind as UiTransferAnchor["kind"]) {
@@ -127,7 +128,7 @@ export function boxInFrame(value: unknown, frame: HTMLIFrameElement): UiTransfer
 
 /** A frame's description of its source, checked (C-05, C-10). */
 export function checkSource(value: unknown, frame: HTMLIFrameElement): CheckedSource | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   const given = value as Record<string, unknown>;
   const rect = boxInFrame(given.rect, frame);
   const picture =

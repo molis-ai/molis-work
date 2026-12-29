@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { isLocalOnlyHostname, LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, LOOPBACK_BIND_HOST, loopbackOrigin, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolvePublicAddresses, SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "@molis-ai/molis-work-host-base/pinned-http";
 import { onServiceEnvironmentUpdated } from "@molis-ai/molis-work-service-runtime-host";
 
@@ -147,7 +147,7 @@ function canonicalHost(host: string): string {
   let url: URL;
   try { url = new URL(`http://${host}/`); } catch { throw new Refused("request"); }
   if (url.username || url.password || url.port || url.pathname !== "/") throw new Refused("request");
-  return url.hostname.replace(/^\[|\]$/gu, "");
+  return bareHostname(url.hostname);
 }
 
 function portOf(text: string): number {

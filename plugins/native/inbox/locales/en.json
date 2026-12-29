@@ -122,7 +122,7 @@
     "inbox.presentation.summary": "Recently updated pending items",
     "inbox.read-group.inbox.description": "Items waiting in Inbox and their contents",
     "inbox.read-group.inbox.title": "Inbox items",
-    "inbox.client.list-refresh-failed-input-kept": "Couldn’t refresh the list. Your input has been kept.",
+    "inbox.client.list-refresh-failed-input-kept": "Couldn’t refresh the list. You’re still seeing the previous results.",
     "inbox.ui.configure-judgment-rule": "Configure judgment rule",
     "inbox.ui.update-suggestions-first-20-open-items": "Update suggestions for the first 20 open items",
     "inbox.help.title": "Inbox",

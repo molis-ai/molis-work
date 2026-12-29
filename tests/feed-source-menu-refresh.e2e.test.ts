@@ -226,7 +226,16 @@ for (const plugin of ['feed', 'inbox'] as const) {
       window.failRead = true;
       await window.notifyPageRefresh();
     })()`);
-    await b.waitFor("document.querySelector('[data-toast].is-error[data-mw-state=failed]')?.textContent.trim().length > 0");
+    if (plugin === "inbox") {
+      // A background failure stays with the list so it cannot displace the workbench's Undo.
+      const kept = pageText("zh", "inbox")("inbox.client.list-refresh-failed-input-kept");
+      await frame.waitFor(`(() => {
+        const notice = document.querySelector("[data-inbox-refresh-error]");
+        return notice?.checkVisibility() && notice.textContent.includes(${JSON.stringify(kept)});
+      })()`);
+    } else {
+      await b.waitFor("document.querySelector('[data-toast].is-error[data-mw-state=failed]')?.textContent.trim().length > 0");
+    }
     assert.equal(await frame.evaluate(`document.querySelector('${selector}') === window.retainedList && window.retainedList.isConnected`), true);
     assert.equal(await frame.evaluate(`(async () => {
       window.failRead = false;
@@ -234,6 +243,7 @@ for (const plugin of ['feed', 'inbox'] as const) {
       await window.notifyPageRefresh();
       return window.successfulReads > before && !!document.querySelector('${selector}');
     })()`), true);
+    if (plugin === "inbox") assert.equal(await frame.evaluate("document.querySelector('[data-inbox-refresh-error]').hidden"), true);
     assert.equal(await b.evaluate('document.body === window.ownerBeforeRefresh'), true);
   });
 }
@@ -570,10 +580,10 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
   assert.deepEqual(lifecycle(dropped.source_id), { status: 'disconnected', decision: 'delete_local_history' }, 'the confirmed question deletes with the local history');
 });
 
-async function sourceArticle(b: Browser, name: string, title = name) {
+async function sourceArticle(b: Browser, name: string, title = name, tags?: string[]) {
   const service = createLocalFeedSourceService(b.store.db, b.projectId!);
   const { source } = await service.register({ kind: "web_query", query: name, name });
-  const { item } = service.feed.ingestItem({ source, externalId: name, title, summary: name, body: name,
+  const { item } = service.feed.ingestItem({ source, externalId: name, title, summary: name, body: name, tags,
     occurredAt: new Date().toISOString(), attention: false });
   return { name, source: source.source_id, item: item.item_id, record: source };
 }
@@ -626,6 +636,7 @@ test("Feed shows the full directory in the page, then replaces it with the artic
   await view.waitFor(`${article} && !${list}.checkVisibility()
     && document.querySelector('[data-feed-detail="${item}"][data-feed-detail-read=read]')
     && document.activeElement.matches('[data-feed-entry-detail="${item}"] [data-feed-collapse]')`);
+  assert.equal(await view.evaluate(`document.querySelector('[data-feed-detail="${item}"] .feed-detail-tags') === null`), true, "a source kind is not a personal tag");
   const frameLeft = await b.evaluate<number>(`document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect().left`);
   const center = await view.evaluate<number>(`(() => {
     const box = document.querySelector('[data-feed-detail="${item}"]').getBoundingClientRect();
@@ -650,7 +661,7 @@ test("Feed shows the full directory in the page, then replaces it with the artic
 // DGT-02
 test("Directory tools search and filter Feed without a second list beside the reader", { timeout: 90_000 }, async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");
-  const first = await sourceArticle(b, 'North & "West"', "晨报"), other = await sourceArticle(b, "South", "晚报");
+  const first = await sourceArticle(b, 'North & "West"', "晨报"), other = await sourceArticle(b, "South", "晚报", ["週末", "Review"]);
   await page(b, t, 1440, 900);
   const view = child(b);
   const group = `[data-dir-owner="${plugin}"]`;
@@ -679,7 +690,7 @@ test("Directory tools search and filter Feed without a second list beside the re
   await view.waitFor(`${reading} && !document.querySelector('[data-feed-list]').checkVisibility()`);
   const details = `document.querySelector('[data-feed-detail="${other.item}"]')`;
   assert.equal(await view.evaluate(details + ".querySelector('.feed-detail-meta span').textContent"), pageText("zh", "feed")("feed.sources.web-search"));
-  assert.deepEqual(await view.evaluate(`[...${details}.querySelectorAll('.feed-detail-tags span')].map(node => node.textContent)`), [other.record.kind]);
+  assert.deepEqual(await view.evaluate(`[...${details}.querySelectorAll('.feed-detail-tags span')].map(node => node.textContent)`), ["週末", "Review"]);
   await shot(b, "directory-reader");
   await b.click(group + " [data-dir-close]");
   await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);

@@ -116,7 +116,7 @@
     "inbox.presentation.summary": "最近更新された未処理の項目",
     "inbox.read-group.inbox.description": "受信箱で確認待ちの項目とその内容",
     "inbox.read-group.inbox.title": "受信箱の項目",
-    "inbox.client.list-refresh-failed-input-kept": "一覧を更新できませんでした。入力内容は保持されています。",
+    "inbox.client.list-refresh-failed-input-kept": "一覧を更新できませんでした。前回の内容を表示しています。",
     "inbox.ui.configure-judgment-rule": "判断ルールを設定",
     "inbox.ui.update-suggestions-first-20-open-items": "未処理の先頭 20 件の提案を更新",
     "inbox.help.title": "受信箱",

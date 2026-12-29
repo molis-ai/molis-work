@@ -116,7 +116,7 @@
     "inbox.presentation.summary": "最近更新的待处理事项",
     "inbox.read-group.inbox.description": "收件箱中待处理的事项及其内容",
     "inbox.read-group.inbox.title": "收件箱事项",
-    "inbox.client.list-refresh-failed-input-kept": "列表刷新失败，你填写的内容已保留。",
+    "inbox.client.list-refresh-failed-input-kept": "列表暂时无法刷新，仍显示上次的内容。",
     "inbox.ui.configure-judgment-rule": "配置判断规则",
     "inbox.ui.update-suggestions-first-20-open-items": "更新前 20 条待处理事项的建议",
     "inbox.help.title": "收件箱",

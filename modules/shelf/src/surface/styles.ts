@@ -234,6 +234,11 @@ export const SHELF_STYLES = `
     }
     .shelf-row.is-on .shelf-ops { background: var(--da-select); }
     .shelf-row:is(:hover:not([aria-expanded=true]), :focus-within):not(.is-child) .shelf-ops { opacity: 1; pointer-events: auto; }
+    @container shelf (min-width: 440px) {
+      .shelf-row[aria-expanded=true] .shelf-ops { right: 44px; background: var(--paper); }
+      .shelf-row[aria-expanded=true]:hover .shelf-ops { opacity: 1; pointer-events: auto; }
+      .shelf-row[aria-expanded=true]:is(:hover, :focus-within) .shelf-file { margin-right: 88px; }
+    }
     .shelf-row .shelf-op {
       box-sizing: border-box;
       width: 27px; height: 30px; border: 0; border-radius: 5px; background: transparent;
@@ -688,8 +693,9 @@ export const SHELF_STYLES = `
   }
   @container shelf (width < 265px) {
     [data-shelf] {
-      .shelf-row:not([aria-expanded=true]):hover:not(.is-child, :focus-within) { padding-right: 4px; }
-      .shelf-row:hover:not(:focus-within) .shelf-ops { visibility: hidden; }
+      /* Leave Copy under the pointer from press to release. Keyboard focus still reveals the full row actions. */
+      .shelf-row:not([aria-expanded=true]):hover:not(.is-child, :focus-visible, :has(:focus-visible)) { padding-right: 32px; }
+      .shelf-row:not(:focus-visible, :has(:focus-visible)) .shelf-op:not([data-shelf-row-action=copy]) { display: none; }
       .shelf-tools, .shelf-bar, .shelf-pager { gap: 0; }
       .shelf-tools .shelf-act { padding-inline: 4px; }
       .shelf-stage-chrome, .shelf-stage-chrome .shelf-search { gap: 4px; }

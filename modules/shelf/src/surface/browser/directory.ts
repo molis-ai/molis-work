@@ -202,7 +202,10 @@ async function findLocalFiles(page: ShelfPage): Promise<void> {
     if (page.search) page.search.value = "";
     paintLists(page);
   } catch (error) {
-    if (page.lifetime.alive) showAdmissionError(page, error);
+    // A rejected search has no file to open. Keep the field available for another trusted click.
+    if (!page.lifetime.alive || isAbort(error)) return;
+    page.stickyHint = { error };
+    renderBar(page, page.lastBarKind);
   }
 }
 

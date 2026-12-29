@@ -289,6 +289,12 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
   if (choose) choose.hidden = !material || !agentMissing(page);
   const hint = page.bench.querySelector<HTMLElement>("[data-shelf-bar-hint]");
   if (!hint) return;
+  // A search or a row shortcut can report a result while the file toolbar is folded.
+  if (page.stageWorkspace?.hidden && !page.selected && !page.selClip && page.stickyHint) {
+    page.directory.querySelector(".shelf-side-scroll")?.before(hint);
+  } else if (hint.parentElement === page.directory) {
+    page.stage.querySelector(".shelf-bar-wrap")?.prepend(hint);
+  }
   if (page.stickyHint) {
     hint.hidden = false;
     if (typeof page.stickyHint === "string") hint.textContent = page.stickyHint;

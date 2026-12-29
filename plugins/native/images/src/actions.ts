@@ -285,7 +285,7 @@ const jobSchema = {
 const changed = object({ job: jobSchema });
 const pageRequest = object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []);
 const historyPage = object({ items: array(jobSchema), next_cursor: { type: ["string", "null"] } });
-type ActionOptions = Partial<Pick<ActionDefinition["action"], "audiences" | "external" | "execution" | "subject_kinds" | "removes_subject" | "invalidates">>;
+type ActionOptions = Partial<Pick<ActionDefinition["action"], "audiences" | "external" | "execution" | "subject_kinds" | "input_subject" | "result_subject" | "removes_subject" | "invalidates">>;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, scope: "project", input: S, output: ActionSchema, permissions: readonly string[], options: ActionOptions = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`images.${name}`, operation, {
     title, description,
@@ -318,7 +318,11 @@ export const imagesActions = {
   cancel: define<{ job: ImageJob }>()("jobs.cancel", "停止本机等待", "Stop waiting locally for the current job without restarting it. The provider may still generate the image or charge for it.", "local_write", "project", object({ id }), changed, ["images:generate"], { subject_kinds: ["image_job"], invalidates: [] }),
   delete: define<{ deleted: true }>()("jobs.delete", "删除生成记录", "Permanently delete a terminal job and its local image files. Cancel a running job first.", "destructive", "project", object({ id }), object({ deleted: { const: true } }), ["images:delete", "images:read", IMAGES_FILES_WRITE], { subject_kinds: ["image_job"], removes_subject: true, invalidates: IMAGE_JOB_TOPICS }),
   image: role(define<{ base64: string; mime_type: string; filename: string }>()("images.read", "读取生成图片", "Read the generated image bytes as Base64, MIME type and file name from the saved job.", "query", "project", object({ id, image_id: id }), object({ base64: text, mime_type: mime, filename: text }), ["images:read"], { subject_kinds: ["image_job"] }), "image.read"),
-  editCopy: define<{ job: ImageJob }>()("jobs.edit_copy", "编辑副本", "Update the prompt or caption of a saved copy (status saved). This does not generate an image or call the provider.", "local_write", "project", object({ id, prompt: id }), changed, ["images:read", "images:write"], { subject_kinds: ["image_job", "generated_image"], invalidates: [] }),
+  editCopy: define<{ job: ImageJob; update?: { id: string; revision: string } }>()("jobs.edit_copy", "编辑副本", "Update the prompt or caption of a saved copy (status saved). This does not generate an image or call the provider.", "local_write", "project", object({ id, prompt: id }),
+    object({ job: jobSchema, update: object({ id, revision: id }) }, ["job"]), ["images:read", "images:write"], {
+      subject_kinds: ["image_job", "generated_image"], input_subject: { id: "id" },
+      result_subject: { kind: "image_job", id: "update.id", revision: "update.revision" }, invalidates: [],
+    }),
   saveCopy: saveCopyDef,
   backgroundTasks: imagesBackgroundTasks,
   searchEntries: imagesSearchActions.entries,
@@ -352,7 +356,10 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
       const img = ports.service().readImage(callerProject(caller), input.id, input.image_id);
       return { base64: img.bytes.toString("base64"), mime_type: img.mime, filename: img.filename };
     }),
-    bindActionHandler(imagesActions.editCopy, async ({ id: copyId, prompt }, caller) => ({ job: await ports.service().editCopy(copyId, prompt, caller) })),
+    bindActionHandler(imagesActions.editCopy, async ({ id: copyId, prompt }, caller) => {
+      const { job, changed } = await ports.service().editCopy(copyId, prompt, caller);
+      return changed ? { job, update: { id: job.id, revision: revisionOf(job) } } : { job };
+    }),
     bindActionHandler(imagesActions.saveCopy, async (input, caller) => {
       const img = ports.service().readImage(callerProject(caller), input.id, input.image_id);
       if (!ports.directory) throw new ActionError("actions.unavailable", "No action directory for saving an image copy", { text_key: "images.error.file-intake-unavailable" });

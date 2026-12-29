@@ -99,7 +99,8 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
       new Set([active, active.nextElementSibling, active.parentElement.lastElementChild].map(ink)).size === 3;
   })()`), "the current name and its neighbours use different ink on a plain background");
   const step = async (key: string) => {
-    for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key });
+    // Native popovers need the Escape virtual key in addition to the DOM key used by the directory.
+    for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Escape" ? 27 : undefined });
   };
   await step("ArrowDown");
   await page.wait("document.querySelector('.kit-rail button:nth-child(2)')?.matches('[aria-current]:focus')");
@@ -232,10 +233,12 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await capture("tool-reading");
   await step("Escape");
   assert.ok(await page.evaluate("document.activeElement.matches('.kit-row')"));
+  const updated = new Map<string, string>();
   withConnectorConnections(site.home, store => {
     for (const displayName of ["设计资料室", "项目笔记"]) {
       const connectionId = randomUUID();
-      store.saveProtocol({ connectionId, serviceId: "fixture", displayName, credentialRef: null, endpoint: "https://example.invalid/" + connectionId });
+      const saved = store.saveProtocol({ connectionId, serviceId: "fixture", displayName, credentialRef: null, endpoint: "https://example.invalid/" + connectionId });
+      updated.set(displayName, saved.updated_at.slice(0, 10));
     }
   });
   await go("/settings/mcp", ".kit-row");
@@ -243,9 +246,29 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await capture("mcp");
   await page.click(".kit-row");
   await capture("mcp-reading");
+  // SDIR-04 A saved connection with no local tool list cannot tell us that the remote server has zero tools.
+  const server = await page.evaluate<string>("document.querySelector('.kit-detail h3').textContent");
+  const date = updated.get(server);
+  assert.ok(date);
+  const overview = await page.evaluate<string>("document.querySelector('.kit-detail').innerText");
+  assert.ok(overview.includes(await page.evaluate<string>("t.text('workbench.kit.server-no-tools')")));
+  assert.ok(!overview.includes(date) && !overview.includes(await page.evaluate<string>("t.text('workbench.kit.external-clients')")));
+  assert.ok(await page.evaluate(`document.querySelector('.kit-detail a[href="/settings/connections"]')?.checkVisibility()
+    && !document.querySelector('#kit-export-menu-button')?.checkVisibility()`));
+  await page.click(".kit-connection summary");
+  const expanded = await page.evaluate<string>("document.querySelector('.kit-detail').innerText");
+  assert.equal(expanded.split(server).length, 2, "the scope does not repeat the server name");
+  assert.equal(expanded.split(date).length, 2, "the configuration date is shown once");
+  await page.click("#kit-export-menu-button");
+  await page.wait("document.querySelector('#kit-export-menu').matches(':popover-open')");
+  await step("Escape");
+  await page.wait("!document.querySelector('#kit-export-menu').matches(':popover-open')");
+  await page.click(".kit-detail h3");
   await step("ArrowDown");
   const second = await page.evaluate("document.querySelector('.kit-rail [aria-current] strong').textContent");
   assert.equal(await page.evaluate("document.querySelector('.kit-detail h3').textContent"), second);
+  assert.notEqual(second, server);
+  assert.ok(await page.evaluate("!document.querySelector('.kit-connection').open"));
   await step("Escape");
   assert.equal(await page.evaluate("document.activeElement.querySelector('strong').textContent"), second);
   await go("/settings/library", ".kit-library .kit-row");

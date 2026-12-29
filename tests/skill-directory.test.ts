@@ -38,3 +38,26 @@ test("SDIR-04 directory searches by source, use and tool ID without leaking unre
     assert.ok(!markup.includes("Read a note"));
   }
 });
+
+test("SDIR-04 an MCP server only counts its own tools and distinguishes a partial listing from an empty one", () => {
+  const text = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  const directory = browserModule("kit/view", { t: { text } });
+  const server = { ...base, kind: "mcp", key: "docs", name: "Workspace", scope: "home", usage: { kind: "not_counted" },
+    ref: { part: "server", owner: "connection", server_id: "docs" }, mcp: { server_enabled: true, health: "connected" } };
+  const tool = (name: string, id: string, available: boolean) => ({ ...server, key: name, name,
+    ref: { part: "tool", server_id: id, name }, mcp: { action_available: available },
+    availability: available ? { available } : { available, reason: "tool_unavailable" } });
+  const show = (...tools: ReturnType<typeof tool>[]) => {
+    const items = [server, tool("Unrelated", "another", true), ...tools];
+    const record = { catalog: { entries: items }, byKey: new Map(items.map(item => [item.key, item])) };
+    const pack = { name: "Notes", state: { kind: "active" }, roles: [], skills: [], mcp: items.map(item => item.key), tools: [], export: {} };
+    return directory.itemMarkup(record, server, pack, "") as string;
+  };
+  assert.ok(show().includes(text("workbench.kit.server-no-tools")));
+  const lookup = tool("Find documents", "docs", true);
+  assert.ok(show(lookup).includes(text("workbench.kit.all-registered", { total: 1 })));
+  const mixed = show(lookup, tool("Save document", "docs", false));
+  assert.ok(mixed.includes(text("workbench.kit.tools-open", { total: 2, open: 1 })));
+  assert.ok(mixed.includes("Find documents") && mixed.includes("Save document") && !mixed.includes("Unrelated"));
+  assert.ok(mixed.includes(text("workbench.kit.callable")) && mixed.includes(text("workbench.settings-skills.unavailable-for-now")));
+});

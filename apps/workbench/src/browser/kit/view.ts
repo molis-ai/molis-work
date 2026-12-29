@@ -34,6 +34,7 @@ import {
   reasonWord,
   sceneWord,
   section,
+  serverMark,
   serverParts,
   sourceTitle,
   statusLine,
@@ -203,12 +204,13 @@ export function entryRow(entry: KitEntry, sub: string, current: boolean): string
   return renderPickRow({ glyph: KIND_GLYPH[entry.kind], name: entry.name, sub, end: entryMark(entry), current, attrs: act("item", entry.key) });
 }
 
+const scopeName = (entry: KitEntry) => readText(entry.scope === "home" ? "workbench.account-tenants.personal-space" : "workbench.kit.project");
+
 export function entryHeader(entry: KitEntry): string {
   const code = entry.kind === "tool" && entry.ref.tool !== entry.name ? ` <code class="kit-code">${esc(entry.ref.tool)}</code>` : "";
-  const source = entry.kind === "mcp" && entry.ref.part === "server" ? readText("workbench.kit.server") : sourceTitle(entry);
   const version = !entry.version || !entry.version.label || entry.kind === "tool" ? "" : `<span class="kit-dot">·</span><span>${esc(entry.version.label)}</span>`;
   return `<header><span class="kit-kind">${icon(KIND_GLYPH[entry.kind])}${esc(kindName(entry.kind))}</span><h3 tabindex="-1">${esc(entry.name)}${code}</h3>${entry.description ? `<p>${esc(entry.description)}</p>` : ""}
-    <p class="kit-source">${icon("package")}<span>${esc(source)}</span>${version}<span class="kit-dot">·</span>${badge(readText(entry.scope === "home" ? "workbench.account-tenants.personal-space" : "workbench.kit.project"), entry.scope === "home" ? "info" : "neutral")}</p></header>`;
+    <p class="kit-source">${icon("package")}<span>${esc(sourceTitle(entry))}</span>${version}<span class="kit-dot">·</span>${badge(scopeName(entry), entry.scope === "home" ? "info" : "neutral")}</p></header>`;
 }
 
 /** Usage says only what its records can (contract §4.4): recent uses with how long they are kept, or only the last one, or none. */
@@ -226,12 +228,12 @@ export function whereBlock(entry: KitEntry, empty = "workbench.kit.unused"): str
   return entry.where.length ? `<ul class="mw-items kit-places">${entry.where.map(place => `<li class="mw-item"><span class="mw-mark" aria-hidden="true">${icon("target")}</span><span><strong>${esc(place)}</strong></span></li>`).join("")}</ul>` : note(readText(empty));
 }
 
-function versionBlock(entry: KitEntry): string {
-  if (!entry.version || !entry.version.label) return "";
-  const change = entry.version?.change;
+function versionBlock(entry: KitEntry, title = readText("workbench.kit.version-and-upgrades")): string {
+  if (!entry.version?.label) return "";
+  const change = entry.version.change;
   const line = change?.kind !== "discovered" ? ""
     : readText("workbench.kit.inventory-changes", { added: change.added, removed: change.removed, changed: change.changed });
-  return section(readText("workbench.kit.version-and-upgrades"), `<p class="kit-line">${icon("history")}<span>${esc(entry.version.label)}</span></p>${line ? `<p class="kit-line">${esc(line)}</p>` : ""}`);
+  return section(title, `<p class="kit-line">${icon("history")}<span>${esc(entry.version.label)}</span></p>${line ? `<p class="kit-line">${esc(line)}</p>` : ""}`);
 }
 
 const manage = (entry: KitEntry, label?: string) => entry.manage ? goTo(label ?? readText("workbench.kit.manage-in", { x: entry.manage.label }), entry.manage.href) : "";
@@ -283,39 +285,53 @@ function toolDetail(kit: Kit, entry: Of<"tool">): string {
   return `${entryHeader(entry)}${section(readText("workbench.kit.now"), now)}${section(readText("workbench.kit.tool-roles"), opened)}${usageBlock(entry)}${versionBlock(entry)}`;
 }
 
-/** The three 「开」 of MCP, each its own row with its own state and where it is changed (contract §4.3). */
+function serverInventory(tools: Of<"mcp">[]): string {
+  if (!tools.length) return `<p class="kit-line">${esc(readText("workbench.kit.server-no-tools"))}</p>`;
+  const open = tools.filter(tool => tool.mcp.action_available).length;
+  const count = open === tools.length ? readText("workbench.kit.all-registered", { total: open })
+    : readText("workbench.kit.tools-open", { total: tools.length, open });
+  const mixed = open > 0 && open < tools.length;
+  const items = tools.map(tool => `<li><span>${esc(tool.name)}</span>${mixed ? entryMark(tool) : ""}</li>`);
+  return `<details class="kit-inventory"><summary>${icon("chevron-right")}${esc(count)}</summary><ul>${items.join("")}</ul></details>`;
+}
+
+/** Server state and the saved tool list belong to the connection. Client grants belong to outbound access. */
 function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
   const ref = entry.ref, state = entry.mcp, rows = [];
   const library = goTo(readText("workbench.kit.all-capabilities"), "/settings/library", "ghost");
+  if (ref.part === "server") {
+    const inventory = serverInventory(serverParts(kit, pack, ref.server_id));
+    const manageLink = entry.manage ? goTo(readText("workbench.kit.server-manage", { x: entry.manage.label }), entry.manage.href, entry.availability.available ? "secondary" : "primary") : "";
+    const places = entry.where.filter(place => place !== entry.name);
+    const enabled = state.server_enabled === true ? readText("workbench.settings-connection-status.enabled") : "";
+    const version = versionBlock(entry, ref.owner === "connection" ? readText("workbench.kit.server-updated") : undefined);
+    const exported = exportControl(kit, pack);
+    const actions = renderNowBlock({ status: "", actions: library + (exported?.actions ?? ""), menu: exported?.menu });
+    return `<header class="kit-server"><h3 tabindex="-1">${esc(entry.name)}</h3>
+      <p class="kit-source">${serverMark(entry, true)}<span class="kit-dot">·</span>${esc(scopeName(entry))}</p>
+      ${entry.description ? `<p>${esc(entry.description)}</p>` : ""}</header>
+      <div class="kit-server-now">${inventory}${manageLink}</div>
+      <details class="kit-connection"><summary>${icon("chevron-right")}${esc(readText("workbench.kit.server-details"))}</summary>
+        <div>${section(readText("workbench.kit.server-direction"), note(readText("workbench.kit.inbound-only")))}
+        ${enabled ? section(readText("workbench.kit.server-switch"), note(enabled)) : ""}
+        ${places.length ? section(readText("workbench.kit.where-used"), note(globalThis.format.list.text(places))) : ""}
+        ${version}${section(readText("workbench.picker.source"), note(pack.name))}${usageBlock(entry)}
+        ${note(readText("workbench.kit.inventory-read-only"))}${actions}</div></details>`;
+  }
   if (ref.part === "outbound") {
     const clients = state.granted_to ?? [];
     rows.push({ name: readText("workbench.kit.server"), meaning: readText("workbench.kit.server-reachability"), mark: mark(readText("workbench.kit.runs-with-host"), "idle", "ready") });
     rows.push({ name: readText("workbench.kit.external-clients"), meaning: readText("workbench.kit.which-external-clients"), go: manage(entry, readText("workbench.capabilities.external-access")),
       mark: clients.length ? mark(readText("workbench.kit.allowed-clients", { n: clients.length, list: listArg(clients.map(client => client.title)) }), "idle", "ready") : mark(readText("workbench.kit.nobody-granted"), "quiet", "idle") });
-  } else if (ref.part === "server") {
-    const parts = serverParts(kit, pack, ref.server_id), open = parts.filter(part => part.kind === "mcp" && part.mcp.action_available).length;
-    rows.push({ name: readText("workbench.kit.server"), meaning: readText("workbench.kit.server-reachability"), mark: entryMark(entry), go: manage(entry) });
-    rows.push({ name: readText("workbench.kit.external-clients"), meaning: readText("workbench.kit.which-external-clients"), mark: mark(readText("workbench.kit.inbound-only"), "quiet", "idle") });
-    rows.push({ name: readText("workbench.kit.tools-available"), meaning: readText("workbench.kit.tools-registered-description"), go: library,
-      mark: open === parts.length ? mark(readText("workbench.kit.all-registered", { total: parts.length }), parts.length ? "idle" : "quiet", parts.length ? "ready" : "idle")
-        : mark(readText("workbench.kit.tools-open", { total: parts.length, open }), open ? "idle" : "hold", open ? "ready" : "unavailable") });
   } else rows.push({ name: readText("workbench.kit.tools-available"), meaning: readText("workbench.kit.registered-and-callable"), mark: entryMark(entry), go: library });
   const now = renderStateRows(rows) + note(readText("workbench.kit.inventory-read-only"));
-  return `${entryHeader(entry)}${section(readText("workbench.kit.server-parts"), now)}${usageBlock(entry)}${entry.where.length ? section(readText("workbench.kit.where-used"), whereBlock(entry)) : ""}${versionBlock(entry)}`;
+  return `${entryHeader(entry)}${section(readText("workbench.kit.server-parts"), now)}${usageBlock(entry)}${entry.where.length ? section(readText("workbench.kit.where-used"), whereBlock(entry)) : ""}${versionBlock(entry)}${sourceBlock(kit, pack)}`;
 }
 
 export function promptSub(entry: KitEntry, reference = false): string {
   if (reference) return `${sourceTitle(entry)} · ${readText("workbench.kit.unassigned")}`;
   const change = entry.version?.change;
   return change?.kind === "default_updated" ? readText("workbench.kit.default-updated-row") : entry.version?.label ? `${entry.version.label} · ${sourceTitle(entry)}` : sourceTitle(entry);
-}
-
-export function entryDetail(kit: Kit, entry: KitEntry, pack: KitPack): string {
-  if (entry.kind === "prompt") return promptDetail(kit, entry, pack);
-  if (entry.kind === "role") return roleDetail(kit, entry, pack);
-  if (entry.kind === "tool") return toolDetail(kit, entry);
-  if (entry.kind === "mcp") return mcpDetail(kit, entry, pack);
-  return "";
 }
 
 function usesByEntry(entry: KitEntry): string {
@@ -339,11 +355,20 @@ function skillOuter(kit: Kit, entry: Of<"skill">, project: string, source: strin
       <div class="kit-chips">${goTo(readText("workbench.kit.role-skills"), settings + "/characters")}${goTo(readText("workbench.kit.scenes"), settings + "/scenes")}</div>${source}</details>`;
 }
 
+function sourceBlock(kit: Kit, pack: KitPack) {
+  const exported = exportControl(kit, pack);
+  return exported ? renderNowBlock({ status: esc(readText("workbench.kit.export-kit-title", { p: pack.name })), actions: exported.actions, menu: exported.menu }) : "";
+}
+
 export function itemMarkup(kit: Kit, entry: KitEntry, pack: KitPack, project: string) {
   const trail = renderDetailTrail({ up: readText("workbench.ui.back"), path: [kindName(entry.kind)], label: readText("workbench.kit.location"), attrs: act("up") });
-  const exported = exportControl(kit, pack);
-  const source = exported ? renderNowBlock({ status: esc(readText("workbench.kit.export-kit-title", { p: pack.name })), actions: exported.actions, menu: exported.menu }) : "";
+  if (entry.kind === "mcp") return trail + mcpDetail(kit, entry, pack);
+  const source = sourceBlock(kit, pack);
   // The Skill editor appends its own controls before .kit-outer.
-  const detail = entry.kind === "skill" ? skillOuter(kit, entry, project, source) : entryDetail(kit, entry, pack) + source;
-  return trail + detail;
+  switch (entry.kind) {
+    case "skill": return trail + skillOuter(kit, entry, project, source);
+    case "prompt": return trail + promptDetail(kit, entry, pack) + source;
+    case "role": return trail + roleDetail(kit, entry, pack) + source;
+    case "tool": return trail + toolDetail(kit, entry) + source;
+  }
 }

@@ -63,6 +63,27 @@ const PAGE_STYLES = `
 .kit-text-heading h4 { margin: 0; font-size: 14px; }
 .kit-detail summary { cursor: pointer; font-size: 13px; padding-block: 8px; color: var(--ink-soft); }
 .kit-detail .mw-facts { margin-top: 12px; }
+.kit-detail > .kit-server { gap: 10px; margin-top: 16px; }
+.kit-server .kit-source { gap: 10px; font-size: 13px; }
+.kit-server .mw-status { font: inherit; color: var(--ink-soft); }
+.kit-server-now { display: grid; gap: 16px; justify-items: start; min-width: 0; margin-block: 8px; }
+.kit-server-now > .kit-line { font-size: 14px; line-height: 1.7; }
+.kit-detail :is(.kit-connection,.kit-inventory) > summary { display: flex; align-items: center; gap: 6px; list-style: none; width: fit-content; max-width: 100%; }
+.kit-detail :is(.kit-connection,.kit-inventory) > summary::-webkit-details-marker { display: none; }
+.kit-detail :is(.kit-connection,.kit-inventory) > summary > svg { flex: none; width: 14px; height: 14px; }
+.kit-detail :is(.kit-connection,.kit-inventory)[open] > summary > svg { transform: rotate(90deg); }
+.kit-detail :is(.kit-connection,.kit-inventory) > summary:hover { color: var(--accent-strong); }
+.kit-inventory { min-width: 0; max-width: 100%; }
+.kit-inventory ul { list-style: none; margin: 8px 0; padding: 0 0 0 20px; display: grid; gap: 12px; }
+.kit-inventory li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; overflow-wrap: anywhere; }
+.kit-connection > div { display: grid; gap: 14px; padding-top: 12px; min-width: 0; }
+.kit-connection > div > .kit-sec { grid-template-columns: minmax(80px, 22%) minmax(0, 1fr); align-items: baseline; overflow-wrap: anywhere; }
+.kit-connection > div > .kit-sec > :not(h4) { grid-column: 2; color: var(--ink-soft); }
+/* Keep the short connection summary near the server names. Opening either disclosure must not move its trigger. */
+@container kit (min-width: 621px) {
+  .kit-detail > .kit-server { margin-top: clamp(16px, calc(var(--settings-view-h, 100dvh) * .38 - 164px), 220px); }
+}
+@media (pointer: coarse) { .kit-detail :is(.kit-connection,.kit-inventory) > summary { min-height: 44px; } }
 .kit-row .kit-code { display: block; max-width: 100%; font-size: 11px; flex: 1 0 100%; }
 .kit-loadout { gap: 16px; margin: 0 0 24px; }
 .kit-recipient { display: grid; gap: 5px; min-width: 106px; color: var(--ink); overflow-wrap: anywhere; }

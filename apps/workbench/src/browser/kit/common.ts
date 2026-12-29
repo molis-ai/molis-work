@@ -73,7 +73,8 @@ export const entriesOf = (kit: Kit, keys: readonly string[]) => keys.map(key => 
 /** A pack's role row that only refers to Molis Work's own personal assistant (its prompts with no role hang there, §4.2). */
 export const isReference = (pack: KitPack, role: KitEntry | undefined) => !role || role.pack !== pack.pack_id;
 export const serverParts = (kit: Kit, pack: KitPack, serverId: string) =>
-  entriesOf(kit, pack.mcp).filter(entry => entry.kind === "mcp" && entry.ref.part === "tool" && entry.ref.server_id === serverId);
+  entriesOf(kit, pack.mcp).filter((entry): entry is Extract<KitEntry, { kind: "mcp" }> =>
+    entry.kind === "mcp" && entry.ref.part === "tool" && entry.ref.server_id === serverId);
 
 /** Every entry a pack holds, in reading order: each role and its prompts, Skills, MCP, tools. */
 export function itemsOf(kit: Kit, pack: KitPack): KitEntry[] {
@@ -122,11 +123,21 @@ const REASON: Record<string, string> = {
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
   : readText(REASON[entry.availability.reason] ? REASON[entry.availability.reason]! : "workbench.settings-skills.unavailable-for-now");
 
+/** The directory and reader show the same recorded server status. Being enabled alone does not imply connectivity. */
+export function serverMark(entry: Extract<KitEntry, { kind: "mcp" }>, plain = false): string {
+  if (entry.mcp.server_enabled === false)
+    return renderStatusMark({ label: readText("workbench.kit.server-off"), tone: "quiet", state: "paused", plain });
+  if (entry.availability.available && entry.mcp.health === "connected")
+    return renderStatusMark({ label: readText("workbench.assistant-side-context.connected"), tone: "idle", state: "ready", plain });
+  const label = entry.mcp.health === "disconnected" ? readText("workbench.kit.disconnected")
+    : entry.availability.available ? readText("workbench.settings-skills.unavailable-for-now") : reasonWord(entry);
+  return renderStatusMark({ label, tone: "hold", state: "unavailable", plain });
+}
+
 /** The word at the end of an entry's row, as a status mark (a tool's is a tag: it has no state, only whether it writes). */
 export function entryMark(entry: KitEntry): string {
   if (entry.kind === "tool") return entry.tool.writes ? badge(readText("workbench.kit.writes"), "warning") : badge(readText("workbench.characters.execution-read-only"));
-  if (entry.kind === "mcp" && entry.ref.part === "server" && entry.mcp.server_enabled === false)
-    return mark(readText("workbench.kit.server-off"), "quiet", "paused");
+  if (entry.kind === "mcp" && entry.ref.part === "server") return serverMark(entry);
   if (!entry.availability.available) return mark(reasonWord(entry), "hold", "unavailable");
   if (entry.kind === "skill") return entry.skill.state === "off" ? mark(readText("workbench.skill-picks.state-off"), "quiet", "idle") : mark(readText(SKILL_STATE[entry.skill.state]!), "idle", "ready");
   if (entry.kind === "prompt") {
@@ -135,9 +146,6 @@ export function entryMark(entry: KitEntry): string {
   }
   if (entry.kind === "mcp") {
     if (entry.ref.part === "outbound") return entry.mcp.granted_to?.length ? mark(readText("workbench.kit.outbound-open"), "idle", "ready") : mark(readText("workbench.kit.outbound-closed"), "quiet", "idle");
-    if (entry.ref.part === "server") {
-      return entry.mcp.health === "connected" ? mark(readText("workbench.assistant-side-context.connected"), "idle", "ready") : mark(readText("workbench.kit.disconnected"), "hold", "unavailable");
-    }
     return entry.mcp.action_available ? mark(readText("workbench.kit.callable"), "idle", "ready") : mark(readText("workbench.settings-skills.unavailable"), "hold", "unavailable");
   }
   return mark(readText("workbench.appearance-picker.use"), "idle", "ready");

@@ -8,6 +8,7 @@ pub(crate) struct Credentials {
     pub origin: String,
     pub application: String,
     bearer: String,
+    pub project_epoch: Option<String>,
 }
 impl Credentials {
     pub fn from_request(req: &Request, env: &Env) -> ApiResult<Self> {
@@ -52,6 +53,7 @@ impl Credentials {
             origin,
             application,
             bearer: authorization,
+            project_epoch: req.headers().get("X-Molis-Project-Epoch")?,
         })
     }
     pub fn bearer(&self) -> &str {
@@ -203,6 +205,7 @@ mod tests {
             origin: "https://auth.example".into(),
             application: "work".into(),
             bearer: "unused".into(),
+            project_epoch: None,
         };
         let mut identity = json!({"data":{"user":{"userId":"alice","issuer":auth.origin},"session":{"applicationId":auth.application}}});
         let user = auth.verified_user(&identity).unwrap();

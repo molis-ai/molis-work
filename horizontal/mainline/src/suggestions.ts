@@ -47,10 +47,12 @@ export function readPassage(content: string, { at, length, sum, digest, mark: [f
 }
 
 interface SuggestionScope { readonly db: DatabaseSync; readonly actorId: string; readonly projectId: string }
-export interface SaidPart { readonly subject: ActionSubject; readonly passage: Passage }
+/** `project`: another one than this is kept in: the personal space keeps what was read in the projects joined to it. */
+export interface SaidPart { readonly project?: string; readonly subject: ActionSubject; readonly passage: Passage }
 /** `words`: the assistant's own, why the two bear on each other. */
 interface Said { readonly kind: RelationSuggestRequest["kind"]; readonly words: string; readonly parts: readonly [SaidPart, SaidPart] }
 export interface Suggestion extends Said { readonly relation_id: string; readonly a: string; readonly b: string; readonly found_at: string }
+export const isAcross = ({ parts }: Pick<Suggestion, "parts">): boolean => parts.some(({ project }) => project !== undefined);
 /** `quotes`: the two sentences, to tell whether another one says the same; they are not kept. */
 export type NewSuggestion = Omit<Suggestion, "relation_id" | "found_at"> & { readonly quotes: readonly [string, string] };
 export interface SuggestionRow { relation_id: string; item_a: string; item_b: string; said: string; found_at: string }

@@ -75,7 +75,7 @@ export interface ChooserArrival {
   eventCursor?: string;
   space_kind?: "local" | "personal" | "team";
   now: string;
-  /** The space last opened, first in the list and the one shown, so Enter continues where the person was. */
+  /** The last space opened stays selected, even when the workbench is pinned above it. */
   last_project_id: string | null;
   /** When each project was last opened here. */
   opened: Readonly<Record<string, string>>;
@@ -92,6 +92,7 @@ export interface ChooserArrival {
 type ArrivalScreen = "chooser" | "opening" | "welcome" | "onboard" | "update";
 
 interface ArrivalTitlebarOptions {
+  space?: string;
   /** What is within reach at the right: the capabilities, the settings and the right side's tools; or the screen's own controls; or nothing. */
   tools?: string | false;
   /** The onboarding's way past every step, always in the same place: what it says in full, and the one word a narrow window has room for. */
@@ -141,7 +142,8 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   /** The titlebar: the mark and its wordmark, and what is within reach on the right. */
   function titlebar(options: ArrivalTitlebarOptions, sideTools: string): string {
     const drag = ' data-tauri-drag-region="deep"';
-    return `<header class="arrival-titlebar" data-region="titlebar"${drag}><span class="arrival-brand"${drag}>${icon("brand")}${renderWordmark()}</span><span class="arrival-spacer"${drag}></span>${tools(options, sideTools)}</header>`;
+    const space = options.space ? `<span class="arrival-space"${drag}><span aria-hidden="true">/</span><span data-current-space aria-live="polite">${escapeHtml(options.space)}</span></span>` : "";
+    return `<header class="arrival-titlebar" data-region="titlebar"${drag}><span class="arrival-brand"${drag}>${icon("brand")}${renderWordmark()}</span>${space}<span class="arrival-spacer"${drag}></span>${tools(options, sideTools)}</header>`;
   }
 
   /** The bar: three blocks on the desk. The center is a whole element (the Assistant's island, or a status). */
@@ -199,8 +201,8 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
    * One line of the credits: when it was last opened, small, and its name, with how much waits there or that something runs. The first one
    * is the one shown; the rest stand back by how far they are from it (`--d`).
    */
-  const credit = (row: CreditRow, index: number, waiting: number, running: boolean) =>
-    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""} tabindex="${index ? -1 : 0}"${index ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting${waiting ? "" : " hidden"}>${waiting || ""}</span><i class="credit-running" data-running${running && !waiting ? "" : " hidden"} aria-hidden="true">${renderStateRing({ state: "running" })}</i>${renderKbd("↵")}</span></span></a>`;
+  const credit = (row: CreditRow, active: boolean, index: number, waiting: number, running: boolean) =>
+    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""} tabindex="${active ? 0 : -1}"${!active ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting${waiting ? "" : " hidden"}>${waiting || ""}</span><i class="credit-running" data-running${running && !waiting ? "" : " hidden"} aria-hidden="true">${renderStateRing({ state: "running" })}</i>${renderKbd("↵")}</span></span></a>`;
 
   /**
    * The project list, set like the credits at the end of a film (docs/design/whole-product, 项目入口): one plain ground, a small column of
@@ -214,34 +216,40 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
     arrival: ChooserArrival = { now: new Date().toISOString(), last_project_id: null, opened: {} },
   ): string {
     const now = new Date(arrival.now);
+    const lastVisit = (at?: string) => at
+      ? { when: agoWords(at, now), opened: at }
+      : { when: uiText.text("workbench.chooser.not-opened-yet") };
     const projects = allProjects.filter(project => project.project_id !== PERSONAL);
     // Most recently opened first; projects never opened here keep the catalog's order after them.
     const rows: CreditRow[] = projects.map((project, index) => ({ project, index, at: arrival.opened[project.project_id] ?? "" }))
       .sort((a, b) => (b.at ? 1 : 0) - (a.at ? 1 : 0) || b.at.localeCompare(a.at) || a.index - b.index)
       .map(({ project, at }) => ({ id: project.project_id, name: project.display_name, href: `/projects/${encodeURIComponent(project.project_id)}/`,
-        when: at ? agoWords(at, now) : uiText.text("workbench.chooser.not-opened-yet"), ...(at ? { opened: at } : {}) }));
+        ...lastVisit(at) }));
     const recent = rows.findIndex(row => row.id === arrival.last_project_id);
     if (recent > 0) rows.unshift(...rows.splice(recent, 1));
-    // The personal space is a location, not a project: it is always there, right after the one last opened (or first, when it is that one).
-    const personalAt = arrival.opened[PERSONAL];
+    // The workbench stays pinned. Keep the last selected project and its assistant target.
     const personal: CreditRow = { id: PERSONAL, name: uiText.text("workbench.chooser.personal-space"), href: `/projects/${PERSONAL}/`,
-      when: personalAt ? agoWords(personalAt, now) : uiText.text("workbench.chooser.only-you"), ...(personalAt ? { opened: personalAt } : {}) };
-    rows.splice(arrival.last_project_id === PERSONAL ? 0 : 1, 0, personal);
-    const selected = rows[0]!.id;
-    // With no project yet, making one is the first name in the list. When the list could not be read, whether there is one is not known.
+      ...lastVisit(arrival.opened[PERSONAL]) };
+    const selected = arrival.last_project_id === PERSONAL ? PERSONAL : rows[0]?.id ?? PERSONAL;
+    rows.unshift(personal);
+    // Offer creation after the workbench only for a confirmed empty catalogue.
     const first = projects.length || arrival.load_error ? [] : [{ id: "new", name: uiText.text("workbench.chooser.new-project"), href: "/onboarding?mode=new-project",
       when: uiText.text("workbench.chooser.start-here"), say: uiText.text("workbench.chooser.one-project-one-piece-of-work") }];
-    const shown = [...first, ...rows];
+    const shown = [...rows, ...first];
+    const current = rows.find(row => row.id === selected)!;
+    const focusIndex = shown.indexOf(current);
     const views = new Map(shown.map(row => [row.id, { project_id: row.id, personal: row.id === PERSONAL, line: projectLineNow(arrival.lines?.[row.id]?.line),
       live: arrival.live?.has(row.id) === true, description: arrival.lines?.[row.id]?.description ?? null } satisfies ProjectLineView]));
-    const lineOf = (row: CreditRow): string => row.say !== undefined ? `<p class="credits-say"><span>${escapeHtml(row.say)}</span></p>` : renderProjectLine(views.get(row.id)!);
+    const lineOf = (row: CreditRow): string => row.say !== undefined
+      ? `<p class="credits-say"><span>${escapeHtml(row.say)}</span></p>`
+      : renderProjectLine(views.get(row.id)!);
     const line = arrival.load_error
       ? `<p class="credits-say" role="alert"><span>${uiText("workbench.chooser.list-not-read-personal-works")}</span>${renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload-list" } })}</p>`
-      : lineOf(shown[0]!);
+      : lineOf(current);
     // Known before the first paint: the first look in this window plays the opening, so the names are not shown and then taken away.
     const opening = `<script>try{if(!sessionStorage.getItem("molis-work:arrived")&&!navigator.webdriver&&!matchMedia("(prefers-reduced-motion:reduce)").matches){const d=document.documentElement.dataset;d.arriving="";setTimeout(()=>delete d.arriving,3000)}}catch{}</script>`;
     const stage = `${opening}<main class="arrival-stage" id="stage"><div class="chooser" data-view="chooser" data-selected="${escapeHtml(selected)}" data-projects="${projects.length}">
-      <nav class="credits" id="chooser-dir" data-overflow-fade="block" aria-label="${uiText("workbench.chooser.personal-space-projects")}">${shown.map((row, index) => credit(row, index, views.get(row.id)!.line?.waiting ?? 0, projectLineRunning(views.get(row.id)!))).join("")}</nav>
+      <nav class="credits" id="chooser-dir" data-overflow-fade="block" aria-label="${uiText("workbench.chooser.personal-space-projects")}">${shown.map((row, index) => credit(row, row === current, Math.abs(index - focusIndex), views.get(row.id)!.line?.waiting ?? 0, projectLineRunning(views.get(row.id)!))).join("")}</nav>
       <section class="credits-line" id="chooser-line" aria-label="${uiText("workbench.project-line.label")}">${line}</section>
       <p class="ob-error" role="alert" data-chooser-search-error hidden></p>
     </div></main>`;
@@ -262,7 +270,11 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
     return shell.document({
       title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", controlToken, eventCursor: arrival.eventCursor,
       directory: pluginDirectoryFor(arrival.plugin_directory),
-      titlebar: { tools: find + create }, tasks: true, stage,
+      titlebar: {
+        tools: find + create,
+        space: arrival.space_kind === "team" ? uiText.text("workbench.spaces.team")
+          : arrival.space_kind === "personal" ? uiText.text("workbench.account-menu.personal-space") : uiText.text("workbench.account-menu.local-space"),
+      }, tasks: true, stage,
       bar: sideTools => shell.bar({ kind: "chooser", start: circles, center: renderAssistantDock({ readText, icon }), end: sideTools }),
       after: `${renderGlobalSearchOverlay({ icon }, { home: true })}${renderPluginDirectoryData(pluginDirectoryFor(arrival.plugin_directory))}${templates}<script type="application/json" id="arrival-data">${data}</script>${ARRIVAL_CLIENT_TAGS}`,
       scripts: CHOOSER_CLIENT_SCRIPT,

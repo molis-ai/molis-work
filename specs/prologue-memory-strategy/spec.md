@@ -248,7 +248,7 @@ Assistant/Coding 跨主人回执与后续使用的本地接入已收束。人工
 - **17 条验收没有用例写出编号。** 五条按用户决定移到 §10A（见上）。其余十二条补齐：MEM-14、MEM-15、MEM-16、MEM-31 是已有用例只差标注，补了编号；MEM-14 的「收益按 §9.2 实测」归 MEM-38 的正式测量，这里不算证明。新写的用例：
   - MEM-01：正文、来源、证据、适用条件里各藏一个密钥，或正文一百万字，都被拒且存储字节不变；适用条件里塞进的深层键到不了存储（`tests/prologue-memory-current-authority.test.ts`）。
   - MEM-05：「这周 GMV 怎么算」召回到「写月度经营分析时」的 GMV 口径（`tests/memory-service.test.ts`）。
-  - MEM-06：没装向量后端时，向量召回不配回退、或回退只配给别的原因，运行时在组装时就被拒，不会悄悄改用关键词；运行中失败不回退、伪造引用被拒是 SDK 槽合同，用例在 Prologue `memory-recaller.live.test.ts`（`tests/prologue-memory-run-context.test.ts`）。
+  - MEM-06（116-4 去掉开轮召回后不再适用，这一条留作记录）：没装向量后端时，向量召回不配回退、或回退只配给别的原因，运行时在组装时就被拒，不会悄悄改用关键词；运行中失败不回退、伪造引用被拒是 SDK 槽合同，用例在 Prologue `memory-recaller.live.test.ts`。
   - MEM-07：同一个回执号从选中走到最终 Context；选中、没选上、裁剪后实际发出的分开记，事件里带的正文到不了投影（`tests/prologue-memory-receipts.test.ts`）。
   - MEM-21：候选等过 14 天后不能接受，同样的话再出现一次也不会把它晋升成正式记忆（`tests/memory-promotion.test.ts`）。
   - MEM-25：一条同时分给 Coding 与助理的记忆，两边读到的是同一个引用、不复制；Molis 重开后分类不变（`tests/prologue-memory-run-context.test.ts`）。同一份存储上的另一个 App 看不到、写不进，这一段只证明 Molis 自己的 Authority（它对别的 App 一律答否）；SDK 的跨 App 隔离、各 App 自带分类、SDK 不改写，证据是 Prologue `memory-access.live.test.ts`（另一套分类、放行它自己的 App 读不到、用自己的类型写入）。评审台复审时指出，已改用例名与说明。

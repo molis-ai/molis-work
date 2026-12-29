@@ -16,6 +16,8 @@
 
 ## 在做的
 
+- [全局设置直达](settings-directory/spec.md) 将七个页面按用途放进个人、AI 和本机分组，按类别列出技能与工具，支持 @ 多个技能。
+
 - [官方插件统一目录](official-plugin-directory/spec.md) 覆盖工作台搜索、正文完整列表与插件专用视图。
 
 - [三语用户文案与模型指令治理](language-quality/spec.md)

@@ -390,6 +390,8 @@ export interface AssistantRound {
   pictures?: readonly AgentRunPicture[];
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
+  /** The relations between the person's matters this round told them of (`relations.find`): the page draws each as it stands now. */
+  relations?: readonly string[];
   awaiting_input: readonly AgentPendingQuestion[];
   usage?: AgentRunUsage;
   /**

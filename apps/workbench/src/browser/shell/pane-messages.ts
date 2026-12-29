@@ -67,63 +67,16 @@ export function anchorRect(anchor: HTMLElement): { left: number; right: number; 
   return { left, right, bottom };
 }
 
-/** How the right column is laid out for the room there is (decision 101): pure, so the rule can be read and tested on its own. */
-export const SIDE_HEAD = 46,
-  SIDE_BLOCK_MIN = 230,
-  SIDE_GAP = 10;
-
-// Four tools fit the narrowest desktop. Keep the full reading width for a 280px protected area and the page's insets.
-const WORKBENCH_MIN = 139, ARRIVAL_MIN = 288, READING_WIDTH = 320;
-export const sideMin = (toolWidth: number | null, needsArea = false) =>
-  needsArea ? READING_WIDTH : toolWidth === null ? ARRIVAL_MIN : WORKBENCH_MIN;
-
-/** The widest the column may be: the work always keeps more than half of the window. */
+/** Desktop panel and tool strip size independently. A protected view keeps 280px plus insets. */
+export const SIDE_GAP = 10;
+const WORKBENCH_MIN = 209, ARRIVAL_MIN = 288, READING_WIDTH = 320;
+export const sideMin = (workbench: boolean, needsArea = false) =>
+  needsArea ? READING_WIDTH : workbench ? WORKBENCH_MIN : ARRIVAL_MIN;
 export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.45));
-/** The workbench follows its tools until resized. Arrival screens keep their own reading width. */
-export const sideWidth = (windowWidth: number, dragged: number | null, toolWidth: number | null, needsArea = false) => {
-  const min = sideMin(toolWidth, needsArea);
-  const preferred = dragged ?? toolWidth ?? (windowWidth < 1120 ? min : READING_WIDTH);
-  return Math.min(sideMax(windowWidth), Math.max(min, preferred));
+export const sideWidth = (windowWidth: number, dragged: number | null, workbench: boolean, needsArea = false) => {
+  const preferred = dragged ?? (!workbench && windowWidth < 1120 ? ARRIVAL_MIN : READING_WIDTH);
+  return Math.min(sideMax(windowWidth), Math.max(sideMin(workbench, needsArea), preferred));
 };
-
-/** Two tools can be looking at one file. Keep the one the person touched last, leaving the other ready to return to. */
-export function duplicateFileBlock(
-  blocks: readonly { id: string; itemId?: string; plugin: string; folded?: boolean }[],
-  recent: readonly string[],
-  target: { surface?: string; id?: string } | undefined,
-  detail: (key: string) => string | undefined,
-) {
-  if (!target?.surface || !target.id) return;
-  const files = blocks.find(block => block.itemId === "files" && !block.folded);
-  if (!files) return;
-  const owner = blocks.find(block => !block.folded && block.plugin === target.surface && block.itemId && detail(block.itemId) === target.id);
-  if (owner) return recent.indexOf(files.id) < recent.indexOf(owner.id) ? files.id : owner.id;
-}
-
-/**
- * Which open blocks are folded to their names because the column cannot hold them all: the one untouched longest goes first, the
- * one in front never. A fold made here is not the person's: it comes undone as soon as there is room again.
- */
-export function foldForRoom(
-  blocks: readonly { id: string; folded?: boolean }[],
-  recent: readonly string[],
-  room: number,
-  duplicate?: string,
-): Set<string> {
-  const folds = new Set<string>();
-  if (duplicate) folds.add(duplicate);
-  const needed = () =>
-    blocks.reduce(
-      (sum, block) => sum + (block.folded || folds.has(block.id) ? SIDE_HEAD : SIDE_BLOCK_MIN),
-      SIDE_GAP * (blocks.length - 1),
-    );
-  const byAge = [...blocks].sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id));
-  for (const block of byAge.slice(0, -1)) {
-    if (needed() <= room) break;
-    if (!block.folded) folds.add(block.id);
-  }
-  return folds;
-}
 
 /**
  * The views the page offers on its right side, as the server drew them: a tool in the bottom bar and a block in the column, one

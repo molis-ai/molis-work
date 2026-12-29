@@ -1,7 +1,7 @@
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { memoryStorePlace, type AgentRecalledMemory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { memoryStorePlace, type AgentMemoryDirectory, type AgentRecalledMemory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   MEMORY_EVERYWHERE, MEMORY_UNFILED, memorySceneOfCaller,
   type MemoryCardAccess, type MemoryChange, type MemoryClearResult, type MemoryExportPackage, type MemoryHistoryResponse,
@@ -25,6 +25,8 @@ export interface Located { entry: MemoryBackendEntry; meta: MemoryMetaRecord }
 const DEFAULT_PAGE_LIMITS: MemoryPageLimits = { defaultLimit: 40, scanLimit: 200 };
 
 export type MemoryRunRecipe = AgentRecalledMemory;
+/** What a round is about: where the person is, and the name its use is noted under. Nothing of what they said chooses what it is given. */
+export type MemoryRunRequest = Pick<MemoryRecallRequest, "situation" | "used_for">;
 
 /** What the work a recall is for is about, as the store asks it. Said by the Host's situation, never by a query's words. */
 function situationFacts(caller: Pick<MemoryCaller, "plugin_id">, situation: MemoryRecallRequest["situation"]): NonNullable<MemoryCaller["facts"]> {
@@ -77,7 +79,8 @@ export interface MemoryScopeCommandsApi {
   shown(caller: MemoryCaller, item: MemoryItem): MemoryItem;
   list(caller: MemoryCaller, request?: MemoryListRequest): Promise<MemoryListResponse>;
   recall(caller: MemoryCaller, request?: MemoryRecallRequest, options?: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" }): Promise<MemoryRecallResponse>;
-  forRun(caller: MemoryCaller, request: MemoryRecallRequest, options?: { skip?: boolean; budgetTokens?: number }): Promise<MemoryRunRecipe>;
+  /** `unread`: told why what is kept could not be read, and the round starts without the cards (`MemoryRunRecipe.unread`). Without it, that is thrown. */
+  forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe>;
   changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
@@ -117,12 +120,14 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
   const reading = ctx.located(caller, { deciding: caller.purpose !== "task" });
   const read = (await (caller.person ? reading : refusedAsNothing(reading))).filter(one => usedIn(one.meta.spaces, wanted));
   const all = read.map(one => ctx.shown(caller, ctx.item(caller, one))), named = request.card_id !== undefined || !!request.query?.trim();
-  // An AI finds its way by the directory first: only a card it names, or words it looks for, bring the memories themselves.
-  const active = all.filter(one => one.state === "active");
+  // An AI finds its way by the directory first: only a card it names, or words it looks for, bring the memories themselves. All of it is
+  // from where the person lets memories come up by themselves, unless they ask about those they have.
+  const automatic = caller.person || request.asked_for ? undefined : bindableSpaces(caller, ctx.rule, true), byItself = (one: MemoryItem) => usedIn(one.spaces, automatic);
+  const active = all.filter(one => one.state === "active" && byItself(one));
   const directory = caller.person ? undefined : { ...ports.cards.directory(caller, active), places: ports.cards.places(caller, all) };
   const items = !caller.person && !named ? [] : all.filter(view => (!request.kinds?.length || request.kinds.some(kind => kind === view.kind))
     && (!request.sources?.length || request.sources.includes(view.source)) && (!request.states?.length || request.states.includes(view.state))
-    && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
+    && byItself(view) && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
   items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
   // An AI is told where two of them say otherwise and the person has not settled which holds.
@@ -203,40 +208,33 @@ async function recallScopedMemories(
   return { state: "ok", reason: null, items, omitted, method, receipt_id };
 }
 
-function buildRunRecipe(
-  rule: ScopeReadContext["rule"],
-  caller: MemoryCaller,
-  request: MemoryRecallRequest,
-  options: { skip?: boolean; budgetTokens?: number } = {},
-): MemoryRunRecipe {
-  const current_scene = memorySceneOfCaller(caller), spaces = bindableSpaces(caller, rule);
-  // What the person set not to come up by itself stays bound, so the AI can still open it when they name it; the opening recall leaves it out.
-  const automatic = !options.skip && bindableSpaces(caller, rule, true).length > 0;
+function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, request: MemoryRunRequest): MemoryRunRecipe {
   const facts = situationFacts(caller, request.situation);
   return {
-    spaces, ...(caller.character ? { character_id: caller.character.id } : {}), pinned: [], consumer: caller.consumer, ...(caller.for_plugin ? { for_plugin: caller.for_plugin } : {}),
+    spaces: bindableSpaces(caller, rule), ...(caller.character ? { character_id: caller.character.id } : {}), pinned: [], consumer: caller.consumer, ...(caller.for_plugin ? { for_plugin: caller.for_plugin } : {}),
     usage: { title: useTitle(caller, request.used_for), ...(caller.work ? { work_id: caller.work.work_id } : {}) },
-    current_scene, scopes: [memoryStorePlace(caller.actor_id)],
-    task: automatic, skip: !automatic, ...(options.budgetTokens === undefined ? {} : { budget_tokens: options.budgetTokens }),
-    ...(request.query === undefined ? {} : { task_text: request.query }),
-    ...(request.budget_chars === undefined ? {} : { budget_chars: request.budget_chars }),
+    current_scene: memorySceneOfCaller(caller), scopes: [memoryStorePlace(caller.actor_id)],
     ...(Object.keys(facts).length ? { facts } : {}),
     namespaces: caller.plugin_id ? [caller.plugin_id, null] : [null],
   };
 }
 
 /**
- * What this conversation opened before, for its next round: only what this reader may read now, where the person lets memories come up by
- * themselves. The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened
- * come first: the runtime carries as many as the round has room for.
+ * What a round starts with: the cards with something this reader may read here (`directory`), and what its conversation opened before (`pinned`).
+ * Only from the spaces the person lets come up by themselves; what is used elsewhere stays bound, so the AI can still open it when they name it.
+ * The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened come first:
+ * the runtime carries as many as the round has room for.
  */
-async function openedBefore(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<MemoryRunRecipe["pinned"]> {
-  const opened = caller.session_id && !recipe.skip ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [];
-  if (!opened.length) return [];
+async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
   const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
-  const readable = new Set((await refusedAsNothing(ctx.located({ ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) })))
-    .flatMap(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic) ? [entry.memory_id] : []));
-  return opened.filter(id => readable.has(id)).map(memory_id => ({ ...place!, memory_id }));
+  if (!automatic.length) return { pinned: [] };
+  const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader);
+  const readable = (await refusedAsNothing(ctx.located(reader))).filter(({ meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic));
+  const { cards, unfiled } = ctx.ports.cards.directory(reader, readable.map(({ entry }) => ({ cards: cardsOf(entry.memory_id) })));
+  // Without the counts: one more memory on a card would have the whole directory said again.
+  const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when })), unfiled: unfiled > 0 };
+  const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], there = new Set(readable.map(({ entry }) => entry.memory_id));
+  return { pinned: opened.filter(id => there.has(id)).map(memory_id => ({ ...place!, memory_id })), ...(readable.length ? { directory } : {}) };
 }
 
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
@@ -359,7 +357,14 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     shown,
     list: (caller, request) => listScopedMemories(readCtx, caller, request),
     recall: (caller, request, options) => recallScopedMemories(readCtx, caller, request, options),
-    forRun: async (caller, request, options) => { const recipe = buildRunRecipe(rule, caller, request, options); return { ...recipe, pinned: await openedBefore(readCtx, caller, recipe) }; },
+    forRun: async (caller, request, unread) => {
+      const recipe = buildRunRecipe(rule, caller, request);
+      return { ...recipe, ...await openingOf(readCtx, caller, recipe).catch((error: unknown) => {
+        caller.signal?.throwIfAborted();
+        if (!unread) throw error;
+        unread(error); return { unread: true as const };
+      }) };
+    },
     changes: (caller, filter) => readScopedChanges(readCtx, caller, filter),
     history: (caller, memoryId) => readMemoryHistory(readCtx, caller, memoryId),
     page: (caller, request) => readMemoryPage(mgmtDeps, caller, request),

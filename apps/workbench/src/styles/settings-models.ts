@@ -352,16 +352,12 @@ export const CONNECTOR_EXPERIENCE_STYLES = /* @__PURE__ */ (() => CONNECTOR_EXPE
 
 export const CAPABILITIES_STYLES = `
   /* The standalone section and the cover's current panel put scrolling inside the editor. */
-  .settings-page:is([data-settings-section="judgment-rules"], [data-settings-section="library"]) .settings-content,
-  .settings-stage .settings-content[data-capabilities] { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
-  .settings-stage .settings-content[data-capabilities] > [data-settings-panel] {
+  :is(.settings-page, .settings-stage) .settings-content:has(> .capabilities-system-editor:not([hidden])) {
+    display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden;
+  }
+  :is(.settings-page, .settings-stage) .settings-content > .capabilities-system-editor:not([hidden]) {
     display: flex; flex-direction: column; flex: 1; width: 100%; max-width: none; min-height: 0; margin: 0; overflow: hidden;
   }
-  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > :is(.capabilities-system-editor, .capability-library) {
-    max-width: none; flex: 1; min-height: 0; margin: 0; overflow: hidden;
-  }
-  .settings-page:is([data-settings-section="judgment-rules"], [data-settings-section="library"]) .settings-content > .settings-breadcrumb,
-  .settings-stage .settings-content[data-capabilities] > [data-settings-panel] > .settings-breadcrumb { margin: 0; padding: 16px 32px 0; }
   .capabilities-system-editor { position: relative; background: var(--paper); }
   .capabilities-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
   .capabilities-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
@@ -371,51 +367,51 @@ export const CAPABILITIES_STYLES = `
   .capabilities-system-editor .mw-stage-entry:hover { background: var(--nav-hover); }
   .capabilities-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
   .capabilities-system-editor .mw-empty { padding: 32px; }
-  .capability-rules-link { display: inline-block; margin: 12px 0 4px; color: var(--ink); text-underline-offset: 4px; }
-
-  .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
-  .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }
-  .capability-heading h1 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
-  .settings-breadcrumb + .capability-library .capability-heading { padding-top: 16px; }
-  .capability-heading p { color: var(--muted); margin: 8px 0 0; }
   .capability-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 24px; }
   .capability-filters label { display: grid; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
   .capability-filters :is(input, select) { width: 100%; min-width: 0; max-width: 260px; min-height: 36px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--paper); color: var(--ink); }
-  .capability-search { flex: 1; }
-  .capability-filters .capability-search input { max-width: none; }
-  .capability-browser { display: grid; grid-template-columns: minmax(260px, 36%) minmax(0, 1fr); flex: 1; min-height: 0; }
-  .capability-index { overflow: auto; min-width: 0; }
-  .capability-count { padding: 0 24px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .capability-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
-  .capability-row > span:first-child { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-  .capability-row strong { font-size: 15px; font-weight: 500; }
-  .capability-row small { color: var(--muted); font-size: 12px; }
-  .capability-row:hover { background: var(--nav-hover); }
-  .capability-row[aria-current] { background: var(--nav-active); }
+  .capability-library .capability-row { text-decoration: none; }
+  .capability-index > nav { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 28px; }
+  .capability-index .capability-row { display: grid; gap: 8px; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+  .capability-index .capability-row small, .capability-count { font-size: 12px; color: var(--muted); }
+  .capability-index .capability-row strong { font-size: 20px; font-weight: 460; }
+  .capability-library.kit-reading > :is(.kit-toolbar,.kit-tools,.library-note), .capability-library .library-types[hidden] { display: none; }
+  .capability-library .library-note { margin-block: 24px; }
+  .capability-library .library-types:not([hidden]) { display: flex; min-width: 0; }
+  .capability-library[data-kit-settings]:not(:has([role=alert],.mw-empty--error)) .capability-index > :is(.capability-count, nav, .settings-empty) { display: none; }
   .capability-status { white-space: nowrap; font-size: 12px; color: var(--ink-soft); }
   .capability-status.is-unavailable { color: var(--muted); }
-  .capability-detail { overflow: auto; padding: 32px; min-width: 0; }
+  .capability-detail { min-width: 0; overflow-wrap: anywhere; }
   .capability-detail header h2 { margin: 12px 0; font-size: 24px; letter-spacing: -.02em; }
   .capability-detail p { color: var(--muted); line-height: 1.65; max-width: 70ch; overflow-wrap: anywhere; }
-  .capability-detail-meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 16px; }
-  .capability-detail section { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 24px; }
-  .capability-detail h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
-  .capability-detail h3:not(:first-child) { margin-top: 24px; }
+  .capability-detail-meta { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .capability-detail section { margin-top: 28px; }
+  .capability-detail section h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 500; }
+  .capability-facts { display: grid; grid-template-columns: fit-content(30%) minmax(0,1fr); align-items: baseline; margin: 0; padding-block: 18px; gap: 14px 28px; line-height: 1.65; }
+  .capability-facts dt { font-size: 13px; color: var(--muted); }
+  .capability-facts dd { margin: 0; color: var(--ink); font-size: 14px; }
   .capability-fields { margin: 0; }
-  .capability-fields > div { padding: 12px 0; }
+  .capability-fields > div { padding: 6px 0; }
+  @container kit (max-width: 420px) {
+    .capability-facts { grid-template-columns: minmax(0,1fr); gap: 4px; }
+    .capability-facts dd:not(:last-child) { margin-bottom: 12px; }
+    .capability-detail section { margin-top: 20px; }
+  }
   .capability-fields dt { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
   .capability-fields :is(small, dd) { color: var(--muted); font-size: 12px; }
   .capability-fields dd { margin: 4px 0 0; }
-  .capability-contract { margin-top: 12px; }
-  .capability-contract summary { cursor: pointer; padding: 12px 0; font-size: 12px; color: var(--ink-soft); }
-  .capability-contract pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; padding: 12px; background: var(--rail); }
+  .capability-contract summary { cursor: pointer; padding: 10px 0; font-size: 13px; color: var(--ink-soft); }
+  .capability-contract pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; padding: 12px; border-radius: var(--r-row); background: var(--paper); }
   .capability-detail code { overflow-wrap: anywhere; }
-  .capability-uses { list-style: none; margin: 0; padding: 0; }
-  .capability-uses li { display: grid; gap: 4px; margin: 16px 0; font-size: 12px; }
+  .capability-uses { display: grid; gap: 14px; list-style: none; margin: 0; padding: 0; }
+  .capability-uses li { display: grid; gap: 3px; }
+  .capability-uses strong { font-weight: 400; }
   .capability-uses span { color: var(--muted); }
   .capability-empty { align-self: center; padding: 32px; text-align: center; color: var(--muted); }
   .capability-empty h2 { font-size: 15px; color: var(--ink); font-weight: 500; }
-  .capability-back { display: none; }
+  .capability-back { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 12px; color: var(--ink-soft); text-decoration: none; }
+  .capability-back:hover { color: var(--ink); }
+  .capability-back svg { width: 16px; height: 16px; }
   .capability-unavailable { padding: 12px; background: var(--rail); border-radius: 6px; }
   .capability-history article { padding: 16px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .mw-settings-section__rows > .capability-history > article:last-child { border-bottom: 0; }
@@ -435,17 +431,10 @@ export const CAPABILITIES_STYLES = `
     .mcp-access-row :is(summary,button) { min-height: 44px; }
 
     .capabilities-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
-    .capability-heading { padding: 24px 16px 16px; }
     .capability-filters { gap: 12px; }
     .capability-filters label { flex: 1 1 40%; }
     .capability-filters :is(input, select, button) { min-height: 44px; max-width: none; }
-    .capability-browser { display: block; overflow: auto; }
-    .capability-empty { display: none; }
-    .capability-library.has-selection .capability-empty { display: block; }
-    .capability-library.has-selection :is(.capability-index, .capability-heading) { display: none; }
-    .capability-detail { padding: 24px 16px; }
-    .capability-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; color: var(--ink-soft); text-decoration: none; }
-    .capability-back svg { width: 16px; height: 16px; }
+    .capability-back { min-height: 44px; }
     .capability-contract summary { min-height: 44px; }
   }
 `;

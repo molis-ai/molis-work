@@ -12,6 +12,7 @@ import { folderReceipt, questionEditors } from "./question-editors.js";
 import { keptSince, notedLine, notedUnder } from "../memory/noted.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
 import { answeredSince } from "./work-objects.js";
+import { createRoundRelations } from "./round-relations.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
@@ -604,6 +605,7 @@ export function createConversation(options: Options) {
     const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
     return under?.id === round.run_id ? notedLine(keptSince(view.memory_changes, under.since), { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
   };
+  const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);
@@ -670,7 +672,7 @@ export function createConversation(options: Options) {
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
     const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
     if (taken) put(taken);
-    slot("after", parts.after); slot("memory", notedOf(round));
+    slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", notedOf(round));
     const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;
     slot("not-handed", missed?.length ? `<p class="assistant-muted">${escapeHtml(globalThis.t.text("workbench.assistant-name.not-handed", { who: globalThis.format.list.text(missed.map(one => one.title)) }))}</p>` : "");
     putQuestions(node, work, round.awaiting_input, () => round.run_id, put);
@@ -682,5 +684,5 @@ export function createConversation(options: Options) {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); relations.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

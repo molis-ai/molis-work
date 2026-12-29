@@ -20,7 +20,7 @@ import { createMemoryOperations, recordingBackend, type MemoryOperations } from 
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
-import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { bindableSpaces, readableBy, usedIn } from "./spaces.js";
 import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
@@ -216,7 +216,7 @@ export class MemoryService {
   }
   /** What an answer in this conversation was given. Whoever asks has shown the conversation is theirs (`bindMemorySession`). */
   usedInSession(session: { session_id: string }): string[] { return this.ports.ledger.usedIn(sessionWork(session)); }
-  async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
+  async forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, unread); }
 
   /** A round of this conversation was handed these when it looked them up. */
   noteOpened(actorId: string, sessionId: string, memoryIds: readonly string[]): void { this.conversations.noteOpened(actorId, sessionId, memoryIds); }

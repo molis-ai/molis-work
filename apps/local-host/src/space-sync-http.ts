@@ -326,8 +326,8 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       const ns=String(body.namespace),asset=String(body.key),revision=Number(body.revision);
       requestedNamespace = ns;
       if(input.teamHome&&ns===TEAM_PROJECT_CATALOG_NAMESPACE){
-        if(url.pathname==='/api/sync/restore-trash')(await readCatalogAccess(input.teamHome)).require("restoreProject");
-        if(url.pathname==='/api/sync/purge-trash')(await readCatalogAccess(input.teamHome)).require("purgeProject");
+        if(url.pathname==='/api/sync/restore-trash')(await readCatalogAccess(input.teamHome)).require("restoreProject", { projectId: asset });
+        if(url.pathname==='/api/sync/purge-trash')(await readCatalogAccess(input.teamHome)).require("purgeProject", { projectId: asset });
       }
       switch(url.pathname){
         case '/api/sync/run':await service.run();break;

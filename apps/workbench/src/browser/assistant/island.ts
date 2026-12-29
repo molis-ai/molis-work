@@ -282,6 +282,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const worksStream = globalThis.molisWorkSubscribeShellEvents?.({ frame: (f) => { if (f.kind === "reset" || (f.kind === "attention" && f.partition_id === null)) worksChanged(); }, status: (s) => { if (s === "lost") worksLost = true; else if (s === "open" && worksLost) { worksLost = false; worksChanged(); } } });
   seeWorksAgain = () => { if (worksStale) { worksStale = false; listing.loadWorks(); } };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (!follower.streaming()) void reload(); void listing.loadWorks(); } }, { signal: lifetime.signal });
+  // Somewhere else on the page they let it go on.
+  window.addEventListener("molis:assistant-went-on", event => { if (session.curId && (event as CustomEvent<{ work_id: string }>).detail.work_id === session.curId) void reload().then(poll); }, { signal: lifetime.signal });
   window.addEventListener("focus", () => { if (!document.hidden && session.curId && !follower.streaming()) void reload(); }, { signal: lifetime.signal });
   const choices = createChoosers({ adoptView, targeting, getWork, api, paintSum: () => info.paintSum(), paintAim, session });
   const handback = createBrowserHandback({ paintSum: () => info.paintSum(), session, api, host, getWork, reload, poll });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {roomCatalog,target} from '../../apps/sync-worker/fixtures/room-catalog.mjs';
+import {reinstateLead,roomCatalog,target} from '../../apps/sync-worker/fixtures/room-catalog.mjs';
 import test from 'node:test';
 import {openWorker} from '../../scripts/bench-personal-sync/worker.mjs';
 import {realtimeUpstream} from '../../apps/sync-worker/fixtures/realtime-auth.mjs';
@@ -81,6 +81,7 @@ test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, 
   state.seats.delete('bob');
   assert.equal((await connect('bob')).status, 403);
   state.seats.add('bob');
+  await reinstateLead(worker.request);
   const alice = (await connect('alice')).webSocket, bob = (await connect('bob')).webSocket;
   await settle();
   assert.equal('request' in alice.partner.attachment, false);
@@ -156,6 +157,7 @@ test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, 
   replay.send(JSON.stringify({type:'op',id:'withdrawn',value:'never committed'}));
   await admitted.promise;
   state.seats.add('bob');
+  await reinstateLead(worker.request);
   try { await update('shared',[]); await update('shared'); } finally { resume.resolve(); }
   await settle();
   assert.equal(replay.code,4403);

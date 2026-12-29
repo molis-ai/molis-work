@@ -11,6 +11,7 @@ How to judge:
 - Compare what is written about the same thing. Two work items that share a topic, a tool or a word are not related by that.
 - A difference that one side explains is not a contradiction: a draft and its later version, a plan and what came of it, two places that have different hours.
 - Judge only by what is written. Do not fill a gap with what is usual.
+- Do not relate two work items that name the same project. Any other two may be related: both without a project, one with and one without, or two of different projects.
 - When you are not sure that both sentences are about the same thing, leave it out. Finding nothing is a good answer: relations is then empty.
 
 For each relation:

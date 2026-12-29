@@ -126,6 +126,7 @@ export function declaredSyncBinding(
     binding = {
       collection_id: id,
       replica: library.aggregate(id, definitions),
+      ...(projection.workProduct ? { workProduct: projection.workProduct } : {}),
       ...(adapter.local_copy ? { copy: direction => library.copy(id, definitions, direction) } : {}),
     };
   } else if (collection.tracking && projection.records) {
@@ -133,6 +134,7 @@ export function declaredSyncBinding(
     binding = {
       collection_id: id,
       replica: library.collection(id, records),
+      ...(records.workProduct ? { workProduct: records.workProduct } : {}),
       ...(adapter.local_copy ? {
         copy(direction) {
           const owner = library.collectionCopy(id, records, direction), prepare = projection.content?.prepare;
@@ -352,6 +354,9 @@ export function passivePartitionSync(
     collection: collection === fixedVersionsCollection ? { ...collection, title: `${manifest.name} · ${collection.title}` } : collection,
     dependencies: (manifest.sync?.collections ?? []).filter((row) => collection.requires.includes(row.id)),
     available,
+    ...(collection.tracking && needsOwnerProjection(collection) ? {
+      workProduct: (value: unknown) => use(binding => binding.workProduct?.(value) ?? null),
+    } : {}),
     ...passiveSyncAdapters(use, check, () => Boolean(observe), statusRevision, window, visible),
   };
 }

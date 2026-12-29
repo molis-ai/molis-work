@@ -80,7 +80,7 @@ function openManage(page: CogniaPage, focus?: string): void {
     body: `<section class="cognia-manage"><h3>${uiText("cognia.manage.domains")}</h3>${page.state.domains.map(domain => row("domains", domain.id, domain.name, "", uiText.text("cognia.manage.delete-domain", { name: domain.name }))).join("")}`
       + `<div class="cognia-manage-row" data-new>${icon("plus")}<input class="mw-input" data-cognia-new-domain aria-label="${uiText("cognia.manage.add-domain")}" placeholder="${uiText("cognia.manage.add-domain")}"></div></section>`
       + `<section class="cognia-manage"><h3>${uiText("cognia.manage.sources")}</h3>${imported.map(source => row("sources", source.id, source.name, place(source), uiText.text("cognia.manage.delete-source", { name: source.name }))).join("") || `<p class="cognia-low">${uiText("cognia.manage.no-sources")}</p>`}</section>`,
-    foot: cancelButton(uiText.text("cognia.dialog.done")),
+    foot: cancelButton(uiText.text("cognia.dialog.close")),
   });
   if (focus) page.dialog.querySelector<HTMLElement>(focus)?.focus();
 }

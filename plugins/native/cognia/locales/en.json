@@ -252,7 +252,7 @@
     },
     "cognia.confirm.remove-note": "Previously cited versions remain readable.",
     "cognia.confirm.remove-action": "Remove {count}",
-    "cognia.dialog.done": "Done",
+    "cognia.dialog.close": "Close",
     "cognia.draft.group": "Drafts",
     "cognia.draft.answer": "Answer",
     "cognia.draft.synthesis": "Synthesis",

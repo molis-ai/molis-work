@@ -27,7 +27,7 @@ test("opened, it says where a memory is used now; only the person widens it, and
   assert.match(here, /已保存在「河岸 &lt;放映会&gt;」。/u); assert.deepEqual(acts(here), ["everywhere", "undo"]);
   const wide = notedLine([change("a", ["*"], { undoable: false })], place);
   assert.match(words(wide), /适用于所有空间。/u); assert.deepEqual(acts(wide), ["undo"], "nothing left to widen");
-  assert.match(words(notedLine([change("a", [PERSONAL_SPACE_PROJECT_ID])], place)), /已保存在个人空间。/u);
+  assert.match(words(notedLine([change("a", [PERSONAL_SPACE_PROJECT_ID])], place)), /已保存在我的工作台。/u);
   assert.match(words(notedLine([change("a", ["river", "boat"])], place)), /适用于 2 个项目。/u);
   assert.match(words(notedLine([change("a", ["boat"])], place)), /适用于 1 个项目。/u, "moved to another project, it is not said to be in this one");
   assert.match(words(notedLine([change("a", undefined)], place)), /已保存在「/u, "not read just now, it is where it was kept");

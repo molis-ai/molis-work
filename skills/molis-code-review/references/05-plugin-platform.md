@@ -1,6 +1,6 @@
 # 五、插件系统大一统、`S01..S22` 平权协议与创作台专项审查
 
-本分册核查插件平台是否真正兑现「只有一种插件、一套逻辑、零特殊分叉、声明即接入、新增插件不改宿主」，以及插件创作台（Plugin Studio）的新架构边界。对照 `docs/platform/PLUGIN-PLATFORM.md`、`docs/platform/PLUGIN-DEVELOPMENT.md`、`skills/molis-plugin-dev/` 与决定 70-72、87、88、92-95 逐项核查。
+本分册核查插件平台是否真正兑现「只有一种插件、一套逻辑、零特殊分叉、声明即接入、新增插件不改宿主」，以及插件创作台（Plugin Studio）的新架构边界。对照 `docs/platform/PLUGIN-PLATFORM.md`、`docs/platform/PLUGIN-DEVELOPMENT.md`、`skills/molis-plugin-dev/` 及 [`decisions.md` 长期开发原则索引](../../../specs/post-anticorruption-roadmap/reference/decisions.md#principles)逐项核查。
 
 > **松紧度校准**：
 > - **死卡到底**：运行笼特权后门、Manifest 残留 `kind` 或按插件出身分叉、沙箱漏护整个安装根目录或联网档绕过宿主转发口、Linux 沙箱 `null` 未 fail-closed、跨库直查他人 `.db`、`srcdoc` 越界访问 `window.top.document`、`ui.icon` SVG 未做 `C-05` 消毒、启动期急切循环 `requireGrant`、懒启动加载完成漏按调用方重核权限、残留签名/版本号锁、Manifest 顶层或安全块放过未知键、同步 `AssetRef` 自生读取权、SSE 回放跨账号/撤权泄漏。
@@ -52,7 +52,7 @@
 
 平台在全部 22 类跨插件聚合与协作场景中只提供中性协议与基础设施原语——**未在 Manifest 声明对应块，即零参与、零唤醒、零副作用**：
 
-1. **首页聚合与总览（`S01`/`S03`）**：`presentation.overview` + `overview_projection`（插件维护的平台定格式只读总览表，零动态 SQL、同步 `dirty` 懒刷新；进展树与 `Work Brief` 开头均作为中性可选数据段接入，平台首页不认识任何具体插件名）。
+1. **首页聚合与总览（`S01`/`S03`）**：`presentation.overview` + `overview_projection`（插件维护的平台定格式只读总览表，零动态 SQL、同步 `dirty` 懒刷新；进展树与 `Work Brief` 开头均作为中性可选数据段接入，平台首页不认识任何具体插件名）；对象展示与动作按钮、需本人批准卡、AI 当场提议分别复用 `presentation`、`reviews.kinds` 与 `AgentActionOffer`，不另造并行卡片声明体系（决定 125）。
 2. **全局搜索 `⌘K`（`S02`）**：统一走 `search.query`，严格按调用者当前可读范围返回（仅本人按 `⌘K` 可跨全部已打开项目 + 个人空间，并列名提示未打开未搜的项目；助理、工作流、MCP 与插件严禁使用该跨项目全搜特权）；点击命中结果先经原插件核对再打开定位。
 3. **主线/事项线、快捷新建、引用上下文（`S04`/`S05`/`S06`）**：事件登记、快捷新建/拖放吸纳（`intake`/`attach`）、`@` 引用与终端对象上下文（`subject_context` / `composer_source`）均严格按 Manifest 角色发现（保存固定版本统一走 `artifacts.pin`，禁设并行 `promote`）。
 4. **成果、文件处理器与导入导出（`S07`）**：核对 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。材料提取只收文件句柄：平台给的句柄（`fixedVersions.open`、`ownerFiles.open`）应原样交给 `materials.extract`，先整份读进内存再包一层、留到下一次调用再用都算问题；宿主侧读句柄须按实收字节计上限，不信 `info.size`，取消时不等对方应答。

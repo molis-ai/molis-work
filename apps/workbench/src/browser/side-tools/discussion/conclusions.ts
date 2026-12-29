@@ -1,13 +1,11 @@
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImConclusionPage, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
-import { sourceLine, type Notes } from "./notes.js";
+import { conclusionKind, sourceLine, type Notes } from "./notes.js";
 import type { Room } from "./room.js";
-import { accessEnded, el, errorText, imApi, projectId, searchFailure, smallButton, titleOf, wordsOf, type DiscussionState } from "./room-state.js";
+import { accessEnded, el, errorText, formatTime, imApi, projectId, today, searchFailure, smallButton, titleOf, wordsOf, type DiscussionState } from "./room-state.js";
 import type { Trail } from "./trail.js";
 
-const PAGE = 12,
-  /** As many as stand above the messages until all are asked for. */
-  FEW = 3;
+const PAGE = 12;
 /** The decisions read so far, for one state of the room. */
 interface Listed {
   /** The newest version of each when they were asked for: once that changes they are read again. */
@@ -18,19 +16,20 @@ interface Listed {
 }
 
 /**
- * What was settled here and what is not yet, the open ones first, above the messages of the main discussion: the newest version of each.
+ * What was settled here and what is not yet, the most recent decision above the conversation, with open questions first in the full list.
  * Pressed, one shows what it rests on, and its author goes on with it from there.
  */
 export function createConclusionList(
   state: DiscussionState,
   rooms: Pick<Room, "readFailed" | "selectTarget">,
-  { trail, notes, ask }: { trail(): Trail; notes(): Notes; ask(message: ImMessage): void },
+  { trail, notes, ask, actions }: { trail(): Trail; notes(): Notes; ask(message: ImMessage): void; actions(row: HTMLElement, message: ImMessage): HTMLElement },
 ) {
   const { t } = globalThis;
-  let listed: Listed | null = null,
+  let anchor: HTMLElement | null = null,
+    listed: Listed | null = null,
     asking = "",
     opened = "",
-    all = false,
+    expandedIn: string | null = null,
     drawn = "";
   const heads = () => (state.room ? state.room.id + ":" + [...(state.conclusions?.values() ?? [])].map(({ message_id }) => message_id).join() : "");
 
@@ -100,7 +99,7 @@ export function createConclusionList(
     more.append(where, acts);
     return more;
   };
-  const rowFor = (message: ImMessage) => {
+  const rowFor = (message: ImMessage, featured: boolean) => {
     const { open, conclusion_id } = message.conclusion!,
       row = el("li", "mw-disc-decision"),
       head = el("button", ""),
@@ -109,15 +108,40 @@ export function createConclusionList(
     row.toggleAttribute("data-open", open);
     head.type = "button";
     head.setAttribute("aria-expanded", String(on));
-    head.innerHTML = icon(open ? "circle" : "check");
-    head.append(el("span", "", wordsOf(message)));
-    if (open) head.append(el("span", "mw-disc-decision-open", t.text("workbench.discussion.question-label")));
+    if (featured) {
+      row.dataset.featured = message.id;
+      const meta = el("div", "mw-disc-msg-head");
+      meta.append(...conclusionKind(message), el("span", "mw-disc-msg-time", formatTime(message.created_at)));
+      if ((message.thread_id ?? "") === state.target.threadId) meta.append(actions(row, message));
+      row.append(meta);
+      if (state.members.length > 1 || message.thread_id && !state.target.threadId)
+        row.append(el("div", "mw-disc-context", [message.author.display_name, message.thread_id && !state.target.threadId ? titleOf(state, message.thread_id) : ""].filter(Boolean).join(" · ")));
+      head.append(el("span", "", wordsOf(message)));
+      head.insertAdjacentHTML("beforeend", icon("chevron-down"));
+    } else {
+      head.innerHTML = icon(open ? "circle" : "check");
+      head.append(el("span", "", wordsOf(message)));
+      if (open) head.append(el("span", "mw-disc-decision-open", t.text("workbench.discussion.question-label")));
+    }
     head.addEventListener("click", () => {
       opened = on ? "" : conclusion_id;
       paint();
     });
     row.append(head);
     if (on) row.append(detail(message));
+    else if (featured) {
+      const sources = message.conclusion!.sources, source = sources[0];
+      if (sources.length === 1 && source) {
+        const act = "decision-source-" + source.id;
+        const jump = smallButton(t.text(source.deleted ? "workbench.discussion.message-deleted" : "workbench.discussion.view-original"),
+          () => trail().follow(source.thread_id || "", source.id, { message: "", act }));
+        jump.dataset.discussionAct = act;
+        jump.disabled = Boolean(source.deleted);
+        row.append(jump);
+      } else if (sources.length) {
+        row.append(smallButton(t.text("workbench.discussion.conclusion-sources", { count: sources.length }), () => head.click()));
+      }
+    }
     return row;
   };
   const line = (button: HTMLElement) => {
@@ -129,37 +153,51 @@ export function createConclusionList(
   function paint() {
     const group = document.querySelector<HTMLElement>("[data-discussion-conclusions]"),
       host = group?.querySelector<HTMLElement>("[data-discussion-conclusion-list]"),
-      total = state.conclusions?.size ?? 0;
+      thread = state.target.threadId,
+      total = [...(state.conclusions?.values() ?? [])].filter(item => !thread || item.thread_id === thread).length;
     if (!group || !host) return;
-    if (!total) {
+    if (!state.conclusions?.size) {
       listed = null;
-      all = false;
+      expandedIn = null;
+      opened = "";
     }
-    // They belong to the whole discussion, whose topics have no room for them.
-    group.hidden = !total || Boolean(state.target.threadId) || (!listed?.items.length && !listed?.failure);
+    const all = expandedIn === thread;
+    const items = (listed?.items ?? []).filter(message => !thread || message.thread_id === thread);
+    const lead = items.find(message => !message.conclusion!.open) ?? items[0];
+    // Keep the original in order for unread positions and location jumps. A seen copy only needs to be read once.
+    const pinned = !all && lead && (lead.thread_id ?? "") === thread && (lead.author.id === state.member?.id || lead.sequence <= (state.positions?.[thread] ?? 0)) ? lead.id : "";
+    if (anchor?.dataset.message !== pinned || !anchor?.isConnected) {
+      anchor?.removeAttribute("data-pinned");
+      anchor = pinned ? document.querySelector(`[data-discussion-messages] > [data-message="${CSS.escape(pinned)}"]`) : null;
+      anchor?.setAttribute("data-pinned", "");
+    }
+    group.hidden = !total || (!lead && !listed?.failure);
     if (!total) {
       drawn = "";
       return host.replaceChildren();
     }
     if (listed?.heads !== heads() && !asking.startsWith(heads())) void read(null);
     if (!listed) return;
-    if (all && listed.next && !listed.failure) void read(listed.next);
-    const shown = all ? listed.items : listed.items.slice(0, FEW),
-      now = JSON.stringify([opened, all, state.member?.id, listed.failure !== undefined, total, shown.map((message) => [message.id, message.conclusion!.sources.map(({ id, deleted, edited_at }) => [id, deleted, edited_at])])]);
+    // The service lists open questions first. Stop once this topic has a decision or all its entries are here.
+    if (listed.next && !listed.failure && items.length < total && (all || !lead || lead.conclusion!.open)) void read(listed.next);
+    const shown = all ? items : lead ? [lead] : [],
+      now = JSON.stringify([thread, opened, all, today(), state.member?.id, state.members.length, listed.failure !== undefined, total, shown.map((message) => [message.id, message.conclusion!.sources.map(({ id, deleted, edited_at }) => [id, deleted, edited_at])])]);
     if (now === drawn) return;
     drawn = now;
     const active = document.activeElement as HTMLElement | null,
       held = host.contains(active) ? active!.closest<HTMLElement>("[data-decision]")?.dataset.decision ?? "" : null,
-      rows: HTMLElement[] = shown.map(rowFor);
+      rows: HTMLElement[] = shown.map(message => rowFor(message, !all));
     if (listed.failure !== undefined) {
       const { next } = listed;
       rows.push(line(searchFailure(errorText(listed.failure), smallButton(t.text("common.control.retry"), () => void read(next)))));
-    } else if (total > FEW) {
-      const more = smallButton(all ? t.text("workbench.discussion.decisions-fewer") : t.text("workbench.discussion.decisions-more", { count: total - FEW }), () => {
-        all = !all;
+    } else if (total > 1) {
+      const more = smallButton(all ? t.text("workbench.discussion.decisions-fewer") : t.text("workbench.discussion.decisions-more", { count: total }), () => {
+        expandedIn = all ? null : thread;
+        opened = "";
         paint();
       });
       more.dataset.decisionsMore = "";
+      more.setAttribute("aria-expanded", String(all));
       rows.push(line(more));
     }
     host.replaceChildren(...rows);

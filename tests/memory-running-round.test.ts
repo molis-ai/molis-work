@@ -12,7 +12,6 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { createMemoryPromotion } from "../horizontal/memory/dist/forgetting.js";
 import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 // MR-20, MR-24: what the person closes or forgets while a round runs is out of its next model request, and the round goes on to its answer.
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", NOTICES = "system.assistant/conversation/notices", BODY = "通知先写时间";
@@ -26,7 +25,6 @@ const closing: Record<string, (f: Home, memory_id: string) => Promise<unknown>> 
 async function round(t: TestContext, calls: readonly Parameters<typeof cogniaScriptedResponse>[0][], during: (f: Home, memory_id: string) => Promise<unknown>) {
   const turns: string[] = []; let kept = "";
   const f: Home = await codingProductHost(t, async (request: CodingProviderRequest) => {
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     turns.push(JSON.stringify(request.messages));
     if (turns.length === 2) await during(f, kept);
     const call = calls[turns.length - 1];
@@ -50,7 +48,6 @@ const looked = (messages: string) => (JSON.parse(messages) as { content: unknown
 async function handed(t: TestContext, plugin: string | null, child: string[], look: Parameters<typeof cogniaScriptedResponse>[0], seen = { parent: 0 }, first = async () => {}): Promise<Home> {
   let kept = "";
   const f: Home = await codingProductHost(t, async (request: CodingProviderRequest) => {
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     if (!request.tools?.length) return cogniaModelResponse("{}");
     const messages = JSON.stringify(request.messages);
     if (messages.includes("HELPER_LOOKS") && !request.tools.some(tool => tool.name === "delegate-work")) {

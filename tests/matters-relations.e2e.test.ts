@@ -13,8 +13,9 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
   if (!f) return;
   const { evaluate, waitFor, click, said, show, shot, post } = f;
   const guide = await f.matter("更新入场指引"), signup = await f.matter("报名页加场次"), thing = await f.todo("周六入场指引");
-  const first = await f.talk(guide, "把入口改到东门", thing, "从东门入场。", "引路牌放哪边？");
-  await f.talk(signup, "加上两个场次", thing, "从东门入场，18:30 开放。", "场次叫什么？");
+  // The first had ended when the second changed the thing, or that one would have stopped before it did; then both go on.
+  const first = await f.talk(guide, "把入口改到东门", thing, "从东门入场。"), second = await f.talk(signup, "加上两个场次", thing, "从东门入场，18:30 开放。");
+  await f.again(first, "再定一下引路牌", "引路牌放哪边？"); await f.again(second, "再定一下名字", "场次叫什么？");
   assert.deepEqual(await f.kinds(), ["contention open"]);
   await f.open(2);
   const theirs = () => evaluate<number>(`document.querySelectorAll('${FACE} [data-stop=now], ${FACE} [data-stop=next], ${FACE} [data-stop=far]').length`);

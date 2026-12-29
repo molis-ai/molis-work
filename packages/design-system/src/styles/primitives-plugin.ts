@@ -142,7 +142,6 @@ export const ON_DEMAND_HELP_SHELL_STYLES = `
   .mw-settings-help-bar{display:flex;justify-content:flex-end;margin-bottom:8px}
 `.replace(/\n\s*/g, "");
 
-export const ON_DEMAND_HELP_STYLES = ON_DEMAND_HELP_PLUGIN_STYLES + ON_DEMAND_HELP_SHELL_STYLES;
 const CHEVRON_STROKE = { light: "#6d6d76", dark: "#94949c", mask: "black" };
 
 /** Shared chevron geometry with the original select colours and the black disclosure mask. */
@@ -706,8 +705,8 @@ export const PRIMITIVE_PLUGIN_MEDIA = `
   }
 `;
 
-/** Complete plugin-frame primitive stylesheet (all core SDK mw-* controls, including fields, severity, calendar, and layout shell). */
-export const PRIMITIVE_PLUGIN_STYLES =
+/** The controls every page has, in the order they cascade: the workbench and a plugin frame each go on from here. */
+export const PRIMITIVE_COMMON =
   PRIMITIVE_PLUGIN_CORE_HEAD
   + PRIMITIVE_PLUGIN_CORE_MID
   + PRIMITIVE_PLUGIN_KBD
@@ -718,7 +717,11 @@ export const PRIMITIVE_PLUGIN_STYLES =
   + PRIMITIVE_PLUGIN_FIELDS_EXTRA
   + PRIMITIVE_PLUGIN_SEVERITY
   + PRIMITIVE_PLUGIN_CALENDAR
-  + PRIMITIVE_PLUGIN_PREVIEW
+  + PRIMITIVE_PLUGIN_PREVIEW;
+
+/** Complete plugin-frame primitive stylesheet (all core SDK mw-* controls, including fields, severity, calendar, and layout shell). */
+export const PRIMITIVE_PLUGIN_STYLES =
+  PRIMITIVE_COMMON
   + PRIMITIVE_PLUGIN_LAYOUT_SHELL_FRAME
   + PRIMITIVE_PLUGIN_CARD_TABLE
   + PRIMITIVE_PLUGIN_DIR_COMPACT

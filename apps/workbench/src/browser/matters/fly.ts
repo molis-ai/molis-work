@@ -1,9 +1,9 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 /**
  * The line moves as one thing (122-2): from the page to the place beside the page a step led to, and from one step to the next. Its dots go
  * straight, the words shrink or grow with them. Who asked for less motion sees the end at once.
  */
 const EASE = "cubic-bezier(.45,.05,.15,1)";
-export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 interface Mark { readonly x: number; readonly y: number; readonly textX: number; readonly textY: number; readonly size: number }
 export type Marks = ReadonlyMap<string, Mark>;
 
@@ -19,7 +19,7 @@ export function marksOf(root: ParentNode | null): Marks {
 }
 
 export function fly(from: Marks, root: ParentNode, duration = 460): void {
-  if (still() || !from.size) return;
+  if (isCraftStill() || !from.size) return;
   const to = marksOf(root);
   for (const stop of root.querySelectorAll<HTMLElement>("[data-mt-key]")) {
     const key = stop.dataset.mtKey!, a = from.get(key), b = to.get(key), timing: KeyframeAnimationOptions = { duration, easing: EASE, fill: "backwards" };

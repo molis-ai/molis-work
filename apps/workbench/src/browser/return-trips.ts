@@ -5,7 +5,7 @@
  */
 import { objectLinkAt, WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { UI_RETURN_CARRY_LIMITS as CARRY, type UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 export const RETURN_TRIP_RULES = {
   keys: { trips: "molis-work:return-trips", window: "molis-work:return-window", handoff: "molis-work:return-window-handoff" },
@@ -446,7 +446,7 @@ function slideReturn(bar: HTMLElement, change: () => void) {
   const dock = slot?.querySelector<HTMLElement>("[data-assistant-island]");
   const input = dock?.querySelector<HTMLElement>(".work-line-paper");
   const chip = bar.querySelector<HTMLElement>(".mw-return-bar__paper");
-  if (!slot || !dock || !input || !chip || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!slot || !dock || !input || !chip || isCraftStill()) {
     change();
     return;
   }

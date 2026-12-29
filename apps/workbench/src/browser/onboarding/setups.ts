@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { BlueprintSetup, BlueprintSetupSaveResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { setupGroups, setupHolds, setupRows, setupWithout, toggledParts } from "../../setup-parts.js";
@@ -127,7 +128,7 @@ export function packList(host: AskHost): string {
  */
 export function carryName(button: Element): () => void {
   const name = button.querySelector<HTMLElement>("strong");
-  if (!name || matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
+  if (!name || isCraftStill()) return () => {};
   // Read now: the button is gone, and its live style with it, by the time the plan stands.
   const from = name.getBoundingClientRect(), { fontSize, letterSpacing, lineHeight } = getComputedStyle(name), carried = document.createElement("strong");
   carried.className = "su-carried"; carried.textContent = name.textContent; carried.setAttribute("aria-hidden", "true");

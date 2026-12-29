@@ -1,6 +1,6 @@
 import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { composing, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./ports.js";
 import type { RestoreSide, SideShown } from "../side-tools/reviews.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
@@ -106,8 +106,7 @@ function giveWay(stage: HTMLElement, from: string) {
   const to = getComputedStyle(stage).marginRight;
   if (
     from === to ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches ||
-    document.documentElement.hasAttribute("data-craft-still")
+    isCraftStill()
   )
     return;
   stage.animate([{ marginRight: from }, { marginRight: to }], {

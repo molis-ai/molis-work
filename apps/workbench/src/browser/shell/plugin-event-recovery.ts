@@ -2,7 +2,7 @@ import type {
   PluginEventRecoveryView,
   PluginEventResolutionRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin-events";
-import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import { toastFailure } from "../browser-utils.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -154,7 +154,7 @@ function revealRecoveryList(c: EventRecoveryCtx) {
   c.until = 0;
   c.root.scrollIntoView({
     block: "nearest",
-    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    behavior: isCraftStill() ? "auto" : "smooth",
   });
   c.root.querySelector<HTMLElement>("[data-plugin-events-heading]")!.focus({ preventScroll: true });
 }

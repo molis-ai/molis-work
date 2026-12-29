@@ -2,7 +2,7 @@ import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { isDeepStrictEqual } from "node:util";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpUrl, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginRemoteMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -118,7 +118,7 @@ export function mcpOAuthOrigins(method: PluginRemoteMcpMethodDeclaration): reado
 function publicOrigin(address: string, service: string): string {
   // The SDK already validates endpoint templates. Here the origin must also be fixed at install.
   const url = URL.parse(address);
-  const host = url?.hostname.replace(/^\[|\]$/gu, "") ?? "";
+  const host = url ? bareHostname(url.hostname) : "";
   if (!url || url.protocol !== "https:" || url.username || url.password || (isIP(host) ? !publicAddress(host) : !oauthPublicHostName(host))) {
     throw pluginErrors.declaration_invalid(`Service ${service} requires a fixed public HTTPS authorization origin`, { key: "common.error.invalid" });
   }

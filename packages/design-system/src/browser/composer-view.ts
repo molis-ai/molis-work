@@ -1,5 +1,5 @@
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, renderButton, renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderComposerFolderChip, renderComposerNotice, renderComposerRestore, renderComposerStrip } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
@@ -128,7 +128,7 @@ const PARTS = [".mw-compose__anchor", ".mw-composer__to", ".mw-composer__more", 
  */
 function settle(c: Composer, change: () => void) {
   const { shell, box } = c;
-  if (document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches || !shell.isConnected) {
+  if (isCraftStill() || !shell.isConnected) {
     change(); window.molisFit?.(c.field); return;
   }
   const parts = () => PARTS.map((query) => shell.querySelector<HTMLElement>(query));

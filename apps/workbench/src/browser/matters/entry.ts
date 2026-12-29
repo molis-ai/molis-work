@@ -2,7 +2,7 @@ import { toggleMatterFolder } from "../matter-folders.js";
 import { createDetailReader, readPosition, keepPosition } from "./details.js";
 import { keepNote, shareNote } from "../decision-note.js";
 import { format, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
   renderMatterList, renderMatterEdit, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
@@ -15,7 +15,7 @@ import type { MainlineContentEntryView } from "../mainline-ui.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { addNotificationStyles } from "../notifications/entry.js";
 import { openChoices } from "../notifications/later.js";
-import { fly, type Marks, marksOf, still } from "./fly.js";
+import { fly, type Marks, marksOf } from "./fly.js";
 import { arrangedWords, bindDragging, draftFor, editMatter, finishMatter, itemForm, newList, syncDraft, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, rememberDraft, tail } from "./list.js";
 import {
   buildPathView, itemName, listGroups, matterInside, matterProgress, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
@@ -460,7 +460,7 @@ export function createMatters(host: MattersHost) {
     if (here) active()?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary, [data-stop="clear"] .mt-title')?.focus({ preventScroll: true });
     if (!state.menu && state.beside && state.stood && !isHere(state.stood)) goTo(state.stood, here);
   };
-  const showJust = (step: WorkPathNow, title: string, undo?: () => void) => { clearTimeout(state.beat); state.just = { step, title, ...(undo ? { undo } : {}) }; state.starting = ""; draw(); state.beat = window.setTimeout(() => unpressed(settle), still() ? 900 : SETTLES_MS); };
+  const showJust = (step: WorkPathNow, title: string, undo?: () => void) => { clearTimeout(state.beat); state.just = { step, title, ...(undo ? { undo } : {}) }; state.starting = ""; draw(); state.beat = window.setTimeout(() => unpressed(settle), isCraftStill() ? 900 : SETTLES_MS); };
   const forgetFirst = (now: readonly WorkPathNow[]) => {
     const { first, revision } = view().mainline;
     if (!first || !state.shown || !host.line.read().ready || state.forgetting === revision || now.some(step => step.subject.kind === first.kind && step.subject.id === first.id)) return;

@@ -68,9 +68,6 @@ export {
   MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY,
   MOLIS_WORK_THEME_STORAGE_KEY,
   THEME_BOOTSTRAP_SCRIPT,
-  type MolisWorkDensity,
-  type MolisWorkTerminalTheme,
-  type MolisWorkTheme,
 } from "./preferences.js";
 
 export { DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";

@@ -292,3 +292,19 @@ export function createKeyedQueue(): KeyedQueue {
     async settled(key) { await (key === undefined ? Promise.all(tails.values()) : tails.get(key)); },
   };
 }
+
+/** An answer's body read whole. Past `maxBytes` the rest is not asked for any more and `tooLarge` is thrown; a failed read throws as it is. */
+export async function readBoundedBody(response: Pick<Response, "body">, maxBytes: number, tooLarge: () => Error): Promise<Uint8Array> {
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      size += part.value.byteLength;
+      if (size > maxBytes) throw tooLarge();
+      parts.push(part.value);
+    }
+  } finally { void reader.cancel().catch(() => undefined); }
+  return Buffer.concat(parts, size);
+}

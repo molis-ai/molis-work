@@ -1,6 +1,6 @@
 import { pluginDirectoryMarks } from "./plugin-directory.js";
 import { projectPluginCatalog } from "./effective-plugin-manifests.js";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -27,7 +27,7 @@ import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } 
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
-import { captureWebSessionAuthority, shellPageRead } from "@molis-ai/molis-work-host-base";
+import { captureWebSessionAuthority, shellPageRead, secretMatches } from "@molis-ai/molis-work-host-base";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
@@ -195,8 +195,7 @@ const PAGE_FILES = {
 function installedPageFile(release: InstalledRelease, file: PageFile, address: { version: string | null; key: string | null }): Buffer | null {
   const sha = PAGE_FILES[file].sha(release);
   if (!sha || address.version !== sha || !address.key) return null;
-  const expected = Buffer.from(PAGE_FILES[file].key(release.pluginId, sha)), given = Buffer.from(address.key);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  if (!secretMatches(PAGE_FILES[file].key(release.pluginId, sha), address.key)) return null;
   const bytes = readSnapshotFile(join(release.directory, file), 64 * 1024 * 1024);
   return createHash("sha256").update(bytes).digest("hex") === sha ? bytes : null;
 }

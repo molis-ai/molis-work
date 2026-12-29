@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHostname, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SiteReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
@@ -72,7 +72,7 @@ function localPageUrl(value: string, reason = materialErrors.url): URL {
 
 /** A numeric loopback address needs no resolver; `localhost` must resolve to loopback addresses only, each of which is then connected to directly. */
 async function loopbackAddresses(url: URL, lookup: NonNullable<MaterialLocalPageOptions["lookup"]>): Promise<readonly LoopbackAddress[]> {
-  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  const host = bareHostname(url.hostname);
   if (host !== "localhost") return [{ address: host, family: host.includes(":") ? 6 : 4 }];
   let answers: readonly LoopbackAddress[];
   try { answers = await lookup(host); } catch { throw materialLocalPageErrors.not_local("Localhost did not resolve to a loopback address", { key: "workbench.material.error.local-unresolved" }); }

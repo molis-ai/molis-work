@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { CharacterRoleContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { Part } from "./common.js";
 import { portrait } from "./portrait.js";
@@ -129,7 +130,7 @@ export class RoleEditor {
   /** Only the picture travels between layouts. Focus and saving never wait for motion. */
   private position(): DOMRect | undefined {
     const figure = this.q("portrait");
-    if (this.active && figure.clientWidth && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (this.active && figure.clientWidth && !isCraftStill()) {
       return figure.getBoundingClientRect();
     }
   }

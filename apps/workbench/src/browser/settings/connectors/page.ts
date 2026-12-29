@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { UiRequestFailure, UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createConnectorAuthorizationMonitor as createAuthorizationMonitor } from "../../../scripts/settings-helpers.js";
@@ -55,7 +56,6 @@ const connectorGlue = (...parts: (string | null)[]) =>
       (first, second) => (first ? globalThis.t.text("workbench.connectors-settings.sentence-pair", { first, second }) : second),
       "",
     );
-const connectorReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const connectorMake = <K extends keyof HTMLElementTagNameMap>(tag: K) => document.createElement(tag);
 const connectorBusy = (node: Control | null, on: boolean) => {
   if (node) {
@@ -209,7 +209,7 @@ export function createConnectionPage(
   // The box has its own form for a typed address, so a service's own part is looked for first.
   const panelFor = (id: string) => itemFor(id)?.querySelector<HTMLElement>("[data-connector-detail]") ?? byData("[data-connector-detail]", "connectorDetail", id);
   const rowFor = (id: string) => byData("[data-connection-row]", "connectionRow", id);
-  const reveal = (node?: Element | null) => node?.scrollIntoView({ block: "center", behavior: connectorReduced() ? "auto" : "smooth" });
+  const reveal = (node?: Element | null) => node?.scrollIntoView({ block: "center", behavior: isCraftStill() ? "auto" : "smooth" });
   const itemOf = (node: Element) => node?.closest<HTMLElement>("[data-connector-item]")!;
   const detailOf = (node: Element) => node?.closest<HTMLElement>("[data-connector-detail]")!;
   const settled = () => { void page.saved?.("connection"); void page.saved?.("setup"); };
@@ -244,7 +244,7 @@ export function createConnectionPage(
     if (standalone()) page.replace(new URL(pageUrl(id), location.origin));
     if (focus && !(item instanceof HTMLDialogElement))
       requestAnimationFrame(() => {
-        item.scrollIntoView({ block: "nearest", behavior: connectorReduced() ? "auto" : "smooth" });
+        item.scrollIntoView({ block: "nearest", behavior: isCraftStill() ? "auto" : "smooth" });
         item.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
       });
     return item;

@@ -9,7 +9,7 @@ declare global {
 }
 
 import { createHash } from "node:crypto";
-export { createExecutionLifetime, createKeyedQueue, type KeyedQueue, untilAborted, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
+export { createExecutionLifetime, createKeyedQueue, type KeyedQueue, readBoundedBody, untilAborted, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 

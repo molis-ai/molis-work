@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test from "node:test";
-import { createExecutionLifetime, createKeyedQueue, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, createKeyedQueue, readBoundedBody, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 test("execution lifetime fences late work after local cancellation and stops lease renewal", t => {
@@ -217,4 +217,17 @@ test("a canonical digest ignores key order and keeps each treatment of an unsupp
   assert.equal(sha256CanonicalJson({ a: undefined }, "omit"), sha256CanonicalJson({}, "omit"));
   assert.notEqual(sha256CanonicalJson({ a: undefined }), sha256CanonicalJson({}));
   assert.throws(() => sha256CanonicalJson(undefined, "omit"), TypeError);
+});
+
+test("a bounded body is read whole up to its limit, and past it the source is told to stop", async () => {
+  const tooLarge = new Error("too large");
+  let cancelled = false;
+  const answer = (parts: readonly string[]) => new Response(new ReadableStream<Uint8Array>({
+    start(controller) { for (const part of parts) controller.enqueue(new TextEncoder().encode(part)); if (parts.length < 3) controller.close(); },
+    cancel() { cancelled = true; },
+  }));
+  assert.equal(Buffer.from(await readBoundedBody(answer(["abc", "de"]), 5, () => tooLarge)).toString(), "abcde");
+  assert.equal((await readBoundedBody(new Response(null, { status: 204 }), 5, () => tooLarge)).byteLength, 0);
+  await assert.rejects(readBoundedBody(answer(["abc", "de", "f"]), 5, () => tooLarge), error => error === tooLarge);
+  assert.ok(cancelled);
 });

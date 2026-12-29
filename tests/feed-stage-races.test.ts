@@ -550,6 +550,24 @@ function clickTarget(selector: string, node: object): ClickTarget {
   return { closest: (asked: string) => asked === selector ? node : null };
 }
 
+test("Undo still reaches the ignored message when its title would put the toast over the frame limit", async t => {
+  const h = await createStageHarness(t);
+  const title = "🌏".repeat(1999) + "!";
+  const button = await h.triggerIgnore("item-1", title);
+  assert.equal(button.dataset.feedItemTitle, title);
+  const notice = h.toasts[0]!;
+  assert.ok(notice.message.length > 0 && notice.message.length <= 4000);
+  assert.ok(!notice.message.includes("🌏"), "a shortened title would misquote the source");
+  notice.undo!();
+  await flushMicrotasks();
+  assert.deepEqual(h.apiCalls, [
+    { path: "/items/item-1/archive", method: "POST" },
+    { path: "/items/item-1/undo-ignore", method: "POST" },
+  ]);
+  await h.triggerIgnore("item-2", "Review 🌏");
+  assert.ok(h.toasts[1]!.message.includes("Review 🌏"));
+});
+
 test("ignore answered after the person opened another message still offers undo and reads the list again", async (t) => {
   const archive = deferred<Record<string, unknown>>();
   const h = await createStageHarness(t, { apiImpl: async (path) => (path.endsWith("/archive") ? await archive.promise : {}) });

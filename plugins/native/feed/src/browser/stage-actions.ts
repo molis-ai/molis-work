@@ -135,7 +135,9 @@ async function ignoreItem(
     if (stayed(view)) release();
   }
   // The message is ignored: the person is told wherever they are by now, with the way back.
-  host.showToast(uiText.text("feed.stage.ignored-title", { title }), { undo: () => void unignoreItem(page, unignoring, itemId) });
+  // The frame drops a toast over 4,000 UTF-16 units, including its Undo. Omit the title instead of cutting it.
+  const notice = uiText.text("feed.stage.ignored-title", { title });
+  host.showToast(notice.length <= 4_000 ? notice : uiText.text("feed.ui.ignored"), { undo: () => void unignoreItem(page, unignoring, itemId) });
   await page.reread(view, page.refreshSubject("feed_item", itemId));
 }
 

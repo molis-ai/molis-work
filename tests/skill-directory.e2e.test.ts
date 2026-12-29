@@ -15,7 +15,7 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   let browser: ChromeHarness | undefined;
   t.after(async () => { try { await browser?.close(); } finally { await rm(profile, { recursive: true, force: true }); } });
   const skills = [
-    { id: "review-notes", name: "Iris review notes", body: "# Iris review notes\n\n- **Check** each quote.\n- List follow-ups." },
+    { id: "review-notes", name: "Iris review notes", body: "---\nname: review-notes\ndescription: Check quotations.\n---\n\n# Iris review notes\n\n- **Check** each quote.\n- List follow-ups." },
     { id: "review-outline", name: "Iris review outline", body: "## Outline\n\nKeep the original wording." },
   ];
   const installSamples = async () => {
@@ -55,10 +55,16 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   await resize(1440);
   await go("/settings/kit", card);
   assert.equal(await page.evaluate("!!document.querySelector('.kit-detail,.kit-rail,.kit-loadout')"), false);
+  await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await page.evaluate("document.documentElement.removeAttribute('data-craft-still')");
   await capture("wall");
   await page.click('[data-kit-act="state-filter"][data-kit-v="manual"]');
   assert.ok(await page.evaluate("!!document.querySelector('.kit-row') && [...document.querySelectorAll('.kit-row')].every(row => row.querySelector('[data-mode=manual]'))"));
-  await page.click(card);
+  const moving = await page.evaluate(`(() => {
+    document.querySelector(".kit-row").click();
+    return document.getAnimations().some(a => a.id === "kit-title" && a.effect.target.textContent === document.querySelector(".kit-rail [aria-current] strong").textContent);
+  })()`);
+  assert.equal(moving, true, "the selected title travels into the directory");
   await page.click("[data-kit-act=up]");
   assert.equal(await page.evaluate("document.querySelector('.kit-states [aria-pressed=true]').dataset.kitV"), "manual");
   await page.click('[data-kit-act="state-filter"][data-kit-v="all"]');
@@ -86,6 +92,7 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   await page.wait("!!document.querySelector('.kit-detail .mw-prose strong')");
   assert.equal(await page.evaluate("document.querySelector('.kit-detail .mw-prose strong').textContent"), "Check");
   assert.ok(await page.evaluate("document.querySelector('.kit-rail').getBoundingClientRect().right < document.querySelector('.kit-detail').getBoundingClientRect().left"));
+  assert.equal(await page.evaluate("document.querySelector('.kit-detail .mw-prose').innerText.includes('description: Check quotations.')"), false);
   await capture("reading");
   await page.click("[data-sk-body]");
   assert.equal(await page.evaluate("document.querySelector('.skill-full-text').textContent"), skills[0]!.body);
@@ -118,6 +125,7 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   assert.ok(await page.evaluate("!!document.querySelector('.kit-associated strong')"));
   await resize(1024);
   await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await page.evaluate("document.documentElement.removeAttribute('data-craft-still')");
   await page.click("[data-kit-act=up]");
   await page.click(card);
   assert.ok(await page.evaluate("!!document.querySelector('.kit-detail') && !document.querySelector('.kit-motion') && !document.getAnimations().some(a => a.id === 'kit-reading')"));

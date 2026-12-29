@@ -3103,6 +3103,13 @@
     "workbench.catalog.notifications.banner": "横幅",
     "workbench.catalog.notifications.later": "已延后（「稍后处理」）",
     "workbench.catalog.notifications.system": "桌面端：系统通知已关闭 / 跟随系统勿扰",
-    "workbench.catalog.notifications.settings": "设置 › 通知"
+    "workbench.catalog.notifications.settings": "设置 › 通知",
+    "workbench.catalog-kit.all-available": "包内所有项目均可用。",
+    "workbench.catalog-kit.disabled-description": "此插件已停用，其包含的技能、角色与提示词均不会生效。重新启用后将恢复原有设置。",
+    "workbench.catalog-kit.assistant-reference": "Molis Work 内置个人助理，此处仅作引用",
+    "workbench.catalog-kit.back-to-kit": "回到「{p}」",
+    "workbench.catalog-kit.mcp-count": "{n} 个 MCP 项",
+    "workbench.catalog-kit.incomplete": "未能完整读取",
+    "workbench.catalog-kit.roles-and-prompts": "角色和它的提示词"
   }
 }

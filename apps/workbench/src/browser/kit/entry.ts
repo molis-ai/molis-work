@@ -53,6 +53,7 @@ const PAGE_STYLES = `
 .kit-states > button:hover { color: var(--ink); }
 .kit-states > button[aria-pressed=true] { color: var(--ink); font-weight: var(--weight-title); box-shadow: inset 0 -2px var(--ink); }
 .kit-states > button:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; }
+.kit-toolbar .settings-page-heading .settings-heading-title { display: contents; }
 .kit-toolbar [data-kit-count] { order: -1; }
 .kit-toolbar .settings-page-heading h1 { order: -2; }
 .kit-settings .kit-tools > .mw-btn, .kit-settings .kit-pager .mw-btn { box-shadow: none; border-color: transparent; }
@@ -67,7 +68,8 @@ const PAGE_STYLES = `
 .kit-motion > span { position: absolute; transform-origin: left top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kit-related:empty { display: none; }
 .kit-settings .kit-detail { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 18px; align-content: start; scroll-margin-block-start: 12px; }
-.kit-detail h3 { font-size: 22px; overflow-wrap: anywhere; margin: 0; }
+.kit-detail > header h3 { font-size: 22px; overflow-wrap: anywhere; margin: 0; width: fit-content; max-width: 100%; }
+.kit-detail > header h3:focus-visible { outline-offset: 2px; border-radius: var(--r-row); }
 .kit-detail > header p { margin: 0; color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; }
 .kit-reader { overflow-x: clip; display: grid; grid-template-columns: clamp(174px,26%,252px) minmax(0,1fr); align-items: start; gap: clamp(24px,4cqi,60px); }
 .kit-rail { display: grid; align-content: start; position: sticky; top: 6px; max-height: calc(var(--settings-view-h, 100dvh) - 200px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; gap: 3px; padding: 4px; min-width: 0; }

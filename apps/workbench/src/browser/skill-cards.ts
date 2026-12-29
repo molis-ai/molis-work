@@ -1,9 +1,10 @@
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { skillRefKey as skillKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** A saved choice follows its source across updates. A one-turn @ still pins the installation. */
-export const skillKey = (ref: SkillRef) => JSON.stringify([ref.source.plugin_id, ref.skill_id]);
+export { skillKey };
 export const skillRefOf = (entry: SkillCatalogEntry): SkillRef => ({ source: { kind: "plugin", plugin_id: entry.ref.source.plugin_id }, skill_id: entry.ref.skill_id });
 export const pickable = (entry: SkillCatalogEntry) => entry.availability.available && !(entry.state === "off" && entry.settings_revision > 0);
 

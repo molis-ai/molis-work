@@ -109,8 +109,8 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   const { SkillImportDirectories } = await import("@molis-ai/molis-work-app-local-host/testing");
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); assert.ok(b);
   const root = join(b.homeDirectory, "chosen-skills"); await mkdir(join(root, "release-check"), { recursive: true });
-  const skill = join(root, "release-check", "SKILL.md");
-  await writeFile(skill, "---\nname: release-check\ndescription: Check a release before sharing it.\napplies_to: both\n---\nRead the release notes and verify the package.\n");
+  const skillFile = join(root, "release-check", "SKILL.md");
+  await writeFile(skillFile, "---\nname: release-check\ndescription: Check a release before sharing it.\napplies_to: both\n---\nRead the release notes and verify the package.\n");
   const select = SkillImportDirectories.prototype.select;
   t.mock.method(SkillImportDirectories.prototype, "select", function (this: InstanceType<typeof SkillImportDirectories>, ...args: Parameters<typeof select>) { (this as unknown as { pick: () => Promise<unknown> }).pick = async () => ({ status: "picked", path: root }); return select.apply(this, args); });
   const route = `/projects/${b.projectId}/settings/kit`;
@@ -128,7 +128,7 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
       await screenshot(b, `skills-preview-${locale}-${theme}-${width}`);
     }
   }
-  await writeFile(skill, "changed after preview\n");
+  await writeFile(skillFile, "changed after preview\n");
   await b.click("[data-kit-local-import] .mw-btn--primary");
   await b.waitFor("document.querySelector('[data-kit-local-import]').textContent.includes('release-check') && !document.querySelector('[data-kit-local-import] select')", 20000);
   await screenshot(b, "skills-installed");

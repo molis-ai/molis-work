@@ -3073,6 +3073,13 @@
     "workbench.catalog.notifications.banner": "バナー",
     "workbench.catalog.notifications.later": "「後で」で先送りしたもの",
     "workbench.catalog.notifications.system": "デスクトップ版：システム通知オフ / おやすみモード連動",
-    "workbench.catalog.notifications.settings": "設定 › 通知"
+    "workbench.catalog.notifications.settings": "設定 › 通知",
+    "workbench.catalog-kit.all-available": "キット内のすべての項目を利用できます。",
+    "workbench.catalog-kit.disabled-description": "プラグインが無効のため、スキル、ロール、プロンプトは使用されません。再度有効にすると以前の設定が復元されます。",
+    "workbench.catalog-kit.assistant-reference": "Molis Work 組み込みのパーソナルアシスタント（ここでは参照のみ）",
+    "workbench.catalog-kit.back-to-kit": "「{p}」に戻る",
+    "workbench.catalog-kit.mcp-count": "MCP 項目 {n} 件",
+    "workbench.catalog-kit.incomplete": "一部読み取れませんでした",
+    "workbench.catalog-kit.roles-and-prompts": "ロールと関連プロンプト"
   }
 }

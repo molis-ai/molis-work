@@ -9,6 +9,7 @@ import type {
   SkillState,
   SkillUnavailableReason,
 } from "@molis-ai/molis-work-contracts/services/skills";
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { readMarkdown } from "./markdown.js";
 import { actionButton, element as el } from "./elements.js";
 
@@ -528,7 +529,7 @@ export const detail = (
       open.textContent = readText(raw ? "workbench.kit.preview" : "workbench.kit.source");
       if (source === undefined) return;
       if (raw) full.replaceChildren(el("pre", "skill-full-text", source));
-      else void readMarkdown(full, source);
+      else void readMarkdown(full, skill.pack.authored_here ? source : stripSkillFrontmatter(source));
     };
     const read = async () => {
       full.ariaBusy = "true";

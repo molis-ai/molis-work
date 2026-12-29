@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
-import {
-  NOTIFICATION_LATER_CHANGED, type NotificationChoice, type NotificationKindRef, type NotificationLater, type NotificationOccurrence, type NotificationPage, type NotificationPutOff,
-  type NotificationQuietInput, type NotificationQuietRule, type NotificationReceipt, type NotificationRecord, type NotificationState, type NotificationTarget,
+import type {
+  NotificationChoice, NotificationKindRef, NotificationLater, NotificationOccurrence, NotificationPage, NotificationPutOff,
+  NotificationQuietInput, NotificationQuietRule, NotificationReceipt, NotificationRecord, NotificationState, NotificationTarget,
 } from "@molis-ai/molis-work-contracts/services/notifications";
 import { pageCursor, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
@@ -260,10 +260,10 @@ export class Notifications<Content extends object> {
     if (changes) this.options.changed?.();
   }
 
-  /** Drops the content of what is long past. What still waits for the person keeps it, and so does what they put off to a time. */
+  /** A pending choice, including waiting for a change, still needs its mark and related notifications. */
   prune(): number {
     return Number(this.db.prepare(`UPDATE notifications SET content_json = NULL WHERE content_json IS NOT NULL AND arrived_at < ? AND NOT (waits = 1 AND state IN ('new', 'seen'))
-      AND (later_until IS NULL OR later_until = ?)`).run(this.#ago(CONTENT_KEPT_MS), NOTIFICATION_LATER_CHANGED).changes);
+      AND later_until IS NULL`).run(this.#ago(CONTENT_KEPT_MS)).changes);
   }
 
   #ago(milliseconds: number): string { return new Date(this.#now().getTime() - milliseconds).toISOString(); }

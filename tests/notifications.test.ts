@@ -408,6 +408,35 @@ test("after 30 days only the mark of its words stays: the same words are not tol
   assert.equal(all.prune(), 2);
 });
 
+test("waiting for a change survives pruning and reopening, until the person takes it back or the task changes", t => {
+  const { all, open, clock } = setup(t), partition_id = "project-a", owner = { owner_id: OWNER, partition_id };
+  const waiting = { partition_id, object_id: "event", mark: JSON.stringify(["waiting", "Review draft"]), until: "changed" };
+  const approval = occurrence({ key: "approve", object_id: "review", waits: true, content: { text: "Approve the draft?" } });
+  all.post(approval);
+  all.post(occurrence({ key: "ordinary", object_id: "other" }));
+  const id = all.putOff(owner, waiting, ["review"]);
+  clock.at += 31 * DAY;
+  const restarted = open();
+  assert.equal(restarted.prune(), 1, "only the ordinary notification expires");
+  assert.deepEqual(restarted.earlier(null, 10).items, []);
+  assert.deepEqual(restarted.putOffs(), [waiting]);
+  assert.deepEqual(restarted.current(), []);
+  assert.deepEqual(restarted.takeBack(owner, "event"), [id]);
+  assert.deepEqual(restarted.putOffs(), []);
+  assert.deepEqual(restarted.current().map(row => row.content.text), ["Approve the draft?"]);
+
+  restarted.putOff(owner, waiting, ["review"]);
+  clock.at += 31 * DAY;
+  const again = open();
+  assert.equal(again.prune(), 0);
+  assert.equal(again.post(approval).outcome, "same");
+  assert.deepEqual(again.putOffs(), [waiting]);
+  assert.deepEqual(again.current(), []);
+  again.post({ ...approval, content: { text: "Approve the revised draft?" } });
+  assert.deepEqual(again.putOffs(), []);
+  assert.deepEqual(again.current().map(row => row.content.text), ["Approve the revised draft?"]);
+});
+
 test("a deleted project and a removed installation take their notifications with them, and nothing else", t => {
   const { all, home, texts } = setup(t);
   all.post(occurrence({ content: { text: "A" }, install_id: "i1" }));

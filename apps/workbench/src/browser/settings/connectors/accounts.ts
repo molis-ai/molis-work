@@ -202,12 +202,21 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (box.dataset.setupId && form.dataset.savedConnection) return;
+    const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    if (submit.disabled) return;
     const service = form.dataset.connectorAuth!;
     const result = resultFor(form);
     const check = beginCheck(context, form);
     step(form, "key", 1, "running");
+    // A pending return closes the settings as soon as the service confirms the save.
+    // There is no place to leave later edits in this case. Ordinary settings stay editable.
+    const waiting = context.page.saved && document.querySelector("[data-settings-return-bar][data-return-bar-state=waiting]");
+    const fields = waiting ? [...form.querySelectorAll<HTMLInputElement>("input:not([readonly])")] : [];
+    const label = waiting && detailOf(form).querySelector<HTMLInputElement>("[data-connector-new-name]:not([readonly])");
+    if (label) fields.push(label);
+    for (const field of fields) field.readOnly = true;
     return perform(
-      form.querySelector<HTMLButtonElement>("button[type=submit]")!,
+      submit,
       result,
       async () => {
         const token = credentialValue(form);
@@ -242,7 +251,6 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
         }
         if (form.molisCheck !== check || !form.isConnected) return;
         form.dataset.savedConnection = saved.connection.connection_id;
-        const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
         if (box.dataset.setupId) {
           // This single-use request is already complete, even when the page cannot refresh.
           submit.remove();
@@ -267,7 +275,10 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
         settled();
       },
       () => step(form, "key", 0, "failed"),
-    );
+    ).finally(() => {
+      if (box.dataset.setupId && form.dataset.savedConnection) return;
+      for (const field of fields) field.readOnly = false;
+    });
   });
 }
 

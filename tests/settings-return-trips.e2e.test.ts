@@ -272,8 +272,23 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
   const form = `[data-work-surface=settings] [data-connector-auth="model-api"]`;
   await browser.waitFor(`[...document.querySelectorAll(${JSON.stringify(form)})].some(node => node.checkVisibility())`, 15_000);
   await browser.evaluate(`(() => { const box = [...document.querySelectorAll(${JSON.stringify(form)})].find(node => node.checkVisibility());
+    const fetch = window.fetch;
+    window.fetch = async function(input, init) {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname === "/api/settings/connectors/connections" && init?.method === "POST") {
+        window.fetch = fetch;
+        await new Promise(resolve => { window.releaseKeySave = resolve; });
+      }
+      return fetch.apply(this, arguments);
+    };
     const field = box.querySelector('[data-connector-token]'); field.value = 'fixture-return-trip-setup-value'; field.dispatchEvent(new Event('input', { bubbles: true }));
     box.requestSubmit(); })()`);
+  await browser.waitFor("typeof window.releaseKeySave === 'function'");
+  const field = `[...document.querySelectorAll(${JSON.stringify(form + " [data-connector-token]")})].find(input => input.checkVisibility())`;
+  await browser.evaluate(`${field}.focus()`);
+  await browser.command("Input.insertText", { text: "unsubmitted-change" }, browser.sessionId);
+  assert.deepEqual(await browser.evaluate(`[${field}.readOnly, ${field}.value]`), [true, "fixture-return-trip-setup-value"]);
+  await browser.evaluate("window.releaseKeySave()");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 20_000);
   assert.equal(await browser.evaluate(CURRENT_WORK), offered.work_id, "the Assistant shows the work again");
   assert.match(await browser.evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /已连接，正在返回「助理」/u);

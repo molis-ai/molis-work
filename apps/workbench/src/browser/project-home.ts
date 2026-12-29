@@ -515,7 +515,7 @@ export function mountHome(host: HomeHost) {
     readFigures(refresh ? () => true : undefined);
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
-      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, pending: unsaved ? "save" : needsCheck ? "read" : null, undone, sourcesOpen,
+      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.reconcile() }, pending: unsaved ? "save" : needsCheck ? "read" : null, undone, sourcesOpen,
       cells: { editing, open: openCell, figures: figures.values, media: (plugin, path) => mediaAddress(host, plugin, path),
         picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing },
       asking: { busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
@@ -691,11 +691,14 @@ export function mountHome(host: HomeHost) {
   }
   /** Changes waiting for the page to be in front again. */
   const later: (() => void)[] = [];
-  const edit = (change: LayoutEdit, focus?: string, added: NonNullable<HomeLayoutSave["pieces"]> = [], stands?: (taken: boolean) => void) => void inTurn(() => {
+  type Pieces = NonNullable<HomeLayoutSave["pieces"]>;
+  const edit = (change: LayoutEdit, focus?: string, adding: Pieces | (() => Pieces | undefined) = [], stands?: (taken: boolean) => void) => void inTurn(() => {
     // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
-    if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, added)); return; }
+    if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, adding)); return; }
     const layout = editLayout(blocks(), change, rowOverridesOf(shared[0]?.layout?.layout));
     if (!layout) { stands?.(true); return; }
+    const added = typeof adding === "function" ? adding() : adding;
+    if (!added) return;
     // What an earlier change brought and could not save goes with this one, where the page still shows it.
     const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
     const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
@@ -795,7 +798,13 @@ export function mountHome(host: HomeHost) {
       const made = contents.map(({ width, content }) => ({ piece: { piece_id: crypto.randomUUID(), content }, block: { id: crypto.randomUUID(), ...(width ? { width } : {}) } }));
       addAll(made.map(({ piece, block }) => ({ ...block, kind: "piece" as const, piece_id: piece.piece_id })), before, made.map(({ piece }) => piece));
     },
-    put(id, content, stands) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }], stands); },
+    put(id, current, stands) {
+      const piece_id = crypto.randomUUID();
+      edit({ kind: "piece", id, piece_id }, undefined, () => {
+        const content = current();
+        return content && [{ piece_id, content }];
+      }, stands);
+    },
     keep: (file, signal) => host.keepPicture(file, signal),
     reason: error => why(error, "workbench.home.picture.failed"), failed: message => host.receipt(message),
   });

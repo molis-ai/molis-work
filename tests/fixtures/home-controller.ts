@@ -4,7 +4,7 @@ import { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import type { HomeBlock, HomeLayout, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlock, HomeLayout, HomePiece, HomePictureKept, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { pageTextForPacks, shippedPagePack } from "./page-text-packs.js";
 
 const bundle = buildSync({
@@ -23,7 +23,7 @@ export const figure = (value: number | null, choice = "rows"): SurfaceBlockResul
 });
 
 // The real home controller and renderer. Capture the column handed to DOM reconciliation and deliver presses and changes on its controls.
-export async function homeController(t: TestContext, locale = "en", text?: HomeLayout) {
+export async function homeController(t: TestContext, locale = "en", text?: HomeLayout, initial: HomePiece[] = []) {
   const dataset = shippedPagePack("dataset", locale), words = shippedPagePack("workbench", locale);
   let column = "";
   class Node extends EventTarget {
@@ -47,16 +47,23 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     closest() { return null; }
     matches(query = "") { return query.includes("data-home-cell-body"); }
   }
+  class Input extends Node {
+    files: File[] = []; value = ""; opened = false;
+    click() { this.opened = true; }
+  }
+  const pick = new Input(), released: string[] = [], receipts: string[] = [];
   class Select extends Node { value = ""; }
   class Observer { observe() {} disconnect() {} }
   const elements = new Map(["groups", "status", "margin", "peek", "peek-content"].map(name => ["[data-home-" + name + "]", new Node()]));
   const root = new Node(), location = new URL("http://localhost/projects/p/"), window = Object.assign(new EventTarget(), { location });
   const doc = Object.assign(new EventTarget(), {
     activeElement: null as Area | null, location, defaultView: window, documentElement: { lang: locale, dataset: {} }, body: new Node(), querySelector: () => null, querySelectorAll: () => [],
-    createElement: (tag: string) => tag === "template" ? { content: new Node(), set innerHTML(html: string) { column = html; } } : new Node(),
+    createElement: (tag: string) => tag === "input" ? pick : tag === "template" ? { content: new Node(), set innerHTML(html: string) { column = html; } } : new Node(),
   });
   const home = vm.runInNewContext(bundle + "\nhome", {
-    window, document: doc, location, innerWidth: 1200, HTMLElement: Node, Element: Node, Node, HTMLInputElement: class {}, HTMLSelectElement: Select, HTMLTextAreaElement: Area,
+    window, document: doc, location, innerWidth: 1200, HTMLElement: Node, Element: Node, Node, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Area,
+    molisWorkRequest: { show: (at: Node, _error: unknown, text: string) => Object.assign(at, { textContent: text }) },
+    createImageBitmap: async (file: File) => { await source.decode(file); return { width: 60, height: 30, close: () => released.push(file.name) }; },
     MutationObserver: Observer, IntersectionObserver: Observer, crypto, CustomEvent, AbortController, AbortSignal, DOMException, URL, URLSearchParams, TextEncoder, TextDecoder,
     CSS: { escape: (word: string) => word }, queueMicrotask, requestAnimationFrame: (run: () => void) => { queueMicrotask(run); return 1; }, setTimeout, clearTimeout, console,
   }) as {
@@ -66,35 +73,40 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   home.installLanguageText(locale, [words, dataset]);
   const block: HomeBlock = { kind: "figure", id: "fig", plugin_id: dataset.owner, block_id: "figure", subject: { kind: "dataset", id: "invoices" }, choice: "rows" };
   let layout: HomeLayout = text ?? { blocks: [block] }, before = layout;
+  const pieces = Object.fromEntries(initial.map(piece => [piece.piece_id, piece]));
   const calls: string[] = [];
   const status = () => elements.get("[data-home-status]")!.innerHTML;
   const requests: string[] = [], saves: HomeLayout[] = [];
   const source = {
     save: async () => {}, wait: async () => {},
+    decode: async (_file: File) => {},
+    keep: async (file: File, _signal: AbortSignal): Promise<HomePictureKept> => ({ asset: file.name, media_type: file.type }),
     read: async (choice: string): Promise<SurfaceBlockResult> => choice === "rows" ? figure(31) : figure(728, choice),
   };
   const handle = home.mountHome({
     root, shown: () => true, projectKey: "p", words: async () => {}, offers: () => ({ refresh() {}, clear() {} }),
-    read: async (_suffix: string, body: { available?: boolean; layout?: { change: string; layout: HomeLayout }; figures?: { id: string; block: SurfaceBlockRequest }[] }) => {
+    keepPicture: (file: File, signal: AbortSignal) => source.keep(file, signal), receipt: (message: string) => receipts.push(message),
+    read: async (_suffix: string, body: { available?: boolean; layout?: { change: string; layout: HomeLayout; pieces?: Omit<HomePiece, "created_at">[] }; figures?: { id: string; block: SurfaceBlockRequest }[] }) => {
       if (body.available) return { blocks: [] };
       if (body.layout) {
         calls.push(body.layout.change);
         if (body.layout.change !== "save") await source.wait();
-        if (body.layout.change === "read") return { layout, can_undo: true };
+        if (body.layout.change === "read") return { layout, can_undo: true, pieces: { ...pieces } };
         if (body.layout.change === "reset") [before, layout] = [layout, { blocks: [] }];
         else if (body.layout.change === "undo") [before, layout] = [layout, before];
         else {
           assert.equal(body.layout.change, "save");
           saves.push(body.layout.layout); await source.save(); before = layout; layout = body.layout.layout;
+          for (const piece of body.layout.pieces ?? []) pieces[piece.piece_id] = { ...piece, created_at: "2026-12-27T08:00:00.000Z" };
         }
-        return { layout, can_undo: true };
+        return { layout, can_undo: true, pieces: { ...pieces } };
       }
       if (body.figures) {
         const choice = body.figures[0]!.block.choice!;
         requests.push(choice);
         return { figures: { fig: await source.read(choice) } };
       }
-      return { slot: { kind: "home" }, groups: [], corrections_revision: 0, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] } };
+      return { slot: { kind: "home" }, groups: [], corrections_revision: 0, pieces: { ...pieces }, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] } };
     },
   });
   t.after(() => { doc.activeElement = null; handle.dispose(); });
@@ -103,6 +115,23 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     doc.activeElement = null;
     const button = new Node(); button.dataset.homeControl = homeControl;
     root.send("click", button);
+  };
+  const file = (name?: string) => {
+    assert.ok(pick.opened, "a file chooser is open");
+    pick.opened = false;
+    pick.files = name ? [new File([], name, { type: "image/png" })] : [];
+    pick.dispatchEvent(new Event(name ? "change" : "cancel"));
+  };
+  const caption = (id: string, value: string) => {
+    assert.ok(column.includes('data-home-cell-caption="' + id + '"'));
+    const field = new Input(); field.value = value; field.dataset.homeCellCaption = id;
+    elements.get("[data-home-groups]")!.send("change", field);
+  };
+  const picture = (id: string) => {
+    const block = layout.blocks.find(entry => entry.id === id);
+    const content = block?.kind === "piece" && pieces[block.piece_id]?.content;
+    assert.ok(content && content.kind === "picture");
+    return { asset: content.asset, alt: content.alt };
   };
   const choose = (value: string) => {
     assert.ok(column.includes('data-home-cell-variant="fig"'));
@@ -123,7 +152,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   click("adjust"); await setImmediate(); click("cell:open:" + (text?.blocks[0]?.id ?? "fig"));
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
-    click, choose, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
+    click, choose, file, caption, picture, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };
 }

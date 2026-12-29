@@ -1,3 +1,4 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { UiPageMessage, UiPageMessages, UiPageReturns, UiReturnCarry, UiReturnOutcome } from "@molis-ai/molis-work-contracts/platform/ui";
 import { accountTransition } from "../account-transition.js";
 import { placeOf, returnGo } from "../return-trips.js";
@@ -209,7 +210,7 @@ export function pageReturns(port: MessagePort, scope: FrameScope, root: HTMLElem
   return {
     link: (url: URL) => openSettings(url, { from: from() }),
     connection(service_id: string, slot: { slot_id: string; record_key?: string } | null, back: () => void) {
-      trip("/settings/connectors?connector=" + encodeURIComponent(service_id), { kind: "connection", service_id, ...(slot ? { slot } : {}) }, { id: 0, carry: {}, finish: back });
+      trip(connectionSettingsPath(service_id), { kind: "connection", service_id, ...(slot ? { slot } : {}) }, { id: 0, carry: {}, finish: back });
     },
     receive(message: Extract<FrameUp, { type: "return-go" | "return-arrived" | "return-abort" }>) {
       if (message.type === "return-go") {

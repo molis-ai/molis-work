@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { createBrowserHandback } from "./browser-handback.js";
@@ -188,7 +189,7 @@ export function createStrip({
     const node = typeof target === "string" ? thread.querySelector<HTMLElement>(target) : target;
     if (!node) return;
     if (!layout.spacious() && display.drawerOpen) { display.drawerOpen = false; layout.paintLayout(); }
-    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = isCraftStill();
     conversation.scrollOwner()?.release(); arrive(node); thread.scrollTo({ top: node.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop - 16, behavior: still ? "auto" : "smooth" });
     node.removeAttribute("data-flash"); void node.offsetWidth; node.setAttribute("data-flash", "");
     setTimeout(() => node.removeAttribute("data-flash"), 700);

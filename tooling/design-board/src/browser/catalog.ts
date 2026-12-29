@@ -251,7 +251,8 @@ wireCatalogBudget();
 wireCatalogWorkspace();
 wireCatalogTransfer();
 wireCatalogOnDemandHelp();
-wireCatalogPlatformFeedback();
+// The board embeds its specimens before the shared feedback client that supplies molisAutosave.
+document.addEventListener("DOMContentLoaded", wireCatalogPlatformFeedback, { once: true });
 
 function wireCatalogPlatformFeedback(): void {
   document.addEventListener("click", (event) => {

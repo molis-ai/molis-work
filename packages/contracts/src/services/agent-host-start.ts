@@ -717,8 +717,8 @@ export interface AgentHandoutInput {
 export interface AgentHandoutOriginal {
   /** Each thing they said for it, oldest first, by what the runtime knows it as: what opened the round, and what they added while it ran. */
   readonly said: ReadonlyArray<{ readonly input_id: string; readonly text: string }>;
-  /** `at`: where the scene keeps it, which looks once more whether it may still be read before the part begins. */
-  readonly materials?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly text: string; readonly at: string }>;
+  /** `at`: where the scene keeps it, which looks once more whether it may still be read before the part begins. `text`: absent where it stays with its owner, and only goes along as the part begins. */
+  readonly materials?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly text?: string; readonly at: string }>;
   readonly skills?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly ref: SkillSelection }>;
   /** By title, what they attached that cannot go along: a picture, a file without text, one that may not be read any more. */
   readonly left_out?: readonly string[];
@@ -743,6 +743,12 @@ export interface AgentDelegation {
   readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
   follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit, call_id?: string): Promise<AgentDelegatedWork>;
+  /**
+   * What the person has said since the part was last given anything of theirs goes to it as they wrote it: into the round it is at work in, or beside its
+   * assignment while that waits for its turn. Nothing else does while it is at work, so a caller names the part and adds no words. Refused where nothing of the
+   * part's own is under way that could take it in: it is kept for the part then, and goes along with its next `follow_up`. Absent, a part is told more once it has ended.
+   */
+  pass_on?(workId: string, signal?: AbortSignal, call_id?: string): Promise<AgentDelegatedWork>;
   /**
    * Whether this part may go where its role works. Undefined for one that is done here, which needs nobody's yes. For another plugin's, what the
    * person lets for good, else what they say now: the round waits for them. Asked before anything is written, so a round stopped meanwhile left

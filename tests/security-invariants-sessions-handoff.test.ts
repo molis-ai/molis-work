@@ -8,9 +8,10 @@ import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/tes
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
-import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { CODING, codingPart, handsToCoding } from "./fixtures/coding-part.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { bench, HAND, PROJECT, until, type Reply } from "./fixtures/assistant-bench.js";
+import { TAKER } from "./fixtures/work-taker.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
@@ -160,6 +161,122 @@ test("the Assistant or a plugin is started by the page under one request id, and
   await assert.rejects(s.service.handoffs.brief({ ...start, request_id: again.request_id }, PERSON), { code: "sessions.control_changed" }, "nor once it was taken");
 });
 
+test("S-sessions-control-person: only the work a handoff became may ask for it again, for the plugin the person chose and while its read scope covers it", async t => {
+  const { s, allow, begin } = await setup(t);
+  const to = { kind: "plugin" as const, plugin_id: "chosen" }, { handoff_id, request_id } = await begin({ to, whole: true }), ask = { handoff_id, request_id, to, work_id: "w" };
+  // The Assistant can hand its part out before the page has said which work it became.
+  assert.match((await s.service.handoffs.brief(ask, PERSON)).conversation!, /The signup button wraps/u);
+  await s.service.handoffs.settle({ handoff_id, request_id, work_id: "w" }, PERSON);
+  assert.match((await s.service.handoffs.brief(ask, PERSON)).conversation!, /The signup button wraps/u);
+  for (const other of [{ ...ask, work_id: "x" }, { ...ask, request_id: randomUUID() }, { ...ask, to: { kind: "plugin" as const, plugin_id: "another" } }, { ...ask, to: { kind: "assistant" as const } }]) {
+    await assert.rejects(s.service.handoffs.brief(other, PERSON), { code: "sessions.control_changed" });
+  }
+  await allow(false);
+  await assert.rejects(s.service.handoffs.brief(ask, PERSON), { code: "sessions.not_allowed" });
+});
+
+test("S-sessions-control-person: what a handed-over session says goes with a part only to the plugin the person chose, and no record of the part holds it", { timeout: 120_000 }, async t => {
+  const SAID = "SESSION_WORDS_7714", brought = (plugin_id?: string) => ({ session_handoff: [{ material_id: "session-one", kind: "text", title: "登录页的会话", text: SAID, explicit: true, source: { surface: "sessions", title: "登录页的会话" }, handed_over: { handoff_id: "h", request_id: "r", ...(plugin_id ? { plugin_id } : {}) } }] });
+  await t.test("the one they chose", async t => {
+    const asked: unknown[] = [], given: string[] = [];
+    const b = await bench(t, { assistant: [said => { assert.match(said, new RegExp(SAID, "u")); return HAND; }, () => "交出去了。", () => "都好了。"], maker: [said => { given.push(said); return "改好了。"; }] },
+      { handedSession: async (work_id, { material_id, handed_over }) => { asked.push([work_id, material_id, handed_over!.plugin_id]); return SAID; } });
+    const id = await b.send("接着做", {}, brought(TAKER));
+    const card = await b.card(id);
+    assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
+    assert.doesNotMatch(JSON.stringify(card), new RegExp(SAID, "u"));
+    await b.allow(id);
+    await b.ended(id, 2);
+    assert.match(given[0]!, new RegExp(SAID, "u"));
+    assert.match(given[0]!, /external-session/u, "still told as what comes from outside");
+    const { session_id } = b.store.get("web-user", id), part = (await b.part(id))!.work_id;
+    assert.ok(asked.every(one => JSON.stringify(one) === JSON.stringify([id, "session-one", TAKER])));
+    assert.doesNotMatch(JSON.stringify([b.adapter.collaboration!.boards!.handouts.of(session_id!), b.store.rounds(id), b.store.rounds(part)]), new RegExp(SAID, "u"));
+  });
+  await t.test("the one they chose, also when the first part comes of a later message, and once", async t => {
+    const given: string[] = [];
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", () => "都好了。", () => ({ ...HAND, input: { ...HAND.input, title: "另一件" } }), () => "又交了一件。", () => "都好了。"],
+      maker: [said => { given.push(said); return "改好了。"; }, said => { given.push(said); return "也好了。"; }] }, { handedSession: async () => SAID });
+    const id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.say("8px，交给它吧", id);
+    const card = await b.card(id);
+    assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
+    await b.allow(id);
+    await b.ended(id, 3);
+    await b.say("再做一件别的", id);
+    await b.ended(id, 5);
+    assert.deepEqual(given.map(said => said.includes(SAID)), [true, false]);
+    assert.doesNotMatch(JSON.stringify([b.adapter.collaboration!.boards!.handouts.of(b.store.get("web-user", id).session_id!), b.store.rounds(id)]), new RegExp(SAID, "u"));
+  });
+  await t.test("the one they chose, also when a part it had before never got it", async t => {
+    const given: string[] = [];
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", () => "都好了。", () => ({ ...HAND, input: { ...HAND.input, title: "另一件" } }), () => "交给它了。", () => "都好了。"],
+      maker: [said => { given.push(said); return "改好了。"; }, said => { given.push(said); return "也好了。"; }] }, { handedSession: async () => SAID });
+    const id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.service.send({ work_id: id, text: "页面请你改一处", written_by: "page", request_id: randomUUID() } as never, { project_ref: PROJECT });
+    const card = await b.card(id);
+    assert.doesNotMatch(JSON.stringify(card), /登录页的会话/u, "a round a page opened takes nothing of theirs along");
+    await b.allow(id);
+    await b.ended(id, 3);
+    await b.say("还是交给它做", id);
+    await b.ended(id, 5);
+    assert.deepEqual(given.map(said => said.includes(SAID)), [false, true]);
+  });
+  await t.test("the one they chose, never as a remark on a part that is at work or waits: that takes their words alone, and the session waits for one that begins", async t => {
+    const given: string[] = [], remarks: string[] = [], held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    t.after(() => { for (const one of held) one.resolve(); });
+    const correct = (id: () => string): Reply => async () => ({ name: "follow-up-delegated-work", input: { work_id: (await b.part(id()))!.work_id } });
+    let id = "";
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", correct(() => id), said => { remarks.push(said); return "转过去了。"; }, correct(() => id), said => { remarks.push(said); return "也转过去了。"; }],
+      maker: [async said => { given.push(said); await held[0]!.promise; return { name: "read-file", input: { path: "x" } }; }, said => { given.push(said); return "改好了。"; }] }, { handedSession: async () => SAID });
+    id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.service.send({ work_id: id, text: "页面请你改一处", written_by: "page", request_id: randomUUID() } as never, { project_ref: PROJECT });
+    await b.allow(id);
+    await b.ended(id, 2);
+    for (const [at, text] of ["按钮别用蓝色", "圆角 8px"].entries()) { await b.say(text, id); await until(async () => remarks.length > at ? true : undefined, text); }
+    held[0]!.resolve();
+    await until(async () => given.length === 2 ? true : undefined, "the part goes on");
+    assert.ok(given[1]!.includes("按钮别用蓝色") && given[1]!.includes("圆角 8px"), "both remarks reached it");
+    assert.doesNotMatch(given[1]!, new RegExp(SAID, "u"));
+  });
+  await t.test("the one they chose, also when their remark first found that part ended and it is called back for it", async t => {
+    const given: string[] = [];
+    let id = "";
+    const call = (more: object = {}): Reply => async () => ({ name: "follow-up-delegated-work", input: { work_id: (await b.part(id))!.work_id, ...more } });
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", () => "都好了。", call(), call({ text: "把颜色改掉" }), () => "转过去了。", () => "都好了。"],
+      maker: [said => { given.push(said); return "改好了。"; }, said => { given.push(said); return "也改好了。"; }] }, { handedSession: async () => SAID });
+    id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.service.send({ work_id: id, text: "页面请你改一处", written_by: "page", request_id: randomUUID() } as never, { project_ref: PROJECT });
+    await b.allow(id);
+    await b.ended(id, 3);
+    await b.say("按钮别用蓝色", id);
+    await b.ended(id, 5);
+    assert.deepEqual(given.map(said => [said.split(SAID).length - 1, said.includes("按钮别用蓝色")]), [[0, false], [1, true]]);
+  });
+  for (const [whom, chosen] of [["another plugin", "another"], ["the Assistant alone", undefined]] as const) await t.test(`not when they chose ${whom}`, async t => {
+    const told: string[] = [];
+    const b = await bench(t, { assistant: [() => HAND, said => { told.push(said); return "只能我自己来。"; }], maker: [] }, { handedSession: async () => { throw new Error("not asked for"); } });
+    const id = await b.send("接着做", {}, brought(chosen)), view = await b.ended(id, 1);
+    assert.match(told[0]!, /only whom they chose for it may be given what it says/u);
+    assert.deepEqual([view.delegated ?? [], view.reviews, b.taker.started], [[], [], []]);
+  });
+  await t.test("nor what may not be read any more once they say yes", async t => {
+    const told: string[] = [], open = { on: true };
+    const b = await bench(t, { assistant: [() => HAND, said => { told.push(said.slice(-600)); return "没交出去。"; }], maker: [] }, { handedSession: async () => open.on ? SAID : undefined });
+    const id = await b.send("接着做", {}, brought(TAKER));
+    await b.card(id);
+    open.on = false;
+    await b.allow(id);
+    const view = await b.ended(id, 1);
+    assert.match(told[0]!, /no longer there|not_found/u);
+    assert.deepEqual([view.delegated ?? [], b.taker.started], [[], []]);
+  });
+});
+
 test("a stop the Host did not see through is the person's to go on from, and withdrawing the read scope hands nothing on", async t => {
   const { s, allow, begin, busy, latest, reopen, starts, user, id } = await setup(t);
   await busy();
@@ -187,28 +304,23 @@ test("a handoff goes on in the project it was started in, keeps secrets out, and
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   await mkdir(path.join(user, ".claude/projects/p"), { recursive: true });
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: root, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: `${SECRET} ${said}` } })}\n`);
-  const f = await codingProductHost(t, async () => cogniaModelResponse("Done."), { memoryExtractAside: true, sessions: { homeRoot: user, env: { HOME: user } } }), project = f.project.project_id;
+  const h = handsToCoding(() => cogniaModelResponse("Done."));
+  const f = await codingProductHost(t, h.respond, { memoryExtractAside: true, sessions: { homeRoot: user, env: { HOME: user } } }), project = f.project.project_id;
   const service = f.host.sessions!.service;
   await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
   await service.waitForDiscoveryIdle();
-  const session_key = (await service.list({ view: "all" }, PERSON)).sessions[0]!.session_key, handoff_id = randomUUID(), executor = { kind: "plugin" as const, plugin_id: builtinPluginUuid("coding") };
-  const ready = await service.handoffs.begin({ handoff_id, session_key, project_id: project, to: executor, original: "stopped", task: "Go on", carried: [], whole: true }, PERSON);
+  const session_key = (await service.list({ view: "all" }, PERSON)).sessions[0]!.session_key, handoff_id = randomUUID();
+  const ready = await service.handoffs.begin({ handoff_id, session_key, project_id: project, to: { kind: "plugin", plugin_id: CODING }, original: "stopped", task: "Go on", carried: [], whole: true }, PERSON);
   assert.equal(ready.stage, "ready");
-  const send = (from: string) => f.call<AssistantSendResult>(from, "/api/assistant/send", { text: "Go on", request_id: ready.request_id, executor, session_handoff: { handoff_id, title: "From Claude Code" } });
-  assert.equal((await send(f.other.project_id)).status, 403, "another project's page does not start it there");
-  const sent = await send(project);
-  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const send = { request_id: ready.request_id!, hand_to: [{ id: `plugin:${CODING}`, title: "Coding" }], session_handoff: { handoff_id, title: "From Claude Code" } };
+  assert.equal((await f.call(f.other.project_id, "/api/assistant/send", { text: "Go on", ...send })).status, 403, "another project's page does not start it there");
+  const part = await codingPart(f, "Go on", send);
   // Receiving the model request precedes the final write. Finish the handoff before purging its project and closing the host.
-  const finished = await untilSetup(async () => {
-    const view = await f.call<AssistantWorkView>(project, `/api/assistant/works/${sent.body.work.work_id}`);
-    assert.equal(view.status, 200);
-    return view.body.work.state === "completed" ? view.body.work : undefined;
-  }, "the handed-off work completes");
-  assert.equal(finished.work_id, sent.body.work.work_id);
-  assert.ok(f.providerRequests.some(body => body.includes(said)), "the receiving model saw the conversation");
+  await untilSetup(async () => { const { work, delegated } = await part.readAbove(); return work.state === "completed" && delegated![0]!.state === "completed" || undefined; }, "the handed-off work completes");
+  assert.ok(JSON.stringify(h.asked[0]!.messages).includes(said), "Coding saw the conversation");
   assert.ok(!f.providerRequests.some(body => body.includes(SECRET)), "neither the title nor the conversation carries a key");
-  const [round] = f.host.assistantStore!().rounds(sent.body.work.work_id);
-  assert.deepEqual(round!.materials.map(({ kind, text }) => [kind, text]), [["text", undefined]], "what is stored has no words of the session");
+  const store = f.host.assistantStore!();
+  for (const id of [part.above, part.work_id]) assert.deepEqual(store.rounds(id)[0]!.materials.map(({ kind, text }) => [kind, text]), [["text", undefined]], "what is stored is that it came, by its title");
   service.purgeProject(project);
   assert.equal((await service.handoffs.read({ session_key }, PERSON)).handoff, null, "a deleted project takes its handoffs along");
 });

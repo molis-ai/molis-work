@@ -1,3 +1,5 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { CATEGORY_COLOR_IDS, type CategoryColor } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -67,9 +69,6 @@ export interface MarketHost extends PageHost {
   saveUiState(): void;
   setMobileView(view: string): void;
   openPlugin(plugin: string): void;
-  executors(): ReturnType<
-    NonNullable<ReturnType<typeof import("../assistant/island.js").createAssistant>>["executors"]
-  >;
 }
 export interface SearchHost extends PageHost {
   home?: boolean;
@@ -311,7 +310,7 @@ export interface SideHost {
 // tab-workspace-ops composes the layout operations in stages. These are the operations the
 // view consumes once the side pane, automatic groups and split layout are all installed.
 export interface TabOps extends SideOps {
-  GROUP_COLORS: string[];
+  GROUP_COLORS: readonly CategoryColor[];
   create(): WorkspaceState;
   focused(state: WorkspaceState): Pane;
   activeTab(state: WorkspaceState): Tab | null;
@@ -470,16 +469,7 @@ declare global {
   var molisCraft: import("@molis-ai/molis-work-plugin-sdk/page-globals").MolisCraft | undefined;
 }
 
-export const GROUP_COLOR: Record<string, string> = {
-  grey: "var(--hue-gray)",
-  blue: "var(--hue-blue)",
-  red: "var(--hue-red)",
-  yellow: "var(--hue-yellow)",
-  green: "var(--hue-green)",
-  pink: "var(--hue-pink)",
-  purple: "var(--hue-purple)",
-  cyan: "var(--hue-cyan)",
-};
+export const GROUP_COLOR: Record<string, string> = Object.fromEntries(CATEGORY_COLOR_IDS.map(id => [id, `var(--garden-${id})`]));
 
 export const COVER_OPENERS: Record<string, string> = {
   settings: '[data-directory-open="settings"]',
@@ -607,7 +597,7 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   const readItemLayouts = (): Record<string, SavedItemLayout> => {
     try {
       const parsed = JSON.parse(localStorage.getItem(itemsStorageKey) || "{}");
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      return isRecord(parsed) ? parsed as Record<string, SavedItemLayout> : {};
     } catch {
       return {};
     }
@@ -636,7 +626,7 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   let openRecords: Record<string, string> = {};
   try {
     const saved = JSON.parse(localStorage.getItem(recordsKey) || "{}");
-    if (saved && typeof saved === "object" && !Array.isArray(saved))
+    if (isRecord(saved))
       openRecords = Object.fromEntries(
         Object.entries(saved as Record<string, string>).filter(([, id]) => typeof id === "string" && id),
       );

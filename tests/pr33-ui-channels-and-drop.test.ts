@@ -242,11 +242,9 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
 // ============================================================================
 
 function inlineRoleEditor(options: {
-  storage?: Map<string, string>;
-  picker?: boolean;
   request?: (method: string, path: string) => Promise<unknown>;
 } = {}) {
-  const storage = options.storage ?? new Map<string, string>();
+  const storage = new Map<string, string>();
   const doc = { activeElement: null as object | null, body: {}, documentElement: { lang: "en" }, createElement: (): object => part("retry") };
   doc.activeElement = doc.body;
   const makePart = (name: string) => ({
@@ -313,7 +311,6 @@ function inlineRoleEditor(options: {
     q: (name: string) => (name === "drawer" ? panel : name === "editor" ? Object.assign(new EventTarget(), {}) : part(name)),
     scope: "project",
     api: "/projects/p1/api/platform/characters",
-    returnToPicker: options.picker ? () => {} : undefined,
     request: async (method: string, path: string, body?: unknown) => {
       requests.push({ method, path, body });
       if (options.request) return options.request(method, path);
@@ -425,32 +422,6 @@ test("Opening a copy after the person switched to chat keeps the composer focuse
   await drawer.open({ kind: "new", from, sourceId: "char-9" }, opener);
   assert.equal(part("instructions").value, from.instructions);
   assert.equal(doc.activeElement, composer);
-});
-
-test("Saving in settings cannot erase a newer task picker draft for the same project", async () => {
-  const storage = new Map<string, string>();
-  const save = Promise.withResolvers<object>();
-  const settings = inlineRoleEditor({ storage, request: async (_, path) => path === "/originals"
-    ? save.promise : { role: { current: { member_id: "mem-9" } } } });
-  await settings.drawer.open({ kind: "new" }, null);
-  settings.part("title").value = "Settings reviewer";
-  settings.drawer.changed();
-  const saving = settings.drawer.saveNow();
-
-  const picker = inlineRoleEditor({ storage, picker: true });
-  await picker.drawer.open({ kind: "new" }, null);
-  assert.equal(picker.part("title").value, "");
-  picker.part("title").value = "Task reviewer";
-  picker.drawer.changed();
-  save.resolve({ character: { character_id: "char-9" } });
-  assert.equal(await saving, true);
-
-  const reopened = inlineRoleEditor({ storage, picker: true });
-  await reopened.drawer.open({ kind: "new" }, null);
-  assert.equal(reopened.part("title").value, "Task reviewer");
-  const fresh = inlineRoleEditor({ storage });
-  await fresh.drawer.open({ kind: "new" }, null);
-  assert.equal(fresh.part("title").value, "");
 });
 
 test("P2-24 disabled character rows keep their remaining menu actions (remove for member, duplicate for original)", () => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionClient, type ActionExecutionContext, type ActionSubject, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionView, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { mainlineErrors } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_PROVIDER_ID, mainlineErrors, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { RELATION_WORDS_CHARS, RELATIONS_COMPARING, type RelationsCheckResult, type RelationSuggestRequest, SUGGESTED_KINDS } from "@molis-ai/molis-work-contracts/services/relations";
 import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
@@ -26,10 +26,26 @@ const CHECK_SCHEMA = { type: "object", additionalProperties: false, required: ["
 interface Side { thing: string; quote: string; mark: string }
 interface Answer { relations: { kind: RelationSuggestRequest["kind"]; words: string; a: Side; b: Side }[] }
 
-export interface RelationCheckPorts { readonly home: string; readonly items: MainlineItemPorts; readonly relations: RelationPorts; keptFromAi(projectId: string, subject: ActionSubject): boolean }
+export interface RelationCheckPorts { readonly home: string; readonly items: MainlineItemPorts; readonly relations: RelationPorts; keptFromAi(projectId: string, subject: ActionSubject): boolean;
+  /** Whether the person refused their Assistant this action there. */
+  refusedAssistant(caller: ActionCallContext, view: Omit<ActionView, "availability">): boolean }
 
 /** The same call as the Assistant's own: never more than the person's. Each reading stands for itself, so that it is kept as one of AI's. */
 const asAssistant = ({ user_action: _press, current_action: _check, ...caller }: ActionExecutionContext) => ({ ...caller, audience: "agent", principal: { kind: "assistant" }, for_model: true }) as ActionExecutionContext;
+const forbidden = () => new ActionError("actions.forbidden", "The person does not let their Assistant read this", { text_key: "common.error.forbidden" });
+/** What the person refused the Assistant one by one, the reading for it is refused as well. */
+const asItsClient = (client: ActionClient, refused: RelationCheckPorts["refusedAssistant"]): ActionClient => {
+  const known = new Map<string, ActionView>(), keyOf = (provider: string | undefined, capability: string) => JSON.stringify([provider, capability]);
+  return { discoverOne: (caller, reference) => client.discoverOne(caller, reference),
+    discover: async caller => { const views = await client.discover(caller); for (const view of views) known.set(keyOf(view.provider.provider_id, view.capability_id), view); return views; },
+    invoke: async (caller, reference, input) => {
+      const view = known.get(keyOf(reference.provider_id, reference.capability_id)) ?? await client.discoverOne(caller, reference);
+      if (view && refused(caller, view)) throw forbidden();
+      return client.invoke(caller, reference, input);
+    } };
+};
+/** Reading the matters themselves is one of the things that can be refused. */
+const READS_MATTERS = { ...mainlineItemActions.read, provider: { provider_id: MAINLINE_PROVIDER_ID, title: "", kind: "system" } } as unknown as Omit<ActionView, "availability">;
 const screened = (text: string): string => screenModelMaterial(text).text;
 
 async function compare(home: string, generate: HostTextGeneration, matters: readonly MatterText[], keptFromAi: (subject: ActionSubject) => boolean, caller: ActionExecutionContext): Promise<RelationSuggestRequest[]> {
@@ -57,15 +73,16 @@ async function compare(home: string, generate: HostTextGeneration, matters: read
   });
 }
 
-export function relationCheck({ home, items, relations, keptFromAi }: RelationCheckPorts, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home })) {
+export function relationCheck({ home, items, relations, keptFromAi, refusedAssistant }: RelationCheckPorts, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home })) {
   return {
     availability: () => textModelAvailability(generation),
     async run(caller: ActionExecutionContext, client: ActionClient): Promise<RelationsCheckResult> {
       const generate = generation();
       if (!generate) throw textModelRequired();
+      if (refusedAssistant(asAssistant(caller), READS_MATTERS)) throw forbidden();
       // Of n matters the i-th is told as i/(n+1): the last step is the model's.
       const kept = (subject: ActionSubject) => keptFromAi(caller.project_id!, subject);
-      const matters = await readMatterTexts(asAssistant(caller), client, items, relations, kept, (item_id, at, of) => caller.on_progress?.({ stage: item_id, progress: (at + 1) / (of + 1) }));
+      const matters = await readMatterTexts(asAssistant(caller), asItsClient(client, refusedAssistant), items, relations, kept, (item_id, at, of) => caller.on_progress?.({ stage: item_id, progress: (at + 1) / (of + 1) }));
       const readable = matters.filter(matter => matter.title !== undefined && matter.things.length), result = { checked: matters.filter(({ title }) => title !== undefined).length, unread: matters.flatMap(({ item_id, title, unread }) => unread ? [{ item_id, ...(title === undefined ? {} : { title }) }] : []) };
       if (readable.length < 2) return { ...result, compared: false, found: 0 };
       caller.on_progress?.({ stage: RELATIONS_COMPARING, progress: 1 });

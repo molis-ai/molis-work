@@ -4,7 +4,13 @@ import type { CustomPageBlockRefreshDetail } from "./project-home-custom-block.j
 // The opaque document runs this function in its own realm via Function.prototype.toString(). Only the configuration is passed in.
 function installBlockBridge(cfg: { challenge: string; assetId: string; origin: string; tokens: Record<string, string> }) {
   let port: MessagePort | null = null;
-  const paint = (tokens: Record<string, string>) => { for (const name in tokens) document.documentElement.style.setProperty(name, tokens[name]!); };
+  const root = document.documentElement;
+  let previous: string[] = [];
+  function paint(tokens: Record<string, string>) {
+    for (const name of previous) if (!Object.hasOwn(tokens, name)) root.style.removeProperty(name);
+    previous = Object.keys(tokens);
+    for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
+  }
   paint(cfg.tokens);
   // What a script here throws is told to the page around it, which says that this block did not run.
   let failed: string | null = null;
@@ -55,7 +61,10 @@ function installBlockBridge(cfg: { challenge: string; assetId: string; origin: s
           try { fn(msg.detail || { trigger: "manual" }); } catch { /* isolate block error */ }
         }
       } else if (msg.type === "theme" && msg.dataset) {
-        Object.assign(document.documentElement.dataset, msg.dataset);
+        for (const key of ["theme", "resolvedTheme", "uiSkin"]) {
+          if (msg.dataset[key]) root.dataset[key] = msg.dataset[key];
+          else delete root.dataset[key];
+        }
         if (msg.tokens) paint(msg.tokens);
       }
     };

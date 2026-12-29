@@ -190,6 +190,23 @@ test("CUI-07: replay coalesces bursts, closes inline Markdown once and leaves th
   await waitFor(`${log}.scrollHeight - ${log}.clientHeight - ${log}.scrollTop <= 1 && document.querySelector('[data-catalog-latest]').hidden`);
 
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=feedback&lang=zh#platform-feedback` }, sessionId));
+  await show("#platform-feedback", "[data-fb-autosave-input]");
+  const draft = " · 展览清单 442";
+  const value = "document.querySelector('[data-fb-autosave-input]').value";
+  const status = "document.querySelector('[data-fb-autosave-status]')";
+  const retry = "document.querySelector('[data-fb-autosave-retry]')";
+  await click("[data-fb-autosave-fail]");
+  await click("[data-fb-autosave-input]");
+  await command("Input.insertText", { text: draft }, sessionId);
+  const edited = await evaluate<string>(value);
+  assert.ok(edited.includes(draft));
+  await waitFor(`${retry}.checkVisibility() && ${status}.dataset.autosaveState === 'error'`);
+  assert.equal(await evaluate(value), edited);
+  await click("[data-fb-autosave-fail]");
+  await click("[data-fb-autosave-retry]");
+  await waitFor(`${status}.dataset.autosaveState === 'saved' && !${retry}.checkVisibility()`);
+  assert.equal(await evaluate(value), edited);
+
   await show("#platform-feedback", "[data-fb-ring-next]");
   await waitFor("document.querySelector('[data-fb-ring-demo] [data-ring-segments] path')");
   await evaluate("window.originalRing = document.querySelector('[data-fb-ring-demo] [data-ring-segments] path')");

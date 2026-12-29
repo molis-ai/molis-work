@@ -7,7 +7,7 @@ import { observationErrors } from "./queries.js";
 import { SIMULATED_SOURCE_CLASSES } from "./read-actions.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
-import { sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { sqlPlaceholders, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 
 /** What a record names beside the objects: the action called and the plugin that read. */
 const ABOUT_THE_RECORD: ReadonlySet<string> = new Set(["action", "plugin"]);
@@ -27,7 +27,7 @@ export async function readObjectTouches({ env, writer }: { readonly env: Observa
   const off: ObjectTouches = { touches: [], missing: [{ code: "off" }] };
   const allowed = (db: DatabaseSync): boolean => {
     try { return authorizeObservationUse(caller, "assistant", readStoredSettings(db)) === "assistant"; }
-    catch (error) { if ((error as { code?: unknown }).code === "observation.use_disabled") return false; throw error; }
+    catch (error) { if (errorCode(error) === "observation.use_disabled") return false; throw error; }
   };
   if (!writer.withDatabaseForAction(allowed)) return off;
   const scope = await authorizeObservationScope(env, caller, { use: "assistant" });

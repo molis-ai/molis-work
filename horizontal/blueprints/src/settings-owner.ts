@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlueprintPart, BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { EffectiveSetting, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintCurrentValue, type BlueprintOwnerReceipt } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { assertJsonMatches, canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, canonicalJsonText, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { wordsOf, type PartOwner, type PartScope, type PendingOwnerStatus, type PlannedPart } from "./owners.js";
 import type { DiscoveredSetting, SettingBinding, SettingPlan } from "./store.js";
@@ -87,7 +87,7 @@ export async function settingOwner({ access, personal, opening }: PartScope, ass
     try {
       assertJsonMatches(entry.schema, value, () => { throw blueprintsErrors.part_unsupported("Proposal does not match the setting schema", { key: "common.error.invalid" }); });
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "blueprints.part_unsupported")) throw error;
+      if (errorCode(error) !== "blueprints.part_unsupported") throw error;
       const type = "type" in entry.schema ? entry.schema.type : undefined;
       return { ...details, decision: "skip", reason: "invalid_proposal", correction_type: type === "boolean" || type === "string" ? type : "json" };
     }

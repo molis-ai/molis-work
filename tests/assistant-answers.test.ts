@@ -649,7 +649,7 @@ test("the default folder is for what the person sends, and what the Host goes on
   const send = (request_id: string, more: { workspace_id?: string; work_id?: string } = {}) => service.send({ text: "搭好页面", request_id, ...more }, { ...caller, original_input: {
     input_id: request_id, text: "搭好页面", written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
   const goesOn = async (id: string, report_only?: true) => {
-    await service.dispatcher.dispatch(store.get("web-user", id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, ...(report_only ? { report_only, event: { source: "report", tasks: [] } } : { event: { source: "handback", results: ["好了"], pending: 0 } }) });
+    await service.dispatcher.dispatch(store.get("web-user", id), "", [], null, "host", undefined, undefined, undefined, { byHost: true, ...(report_only ? { report_only, event: { source: "report", tasks: [] } } : { event: { source: "handback", results: ["好了"], pending: 0 } }) });
     return (await completed(id)).rounds.at(-1)?.folder;
   };
   const own = { workspace_id: "own", name: "Own", access: "read_write", default: true };

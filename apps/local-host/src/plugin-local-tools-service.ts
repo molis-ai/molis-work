@@ -1,3 +1,4 @@
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -118,16 +119,8 @@ export function createPluginLocalToolsPort(now: () => number = Date.now): Plugin
         // A failed or abandoned search is not kept: the next call looks again.
         found.catch(() => { if (answer === entry) answer = undefined; });
       }
-      const pending = answer.found;
-      if (!options.signal) return pending;
-      const signal = options.signal;
-      signal.throwIfAborted();
-      let rejectAbort!: (reason: unknown) => void;
-      const cancelled = new Promise<never>((_, reject) => { rejectAbort = reject; });
-      const onAbort = () => rejectAbort(signal.reason);
-      signal.addEventListener("abort", onAbort, { once: true });
-      try { return await Promise.race([pending, cancelled]); }
-      finally { signal.removeEventListener("abort", onAbort); }
+      options.signal?.throwIfAborted();
+      return options.signal ? untilAborted(answer.found, options.signal) : answer.found;
     },
     async isExecutable(candidate) {
       if (process.env[LOCAL_TOOLS_SWITCH_ENV] === "off") return false;

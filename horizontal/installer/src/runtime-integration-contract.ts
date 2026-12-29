@@ -2,7 +2,7 @@ import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SUPPORTED_RUNTIME_IDS, type SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { createLazyFileSecretStore, readExistingSecret, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { installerErrors, writeAtomic } from "./errors.js";
 import type { LauncherValidationContext } from "./installer-host.js";
@@ -157,7 +157,7 @@ export const RUNTIME_CONFIG_BACKUP_OWNER = "molis-work-runtime-config-backup-v1"
 const backupErrors = defineErrorCodes("installer.runtime_backup", {
   invalid: "invalid", missing: "not_found", key_unavailable: "unavailable", conflict: "conflict",
 });
-const absentError = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT";
+const absentError = (error: unknown) => errorCode(error) === "ENOENT";
 
 export interface RuntimeConfigBackupReference {
   schema_version: 1;
@@ -187,7 +187,7 @@ async function backupDirectory(home: string, runtimeId: SupportedRuntimeId, crea
       if (!absentError(error)) throw error;
       if (!create) return null;
       try { assertCurrent(); await fs.mkdir(root, { mode: 0o700 }); assertCurrent(); }
-      catch (failure) { if (!(failure instanceof Error && "code" in failure && failure.code === "EEXIST")) throw failure; }
+      catch (failure) { if (errorCode(failure) !== "EEXIST") throw failure; }
       stat = await fs.lstat(root);
     }
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw backupErrors.invalid("Configuration backup location is not a regular directory", { key: "workbench.installer.error.backup-directory" });

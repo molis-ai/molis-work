@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { OwnedTextRef, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, icon, renderArtifactReference, renderArtifactSourceLink, renderHelpButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { artifactSubjectId, isImportedDocumentVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -89,8 +90,6 @@ export interface ArtifactBrowserUiModel {
   readonly relationship?: "input" | "output";
   /** The plugins that can start new work from the selected version (A4b, 「从这一版继续」), as the host found them declared. */
   readonly continuers?: ReadonlyArray<{ plugin_id: string; plugin_title: string }>;
-  /** Work-executor plugins currently available in this project to receive this version as material (PEQ-09). */
-  readonly handoffExecutors?: ReadonlyArray<{ plugin_id: string; title: string }>;
   readonly links?: readonly ArtifactReferenceSource[];
   /** False when the project has no Goals (RAC-400): there is no Goal to take the selected version as an input, so the form is not offered. */
   readonly attachTarget?: boolean;
@@ -150,10 +149,10 @@ function documentPreview(artifact: NonNullable<ArtifactBrowserView["selected"]>,
   // The payload is the version's body: inline, or read from the 成果库's store for the one version shown (batch 111-3b).
   if (!isImportedDocumentVersion(artifact) || artifact.availability !== "available") return "";
   const payload = artifact.payload;
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return "";
+  if (!isRecord(payload) || typeof payload.content !== "string") return "";
   // Every imported version can be taken back as a file; a raster image also shows here (A3, full previews in A4).
   const file = `${routePrefix}/api${artifactVersionPath(artifact)}/file`;
-  const original = payload.original_file && typeof payload.original_file === "object" && !Array.isArray(payload.original_file) ? payload.original_file : null;
+  const original = isRecord(payload.original_file) ? payload.original_file : null;
   const originalName = typeof original?.filename === "string" && original.filename.trim() ? original.filename.trim() : artifact.title;
   const mime = typeof original?.mime === "string" ? original.mime : "";
   const image = !languagePreview && /^image\/(?:png|jpeg|gif|webp|avif)$/u.test(mime) ? `<button type="button" class="file-preview-picture" data-mw-picture><img class="file-preview-image" src="${p.escape(file)}" alt="${p.escape(artifact.title)}"></button>` : "";
@@ -211,7 +210,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
     ${!languagePreview && artifact.unavailable_reason ? `<p translate="no">${p.escape(artifact.unavailable_reason)}</p>` : ""}
     ${!embedded && model.presentation ? `${model.presentation.source_href ? `<p><a class="mw-btn" href="${p.escape(model.presentation.source_href)}" data-workbench-item-plugin="${p.escape(model.presentation.plugin_id)}" data-workbench-item-id="${p.escape(model.presentation.item_id)}" data-workbench-item-title="${p.escape(title)}">${p.escape(model.presentation.source_label)}</a></p>` : ""}<section class="artifact-business-preview mw-prose" data-artifact-business-preview translate="no">${model.presentation.body_html}</section>` : ""}
     ${!embedded && model.continuers?.length ? continueActions(model.continuers, artifact, p) : ""}
-    ${!embedded ? handoffActions(artifact, p, model.handoffExecutors, languagePreview) : ""}
+    ${!embedded ? handoffActions(artifact, p, languagePreview) : ""}
     ${preview}
     ${!embedded && model.links ? linksSection(model.links, routePrefix, p, artifact, model.attachTarget !== false, languagePreview) : ""}
     ${!embedded && model.pluginInputs?.length ? renderArtifactPortInputs(model.pluginInputs, { version_uuid: artifact.version_uuid }, p) : ""}
@@ -235,15 +234,13 @@ function continueActions(continuers: NonNullable<ArtifactBrowserUiModel["continu
 }
 
 /**
- * 「交给助理 / 执行插件」 (artifact-positioning 五.1, PEQ-09): the version goes to a new work as material, with what the detail
- * shows of it. Work-executor plugins are discovered by protocol role rather than named by plugin ID.
+ * 「交给助理」 (artifact-positioning 五.1): the version goes to a new work as material, with what the detail shows of it. The page adds the plugins
+ * that take work here (`createHandoff`).
  */
-function handoffActions(artifact: NonNullable<ArtifactBrowserView["selected"]>, p: ArtifactBrowserUiModel["primitives"], executors: ArtifactBrowserUiModel["handoffExecutors"], languagePreview?: boolean): string {
+function handoffActions(artifact: NonNullable<ArtifactBrowserView["selected"]>, p: ArtifactBrowserUiModel["primitives"], languagePreview?: boolean): string {
   if (artifact.availability !== "available" || artifact.lifecycle_state === "archived") return "";
   const data = languagePreview ? "" : `data-artifact-subject="${p.escape(artifactSubjectId(artifact))}" data-artifact-title="${p.escape(artifact.title)}" data-artifact-version="${artifact.version}"`;
-  const executorButtons = (executors ?? []).map(item =>
-    `<button class="mw-btn" type="button" data-artifact-hand="${p.escape(item.plugin_id)}" data-artifact-executor="${p.escape(item.plugin_id)}">${uiText("workbench.browser-ui.hand-to-plugin", { plugin: item.title })}</button>`).join("");
-  return `<p class="artifact-continue-actions" data-artifact-handoff ${data}><button class="mw-btn" type="button" data-artifact-hand="assistant">${uiText("workbench.browser-ui.hand-assistant")}</button>${executorButtons}</p>`;
+  return `<p class="artifact-continue-actions" data-artifact-handoff ${data}><button class="mw-btn" type="button" data-artifact-hand="assistant">${uiText("workbench.browser-ui.hand-assistant")}</button></p>`;
 }
 
 const LINK_ROLES = { input: "workbench.browser-ui.inputs", output: "common.artifact.deliverable", proposed_input: "workbench.browser-ui.proposed-input", proposed_output: "workbench.browser-ui.proposed-deliverable" } as const;
@@ -331,7 +328,7 @@ export const ARTIFACT_EMBED_STYLES = `
   .artifact-embed header { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 16px; }
   .artifact-embed h3 { margin:0; font-size:15px; line-height:1.4; }
   .artifact-embed header > span, .artifact-embed dt, .artifact-embed .artifact-notice { color:var(--muted); }
-  .artifact-embed a { color:var(--accent); text-underline-offset:3px; }
+  .artifact-embed a { color:var(--accent-strong); text-underline-offset:3px; }
   .artifact-embed a:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .artifact-embed p { margin:12px 0; }
   .artifact-embed .artifact-facts { display:grid; gap:8px; margin:16px 0; }
@@ -353,7 +350,7 @@ export const ARTIFACT_WORKBENCH_STYLES = `${FILE_PREVIEW_STYLES}
   .artifact-port-inputs li button { margin-left:auto; }
   .artifact-port-inputs-status:empty { display:none; }
   .artifact-links-heading, .artifact-links-works h3 { margin:12px 0 0; font-size:12px; font-weight:600; color:var(--muted); }
-  .artifact-link-work { padding:0; border:0; background:none; color:var(--accent); font:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+  .artifact-link-work { padding:0; border:0; background:none; color:var(--accent-strong); font:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
   .artifact-continue-actions, .artifact-attach-target form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
   .artifact-attach-target form select { flex:1 1 200px; min-width:0; }
   .artifact-version-list .mw-dir-row,
@@ -368,7 +365,7 @@ export const ARTIFACT_WORKBENCH_STYLES = `${FILE_PREVIEW_STYLES}
   .artifact-file-handlers { display:inline-flex; flex-wrap:wrap; gap:8px; }
   .artifact-file-handlers[hidden] { display:none; }
   .artifact-document-body { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }
-  .artifact-document-source a { color:var(--accent); text-underline-offset:3px; }
+  .artifact-document-source a { color:var(--accent-strong); text-underline-offset:3px; }
   .artifact-document-warnings { padding:12px 16px; border:1px solid var(--line); border-radius:7px; color:var(--muted); }
   .artifact-document-warnings h2 { margin:0 0 8px; }
   .artifact-document-warnings ul { margin:0; padding-left:24px; }

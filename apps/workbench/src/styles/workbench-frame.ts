@@ -32,8 +32,8 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
-@media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:var(--window-titlebar-height);--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+@media ${PHONE}{${PAGE}{--out:12px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
@@ -48,7 +48,7 @@ ${TOP}{
   & .workspace-history{margin:0 8px 0 4px}
   & :is(.titlebar-start,.titlebar-layout) .mw-btn{width:31px;min-width:31px;height:31px;min-height:31px;border-radius:9px;color:var(--muted)}
   & :is(.titlebar-start,.titlebar-layout) .mw-btn:is(:hover,[aria-expanded="true"]):not(:disabled){background:var(--nav-hover);color:var(--ink)}
-  & :is(.titlebar-start,.titlebar-layout) .mw-btn:disabled{opacity:.35}
+  & :is(.titlebar-start,.titlebar-layout) .mw-btn:disabled{opacity:.8}
   & .titlebar-start .mw-btn>svg,& .titlebar-layout .mw-btn>svg{width:16px;height:16px}
   &>.desktop-titlebar-drag{flex:1 1 0;align-self:stretch;width:auto;min-width:8px}
   &:has(>.tab-strip:not([hidden]))>.desktop-titlebar-drag{flex:0 0 8px}
@@ -264,8 +264,8 @@ ${BAR} .work-keys{position:absolute;z-index:2;left:calc(var(--capsule-pad) + var
 }
 ${BAR} .work-expand>svg{transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
-/* While the line is read again the circle's mark is faint; its name and the list it opens say since when. */
-${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
+/* Keep the last state legible during a refresh. Its name and list say when it was checked. */
+${BAR} [data-checking] .mw-capsule__state>svg{opacity:.85}
 /* What the circle is about: one flat list, with one thing in it open (docs/design/whole-product, 121-2). */
 /* Over the open conversation too: the circle is in reach there as well. */
 ${BAR} .work-pop{position:absolute;z-index:55;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(480px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overscroll-behavior:contain;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
@@ -361,7 +361,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle{color:var(--red)}
 .bar-panel--plugins .plugin-rail-tile.is-busy{opacity:.6;pointer-events:none}
 .plugin-panel-extend{display:flex;flex-direction:column;margin-top:6px;padding-top:6px;box-shadow:inset 0 1px 0 var(--line)}
-.plugin-rail-update-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:11px;line-height:18px;text-align:center}
+.plugin-rail-update-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--accent-soft);color:var(--accent-strong);font-size:11px;line-height:18px;text-align:center}
 .plugin-rail-update-count[hidden]{display:none}
 
 /* Narrower: the circles and the tools give the input their room; under 900 the tools take two lines. A finger's 44px circles
@@ -480,7 +480,7 @@ ${STRIP_BUTTON}[hidden]{display:none}
 .tab-menu-find .mw-input{flex:1}
 .tab-menu .mw-menu__item[aria-current]{background:var(--nav-active)}
 .tab-menu .mw-menu__label{display:flex;align-items:center;gap:6px}
-.tab-menu-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--group-color)}
+.tab-menu-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--category-mark)}
 .tab-menu .mw-menu__item>svg:first-child{color:var(--group-color,var(--ink-soft))}
 .tab-menu-row{position:relative;display:flex;align-items:center}
 /* A row's place keeps the column of the shortcuts below it, at their size; "open beside" covers it on hover or keyboard focus

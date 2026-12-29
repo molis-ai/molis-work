@@ -2,7 +2,7 @@ import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/ac
 import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./page-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorPair, pageOf, pageSize } from "./page-schema.js";
-import { actionErrorKind, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, isAbortError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
 import type { ArtifactJsonValue } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -206,7 +206,7 @@ export function throwIfCallRefused(error: unknown): void {
  */
 export function feedCaptureFailure(error: unknown): string {
   throwIfCallRefused(error);
-  const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
+  const code = errorCode(error) ?? "";
   return code || "feed_artifact_register_failed";
 }
 

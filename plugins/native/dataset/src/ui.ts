@@ -103,7 +103,7 @@ export const DATASET_STYLES = `${RECORD_LIST_STYLES}
     .mw-input { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); letter-spacing: 0; }
   }
   .dataset-col-tools {
-    position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-start: 0; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-2, 0 6px 20px rgb(0 0 0 / .12)), 0 0 0 1px var(--line);
+    position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-start: 0; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--popover); box-shadow: var(--lift-3);
     visibility: hidden; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
   }
   .dataset-col-head:is(:focus-within, :has([aria-expanded="true"])) .dataset-col-tools { visibility: visible; opacity: 1; }

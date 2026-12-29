@@ -1,6 +1,6 @@
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { ASSISTANT_WORK_KIND, workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
-import { RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RUN_MISSED_GRACE_MS, withinWorkEventWindow, type WorkEventWindow, bindActionHandler, defineBackgroundTasksAction, type InferActionInput, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget, type TaskServesResult, type WorkEvent, type WorkEventCollection, type ActionRegistryPort, type ActionSchema, ActionError, isSubjectReader, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { dateArg, say, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson, type AssistantRelatedWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -271,7 +271,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
       const work = await task(caller, { kind: ASSISTANT_WORK_KIND, id: input.work_id });
       const boundary = {
         beforeEffect: () => caller.beforeEffect(),
-        assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); },
+        assertCurrent: () => { assertCallerCurrent(caller); },
       };
       await boundary.beforeEffect(); boundary.assertCurrent();
       await source().decide(work.work_id, { review_id: input.review_id, version: input.version, decision: input.decision, ...(input.note ? { note: input.note } : {}) }, boundary,
@@ -416,7 +416,7 @@ export const ASSISTANT_RULES_PROVIDER = "system.assistant.rules";
 const define = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S, output: ActionSchema) => ({ ...createActionDefinition<InferActionInput<S>>(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output }), provider_id: ASSISTANT_RULES_PROVIDER });
 
-const followUpsOutput: ActionSchema = { type: "object", properties: { followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
+const followUpsOutput: ActionSchema = { type: "object", properties: { asks_then: { type: "array", title: "Plugins the person may still be asked about when the turn needs one: not let for good yet, or with several folders to choose from", items: { type: "string" } }, followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
 
 /** `title_key`: what the person is asked to approve, in their language. */
 const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, title_key: string, description: string, input: S) => {
@@ -457,9 +457,12 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.add, async (value, context) => {
       const work = callingWork(context);
       if (!work) throw assistantErrors.invalid("Scheduled follow-up requires a work", { key: "workbench.assistant.error.schedule-work" });
-      const { text, label, at, after_seconds, repeat } = value;
+      const { text, label, at, after_seconds, repeat, hands_to = [] } = value;
+      const ask = hands_to.length ? await service().delegations.letAhead(work, { title: label, brief: text }, hands_to, context.signal) : undefined;
       await service().followUps.save({ work_id: work, text, label, at, after_seconds, repeat }, assistantPermissionCaller(context));
-      return { followups: service().followUps.shown(work) };
+      // It is set whatever they say, also when they never do: what they do not let for good is asked for when it comes due.
+      const asks_then = await ask?.() ?? [];
+      return { followups: service().followUps.shown(work), ...(asks_then.length ? { asks_then } : {}) };
     }),
     bindActionHandler(ASSISTANT_METHOD_ACTIONS.read, async (input, context) => {
       const work = callingWork(context);
@@ -467,7 +470,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       const source = work ? assistant.reads.workRecord(work) : { project_ref: await assistant.partitionOf(undefined) };
       if (!source) throw assistantErrors.not_found("Assistant rule target missing", { key: "common.error.not-found" });
       const role = await assistant.reads.readRole(source, checkedRoleSelection(input));
-      await context.beforeEffect(); context.signal?.throwIfAborted(); context.assert_authority_current?.(); role.assertCurrent();
+      await context.beforeEffect(); assertCallerCurrent(context); role.assertCurrent();
       return promptReadResult({ plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title,
         kind: role.kind, effective: role.effective, user_revision: role.user_revision }, role.body, role.use, role.assertCurrent);
     }),

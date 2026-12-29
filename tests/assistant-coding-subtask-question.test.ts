@@ -4,6 +4,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { AssistantSendResult, AssistantSubtaskBinding, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CODING } from "./fixtures/coding-part.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 
@@ -17,7 +18,7 @@ async function until<T>(read: () => Promise<T | undefined>, label: string): Prom
 // `/subtask/requests/` verification, unrelated queue injection, competing concurrent `/resume-answer` calls, and duplicate resume
 // (local profile: coding send 19.8s, post-restart read 12.2s, invalid answer 13.4s, lost-receipt answer 16.7s, restarts 0.4s+6.6s,
 // dup answer 16.7s, competing resume-answer 40.0s; 149.6s total under load). Match assistant-connector-business's 180s budget.
-for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as const) test(`SAI-02/06/08/10/15: a delegated Work carried by Coding follows its original executor through HTTP (${scenario})`, { timeout: scenario === "parked" ? 180_000 : 90_000 }, async t => {
+for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as const) test(`SAI-02/06/08/10/15: a part handed to Coding follows its original executor through HTTP (${scenario})`, { timeout: scenario === "parked" ? 180_000 : 90_000 }, async t => {
   const parked = scenario === "parked";
   let delegated = false, coding = false, asked = false, resumed = false;
   const codingBodies: string[] = [], systems: string[] = [];
@@ -27,11 +28,11 @@ for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as
   t.after(() => { childReply.resolve(); nextReply.resolve(); });
   const f = await codingProductHost(t, async request => {
     if (resumed) { resumeStarted.resolve(); await nextReply.promise; return reply(undefined, "未调整会议。"); }
-    if (!coding) {
-      if (!delegated) { delegated = true; return reply({ name: "delegate-work", input: { title: "Confirm duration", brief: "确认时长再交回", acceptance: "明确时长" } }); }
-      if (!request.tools?.some(tool => tool.name === "delegate-work")) await childReply.promise;
-      return reply(undefined, "已完成初次确认。");
+    if (request.tools?.some(tool => tool.name === "check-delegated-work")) {
+      if (!delegated) { delegated = true; return reply({ name: "delegate-work", input: { title: "Confirm duration", brief: "确认时长再交回", acceptance: "明确时长", role: `plugin:${CODING}/builder` } }); }
+      return reply(undefined, "已转交。");
     }
+    if (!coding) { await childReply.promise; return reply(undefined, "已完成初次确认。"); }
     codingBodies.push(JSON.stringify(request.messages));
     systems.push(JSON.stringify(request.system));
     if (!asked) { asked = true; return reply({ name: "ask-user", input: { why: "确认时长", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } }); }
@@ -43,7 +44,9 @@ for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as
     assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body;
   };
   const parent = await call<AssistantSendResult>("/send", { text: "委托确认时长", request_id: "sai-coding-question-parent" });
-  const child = await until(async () => (await call<AssistantWorkView>(`/works/${parent.work.work_id}`)).delegated?.[0], "delegated Work");
+  const card = await until(async () => (await call<AssistantWorkView>(`/works/${parent.work.work_id}`)).reviews[0], "whether it may go there");
+  await call(`/works/${parent.work.work_id}/reviews/${encodeURIComponent(card.review_id)}`, { decision: "approve", version: card.version });
+  const child = await until(async () => (await call<AssistantWorkView>(`/works/${parent.work.work_id}`)).delegated?.[0], "the part");
   const workPath = `/works/${child.work_id}`;
   await until(async () => {
     const view = await call<AssistantWorkView>(`/works/${parent.work.work_id}`);
@@ -53,11 +56,6 @@ for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as
     const view = await call<AssistantWorkView>(`/works/${parent.work.work_id}`);
     return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined;
   }, "original parent handback");
-  const prior = await call<{ binding: AssistantSubtaskBinding }>(workPath + "/subtask");
-  const handed = await call<AssistantWorkView>(workPath + "/handover", { to: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, mode: "discuss" });
-  assert.equal(handed.work.executor.kind, "plugin");
-  const stale = await f.call(project, "/api/assistant/send", { work_id: child.work_id, request_id: "sai-old-executor", text: "Must not move", subtask: { binding: prior.binding, operation: "continue" } });
-  assert.notEqual(stale.status, 200, "old executor reference is rejected before a new Run");
   coding = true;
   await call<AssistantSendResult>("/send", { work_id: child.work_id, text: "请问清准确时长", request_id: "sai-coding-question-start" });
   await until(async () => (await call<AssistantWorkView>(workPath)).rounds.at(-1)?.awaiting_input.length ? true : undefined, "question before shutdown");

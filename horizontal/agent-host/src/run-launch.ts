@@ -187,7 +187,6 @@ async function bindStartSession(
   const { role, place } = checkStartRole(adapter, runtimeId, state.request, authority, worktrees);
   const session = await adapter.readSession(state.request.session);
   checkStartSession(session, state.request, runtimeId);
-  authority.conversationOpened?.(session.session.session_id);
   // A session that took a conversation over starts without its history: the round may read what was said and done before it.
   const { continues } = session;
   if (continues) resolvedTextMaterials.push(onDemandTextMaterial({ material_id: `conversation-${continues.session_id}`,

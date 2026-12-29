@@ -1,4 +1,4 @@
-import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type ActionReference, type ActionView, declaredUndo, type ExactActionReference, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -106,7 +106,7 @@ export function undoOf(view: ActionView, output: unknown, now: Date, more: Parti
  * nobody is offered a take-back that can only fail.
  */
 export function spentUndos(undos: readonly ChangeUndo[], view: ActionView, input: unknown, now: Date): ChangeUndo[] {
-  const given = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
+  const given = isRecord(input) ? input : {};
   return undos.filter(({ state, reference, input: exact }) => state !== "undone" && reference.capability_id === view.capability_id && reference.provider_id === view.provider.provider_id
     && Object.entries(exact).every(([field, value]) => isDeepStrictEqual(given[field], value))).map(undo => undone(undo, now));
 }

@@ -2,7 +2,7 @@ import { actionErrorKind, pageCaller, pageByKey as sdkPageByKey, nullableSchema 
 import type { Page, InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { affectsGoalSlices, goalEntryActions, text, identifier, boolean, object , goalAction } from "./contract/goal-actions.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { parseArtifactSubjectId, ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { parseArtifactSubjectId, ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference, isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindActionHandler, definePlacementRelationAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, type PlacementRelationResult, type ActionCallContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman, isSourcePromotion, personAsked } from "./action-schema.js";
 import { OBJECT_INTENT, type GoalObjectIntent } from "./goal-event-application.js";
@@ -273,7 +273,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     const record = (caller: ActionCallContext, goalId: string, ref: ArtifactReference, reason: string | undefined, headers: Headers) => {
       const artifact = headers.get(artifactSubjectId(ref)) ?? null;
       if (!artifact) throw new ActionError(`${role.code}_missing`, "Artifact version not found", { text_key: "goals.inputs.version-can-t-be-found" });
-      if (artifact.availability !== "available" || artifact.lifecycle_state !== "active") throw new ActionError(`${role.code}_unavailable`, "Artifact version is archived or unavailable",
+      if (!isUsableVersion(artifact)) throw new ActionError(`${role.code}_unavailable`, "Artifact version is archived or unavailable",
         { text_key: role === OUTPUT_ROLE ? "goals.error.deliverable-unavailable" : "goals.error.input-unavailable" });
       const at = access(caller), linked = active(at, keyOf(goalId, ref));
       if (linked) return result(view(linked, headers)!, true);

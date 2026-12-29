@@ -293,7 +293,7 @@ type Composer = ReturnType<typeof createComposer>;
 function idleComposer(): Composer {
   const unused = (name: string) => () => { throw new Error(`the strip does not use composer.${name}`); };
   return {
-    askAssistant() {}, handsOn: unused("handsOn"), checkingReceipt: () => false, unsent: async () => "",
+    askAssistant() {}, handsOn: unused("handsOn"), name: unused("name"), checkingReceipt: () => false, unsent: async () => "",
     syncComposer: unused("syncComposer"), stripPending: unused("stripPending"), hasPending: unused("hasPending"), hasMaterials: unused("hasMaterials"),
     externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: unused("getDraft"),
     openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),
@@ -321,7 +321,7 @@ function assistantStrip(makeComposer: (realm: Realm) => Composer = idleComposer)
   const setPanel = (open: boolean) => { panel.open = open; };
   const session = { signal: new AbortController().signal, works: [], eventTabs: [], curId: null, curEvent: null };
   const heading = assistantModule("head", globals).createHead({
-    session, readText, display, host: {}, targeting: {}, thread: { addEventListener: noop },
+    session, readText, display, host: {}, targeting: { nextDoneWhen: { another: noop } }, thread: { addEventListener: noop },
     island: { dataset: {}, querySelector: () => null }, askAssistant: () => composer.askAssistant(),
     showWork: () => begun.push("left the work in front"), render: () => begun.push("a new conversation"),
   });
@@ -520,7 +520,7 @@ function heldBox() {
     Object.assign(globals, { navigator: { platform: "Mac" }, molisBarReceivers: { front: () => page } });
     return box = assistantModule("composer", globals).createComposer({
       session, editorState, display, readText, heading: { ...heading, drawHead: noop, eventOf: () => null }, setPanel, island, compose: node(), input: node(), panel: null, host: {},
-      permissions: { needsPermission: () => false }, targeting: { nextExec: "assistant" }, choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false },
+      permissions: { needsPermission: () => false }, targeting: {}, choices: {},
       drafts: { draftFor: () => draft, draftAdapters: new Map(), noteLeft: noop }, materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null }, sender: { previousReceipt: noop },
       paintAim: (sync?: boolean) => { if (sync) box.syncComposer(); }, newDraftKey: () => "new", getWork: () => null, paintItemPill: noop, closeSendTo: noop,
     });

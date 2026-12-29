@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { Node } from "prosemirror-model";
@@ -11,13 +12,13 @@ export type PeerCursor = { anchor: Point; head: Point; participant: RealtimePart
 export const peerCursors = new PluginKey<readonly PeerCursor[]>("pages-peer-cursors");
 
 function readPoint(value: JsonValue): Point | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   return typeof value.block === "string" && typeof value.offset === "number" && Number.isSafeInteger(value.offset)
     ? { block: value.block, offset: value.offset } : null;
 }
 
 export function readCursor(participant: RealtimeParticipant, value: JsonValue): PeerCursor | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   const anchor = readPoint(value.anchor), head = readPoint(value.head);
   return anchor && head ? { participant, anchor, head } : null;
 }

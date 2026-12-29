@@ -1,5 +1,4 @@
 import type { HostActionClients } from "./project-host-ports.js";
-import { createHash } from "node:crypto";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceEntryRecord, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -7,7 +6,7 @@ import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/per
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { defaultAgentRuntime, resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
-import { bindSettingsHandlers, canonicalJsonText, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot } from "@molis-ai/molis-work-plugin-sdk";
+import { bindSettingsHandlers, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { ProjectRuntimeSettings } from "@molis-ai/molis-work-module-projects";
@@ -23,7 +22,7 @@ export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.
 export function projectGuidanceActionProvider(projectId: string, db: SqliteDatabase, now: () => Date = () => new Date()): ActionProviderRegistration {
   const store = createProjectGuidance({
     db, journal: new LocalSqliteJournal(db), now, trackTeamDrafts: readDatabaseSpace(db)?.kind === "team",
-    requestHash: value => createHash("sha256").update(canonicalJsonText(value)!).digest("hex"),
+    requestHash: value => sha256CanonicalJson(value, "omit"),
   });
   const actor = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Call belongs to another project", { text_key: "common.error.forbidden" });

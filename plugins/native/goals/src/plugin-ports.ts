@@ -1,5 +1,5 @@
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, isAbortError, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, isAbortError, objectSchema, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { goalReplicationDefinition } from "./module/replication.js";
 import { governanceReplicationDefinition } from "./governance/replication.js";
@@ -65,7 +65,7 @@ export function validateGoalSections(facts: Readonly<Record<string, ProjectRepli
   };
   for (const row of context.context_edges!) for (const json of [row.source_json, row.target_json]) {
     const raw = parseJson(json);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw replicaError("Synced reference JSON is invalid");
+    if (!isRecord(raw)) throw replicaError("Synced reference JSON is invalid");
     const ref = raw as Pick<ObjectRef, "module" | "plugin_id" | "object_type" | "id">;
     if (isGoalRef(ref) && !ids.has(ref.id)) throw replicaError("Synced reference points to a missing goal");
   }

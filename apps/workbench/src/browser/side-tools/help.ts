@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SideShown } from "./reviews.js";
 
 interface HelpTopic {
@@ -72,7 +73,7 @@ function mountHelp() {
     bodyEl.append(wrap);
     if (focusId) {
       const targetSec = bodyEl.querySelector('[data-help-section="' + CSS.escape(focusId) + '"]');
-      targetSec?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      targetSec?.scrollIntoView({ block: "start", behavior: isCraftStill() ? "auto" : "smooth" });
     }
   }
 

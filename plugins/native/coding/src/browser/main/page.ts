@@ -65,7 +65,6 @@ export interface State {
   composerSendingSessions?: Set<string>;
   configurations: Map<string, Partial<SessionConfiguration> | undefined>;
   creating: boolean;
-  creatingCharacterSession: boolean;
   current: string;
   /** Where the conversation was when a report came over it; null while it followed its newest line. */
   dialogueOffset: number | null;
@@ -119,7 +118,6 @@ export interface State {
   drawn: string;
   removeTurnIndex?: () => void;
   olderPlanEntries: PlanEntry[];
-  olderSubagents: SubagentGroup[];
   olderViews: Map<string, RunView>;
   pageLoading: boolean;
   paintFrame: number;

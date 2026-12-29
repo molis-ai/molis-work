@@ -2,7 +2,8 @@
 //! is in front: it takes no focus and never brings up the main window. A card with something to answer stays until it is
 //! answered; one that only says what happened leaves by itself.
 
-use crate::drop_wheel_macos::{is_dark, skip_wheel_motion};
+use crate::drop_wheel_drawing_macos::color;
+use crate::drop_wheel_macos::{shelf_tones, skip_wheel_motion};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
@@ -10,7 +11,7 @@ use objc2::{define_class, msg_send, sel, ClassType, DefinedClass, MainThreadOnly
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceCustomization,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSBackingStoreType, NSButton,
-    NSColor, NSEvent, NSFont, NSImageView, NSPanel, NSScreen, NSTextField, NSView,
+    NSEvent, NSFont, NSImageView, NSPanel, NSScreen, NSTextField, NSView,
     NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask,
     NSWindowTitleVisibility,
 };
@@ -239,8 +240,9 @@ fn panel(mtm: MainThreadMarker, content: &NSView, title: &str) -> Retained<NSPan
         NSWindowCollectionBehavior::CanJoinAllSpaces
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
-    panel.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
-    let appearance = if is_dark() {
+    let tones = shelf_tones();
+    panel.setBackgroundColor(Some(&color(tones.paper)));
+    let appearance = if tones.dark {
         unsafe { NSAppearanceNameDarkAqua }
     } else {
         unsafe { NSAppearanceNameAqua }
@@ -258,6 +260,7 @@ fn content(
     body: &str,
     buttons: &[String],
 ) -> Retained<NSView> {
+    let tones = shelf_tones();
     let mut parts: Vec<Retained<NSView>> = Vec::new();
     let mut y = PAD_Y;
     let (mut x, mut row) = (PAD_X, 0.0_f64);
@@ -274,7 +277,7 @@ fn content(
     }
     if !body.is_empty() {
         let sentence = label(mtm, body, &NSFont::systemFontOfSize(12.0));
-        sentence.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        sentence.setTextColor(Some(&color(tones.ink_soft)));
         sentence.setMaximumNumberOfLines(BODY_LINES);
         if let Some(cell) = sentence.cell() {
             cell.setTruncatesLastVisibleLine(true);
@@ -288,6 +291,7 @@ fn content(
     }
     let heading = label(mtm, title, &NSFont::boldSystemFontOfSize(13.0));
     let left = PAD_X + ICON + 8.0;
+    heading.setTextColor(Some(&color(tones.ink)));
     let width = WIDTH - left - PAD_X;
     let height = height_of(&heading, width);
     heading.setFrame(rect(left, y, width, height));

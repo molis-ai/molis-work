@@ -1,5 +1,4 @@
-import {digestHex} from '../digest.mjs';
-import {commitContent, prepareParts, readParts} from '../team-content.mjs';
+import {commitContent, digestHex, prepareParts, readParts} from '../team-content.mjs';
 
 const encoder = new TextEncoder();
 

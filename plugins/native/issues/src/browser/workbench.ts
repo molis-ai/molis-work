@@ -13,6 +13,7 @@ const shots = (key: string) => `<div class="issues-shots" data-issue-${key}></di
 export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
   root.dataset.issues = "workbench";
   root.dataset.issuesStageShell = "";
+  root.toggleAttribute("data-issue-side", side);
   root.dataset.expanded = "false";
   root.innerHTML = `<div class="issues" data-issue-root>
     <section class="issues-home" data-issue-home>

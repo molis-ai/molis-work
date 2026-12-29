@@ -222,7 +222,7 @@ test("DRT-25 a page in the side cell: its go still waiting gets the result; it h
   if (!at) return;
   const { browser, standIn, side, go, went, arrived } = at;
   const openShelf = async () => {
-    const expanded = `document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-block="${SHELF_TAB}"] [data-side-fold]')?.ariaExpanded === 'true'`;
+    const expanded = `document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-block="${SHELF_TAB}"]')?.checkVisibility()`;
     await openSideTool(browser, SHELF_TAB);
     await browser.waitFor(expanded, 10_000);
     await side.waitFor("window.pageHost?.returns", 20_000);

@@ -208,8 +208,6 @@ export interface Tab {
   pinned?: boolean;
   groupId?: string;
   collapsed?: boolean;
-  /** A block of the right side folded to its name. */
-  folded?: true;
 }
 export interface Group {
   id: string;
@@ -286,7 +284,6 @@ export interface SideOps {
   syncSide(state: SideState, views: SideView[], keep: (tab: Tab) => boolean): void;
   openSide(state: SideState, key: string, views?: SideView[]): Tab | null;
   touchSide(state: SideState, key: string): Tab | null;
-  foldSide(state: SideState, key: string, folded: boolean): Tab | null;
   closeSide(state: SideState, id: string): ClosedTab | null;
   reopenSide(state: SideState, record: ClosedTab): Tab | null;
   setSideOpen(state: SideState, open: boolean): void;

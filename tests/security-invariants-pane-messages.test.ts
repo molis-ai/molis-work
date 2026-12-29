@@ -806,7 +806,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
       closest(sel) {
         for (let cur: MockEl | null = el; cur; cur = cur.parentElement) {
           if (sel === "[data-side-block]" && "sideBlock" in cur.dataset) return cur;
-          if (sel === "[data-side-fold]" && "sideFold" in cur.dataset) return cur;
+          if (sel === "[data-side-switch]" && "sideFold" in cur.dataset) return cur;
           if (sel === "[inert]" && cur.inert) return cur;
           if (sel === "[data-side-body]" && "sideBody" in cur.dataset) return cur;
           if (sel === "[hidden]" && cur.hidden) return cur;
@@ -836,7 +836,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
   });
   const foreignFrame = makeEl({ contentWindow: { name: "foreign-shortcut" } });
   body.append(issueFrame);
-  block.querySelector = sel => sel === "[data-side-fold]" ? fold : sel === "iframe[data-side-frame]" ? issueFrame : null;
+  block.querySelector = sel => sel === "[data-side-switch]" || sel === "[data-side-label]" ? fold : sel === "iframe[data-side-frame]" ? issueFrame : null;
   const panel = Object.assign(makeEl({ id: "side-panel" }), { firstElementChild: block });
   panel.append(block);
   panel.querySelectorAll = sel => sel === "[data-side-block]" ? [block] : [];
@@ -939,12 +939,9 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
   sendMessage({ type: "molis:side-key", keys: "Mod+K" });
   body.inert = false;
 
-  const toggleFold = () => panel.listeners.click!.forEach(fn => fn({ target: fold }));
-  toggleFold();
-  assert.equal(fold.getAttribute("aria-expanded"), "false");
+  block.hidden = true;
   sendMessage({ type: "molis:side-key", keys: "Mod+K" });
-  toggleFold();
-  assert.equal(fold.getAttribute("aria-expanded"), "true");
+  block.hidden = false;
 
   closeSide();
   assert.equal(docBody.dataset.sideOpen, "false");
@@ -1045,7 +1042,7 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
         closest(sel) {
           for (let cur: MockEl | null = el; cur; cur = cur.parentElement) {
             if (sel === "[data-side-block]" && "sideBlock" in cur.dataset) return cur;
-            if (sel === "[data-side-fold]" && "sideFold" in cur.dataset) return cur;
+            if (sel === "[data-side-switch]" && "sideFold" in cur.dataset) return cur;
             if (sel === "[inert]" && cur.inert) return cur;
             if (sel === "[data-side-body]" && "sideBody" in cur.dataset) return cur;
             if (sel === "[hidden]" && cur.hidden) return cur;
@@ -1074,7 +1071,7 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
       const frame = makeEl({ dataset: { sideFrame: "" }, contentWindow: { name: key, postMessage() {} } });
       body.append(frame);
       block.append(fold, body);
-      block.querySelector = sel => sel === "[data-side-fold]" ? fold : sel === "iframe[data-side-frame]" ? frame : null;
+      block.querySelector = sel => sel === "[data-side-switch]" || sel === "[data-side-label]" ? fold : sel === "iframe[data-side-frame]" ? frame : null;
       return { tool, block, fold, body, frame };
     };
     const a = makeBlock(keyA, "Mod+Shift+I");
@@ -1169,28 +1166,31 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
 
     // Visible, active, non-inert side frame CAN open another block via molis:side-open.
     sendMessage({ type: "molis:side-open", tab: keyB, target: { url: "https://example.com" }, focus: false }, a.frame.contentWindow);
-    assert.equal(a.block.hidden, false);
+    assert.equal(a.block.hidden, true);
     assert.equal(b.block.hidden, false);
     assert.equal(docBody.dataset.sideOpen, "true");
+
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "true", "the previous tool can no longer toggle the panel");
 
     // S-30: a side frame or any same-origin iframe cannot pass { close: true } on molis:side-open to close another block.
     sendMessage({ type: "molis:side-open", tab: keyB, close: true }, a.frame.contentWindow);
     sendMessage({ type: "molis:side-open", tab: keyB, close: true }, foreignFrame.contentWindow);
     sendMessage({ type: "molis:side-open", tab: "plugin", view: issuesView, close: true }, b.frame.contentWindow);
-    assert.equal(b.block.hidden, false, "other block stays open when molis:side-open carries close: true");
+    assert.equal(b.block.hidden, true, "the allowed open selects the target even when it carries close: true");
     assert.equal(a.block.hidden, false, "plugin block stays open when molis:side-open carries close: true");
 
     // S-30: molis:side-key Mod+Backslash and side.chord refuse foreign, hidden, visibility:hidden, inert, and folded frames.
     sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, foreignFrame.contentWindow);
     assert.equal(docBody.dataset.sideOpen, "true", "foreign frame cannot toggleAll via Mod+Backslash");
     sendMessage({ type: "molis:side-key", keys: "Mod+Shift+B" }, foreignFrame.contentWindow);
-    assert.equal(b.block.hidden, false, "foreign frame cannot trigger side.chord");
+    assert.equal(b.block.hidden, true, "foreign frame cannot trigger side.chord");
 
     a.body.hidden = true;
     sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
     sendMessage({ type: "molis:side-key", keys: "Mod+Shift+B" }, a.frame.contentWindow);
     assert.equal(docBody.dataset.sideOpen, "true", "hidden body cannot toggleAll");
-    assert.equal(b.block.hidden, false, "hidden body cannot trigger chord");
+    assert.equal(b.block.hidden, true, "hidden body cannot trigger chord");
     a.body.hidden = false;
 
     a.frame.style.visibility = "hidden";
@@ -1202,7 +1202,7 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
     sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
     sendMessage({ type: "molis:side-key", keys: "Mod+Shift+B" }, a.frame.contentWindow);
     assert.equal(docBody.dataset.sideOpen, "true", "inert frame cannot toggleAll");
-    assert.equal(b.block.hidden, false, "inert frame cannot trigger chord");
+    assert.equal(b.block.hidden, true, "inert frame cannot trigger chord");
     a.body.inert = false;
 
     a.block.toggleAttribute("data-folded", true);
@@ -1224,11 +1224,20 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
     // Reopen via trusted document CustomEvent and verify molis:side-close still closes ONLY the sender's own block.
     openFromDocument({ tab: "plugin", view: issuesView });
     openFromDocument({ tab: keyB });
-    assert.equal(a.block.hidden, false);
+    assert.equal(a.block.hidden, true);
     assert.equal(b.block.hidden, false);
     sendMessage({ type: "molis:side-close" }, a.frame.contentWindow);
-    assert.equal(a.block.hidden, true, "molis:side-close closes the sender's own block");
-    assert.equal(b.block.hidden, false, "molis:side-close never closes another block");
+    assert.equal(b.block.hidden, false, "a hidden frame cannot close the selected tool");
+    sendMessage({ type: "molis:side-close" }, b.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "false", "the visible frame can close its own block");
+    openFromDocument({});
+    assert.equal(docBody.dataset.sideOpen, "false", "both senders closed their own blocks, leaving nothing to reopen");
+    openFromDocument({ tab: "plugin", view: issuesView });
+    openFromDocument({ tab: keyB });
+    sendMessage({ type: "molis:side-close" }, b.frame.contentWindow);
+    openFromDocument({});
+    assert.equal(a.block.hidden, false, "a close from B preserves A until A closes itself");
+    assert.equal(b.block.hidden, true);
 
     // S-30: a main-stage sandboxed plugin sending molis:side-open over MessagePort (`plugin-frame/messages.ts`)
     // must also have `close` stripped before dispatching onto `document` -> `side-panel.ts`.
@@ -1269,10 +1278,11 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
     // Main-stage plugin opens block A legitimately (without close), then tries to close both A and B via close: true.
     mainReceive({ type: "molis:side-open", tab: "plugin", view: issuesView, focus: false });
     assert.equal(a.block.hidden, false, "main-stage plugin can open side block via MessagePort");
-    assert.equal(b.block.hidden, false);
+    assert.equal(b.block.hidden, true);
     mainReceive({ type: "molis:side-open", tab: keyB, close: true });
+    assert.equal(b.block.hidden, false, "the close flag was stripped and B was selected");
     mainReceive({ type: "molis:side-open", tab: "plugin", view: issuesView, close: true });
-    assert.equal(b.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close another block");
+    assert.equal(b.block.hidden, true, "selecting A puts B in the background");
     assert.equal(a.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close a plugin block");
 
     // Side-hosted plugin forwarding to parent window also strips close before postMessage, and only forwards while visible (S-30).

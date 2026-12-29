@@ -128,8 +128,8 @@ export function renderRequirementColumn(view: AcceptanceView, ui: RequirementCol
   const removed = writing && !view.requirements.some(item => item.id === writing);
   const unsubmitted = removed ? `<div class="work-req"><label>${escapeHtml(uiText.text("workbench.acceptance.draft-withdrawn"))}<textarea class="work-decision-note" data-acceptance-unsubmitted rows="2" readonly></textarea></label>`
     + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.acceptance.discard-draft"), attrs: { "data-acceptance-cancel": "" } }) + "</div>" : "";
-  return `<p class="work-reqs-version"${ref}>${escapeHtml(view.version === null ? uiText.text("workbench.acceptance.not-delivered") : uiText.text("workbench.acceptance.checked-version", { version: view.version }))}</p>`
-    + `<p class="work-reqs-sum">${renderAcceptanceSummary(view)}</p>`
+  return (view.version === null ? "" : `<p class="work-reqs-version">${escapeHtml(uiText.text("workbench.acceptance.checked-version", { version: view.version }))}</p>`)
+    + `<p class="work-reqs-sum"${ref}>${renderAcceptanceSummary(view)}</p>`
     + (ui.error ? `<p class="mw-alert mw-alert--danger" role="alert">${escapeHtml(ui.error)}</p>` : "")
     + unsubmitted
     + `<div class="work-reqs-list"${ui.busy ? ' aria-busy="true"' : ""}>${view.requirements.map(item => card(item, item.id === lead, ui)).join("")}</div>`

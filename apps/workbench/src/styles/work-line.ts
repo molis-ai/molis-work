@@ -233,7 +233,7 @@ ${WL_W} ${WL_BUTTON_GROUNDS} .mw-btn--secondary:not(:disabled){border-color:var(
 .assistant-waiting{margin:6px 0 2px;min-width:0}
 .assistant-send-to{max-height:min(60vh,440px);overflow:auto}
 .work-card-body:empty{display:none}
-.side-parked{display:flex;flex-direction:column;gap:12px;height:100%;padding:12px;overflow:auto}
+.side-parked{display:flex;flex-direction:column;gap:12px;min-height:100%;padding:0}
 .side-parked:not([data-empty="true"])>.side-parked-empty{display:none}
 .work-reply-placed-where{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 .work-reply-returned{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;height:20px;max-width:100%;min-width:0;padding:0 7px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent-strong);font-size:11px;font-weight:500;white-space:nowrap}
@@ -301,7 +301,7 @@ button.work-place-n:focus-visible{outline:var(--focus-stroke);outline-offset:-1p
 /* A task's card is narrow: the three readings take a row of their own and the way in stands under them, so none is cut. */
 [data-task-acceptance]>.work-accept{flex-wrap:wrap}
 [data-task-acceptance]>.work-accept>.work-reqs-sum{flex:1 0 100%}
-.work-reqs{display:flex;flex-direction:column;gap:8px;min-width:0}
+.work-reqs{display:flex;flex-direction:column;gap:10px;min-width:0;line-height:1.55}
 .work-reqs-version,.work-req-meta>span:last-child{min-width:0;${WL_ELLIPSIS};color:var(--muted);font-size:12px}
 .work-reqs-version{margin:0}
 .work-reqs-sum{display:flex;gap:12px;margin:0;min-width:0;overflow-x:auto;white-space:nowrap;color:var(--ink-soft);font-size:12px}
@@ -309,8 +309,8 @@ button.work-place-n:focus-visible{outline:var(--focus-stroke);outline-offset:-1p
 /* In the column the three readings take a second line where a language needs it: none is cut. */
 .work-reqs>.work-reqs-sum{flex-wrap:wrap;gap:2px 12px;overflow:visible}
 .work-reqs-list{display:flex;flex-direction:column;gap:8px;min-width:0}
-.work-req{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:var(--r-row,8px)}
-.work-req[data-lead]{border-color:var(--line-strong);box-shadow:var(--lift-1)}
+.work-req{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 0;border-top:1px solid var(--line)}
+.work-req[data-lead]{padding:12px;border:0;border-radius:10px;background:var(--control-fill)}
 .work-req-head,.work-req-meta,.work-req-why{display:flex;align-items:center;gap:6px;min-width:0;margin:0}
 `)();
 const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-items:flex-start}
@@ -503,15 +503,15 @@ body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:hover:not(:disabled)
 .ml-no-match{margin:8px;font-size:12px;color:var(--muted)}
 
 /* The block already supplies the right column's horizontal insets. */
-.side-item-contents{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
+.side-item-contents{display:flex;flex-direction:column;height:100%}
 .side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:8px 12px;border-bottom:1px solid var(--line)}
 .side-ic-head strong{min-width:0;font-size:13px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding-block:10px;display:flex;flex-direction:column;gap:12px}
 .side-ic-group{display:flex;flex-direction:column;gap:4px}
-.side-ic-group-title{margin:0 4px 2px;font-size:11px;font-weight:500;color:var(--muted)}
-.side-ic-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--paper);transition:background-color ${ML_HOVER}}
+.side-ic-group-title{margin:0 0 2px;font-size:12px;font-weight:500;color:var(--muted)}
+.side-ic-row{display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;transition:background-color ${ML_HOVER}}
 .side-ic-row:hover{background:var(--desk)}
-.side-ic-row[data-state="missing"],.side-ic-row[data-state="denied"]{background:var(--desk);border-style:dashed;color:var(--muted)}
+.side-ic-row[data-state="missing"],.side-ic-row[data-state="denied"]{background:var(--desk);border:1px dashed var(--line);color:var(--muted)}
 .side-ic-open{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .side-ic-open strong{font-size:13px;font-weight:500;${ML_ELLIPSIS}}
 .side-ic-open small{font-size:11px;color:var(--muted);${ML_ELLIPSIS}}

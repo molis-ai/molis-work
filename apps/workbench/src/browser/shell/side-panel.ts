@@ -7,14 +7,13 @@ import { mountDiscussion } from "../side-tools/discussion/entry.js";
 import {
   bindSideContext,
   createSideViews,
-  duplicateFileBlock,
-  foldForRoom,
   SIDE_GAP,
   sideMax,
   sideMin,
   sideWidth,
 } from "./pane-messages.js";
 import { bindSideMessages } from "./side-messages.js";
+import { openChoices, type OpenChoices } from "../notifications/later.js";
 import { createBarTools } from "./bar-menus.js";
 import { requestTransfer } from "./spatial-transfer.js";
 import { saveClosingPages, sideRootOf } from "./tab-draft-save.js";
@@ -30,13 +29,13 @@ interface SideCtx {
   host: SideHost;
   panel: HTMLElement;
   tools: HTMLElement;
-  toolWidth: number | null;
+  workbench: boolean;
   needsArea: boolean;
   div: HTMLElement;
   phone: MediaQueryList;
   views: ReturnType<typeof createSideViews>;
-  folds: Set<string>;
-  seen: Set<string>;
+  switcher?: OpenChoices;
+  active?: string;
   from: HTMLElement | null;
   back: HTMLElement | null;
   ctx: ReturnType<typeof bindSideContext>;
@@ -47,7 +46,7 @@ const sideState = (c: SideCtx) => c.host.getState().side;
 const sideBlockOf = (c: SideCtx, key: string) => sideState(c).blocks.find((block) => block.itemId === key);
 const sideFrameOf = (c: SideCtx, key: string) =>
   c.views.block(key)?.querySelector<HTMLIFrameElement>("iframe[data-side-frame]");
-const sideShows = (c: SideCtx, key: string) => c.seen.has(key);
+const sideShows = (c: SideCtx, key: string) => c.active === key;
 const sideOffered = (c: SideCtx, key: string) => {
   const tool = c.views.tool(key);
   return Boolean(tool ? !tool.hidden || tool.hasAttribute("data-side-on-request") : c.views.block(key)?.hasAttribute("data-side-contextual"));
@@ -65,10 +64,10 @@ const sideOfferedViews = (c: SideCtx) => [
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) cancelGiveWay();
-  const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea);
+  const width = sideWidth(innerWidth, sideState(c).width, c.workbench, c.needsArea);
   document.body.style.setProperty("--side-panel-width", width + "px");
   c.div.setAttribute("aria-valuenow", String(width));
-  c.div.setAttribute("aria-valuemin", String(sideMin(c.toolWidth, c.needsArea)));
+  c.div.setAttribute("aria-valuemin", String(sideMin(c.workbench, c.needsArea)));
   c.div.setAttribute("aria-valuemax", String(sideMax(innerWidth)));
   return width;
 }
@@ -77,7 +76,7 @@ function focusSideBlock(c: SideCtx, key: string, into = false) {
   const frame = into ? sideFrameOf(c, key) : null;
   if (frame) {
     // A page may come long after it was asked for. By then the person may have opened another block or gone to write elsewhere:
-    // taking the focus would pull them away and count this block as just touched, so another would fold in its place.
+    // Only hand focus to the view that was actually requested.
     const front = () => c.host.ops.sideFront(c.host.getState())?.itemId;
     const asked = { front: front(), focus: document.activeElement };
     whenLoaded(frame, () => {
@@ -86,7 +85,11 @@ function focusSideBlock(c: SideCtx, key: string, into = false) {
       frame.focus();
       frame.contentWindow?.focus();
     });
-  } else c.views.block(key)?.querySelector<HTMLElement>("[data-side-fold]")?.focus({ preventScroll: true });
+  } else {
+    // A nested editor can reclaim focus just after it is hidden. Use the same return path as a close.
+    c.back = c.views.block(key)?.querySelector<HTMLElement>("[data-side-switch]") ?? null;
+    c.back?.focus({ preventScroll: true });
+  }
 }
 
 function giveSideFocusBack(c: SideCtx, key: string) {
@@ -106,11 +109,7 @@ function cancelGiveWay(stage = document.querySelector<HTMLElement>("[data-plugin
 function giveWay(stage: HTMLElement, from: string) {
   cancelGiveWay(stage);
   const to = getComputedStyle(stage).marginRight;
-  if (
-    from === to ||
-    isCraftStill()
-  )
-    return;
+  if (from === to || isCraftStill()) return;
   stage.animate([{ marginRight: from }, { marginRight: to }], {
     duration: motionDuration(),
     easing: motionCurve(),
@@ -160,6 +159,7 @@ function makeSideBlock(c: SideCtx, tab: Tab) {
     renderSideBlock({
       id: tab.itemId!,
       title: tab.title,
+      switchIcon: "panel",
       closeLabel: text("common.control.close"),
       fill: true,
       flush: pane,
@@ -225,60 +225,37 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   // A restored column must not cover the editor or settings. An explicit open stays visible
   // through redraws. Keep the desktop blocks and any moved tab intact.
   const state = host.getState();
-  const restoring = change === "keep-main" || (!change && !c.seen.size);
+  const restoring = change === "keep-main" || (!change && !c.active);
   const settings = state.exclusive === "settings" || state.exclusive === "project-settings";
   const keepMain = phone.matches && (settings
     ? restoring || change === "dismiss"
     : restoring && host.ops.sideFront(state)?.kind === "side");
-  const here = side.open && !keepMain
-    ? side.blocks.filter(
-        (block) => block.kind === "pane" || !views.tool(block.itemId!) || sideOffered(c, block.itemId!),
-      )
-    : [];
-  const blocks = !phone.matches
-    ? here
-    : (() => {
-        const front = [...here].sort((a, b) => side.recent.indexOf(a.id) - side.recent.indexOf(b.id)).at(-1);
-        return front ? [front] : [];
-      })();
+  const front = side.open && !keepMain ? availableBlocks(c)[0] : undefined;
+  const before = c.active;
+  if (before !== front?.itemId) c.switcher?.close();
   const stage = document.querySelector<HTMLElement>("[data-plugin-stage]"),
     wasOpen = document.body.dataset.sideOpen === "true";
-  const from = stage && !phone.matches && wasOpen !== blocks.length > 0 ? getComputedStyle(stage).marginRight : "";
-  panel.hidden = !blocks.length;
-  document.body.dataset.sideOpen = String(blocks.length > 0);
+  const from = stage && !phone.matches && wasOpen !== Boolean(front) ? getComputedStyle(stage).marginRight : "";
+  panel.hidden = !front;
+  document.body.dataset.sideOpen = String(Boolean(front));
   paintSideWidth(c, moved);
   if (stage && from && moved) giveWay(stage, from);
-  const opener = panel.querySelector<HTMLElement>(
-    '[data-side-files-preview]:not([hidden],[data-returnable]) [data-side-files-action="open"]:not([hidden])',
-  );
-  const duplicate = duplicateFileBlock(blocks, side.recent, opener?.dataset, key => sideFrameOf(c, key)?.dataset.sideDetail);
-  const handoff = opener && document.activeElement === opener && duplicate === sideBlockOf(c, "files")?.id
-    ? host.ops.sideFront(host.getState()) : null;
-  c.folds = phone.matches ? new Set() : foldForRoom(blocks, side.recent, panel.clientHeight || innerHeight, duplicate);
-  const folded = (block: Tab) => !phone.matches && (block.folded === true || c.folds.has(block.id));
   const removed = host.removed ?? (() => false),
     gone = host.gone ?? (() => false);
   const place = () => {
     dropMadeBlocks(c);
-    let after: HTMLElement | null = null;
-    for (const tab of blocks) {
-      const node: HTMLElement = views.block(tab.itemId!) ?? makeSideBlock(c, tab);
-      const next: Element | null = after ? after.nextElementSibling : panel.firstElementChild;
-      if (next !== node) {
-        const mover = panel as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void };
-        if (typeof mover.moveBefore === "function") mover.moveBefore(node, next);
-        else panel.insertBefore(node, next);
-      }
-      after = node;
-      const fold = folded(tab),
-        mark =
+    // Don't reorder frames. Moving an iframe through insertBefore can reload its document.
+    if (front) {
+      const tab = front;
+      const node = views.block(tab.itemId!) ?? makeSideBlock(c, tab);
+      const mark =
           tab.kind === "pane" && gone(tab)
             ? "record-gone"
             : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!) && !node.hasAttribute("data-side-contextual"))
               ? "removed"
               : "";
-      const title = node.querySelector<HTMLElement>("[data-side-fold]")!;
-      title.textContent = node.ariaLabel =
+      const title = node.querySelector<HTMLElement>("[data-side-switch]")!;
+      node.querySelector<HTMLElement>("[data-side-label]")!.textContent = title.title = node.ariaLabel =
         tab.title +
         (mark
           ? " · " +
@@ -286,33 +263,30 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
               mark === "record-gone" ? "workbench.side-panel.record-gone" : "workbench.side-panel.removed",
             )
           : "");
-      title.setAttribute("aria-expanded", String(!fold));
-      node.toggleAttribute("data-folded", fold);
-      node.hidden = false;
     }
     for (const node of panel.querySelectorAll<HTMLElement>("[data-side-block]"))
-      if (!blocks.some((tab) => tab.itemId === node.dataset.sideBlock)) node.hidden = true;
+      node.hidden = node.dataset.sideBlock !== front?.itemId;
   };
-  if (blocks.length && window.molisReflow) window.molisReflow(panel, place, { enter: RISE });
+  if (front && !before && window.molisReflow) window.molisReflow(panel, place, { enter: RISE });
   else place();
-  const before = c.seen;
-  c.seen = new Set(blocks.filter((tab) => !folded(tab)).map((tab) => tab.itemId!));
+  c.active = front?.itemId;
   for (const tab of side.blocks) {
     if (tab.kind === "pane" && host.showObject) {
       const body = views.block(tab.itemId!)?.querySelector<HTMLElement>("[data-side-pane-tab]");
       if (body) {
         if (tab.item && body.dataset.sideItem !== tab.item) body.dataset.sideItem = tab.item;
-        host.showObject(body, tab, c.seen.has(tab.itemId!));
+        host.showObject(body, tab, c.active === tab.itemId);
       }
     }
   }
   for (const tool of views.all()) {
-    const on = String(blocks.some((tab) => tab.itemId === tool.dataset.sideTool));
+    const on = String(c.active === tool.dataset.sideTool);
     if (tool.getAttribute("aria-pressed") !== on) tool.setAttribute("aria-pressed", on);
   }
-  for (const key of before) if (!c.seen.has(key)) saySideShown(key, false);
-  for (const key of c.seen) {
-    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.open(asked?.key === key && asked.pressed);
+  if (before && before !== c.active) saySideShown(before, false);
+  const key = c.active;
+  if (key) {
+    if (key === "discussion" && before !== key) void globalThis.molisWorkDiscussion?.open(asked?.key === key && asked.pressed);
     loadSideFrame(c, key);
     if (key === asked?.key) {
       const frame = asked.target ? sideFrameOf(c, key) : null;
@@ -321,10 +295,32 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
           frame.contentWindow?.postMessage({ type: "molis:side-target", target: asked.target }, location.origin),
         );
       saySideShown(key, true, { target: asked.target ?? null, restore: asked.restore });
-    } else if (!before.has(key)) saySideShown(key, true, change === "dismiss" ? { revealed: true } : {});
+    } else if (before !== key) saySideShown(key, true, change === "dismiss" ? { revealed: true } : {});
   }
-  if (handoff?.itemId && handoff.plugin === opener?.dataset.surface && c.seen.has(handoff.itemId))
-    focusSideBlock(c, handoff.itemId, true);
+}
+
+/** Most recently used first. A context-only tool may disappear when the active document changes. */
+function availableBlocks(c: SideCtx) {
+  const { blocks, recent } = sideState(c);
+  return blocks.filter(tab => tab.kind === "pane" || !c.views.tool(tab.itemId!) || sideOffered(c, tab.itemId!))
+    .sort((a, b) => recent.indexOf(b.id) - recent.indexOf(a.id));
+}
+
+function switchSide(c: SideCtx, from: HTMLElement) {
+  if (c.switcher) return c.switcher.close(true);
+  const entries = availableBlocks(c).map(tab => ({ key: tab.itemId!, title: tab.title }));
+  for (const tool of c.views.all()) {
+    const key = tool.dataset.sideTool!;
+    if (!tool.hidden && !entries.some(entry => entry.key === key)) entries.push({ key, title: tool.ariaLabel || key });
+  }
+  c.switcher = openChoices({
+    from, within: c.panel, title: globalThis.t.text("workbench.side-panel.tools"),
+    groups: [entries.map(({ key, title }) => ({
+      label: title, checked: key === c.active,
+      pick: () => { if (key !== c.active) openSideBlock(c, key, undefined, true); },
+    }))],
+    closed: () => { c.switcher = undefined; },
+  });
 }
 
 /** `pressed`: by its own button among the tools, or that button's keys. */
@@ -334,7 +330,6 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
   c.back = null;
   if (!c.panel.contains(document.activeElement)) c.from = document.activeElement as HTMLElement | null;
   const before = sideBlockOf(c, key),
-    wasFolded = before?.folded,
     wasOpen = sideState(c).open,
     wasHidden = c.panel.hidden,
     front = ops.sideFront(getState());
@@ -343,7 +338,6 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
     if (!opened || sideBlockOf(c, key) !== opened || !sideShows(c, key)) return;
     const stillFront = ops.sideFront(getState()) === opened;
     if (!before) ops.closeSide(getState(), opened.id);
-    else if (wasFolded) ops.foldSide(getState(), key, true);
     if (stillFront) {
       if (front?.itemId) ops.touchSide(getState(), front.itemId);
       // On a phone the column covers the main pane. Keep the former block ready behind the toggle.
@@ -384,6 +378,10 @@ function finishCloseSideBlock(c: SideCtx, key: string, tab: Tab) {
   const record = c.host.ops.closeSide(c.host.getState(), tab.id);
   if (!record) return false;
   const held = c.views.block(key)?.contains(document.activeElement);
+  if (!c.phone.matches && tab?.kind === "side" && sideShows(c, key)) {
+    c.host.ops.setSideOpen(c.host.getState(), false);
+    record.collapsed = true;
+  }
   drawSidePanel(c, undefined, "dismiss");
   if (held) giveSideFocusBack(c, key);
   else
@@ -448,9 +446,9 @@ function sideChord(c: SideCtx, keys: string) {
 function bindSideDivider(c: SideCtx) {
   const { div, panel, host, save } = c;
   const resize = (requested: number) => {
-    const width = sideWidth(innerWidth, requested, c.toolWidth, c.needsArea);
+    const width = sideWidth(innerWidth, requested, c.workbench, c.needsArea);
     // A blocked attempt to shrink a card must not turn its temporary minimum into a preference.
-    if (width === sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea)) return false;
+    if (width === sideWidth(innerWidth, sideState(c).width, c.workbench, c.needsArea)) return false;
     host.ops.setSideWidth(host.getState(), width);
     paintSideWidth(c);
     return true;
@@ -487,9 +485,9 @@ function bindSideDivider(c: SideCtx) {
       endDrag(false);
       return;
     }
-    const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea);
+    const width = sideWidth(innerWidth, sideState(c).width, c.workbench, c.needsArea);
     const next = (
-      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: sideMin(c.toolWidth, c.needsArea), End: sideMax(innerWidth) } as Record<
+      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: sideMin(c.workbench, c.needsArea), End: sideMax(innerWidth) } as Record<
         string,
         number
       >
@@ -506,7 +504,7 @@ function bindSideDivider(c: SideCtx) {
 }
 
 function bindSideListeners(c: SideCtx) {
-  const { panel, tools, views, host, phone, save } = c;
+  const { panel, tools, views, host } = c;
   const MAC = /Mac|iP/.test(navigator.platform);
   const heldByGone = () =>
     Boolean(
@@ -528,25 +526,11 @@ function bindSideListeners(c: SideCtx) {
     if (!key) return;
     if (target.closest("[data-side-close]")) closeSideBlock(c, key);
     else if (target.closest("[data-side-to-main]")) host.toMain?.(sideBlockOf(c, key)!.id);
-    else if (target.closest("[data-side-fold]")) {
-      if (sideShows(c, key) && !phone.matches) {
-        c.back = null;
-        host.ops.foldSide(host.getState(), key, true);
-        drawSidePanel(c);
-        c.back = views.block(key)?.querySelector<HTMLElement>("[data-side-fold]") ?? null;
-        c.back?.focus({ preventScroll: true });
-        save();
-      } else openSideBlock(c, key);
+    else {
+      const button = target.closest<HTMLElement>("[data-side-switch]");
+      if (button) switchSide(c, button);
     }
   });
-  const touch = (node: Element | null) => {
-    const key = node?.closest<HTMLElement>("[data-side-block]")?.dataset.sideBlock;
-    if (key && host.ops.sideFront(host.getState())?.itemId !== key && host.ops.touchSide(host.getState(), key)) save();
-  };
-  panel.addEventListener("focusin", (event) => touch(event.target as Element));
-  addEventListener("blur", () =>
-    setTimeout(() => panel.contains(document.activeElement) && touch(document.activeElement)),
-  );
   panel.addEventListener("keydown", (event) => {
     const key = (event.target as Element).closest<HTMLElement>("[data-side-block]")?.dataset.sideBlock;
     if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !key || (event.target as Element).closest("dialog")) return;
@@ -617,15 +601,10 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   new MutationObserver((records) => {
     if (records.some(({ target }) => (target as HTMLElement).dataset.sideTool)) drawSidePanel(c);
   }).observe(tools, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
-  // A file can finish opening after the layout changed. Fold only once the owner actually shows that file.
-  const opener = panel.querySelector("[data-side-files-action=open]");
-  const reading = new MutationObserver((changes) => {
-    if (!panel.hidden && sideBlockOf(c, "files") && changes.some(({ target, attributeName }) =>
-      attributeName === "data-side-detail" || target === opener || (attributeName && (target as Element).matches("[data-side-files-preview]")))) {
-      drawSidePanel(c);
-    }
+  // A hidden view keeps its contents but releases the space it borrowed.
+  const reading = new MutationObserver(() => {
     const needsArea = !!panel.querySelector(
-      "[data-side-block]:not([hidden],[data-folded]) :is(iframe[data-needs-area],iframe[data-needs-picker],iframe[data-side-detail],[data-side-files-preview]:not([hidden]))",
+      "[data-side-block]:not([hidden]) :is(iframe[data-needs-area],iframe[data-needs-picker],iframe[data-side-detail],[data-side-files-preview]:not([hidden]))",
     );
     if (needsArea === c.needsArea) return;
     c.needsArea = needsArea;
@@ -633,15 +612,8 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   });
   reading.observe(panel, {
     subtree: true, childList: true,
-    attributeFilter: ["data-needs-area", "data-needs-picker", "data-folded", "hidden", "data-side-detail", "data-returnable"],
+    attributeFilter: ["data-needs-area", "data-needs-picker", "hidden", "data-side-detail"],
   });
-  if (opener) reading.observe(opener, { attributeFilter: ["data-id", "data-surface"] });
-  let height = 0;
-  new ResizeObserver(() => {
-    if (Math.abs(panel.clientHeight - height) < 2) return;
-    height = panel.clientHeight;
-    if (!panel.hidden) drawSidePanel(c);
-  }).observe(panel);
   addEventListener("resize", () => paintSideWidth(c));
   phone.addEventListener("change", () => {
     // A maximized conversation keeps its discussion behind the material reader.
@@ -650,10 +622,7 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   });
 }
 
-/**
- * The right column (decision 101; docs/design/whole-product): the blocks of `state.side` (tab-workspace-ops.ts `withSidePane`),
- * one under another, the work beside them giving way. The state says what is open; `draw` makes the page say the same.
- */
+/** One right panel. Each owner retains its own document while another view is active. */
 export const createSidePane = (host: SideHost) => {
   const panel = document.querySelector<HTMLElement>("[data-side-panel]"),
     tools = document.querySelector<HTMLElement>("[data-side-tools]");
@@ -665,12 +634,10 @@ export const createSidePane = (host: SideHost) => {
     panel,
     tools,
     div: createSideDivider(panel),
-    toolWidth: null,
+    workbench: Boolean(tools.closest("[data-work-bar]")),
     needsArea: false,
     phone: matchMedia("(max-width: 760px)"),
     views: createSideViews(tools, panel),
-    folds: new Set(),
-    seen: new Set(),
     from: null,
     back: null,
     ctx: undefined!,
@@ -682,12 +649,7 @@ export const createSidePane = (host: SideHost) => {
       sideOfferedViews(c),
       (tab) => tab.kind === "side" && Boolean(tab.plugin) && removed(tab.plugin),
     );
-  const workBar = tools.closest("[data-work-bar]");
-  createBarTools(tools, (width) => {
-    if (!workBar || width === c.toolWidth) return;
-    c.toolWidth = width;
-    paintSideWidth(c, true);
-  });
+  createBarTools(tools);
   bindSidePaneLifecycle(c, settle);
   const restore = (change?: "keep-main") => {
     settle();

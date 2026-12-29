@@ -266,9 +266,18 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   }, true);
   await side.waitFor("document.querySelector('[data-comment-failure]')?.checkVisibility() && !document.querySelector('[data-comment-send]').disabled");
   assert.equal(await side.evaluate(draft + ".value"), second, "a failed reply keeps the exact draft");
-  await browser.setViewport(1090, 670);
-  await browser.click('[data-side-tool="files"]');
-  await side.waitFor("innerHeight > 0 && innerHeight < 300");
+  // A short window still has to fit the composer. Other tools now take the whole column while selected.
+  const visitFiles = async () => {
+    const frame = `document.querySelector('[data-side-block="plugin:${id}/comments"] iframe')`;
+    await browser.click('[data-side-tool="files"]');
+    await browser.waitFor(`document.querySelector('[data-side-body=files]')?.checkVisibility() && !${frame}.checkVisibility()`);
+    await browser.click('[data-side-block=files] [data-side-switch]');
+    await browser.click("[data-side-panel] [data-choice='1']");
+    await browser.waitFor(`${frame}.checkVisibility() && !document.querySelector('[data-side-body=files]').checkVisibility()`);
+  };
+  await browser.setViewport(1090, 420);
+  await visitFiles();
+  await side.waitFor("innerWidth >= 300 && innerHeight > 0 && innerHeight < 300");
   const inReach = async (touch: boolean, scopeOpen: boolean) => {
     const targets = ["[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", "[data-comment-ai]", send];
     // Opening the assistant scrolls the thread to the scope note. The composer stays put.
@@ -305,8 +314,11 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
     await side.waitFor("document.querySelector('[data-comment-ai]').getAttribute('aria-pressed') === 'false'");
   };
   for (const touch of [true, false]) await checkPanel(touch);
-  await browser.setViewport(800, 670);
-  await side.waitFor("innerWidth > 0 && innerWidth < 200 && innerHeight > 0 && innerHeight < 300");
+  await browser.setViewport(800, 420);
+  const divider = ".side-panel-divider";
+  await browser.click(divider);
+  for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Home", code: "Home", windowsVirtualKeyCode: 36 }, sessionId);
+  await side.waitFor("innerWidth > 0 && innerWidth <= 209 && innerHeight > 0 && innerHeight < 300");
   await checkPanel(true);
   await editor.click(".ProseMirror > p:nth-of-type(2)");
   await editor.waitFor("document.querySelector('.ProseMirror > p:nth-of-type(2)').contains(getSelection().anchorNode)");
@@ -328,8 +340,9 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   }
   await side.waitFor("document.querySelectorAll('[data-comment-messages] article').length === 2");
   assert.equal(await side.evaluate("document.querySelector('[data-comment-failure]').hidden"), true);
-  await browser.click('[data-side-block="files"] [data-side-close]');
   await browser.setViewport(1024, 780);
+  await browser.evaluate("document.querySelector('.side-panel-divider').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+  await side.waitFor("innerWidth >= 300 && innerHeight > 600");
   await side.click("[data-comment-new]");
   assert.equal(await side.evaluate(draft + ".value"), pending);
   const switchTo = async (doc: typeof a) => {
@@ -389,15 +402,15 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await side.waitFor(`document.querySelector('${noteSave}:disabled:not([aria-busy])')`);
   await side.click("[data-comment-mode=comments]");
   assert.equal(await side.evaluate(draft + ".value"), pending);
-  await browser.setViewport(1024, 672);
-  await browser.click('[data-side-tool="files"]');
+  await browser.setViewport(1024, 420);
+  await visitFiles();
   await side.waitFor("innerHeight > 0 && innerHeight < 300");
   assert.equal(await side.evaluate(`(() => {
     const button = document.querySelector('[data-comment-send]'), send = button.getBoundingClientRect();
     return send.width > 0 && send.width === send.height && send.bottom <= innerHeight &&
       send.left >= 0 && send.right <= innerWidth && button.contains(document.elementFromPoint(send.x + send.width / 2, send.y + send.height / 2)) &&
       document.querySelector('[data-comment-discussion]').clientHeight > 0 && ${draft}.value === ${JSON.stringify(pending)};
-  })()`), true, "the pending draft, discussion and send action remain usable when a second panel opens");
+  })()`), true, "the pending draft, discussion and send action remain usable after switching to a second tool and back");
   const after = openPagesStore(homeDirectory, projectId!);
   try {
     const { items } = after.comments.list(a.id);

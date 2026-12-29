@@ -175,7 +175,7 @@ export function renderPluginDocumentShell(input: {
 }
 
 const SIDE_ENABLE_STYLES = `
-.side-enable{flex-direction:column;gap:12px;padding:16px;color:var(--ink-soft)}.side-enable>p{margin:0}
+.side-enable{flex-direction:column;align-items:center;justify-content:safe center;overflow:auto;gap:16px;padding:24px;text-align:center;overflow-wrap:anywhere;color:var(--ink-soft)}.side-enable>p{margin:0}
 .side-enable-actions{display:flex;gap:8px}.side-enable-error{color:var(--red)}
 `;
 

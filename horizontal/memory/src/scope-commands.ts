@@ -81,7 +81,7 @@ export interface MemoryScopeCommandsApi {
   recall(caller: MemoryCaller, request?: MemoryRecallRequest, options?: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" }): Promise<MemoryRecallResponse>;
   /** `unread`: told why what is kept could not be read, and the round starts without the cards (`MemoryRunRecipe.unread`). Without it, that is thrown. */
   forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe>;
-  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; limit?: number }): Promise<MemoryChange[]>;
+  changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
   clear(caller: MemoryCaller, spaces: MemorySpaces): Promise<MemoryClearResult>;
@@ -271,7 +271,7 @@ async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: Me
   return { pinned: opened.filter(id => there.has(id)).map(memory_id => ({ ...place!, memory_id })), ...(readable.length ? { directory } : {}) };
 }
 
-async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> {
+async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
   const { ports } = ctx;
   const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : ctx.boundSpaces(caller).filter(space => !filter.spaces || filter.spaces.includes(space));
   let own: Set<string> | undefined;
@@ -285,7 +285,8 @@ async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, fi
     { backend: ports.backend.withCaller(caller.person ? caller : { ...caller, spaces: ctx.boundSpaces(caller), purpose: "task" }), forgetting: ports.forgetting },
     ports.ledger.changes(caller.actor_id, Math.max(1, Math.min(200, filter.limit ?? 50)), {
       ...(filter.work_id !== undefined ? { work_id: filter.work_id } : {}),
-      include: ({ spaces, memory_id }) => usedIn(spaces, wanted) && (!own || !!memory_id && own.has(memory_id)),
+      ...(filter.since !== undefined ? { since: filter.since } : {}),
+      include: ({ spaces, memory_id, session_id }) => usedIn(spaces, wanted) && (filter.session_id === undefined || session_id === filter.session_id) && (!own || !!memory_id && own.has(memory_id)),
     }),
     caller.signal,
   );

@@ -1,6 +1,7 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { escapeHtml, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -9,7 +10,7 @@ import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-gro
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
-import { memoryAck } from "./memory-ack.js";
+import { keptSince, notedLine, notedUnder } from "../memory/noted.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
 import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
@@ -603,6 +604,13 @@ export function createConversation(options: Options) {
   const { pageCard: ofPage, placeCard, renderCards, renderCard } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
   const workCards = createWorkCards({ session, api, host, readText, renderCard, render: options.render, fold: options.fold, showWorkError, inPartition: options.inPartition, objects: options.objects });
   const pageCard = (card: Card) => !workCards.holds(card) && ofPage(card);
+  /** What was kept since the person last spoke, under the latest answer only. */
+  const notedOf = (round: Round): string => {
+    const view = session.view;
+    if (!view?.memory_changes?.length) return "";
+    const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
+    return under?.id === round.run_id ? notedLine(keptSince(view.memory_changes, under.since), { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
+  };
   const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
@@ -670,7 +678,7 @@ export function createConversation(options: Options) {
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
     const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
     if (taken) put(taken);
-    slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", memoryAck(run, session.view, session.project?.title));
+    slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", notedOf(round));
     const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;
     slot("not-handed", missed?.length ? `<p class="assistant-muted">${escapeHtml(globalThis.t.text("workbench.assistant-name.not-handed", { who: globalThis.format.list.text(missed.map(one => one.title)) }))}</p>` : "");
     putQuestions(node, work, round.awaiting_input, () => round.run_id, put);

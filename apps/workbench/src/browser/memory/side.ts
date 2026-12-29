@@ -12,7 +12,7 @@ import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workHash } from "../../place-hash.js";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
-import { openSide, type SideTarget } from "./open.js";
+import { conversationPath, openSide, type SideTarget } from "./open.js";
 import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, undoChange } from "./store.js";
 import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, placeMode, refreshNotice, segments, shortDay, tagOf, untilText } from "./words.js";
 
@@ -77,9 +77,6 @@ function passages(text: string, picked: ReadonlySet<number>): string[] {
   return out;
 }
 
-/** A conversation's memories are asked for where the conversation is. */
-const conversationPath = ({ kind, id, project_id, plugin_id, provider_id }: MemorySessionTarget, what: "round" | "clear" | "conversation") => `${project_id ? "/projects/" + encodeURIComponent(project_id) : ""}/api/memory/sessions/${
-  [kind, ...(plugin_id ? [plugin_id] : []), id, what].map(encodeURIComponent).join("/")}${provider_id ? "?memory_session_provider=" + encodeURIComponent(provider_id) : ""}`;
 async function readSession(session: MemorySessionTarget): Promise<NonNullable<Shown["round"]>> {
   const { used, ...rest } = await molisWorkRequest<MemoryRound>(conversationPath(session, "round"));
   return { used: new Map(used.map(one => [one, ""])), left: new Map(), ...rest };

@@ -141,6 +141,8 @@ export interface MemoryTidied {
 }
 /** 无痕, chosen for one conversation: nothing said in it is kept, and with `no_earlier` its AI is given nothing kept before. */
 export interface MemoryConversation { incognito: boolean; no_earlier: boolean }
+/** What a conversation kept or changed without the person doing it, the latest first, and where that conversation is. */
+export interface MemoryKeptHere { kept: import("./memory.js").MemoryKept[]; place: { project_id: string | null; title?: string } }
 /** What one conversation did with memories. */
 export interface MemoryRound {
   /** Those its answers were given, the latest first. */

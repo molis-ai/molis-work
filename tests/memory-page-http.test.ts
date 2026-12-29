@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryBoard, MemoryCardChangeResult, MemoryCandidate, MemoryForgetting, MemoryItem, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { MemoryBoard, MemoryCardChangeResult, MemoryCandidate, MemoryForgetting, MemoryItem, MemoryKeptHere, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { memoryPrefsRequest } from "./fixtures/memory-prefs.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -152,6 +153,40 @@ test("what the AI noted by itself is listed once beside the conversation, leads 
   const { item } = await f.web.get<{ item: MemoryItem }>(`/api/memory/items/${encodeURIComponent(kept!.memory_id)}`);
   assert.deepEqual(item.evidence.map(one => [one.kind, one.text]), [["said", said], ["work", undefined]]); assert.deepEqual(item.evidence[1]!.ref, { kind: "work", id: work_id, project_id: project });
   assert.match((await f.web.get<MemoryTidied>("/api/memory/tidied")).changes[0]!.reason!, /[ぁ-ん]/, "no page started it, and still it is in the language the person was last in");
+});
+
+test("what the platform kept from a conversation is told under its latest answer, the Assistant's and a plugin's alike, and to no other", { timeout: 120_000 }, async t => {
+  const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
+  const { isMemoryExtract } = await import("./fixtures/memory-extract.js"), { parseFencedMaterials } = await import("./fixtures/fenced-materials.js"), { directCallOf } = await import("./fixtures/prompt-body.js");
+  const said = { assistant: "以后通知都用短句，长了没人看", coding: "以后提交说明都写中文" }, { signal } = t;
+  const f = await codingProductHost(t, request => {
+    const raw = JSON.stringify(request); if (!isMemoryExtract(raw)) return cogniaModelResponse("好的。");
+    const { destinations } = parseFencedMaterials<{ destinations: { replacement?: string; slots: Record<string, string> }[] }>(directCallOf(raw)!.user), quote = raw.includes(said.coding) ? said.coding : said.assistant;
+    return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: destinations.find(one => !one.replacement)!.slots.convention, text: quote, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] }] }));
+  }), project = f.project.project_id, prefix = `/api/plugins/${CODING}`;
+  const until = async <T>(read: () => Promise<T | undefined>): Promise<T> => { for (const end = Date.now() + 60_000; Date.now() < end; await delay(100, undefined, { signal })) { const got = await read(); if (got) return got; } throw new Error("nothing was kept"); };
+  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: crypto.randomUUID(), scope: project, text: said.assistant }), { work_id } = sent.body.work;
+  const view = async () => (await f.call<AssistantWorkView>(project, `/api/assistant/works/${work_id}`)).body;
+  const [mine] = await until(async () => { const changes = (await view()).memory_changes; return changes?.length ? changes : undefined; }), [round] = (await view()).rounds;
+  assert.deepEqual([mine!.kind, mine!.text, mine!.now], ["auto_kept", said.assistant, [project]]); assert.ok(mine!.at >= round!.started_at, "kept after the person said it, so it is of this answer");
+  const sessionOf = async () => (await f.call<{ session: { session_id: string } }>(project, prefix + "/sessions", {})).body.session.session_id, id = await sessionOf(), other = await sessionOf();
+  const began = new Date().toISOString();
+  const at = (session: string, since = began) => `/api/memory/sessions/coding/${CODING}/${session}/kept?since=${encodeURIComponent(since)}`, kept = (session: string, since?: string) => f.call<MemoryKeptHere>(project, at(session, since));
+  const started = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, prefix + `/sessions/${id}/runs`, { task: said.coding, original_input: { input_id: crypto.randomUUID(), text: said.coding }, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const here = await until(async () => { const { body } = await kept(id); return body.kept.length ? body : undefined; }), [one] = here.kept;
+  assert.deepEqual([one!.kind, one!.text, one!.now, one!.undoable], ["auto_kept", said.coding, [project], true]); assert.equal(here.place.project_id, project); assert.ok(here.place.title);
+  assert.equal("session_id" in one!, false, "which runtime conversation it was stays inside");
+  assert.deepEqual((await kept(id, new Date(Date.parse(one!.at) + 1).toISOString())).body, { kept: [], place: { project_id: project } }, "only from the time asked for");
+  assert.equal((await kept(id, "yesterday")).status, 400);
+  const second = await f.call<{ run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } }>(project, prefix + `/sessions/${other}/runs`, { task: "看一下当前目录。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal((await f.ended(second.body.run.ref)).phase, "completed");
+  assert.equal((await kept(other)).body.kept.some(change => change.text === said.coding), false, "another conversation of the same plugin is told nothing of it");
+  assert.notEqual((await f.call(f.other.project_id, at(id))).status, 200, "another project's page is told nothing of it");
+  await f.web.post("/api/memory/change", { memory_id: one!.memory_id, action: "spaces", spaces: ["*"], operation_id: crypto.randomUUID() });
+  assert.deepEqual((await kept(id)).body.kept.map(({ kind, now }) => [kind, now]), [["auto_kept", ["*"]]], "what the person did since is not one more thing it kept, and where it is used now is said");
+  await f.web.post("/api/memory/forget", { memory_ids: [one!.memory_id], operation_id: crypto.randomUUID() });
+  assert.deepEqual((await kept(id)).body.kept.map(({ now }) => now), [null]);
 });
 
 test("a plugin's conversation says what its answers were given, what was noted from it, and the cards its AI may not open", { timeout: 60_000 }, async t => {

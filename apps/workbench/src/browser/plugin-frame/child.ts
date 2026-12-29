@@ -13,6 +13,7 @@ import { frameAppearance, frameLanguage } from "./appearance.js";
 import { childComposer } from "./composer-child.js";
 import { childVoice } from "./voice.js";
 import { childNetwork } from "./agent-network.js";
+import { childMemory } from "./memory-kept.js";
 import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
 import { childLetter } from "./letter.js";
 import { childSendCard } from "./send-card.js";
@@ -306,7 +307,7 @@ function createChildHost(ctx: {
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
-    reviews: childReviews(port, scope), network: childNetwork(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
+    reviews: childReviews(port, scope), network: childNetwork(port, scope), memory: childMemory(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),

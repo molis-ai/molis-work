@@ -340,9 +340,12 @@ export class PptStore {
     return this.db.run("DELETE FROM presentations WHERE id = ?", [id]).changes === 1;
   }
 
-  delete(id: string): void {
+  delete(id: string, discardVersion?: number): void {
     this.atomically(() => {
-      this.get(id);
+      const current = this.get(id);
+      if (discardVersion !== undefined && current.version !== discardVersion) {
+        throw pptErrors.conflict("Cannot discard a changed presentation", { key: "ppt.error.discard-changed" });
+      }
       this.remove(id);
       this.changed?.(id);
     });

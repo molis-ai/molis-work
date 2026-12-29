@@ -264,6 +264,24 @@ test("P1-22: action errors are caught visibly and stale async responses cannot o
   assert.equal(page.toasts.length, 0);
 });
 
+test("Two drafts sharing both title and short ID stay distinct in a cancelled confirmation", async () => {
+  const other = { ...DRAFT_B, title: DRAFT_A.title, plugin_uuid: "11111111-2222-4222-8222-222222222222" };
+  const calls: string[] = [];
+  const page = mountStudio(async ref => {
+    calls.push(ref.capability_id);
+    return { drafts: [DRAFT_A, other] };
+  }, async () => false);
+  await flush();
+  await page.draftsList.findByData("studioDraftRow", other.build_uuid)!.fire("click");
+  assert.ok(page.titleEl.textContent.includes(other.plugin_uuid));
+  await page.deleteBtn.fire("click");
+  await flush();
+  const options = page.confirmCalls[0]![0] as UiConfirmOptions;
+  assert.ok(options.body?.includes(other.plugin_uuid));
+  assert.ok(!options.body?.includes(DRAFT_A.plugin_uuid));
+  assert.ok(!calls.includes("plugin_builder.drafts.delete"));
+});
+
 test("P1-22 C-08: delete draft calls host.confirm with UiConfirmOptions (tone='danger' and explicit verb confirmLabel)", async () => {
   const deleted: string[] = [];
   const page = mountStudio(async (ref, input) => {

@@ -1,6 +1,6 @@
 {
-  "revision": "a1578c057dffc758762dc9448d7c58d1cf681515",
-  "generatedAt": "2026-12-29T05:26:01Z",
+  "revision": "63073ba97c2d6b45a0187529aff2bc5d4cf96b8a",
+  "generatedAt": "2026-12-29T05:31:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8982,7 +8982,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a1578c057dffc758762dc9448d7c58d1cf681515/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/63073ba97c2d6b45a0187529aff2bc5d4cf96b8a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10141,10 +10141,6 @@
     {
       "number": 4566,
       "title": "修复右栏同一份文件重复展开和窄栏操作被裁切"
-    },
-    {
-      "number": 4569,
-      "title": "Jelly 开启和停止重复日程时保留已保存的修改，撤销失败也不丢日程"
     },
     {
       "number": 4577,

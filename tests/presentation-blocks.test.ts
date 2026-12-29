@@ -165,3 +165,17 @@ test("one block that cannot be shown says why and costs the others nothing", asy
     assert.deepEqual([await listBlocks(other.ports), (await readBlocks([want("days")], other.ports))[0]!.state, other.asked], [[], "unreadable", []]);
   }
 });
+
+test("an exact figure preserves all digits and cannot be used for floating point progress or comparisons", t => {
+  t.after(english());
+  const problems = (answer: PresentationBlockAnswer) => presentationBlockProblems({ gives: "value" }, {}, answer);
+  for (const decimal of ["9007199254740993", "0.0001", "-0.0001"]) {
+    const exact = { as_of, value: { decimal } };
+    assert.deepEqual(problems(exact), []);
+    assert.deepEqual(presentationBlockLooks("value", exact), ["figure"]);
+    assert.ok(draw(exact, "value").includes(decimal));
+    assert.ok(problems({ ...exact, max: 4 }).length);
+    assert.ok(problems({ ...exact, previous: { value: 1, label: { literal: "Prior" } } }).length);
+  }
+  for (const decimal of ["", "-", "1e3", "NaN", "3.4.5", "01", "1,000"]) assert.ok(problems({ as_of, value: { decimal } }).length);
+});

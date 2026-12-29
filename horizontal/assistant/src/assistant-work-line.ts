@@ -103,16 +103,16 @@ export const pathEvents = (notes: readonly { work: StoredWork; note: StoredPathN
 export interface AssistantLineRow { subject: ActionSubject; title: string; work_item_id?: string }
 export interface AssistantLineOrder {
   /** What the person can do now, first to last, and why it stands there. */
-  now: Array<AssistantLineRow & { why: WorkPath["now"][number]["reason"]["code"]; day?: string; after?: string; by?: string }>;
+  now: Array<AssistantLineRow & { why: WorkPath["now"][number]["reason"]["code"]; day?: string; planned?: true; after?: string; by?: string }>;
   /** `after`: the work item the person put before it; `by`: the one that waits for it. */
-  ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string; after?: string }>;
+  ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string; planned?: true; after?: string }>;
   /** Open work items nothing on the line belongs to: nobody is on them now. */
   quiet: string[];
 }
 const row = ({ subject, title, item_id }: WorkPath["now"][number] | WorkPath["ahead"][number]): AssistantLineRow => ({ subject: { kind: subject.kind, id: subject.id }, title, ...(item_id === undefined ? {} : { work_item_id: item_id }) });
 export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
-  now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at } : {}), ...(step.reason.code === "turn" ? { after: step.reason.after } : step.reason.code === "waited" ? { by: step.reason.by } : {}) })),
-  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}), ...(step.way.code === "after" ? { after: step.way.first } : {}) })), quiet: path.idle });
+  now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at, ...(step.reason.planned ? { planned: true as const } : {}) } : {}), ...(step.reason.code === "turn" ? { after: step.reason.after } : step.reason.code === "waited" ? { by: step.reason.by } : {}) })),
+  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}), ...(step.way.code === "dated" && step.event?.planned ? { planned: true as const } : {}), ...(step.way.code === "after" ? { after: step.way.first } : {}) })), quiet: path.idle });
 
 /** What the matters in an order are called: one may come up by its name alone, and one that is a plugin's object has its owner's. */
 async function namesInOrder(client: Client, { items, orders }: MainlineReadResult["mainline"]): Promise<ReadonlyMap<string, string>> {

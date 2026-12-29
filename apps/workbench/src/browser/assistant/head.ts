@@ -12,7 +12,7 @@ import type { createLayout, createStrip } from "./strip.js";
 import type {
   Display, Host, LineEvent, Put, ReadText, Round, Selection, Session, Starter, Store, Subject, View, WaitingRow,
 } from "./types.js";
-import { WORK_HASH, workHash } from "./work-hash.js";
+import { WORK_HASH, workHash } from "../../place-hash.js";
 import { represented } from "./work-stream.js";
 
 // Only a work found in the receiving page's own authorized list may open.

@@ -9,6 +9,7 @@ import { dayWords, leadOf, otherMatter, ownReason, placeOf, titleOf, whyWords } 
 import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
 import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline-ui.js";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { AwayMatters } from "./away.js";
 import type { MattersLine } from "./ports.js";
 import { type Linked, linkView } from "./relations.js";
 
@@ -205,6 +206,8 @@ export interface PathProjectionInput {
   questions(asks: WorkPathNow["asks"]): string;
   /** The two matters the page draws together. */
   readonly linked: Linked | undefined;
+  /** Another project's, on the personal space's line. */
+  readonly away?: Pick<AwayMatters, "stage" | "row">;
 }
 
 function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowView {
@@ -259,20 +262,20 @@ function projectStartView(id: string, { view, detail }: PathProjectionInput): Pa
 
 export function buildPathView(input: PathProjectionInput): PathView {
   const { view, path: read, just, starting, earlierOpen, open, settled, detail } = input;
-  const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? projectNowView(read.now[0], input) : undefined;
+  const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? input.away?.stage(read.now[0]) ?? projectNowView(read.now[0], input) : undefined;
   const rest = just || starting ? read.now : read.now.slice(1), stage = just || starting ? undefined : read.now[0];
   const quiet = read.idle.filter(id => id !== starting), still = [true, false].map(begun => quiet.filter(id => begunBefore(view, id) === begun));
   // A matter behind another one is one row, whatever is asked in it: it comes up as a whole.
-  const waits = new Set<string | undefined>(), coming = read.ahead.filter(({ way, item_id }) => way.code !== "after" || !waits.has(item_id) && Boolean(waits.add(item_id)));
+  const waits = new Set<string>(), coming = read.ahead.filter(({ way, key, item_id = key }) => way.code !== "after" || !waits.has(item_id) && Boolean(waits.add(item_id)));
   const pair = pairing(input.linked, view, [stage?.item_id, ...rest.map(step => step.item_id), ...coming.map(step => step.item_id), ...still.flat()]);
   const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.matter_id === undefined ? "" : itemName(view, it.matter_id); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
   const nowPaired = now && stage ? pair(stage.item_id) : {};
   // One whose turn has come says so where it stands, though something else is before the person.
-  const next = rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}) }));
+  const next = rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}), ...input.away?.row(step.key) }));
   const ahead = coming.map(step => {
     const { note, ...row } = aheadRow(step, view), its = paired(step.item_id, row.title);
     // The words at its end say what it waits for.
-    return { ...row, ...its, note: saysOrder(view, its) ? "" : note ?? "", ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: detail(step.item_id, false, false) } : {}) };
+    return { ...row, ...its, note: saysOrder(view, its) ? "" : note ?? "", ...input.away?.row(step.key), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: detail(step.item_id, false, false) } : {}) };
   });
   const resting = (ids: readonly string[]) => ids.map(id => ({ key: id, itemId: id, title: itemName(view, id), ...paired(id, itemName(view, id)) }));
   return {

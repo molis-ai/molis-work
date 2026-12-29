@@ -1,5 +1,15 @@
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { TodoBatch, TodoBatchNoteEntry, TodoCandidate, TodoRawReply } from "./contract.js";
+import { recurrenceDates, sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
+import type { TodoBatch, TodoBatchNoteEntry, TodoCandidate, TodoRawReply, TodoRepeat } from "./contract.js";
+
+/** A deadline alone keeps the series. New days use the remaining count unless the person set a new one. */
+export function repeatPlan(series: TodoRepeat | null, rule: TodoRepeat["rule"], start: string) {
+  if (!series || rule.count !== series.rule.count) return { rule, start };
+  if (sameRecurrenceDays(rule, series.rule)) return { rule, start: series.start, from: series.on };
+  if (rule.count === undefined) return { rule, start };
+  const past = recurrenceDates(series.rule, series.start, series.start, series.on).filter(date => date < series.on).length;
+  return { rule: { ...rule, count: rule.count - past }, start };
+}
 
 /** The kind of object an organizing batch is: Todo's own, read by its organizing and onboarding actions, not part of its public contract. */
 export const TODO_BATCH_SUBJECT_KIND = "todo_batch";

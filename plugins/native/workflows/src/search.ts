@@ -12,7 +12,7 @@ const subjectReader = defineSubjectContextAction("workflows.subject.read", "work
 /** Workflows' part in the system search: a workflow's title and what each step does. Runs are not indexed. */
 export const workflowsSearchActions = {
   directoryList: defineDirectoryListAction("workflows.directory.list", ["workflows:read"]),
-  entries: defineSearchEntriesAction("workflows.search.entries", [{ kind: "workflow", title: "工作流", surface: WORKFLOWS_PLUGIN_ID, glyph: "workflow" }], "workflows", ["workflows:read"]),
+  entries: defineSearchEntriesAction("workflows.search.entries", [{ kind: "workflow", title: "Workflow", title_text: { key: "workflows.definition.artifact" }, surface: WORKFLOWS_PLUGIN_ID, glyph: "workflow" }], "workflows", ["workflows:read"]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 

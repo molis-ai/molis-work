@@ -64,9 +64,26 @@ test("a linked folder belongs to one work item and remains available from that i
     assert.equal(await evaluate(`!!document.querySelector('${venue} .mw-btn')`), false, "this matter already holds the folder");
     await click("[data-pick-close]");
     await click("#mt-contents [data-ref-close]");
+    const inline = `.mt-face [data-mt-thing][data-mt-of="${item.item_id}"]`;
+    await part.test("starting a matter reads its folder once for both the line and the pinned preview", async () => {
+      const reads: string[] = [];
+      await command("Network.enable", {}, sessionId);
+      const off = browser.on("Network.requestWillBeSent", (event, session) => {
+        const request = event.request as { method: string; url: string; postData: string };
+        if (session === sessionId && request.method === "POST" && request.url.endsWith(api("items/contents/view"))) {
+          reads.push(JSON.parse(request.postData).item_id);
+        }
+      });
+      try {
+        await click(`.mt-face [data-mt-start="${item.item_id}"]`);
+        await waitFor(`document.querySelector('${inline} span')?.textContent === "场地资料"
+          && document.querySelector('#mt-contents[open][data-pinned] [data-ref-open] span')?.textContent === "场地资料"`);
+        assert.deepEqual(reads, [item.item_id]);
+      } finally { off(); }
+    });
+    await click("#mt-contents [data-ref-close]");
     await click('[data-mt-face="all"]');
     await click(`.mt-face [data-mt-open="${item.item_id}"]`);
-    const inline = `.mt-face [data-mt-thing][data-mt-of="${item.item_id}"]`;
     await waitFor(`document.querySelector('${inline} span')?.textContent === "场地资料"`);
     await click(opener);
     await waitFor("document.querySelector('#mt-contents [data-ref-out]')?.checkVisibility()");

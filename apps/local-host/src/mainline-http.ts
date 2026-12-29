@@ -14,6 +14,7 @@ import {
   type MainlineContentsResult, type MainlineItemSource, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
@@ -312,6 +313,7 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/release", mainlineItemActions.holdsRelease as ActionDefinition],
   ["holds/candidates", mainlineItemActions.holdsCandidates as ActionDefinition],
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
+  ["elsewhere/read", elsewhereActions.read as ActionDefinition],
   ["relations/find", relationActions.find as ActionDefinition],
   ["relations/decide", relationActions.decide as ActionDefinition],
   ["relations/undo", relationActions.undo as ActionDefinition],

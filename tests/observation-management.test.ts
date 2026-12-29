@@ -785,6 +785,50 @@ for (const input of [
   });
 }
 
+for (const mode of ["query", "all", "get", "list"] as const) {
+  test(`OCL-12: a pending ${mode} rechecks live projects after the subject owner responds`, async t => {
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let closing = false, hold = false;
+    const f = createFixture(t, {
+      readableProjects: async () => closing ? ["p2"] : ["p1", "p2"],
+      resolveSubject: async () => {
+        if (hold) { entered.resolve(); await resume.promise; }
+        return "resolved" as const;
+      },
+    });
+    const caller = person({ project_id: null });
+    const sink = (project_id: string) => f.layer.sink("assistant").bind({ kind: "background", entry: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id });
+    for (const project of ["p1", "p2"]) sink(project).record({
+      fact: "assistant.todo_linked", outcome: "succeeded", subjects: [{ kind: "todo_item", id: project }],
+      evidence: [
+        { role: "target", ref: { kind: "owner", owner: "todo_item", id: project, version: 1 } },
+        { role: "body", ref: { kind: "content", media_type: "text/plain", text: project } },
+      ],
+    });
+    f.layer.flush();
+    const [a, b] = readRecords(f.db());
+    assert.ok(a && b);
+    const read = () => mode === "query" || mode === "all"
+      ? f.service.invoke(caller, observationActions.recordsQuery, {
+        ...(mode === "all" ? { all_projects: true } : { project_id: "p1" }), resolve_subjects: true,
+      })
+      : mode === "list" ? f.service.invoke(caller, observationActions.evidenceList, { record_ids: [a.record_id, b.record_id] })
+        : f.service.invoke(caller, observationActions.evidenceGet, { record_id: a.record_id });
+    await read();
+    hold = true;
+    const pending = read();
+    await entered.promise;
+    closing = true;
+    resume.resolve();
+    await assert.rejects(pending, { code: "observation.forbidden" });
+    assert.deepEqual(readRecords(f.db()), [a, b], "the project is closing but its records have not been removed");
+    const fresh = await f.service.invoke(caller, observationActions.recordsQuery, { all_projects: true, resolve_subjects: true });
+    assert.deepEqual(fresh.records.map(record => record.project_id), ["p2"]);
+    const other = await f.service.invoke(caller, observationActions.evidenceGet, { record_id: b.record_id });
+    assert.ok(other.items.some(item => item.status === "available" && item.text === "p2"));
+  });
+}
+
 for (const mode of ["get", "list", "query"] as const) {
   test(`OCL-12: a pending ${mode} cannot use a removed record's shared snapshot after cleanup`, async t => {
     const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();

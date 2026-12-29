@@ -23,6 +23,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   assertEvidenceOwner,
+  assertProjectReadable,
   assertReachCurrent,
   authorizeObservationScope,
   authorizeObservationUse,
@@ -32,6 +33,7 @@ import {
   expiryScopeFilter,
   isPersonCaller,
   recordsScopeFilter,
+  resolveLiveReadableProjects,
 } from "./access.js";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-plan.js";
 import { snapshotText } from "./lifecycle.js";
@@ -247,6 +249,17 @@ export async function handleRecordsQuery(
   }
 
   if (input.resolve_subjects) {
+    // The page, cursor and recording window all came from this scope. A project can start
+    // closing while its owner answers, before any of its records have been cleared.
+    if (scope.kind !== "home_only") {
+      const live = await resolveLiveReadableProjects(deps.env, effectiveUse);
+      if (scope.kind === "single") assertProjectReadable(live, scope.project_id);
+      else if (scope.kind === "projects_and_home") {
+        for (const id of scope.project_ids) assertProjectReadable(live, id);
+      } else if (live) {
+        throw observationErrors.forbidden("Work record scope changed during the read", { key: "common.error.forbidden" });
+      }
+    }
     deps.writer.withDatabaseForAction(db => {
       authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
       assertReachCurrent(deps.env, caller, scope);
@@ -306,7 +319,8 @@ async function readEvidence(
     assertEvidenceOwner(deps.env, caller, rows);
     return { effectiveUse, rows };
   });
-  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
+  const projects = new Set(rows.map(row => row.project_id));
+  for (const projectId of projects) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
   if ((effectiveUse === "assistant" || effectiveUse === "statistics") && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
     throw observationErrors.forbidden("This use cannot access simulated evidence", {
       key: effectiveUse === "assistant" ? "workbench.observation.error.simulated-evidence" : "common.error.forbidden",
@@ -325,6 +339,11 @@ async function readEvidence(
     }
   }
 
+  // After resolving an owner or checking another project, validate the batch against one live list.
+  if (owners.size || projects.size > 1) {
+    const live = await resolveLiveReadableProjects(deps.env, effectiveUse);
+    for (const id of projects) if (id !== null) assertProjectReadable(live, id);
+  }
   return deps.writer.withDatabaseForAction((db, keys) => {
     authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
     assertEvidenceOwner(deps.env, caller, rows);

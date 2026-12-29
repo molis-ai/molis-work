@@ -1,6 +1,6 @@
 import { toggleMatterFolder } from "../matter-folders.js";
 import { createDetailReader, readPosition, keepPosition } from "./details.js";
-import { keepNote, shareNote } from "../decision-note.js";
+import { answersDecision, keepNote, shareNote } from "../decision-note.js";
 import { format, icon, numberArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -68,7 +68,7 @@ interface MattersState {
   menu: HTMLElement | null;
   menuDrawn: string;
   readonly menuOrder: Map<string, number>;
-  preview: string | undefined;
+  preview: WorkPathNow | undefined;
   just: Just | undefined;
   calm: number;
   calmTimer: number;
@@ -121,7 +121,7 @@ interface MattersControls {
 
 /** While the rail follows an open page, browsing a different step only changes the menu. */
 function showStep(state: MattersState, step: WorkPathNow) {
-  if (state.menu && state.beside) state.preview = step.key;
+  if (state.menu && state.beside) state.preview = step;
   else state.stood = step;
 }
 
@@ -141,10 +141,12 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
     state.stood = { ...step, reason: { code: "chosen" } }; draw(); holdCalm(250); surface?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true });
     if (!state.menu && state.beside) goTo(state.stood);
   });
-  if (target.closest("[data-task-decision]")) {
+  const question = target.closest("[data-task-decision]");
+  if (question) {
     if (!menu && state.face === "all") return;
-    if (target.matches("[data-decision-send],[data-decision-answer]:not([data-decision-answer=revise])")) {
-      state.stood = read.now[0]; state.answered = state.stood?.key ?? "";
+    if (answersDecision(target, question)) {
+      if (!state.preview) state.stood = read.now[0];
+      state.answered = read.now[0]?.key ?? "";
     }
     return;
   }
@@ -577,7 +579,7 @@ export function createMatters(host: MattersHost) {
     const own = readPath(view(), host.line.read()), read = state.beside ? own : away.into(own), at = read.now.findIndex(step => step.key === key);
     return at > 0 ? { ...read, now: [read.now[at]!, ...read.now.filter((_, other) => other !== at)] } : read;
   };
-  const viewedPath = () => path(state.preview);
+  const viewedPath = () => path(state.preview?.key);
   /**
    * What is first stands before the person from the moment both lines are known, their own and what the joined projects have: which of the two was
    * read first does not tell which goes first. What they chose themselves stands at once.
@@ -638,10 +640,14 @@ export function createMatters(host: MattersHost) {
     if (host.line.read().state !== "ready") { draw(); return; }
     // While they choose whose matters are on it nobody looks at the line: it is in its own order when they come back to it.
     if (projects?.isOpen()) state.stood = leads = undefined;
-    const { now, ahead } = path(), was = state.stood ?? leads;
-    if (state.preview && !now.some(step => step.key === state.preview)) state.preview = undefined;
+    const { now, ahead } = path(), was = state.stood ?? leads, preview = state.preview;
+    if (preview) {
+      state.preview = now.find(step => step.key === preview.key);
+      if (!state.preview || asksOf(state.preview) !== asksOf(preview)) holdCalm(CALM_MS);
+    }
     if (state.later && !ahead.some(step => step.key === state.later)) state.later = "";
-    if (!state.just && was && state.answered === was.key && !now.some(step => step.key === was.key && asksOf(step) === asksOf(was))) { state.answered = ""; showJust(was, titleOf(was)); return; }
+    const answered = preview ?? was;
+    if (!state.just && answered && state.answered === answered.key && !now.some(step => step.key === answered.key && asksOf(step) === asksOf(answered))) { state.answered = ""; showJust(answered, titleOf(answered)); return; }
     if (!state.just) {
       // Something else came up in its place, or it asks something else now: a press on its way was not meant for that.
       if (was && now[0] && (now[0].key !== was.key || asksOf(now[0]) !== asksOf(was))) holdCalm(CALM_MS);
@@ -670,7 +676,7 @@ export function createMatters(host: MattersHost) {
     const place = placeOf(step), from: Marks = marksOf(state.menu ?? state.rail ?? state.page);
     // A conversation or a message opens beside the page and covers none of it: the line stays where it is.
     if (place && STANDS_BESIDE.has(place.surface)) { host.openPlace(place); return; }
-    if (state.preview === step.key) state.stood = step;
+    if (state.preview?.key === step.key) state.stood = step;
     // A matter that came up by itself has no page but this one.
     if (!place && isMatter(step)) { if (state.beside) wide(); return; }
     if (!state.beside) { state.beside = { side: "line" }; keep(); host.line.whole(true); host.column.lend(true); }

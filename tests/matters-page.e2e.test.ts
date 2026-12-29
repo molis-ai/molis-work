@@ -532,6 +532,35 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await click("[data-ml-path] [data-mt-preview]");
     await waitFor(`${menuTitle} === 'Keep rail focus?'`);
     assert.equal(await evaluate(rail("now")), "Finish the reminder", "reading another pending step does not take the rail away from the open to-do");
+    await atRest();
+    later[0] = asks("rail-focus", "Focus check", "Publish the schedule?", "Editor", 1);
+    later[0].decisions[0]!.id = "schedule";
+    // Press in the first frame of the replacement, independently of the time it takes to read the new question.
+    const reached = await evaluate(`new Promise(resolve => {
+      const line = document.querySelector('[data-ml-path]');
+      const changed = new MutationObserver(() => {
+        if (${menuTitle} !== 'Publish the schedule?') return;
+        const approve = line.querySelector('[data-stop=now] [data-decision-answer=approve]:enabled');
+        if (!approve) return;
+        changed.disconnect();
+        let pressed = false;
+        approve.addEventListener('click', () => { pressed = true; }, { once: true });
+        approve.click();
+        resolve(pressed);
+      });
+      changed.observe(line, { childList: true, subtree: true });
+      document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'));
+    })`);
+    assert.equal(reached, false, "an immediate second press cannot approve a different question");
+    await atRest();
+    await click("[data-ml-path] [data-decision-answer=revise]");
+    await waitFor("document.activeElement.matches('[data-ml-path] [data-decision-note]')");
+    await click("[data-ml-path] [data-decision-send]");
+    await waitFor("document.querySelector('[data-ml-path] [data-decision-note]')?.getAttribute('aria-invalid') === 'true'");
+    await click("[data-ml-path] [data-decision-cancel]");
+    await waitFor("!document.querySelector('[data-ml-path] [data-decision-note]')");
+    assert.equal(plugin.state.answers.some(answer => answer.job === "rail-focus"), false);
+    assert.equal(await evaluate(rail("now")), "Finish the reminder", "an empty revision is not an answer");
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
     await waitFor("document.querySelector('[data-project-panel]').hidden");
     assert.equal(await evaluate(rail("now")), "Finish the reminder");

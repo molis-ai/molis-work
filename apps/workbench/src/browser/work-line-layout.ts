@@ -5,7 +5,7 @@ import {
   EARLIER_AFTER, WORK_LISTS, renderLineChecking, renderListEarlier, renderListGroup, renderParkedList,
   renderPlaceCard, renderStackAnswered, renderStackHeading, renderTaskFloat, renderWorkOverview, workListName, workState, type WorkListId,
 } from "../work-line-parts.js";
-import { keepNote } from "./decision-note.js";
+import { answersDecision, keepNote } from "./decision-note.js";
 import { circleLog, type CircleRecorder, type CircleSubject } from "./work-circle-log.js";
 
 /**
@@ -501,9 +501,8 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     else if (target.closest("[data-work-stack-later]")) chooseLater();
     else if (target.closest("[data-work-overview-open]")) { done = !done; schedulePaint(); }
     if (id === undefined) return;
-    const asked = target.closest<HTMLElement>("[data-task-decision]"), role = target.closest<HTMLElement>("[data-decision-answer]")?.dataset.decisionAnswer;
-    // 「改一下」 only opens the field, and an empty one is not sent.
-    const answers = role ? role !== "revise" : Boolean(target.closest("[data-decision-send]") && asked?.querySelector<HTMLTextAreaElement>("[data-decision-note]")?.value.trim());
+    const asked = target.closest<HTMLElement>("[data-task-decision]");
+    const answers = answersDecision(target, asked);
     const how = answers ? "answer" : target.closest("[data-work-stack-open], [data-task-open], [data-subtask-open], [data-decision-go]") ? "open" : target.closest("[data-work-stack-object] button, [data-task-control]") ? "act" : undefined;
     if (how) log.took(id, how, asked?.dataset.reviewVersion);
   });

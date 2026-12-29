@@ -845,6 +845,47 @@ test("124-2: the box finds a service by name, asks an address for its header and
   assert.deepEqual(exceptions, []);
 });
 
+test("a typed MCP address keeps its submitted header and waits together until the attempt finishes", { timeout: 90_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, pending, exceptions, holdRefresh, rows } = browser;
+  await open("");
+  const root = "[data-connection-box]", address = root + " [data-box-input]", area = root + " [data-box-mcp]";
+  const field = (name: string) => area + ' [data-protocol-field="' + name + '"]';
+  const start = area + " [data-protocol-start]", stop = area + " [data-box-stop]";
+  const token = "document.querySelector('" + field("token") + "')";
+  const controls = () => page.evaluate(`[document.querySelector('${address}').readOnly, document.querySelector('${root} [data-box-clear]').disabled,
+    document.querySelector('${field("sign_in_header")}').readOnly, ${token}.readOnly, ...[...document.querySelectorAll('${area} select[data-protocol-field]')].map(node => node.disabled)]`);
+  const endpoint = "https://rooms.example/mcp";
+  await page.fill(address, endpoint);
+  await page.fill(field("sign_in_header"), "X-Token");
+  await page.fill(field("token"), "fixture-only-a");
+  await page.click(start);
+  const request = await next();
+  assert.deepEqual(await controls(), Array(6).fill(true));
+  assert.equal(await page.evaluate(`document.querySelector('${stop}').checkVisibility() && !document.querySelector('${stop}').disabled`), true);
+  answer(request, { code: "connector.mcp.authorization" }, 400);
+  await page.wait(`${token}.getAttribute('aria-invalid') === 'true'`);
+  assert.deepEqual(await controls(), Array(6).fill(false));
+  assert.equal(await page.evaluate(`${token}.value`), "fixture-only-a");
+  await page.fill(address, "https://second.example/mcp");
+  assert.deepEqual(await page.evaluate(`[${token}.value, ${token}.hasAttribute("aria-invalid"), document.querySelector('${area} [data-protocol-result]').hidden]`), ["", false, true]);
+  await page.fill(field("sign_in_header"), "X-Token");
+  await page.fill(field("token"), "fixture-only-b");
+  await page.click(start);
+  const second = await next();
+  const refresh = holdRefresh();
+  rows.push({ ...account(KEY, "mcp-bearer", "Rooms", null, "oauth"), auth_method: "mcp", mcp_endpoint: "https://second.example/mcp" });
+  answer(second, { connection_id: KEY });
+  await refresh.started;
+  assert.deepEqual(await controls(), Array(6).fill(true));
+  assert.equal(await page.evaluate(`${token}.value`), "");
+  refresh.release();
+  await page.wait(`document.querySelector('${line(KEY)}')`);
+  assert.deepEqual(await controls(), Array(6).fill(false));
+  assert.equal(pending(), 0);
+  assert.deepEqual(exceptions, []);
+});
+
 test("124-2: the search source changes in its sentence; one without a key asks for it there and the old one stays until it works", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, setSearch, rows, cards, exceptions } = browser;

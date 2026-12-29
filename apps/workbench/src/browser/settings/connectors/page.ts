@@ -367,7 +367,7 @@ export function createConnectionPage(
     connectionAddress, editAddress: (id: string) => connectionAddress.edit?.(id) ?? false,
     box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
-    isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
+    busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
     template, ...usages, usageWords: connectorUsageWords, readPage, openService, leaveService, step, recheck, reach, reload, completed, resultFor, perform,
     protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
     connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
@@ -519,14 +519,14 @@ function watchConnectorAuthorization(
     schedule: (run, delay) => setTimeout(run, delay),
     unschedule: (timer) => clearTimeout(timer),
   });
-  const session = { authorizationId, stop: () => { monitor.stop(); busy(start, false); } };
+  const session = { authorizationId, stop: () => { monitor.stop(); delete area.dataset.waiting; busy(start, false); } };
   wait(session);
   createWaitControls(context, area, url, session, monitor.check);
 }
 
 export function bindAuthorization(context: ConnectionPage) {
   const {
-    box, click, protocolAction, api, protocolBody, connectionPath, isWaiting,
+    box, click, protocolAction, api, protocolBody, connectionPath,
     output, make, busy, fail, resultFor, detailOf, step, validate, completed, say,
   } = context;
   const watchConnection = (area: HTMLElement, id: string | undefined, url: string | null, expires: number | undefined, authorizationId: string) =>
@@ -592,7 +592,7 @@ export function bindAuthorization(context: ConnectionPage) {
       else fail(resultFor(area), error);
     } finally {
       area.removeEventListener("connection-stop", stopped);
-      if (!isWaiting()) busy(button, false);
+      if (area.dataset.waiting === undefined) busy(button, false);
     }
   });
   protocolAction("[data-oauth-complete]", async (area) => {

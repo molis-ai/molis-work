@@ -61,6 +61,8 @@ interface Bound {
   said: string | null;
   /** What the Studio does once that work is done. */
   finished?: () => void;
+  /** The latest round a message of the person's began. */
+  theirs?: string;
   /** While above zero nobody of the team may do anything: the draft's folder is being swapped (`whileStill`). */
   still: number;
   /** Members whose end is being waited for, by their conversation. */
@@ -113,13 +115,20 @@ export class PluginStudioRounds implements StudioAgentPort {
     bound.locale = round.locale;
     bound.said = round.task;
     if (round.finished) bound.finished = round.finished;
-    // Said while a round is on, it goes to that round, which takes it up after the step it is at. What comes with files begins the next one.
-    const on = round.person && !round.files.length && round.session_id ? await this.#roundOn(round.session_id) : undefined;
-    if (on && await this.#tell(on, round)) return on;
+    // Said while a round of theirs is on, it goes to that round, which takes it up after the step it is at. A round the team went on with by
+    // itself may not touch the requirements, and files come only with a start: that round ends, and the message begins the next.
+    const on = round.person && round.session_id ? await this.#roundOn(round.session_id) : undefined;
+    if (on && on.run_id === bound.theirs && !round.files.length) { if (await this.#tell(on, round)) return on; }
+    else if (on) {
+      round.signal?.throwIfAborted();
+      await round.beforeEffect?.();
+      await this.#endRound(on);
+    }
     const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, ...(round.request_id ? { request_id: round.request_id } : {}), call: round });
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...filesOf(round.files), ...(said ? { original_input: said } : {}) }, authority);
+    bound.theirs = ref.run_id;
     return { session_id: session.session_id, run_id: ref.run_id };
   }
 
@@ -184,6 +193,16 @@ export class PluginStudioRounds implements StudioAgentPort {
   async #roundOn(session_id: string): Promise<{ session_id: string; run_id: string } | undefined> {
     const { latest_run, recovery } = await this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
     return latest_run && !recovery && !agentRoundOver(latest_run) ? { session_id, run_id: latest_run.ref.run_id } : undefined;
+  }
+
+  /** Stops a round and waits until it is over. */
+  async #endRound(run: { session_id: string; run_id: string }): Promise<void> {
+    const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
+    const over = new Promise<void>(resolve => {
+      const stop = adapter.observe(run, view => { if (agentRoundOver(view)) { queueMicrotask(() => stop()); resolve(); } });
+    });
+    await adapter.control(run, { kind: "stop" });
+    await over;
   }
 
   /** False when the round ended before it could take the words: they begin the next one then. */
@@ -290,12 +309,7 @@ export class PluginStudioRounds implements StudioAgentPort {
       // From here on none of them starts another round or passes another check; what is under way is stopped and waited for.
       await Promise.all([session, ...(handouts?.of(session) ?? []).map(({ part_id }) => part_id)].map(async session_id => {
         const { latest_run } = await adapter.readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
-        if (!latest_run || agentRoundOver(latest_run)) return;
-        const over = new Promise<void>(resolve => {
-          const stop = adapter.observe(latest_run.ref, view => { if (agentRoundOver(view)) { queueMicrotask(() => stop()); resolve(); } });
-        });
-        await adapter.control(latest_run.ref, { kind: "stop" });
-        await over;
+        if (latest_run && !agentRoundOver(latest_run)) await this.#endRound(latest_run.ref);
       }));
       bound.said = null;
       return await work();

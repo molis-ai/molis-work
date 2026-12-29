@@ -1,6 +1,6 @@
 import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -14,7 +14,7 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 // with the source it came from. Both go with the draft.
 
 async function studio(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-plan-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-plan-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), plans = new StudioPlans(home);
   const draft = await drafts.create("Expenses"), folders = drafts.folders(draft.build_uuid);

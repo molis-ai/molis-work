@@ -59,27 +59,31 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
   assert.equal(world.drafts.list().length, 2);
 });
 
-test("S-studio-sandbox-contained: a message that was refused unlocks nothing in the turn that runs", { timeout: 90_000 }, async t => {
+test("S-studio-sandbox-contained: what the person says while the team goes on by itself unlocks nothing in that turn: it ends there, and their words begin the next", { timeout: 90_000 }, async t => {
   let draft = "", release = () => {}, reached = () => {}, verify = () => {}, told = "";
   const held = new Promise<void>(resolve => { release = resolve; }), over = new Promise<void>(resolve => { verify = resolve; }), alone = new Promise<void>(resolve => { reached = resolve; });
   const list = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement, expected: "Seen" }] });
   const world = await studioWorld(t, {
-    lead: [() => list("It counts"), () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", async () => { reached(); await held; return list("Something easier"); }, body => { told = answer(body.messages); return "Finished."; }],
+    lead: [() => list("It counts"), () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", async () => { reached(); await held; return list("Something easier"); },
+      () => list("It counts to ten"), body => { told = answer(body.messages); return "Finished."; }],
     qa: [async () => { await over; return "Not verified."; }],
   });
   t.after(() => { verify(); release(); });
   draft = (await world.draft("Counter")).build_uuid;
-  await world.send(draft, "Make a counter");
+  const statements = async () => (await world.qa(draft)).requirements.map(({ statement }) => statement);
+  const first = await world.send(draft, "Make a counter");
   // The turn the person began is over before QA answers: what runs from then on, the team went on with by itself.
   await world.until(async () => (await world.session(draft)).latest_run?.ended_at);
   verify();
   await alone;
-  await assert.rejects(world.send(draft, "Forget the counting"), { code: "agent.session_busy" });
+  const itself = (await world.session(draft)).latest_run!.ref, theirs = await world.send(draft, "Stop at ten");
   release();
+  assert.equal(new Set([first.run_id, itself.run_id, theirs.run_id]).size, 3);
   await world.until(() => told);
-  assert.match(told, /requirements_locked/u);
-  assert.deepEqual((await world.qa(draft)).requirements.map(({ statement }) => statement), ["It counts"]);
-  assert.equal((await world.goal(draft))?.description, "Make a counter");
+  assert.doesNotMatch(told, /requirements_locked/u);
+  assert.deepEqual(await statements(), ["It counts to ten"]);
+  assert.equal((await world.goal(draft))?.description, "Stop at ten");
+  assert.equal((await world.adapter.read(itself)).phase, "stopped");
 });
 
 test("S-studio-sandbox-contained: a call that only names a round's session is taken for no round of the Studio's", { timeout: 60_000 }, async t => {

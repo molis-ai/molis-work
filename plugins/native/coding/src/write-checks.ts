@@ -15,6 +15,11 @@ export type CodingWriteCheck =
   | { call_id: string; unreadable: true };
 
 const RECEIPT = ":diagnostics";
+/** A write with a receipt has a check even when its result cannot be read. */
+export function writeCheckIds(run: Pick<AgentRunView, "ref" | "command_outputs">): string[] {
+  return [...new Set((run.command_outputs ?? []).filter(ref => ref.run_id === run.ref.run_id && ref.call_id.endsWith(RECEIPT))
+    .map(ref => ref.call_id.slice(0, -RECEIPT.length)).filter(Boolean))];
+}
 /** Upper bound for cached settled receipts (oldest-used evicted first). */
 const MAX_ENTRIES = 1000;
 
@@ -55,8 +60,7 @@ export function writeCheckCache(_now: () => number = Date.now) {
       caller?.signal?.throwIfAborted();
       const attached = await Promise.all(runs.map(async run => {
         const runId = run.ref.run_id;
-        const ids = [...new Set((run.command_outputs ?? []).filter(ref => ref.run_id === runId && ref.call_id.endsWith(RECEIPT))
-          .map(ref => ref.call_id.slice(0, -RECEIPT.length)).filter(Boolean))];
+        const ids = writeCheckIds(run);
         const key = (id: string) => JSON.stringify([session, runId, id]);
         const due = ids.filter(id => {
           const entryKey = key(id);

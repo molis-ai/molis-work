@@ -10,8 +10,7 @@ import { saveRound } from "../plugins/native/coding/src/rounds.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 
 // 62-4B-1a: what the person named with @ for a round is kept with the round (`replay.mentions`), so redoing it, or going on from where it
-// stopped, takes the same picks again with the session's own, each read as it is then. A rerun of the round's check repeats a command,
-// not the request, and takes none.
+// stopped, takes the same picks again with the session's own, each read as it is then. A read-only check carries only the original receipt and takes none of those picks.
 
 test("62-4B-1a a repeat and a continuation from where it stopped take the round's @ picks again; a rerun check takes none", async t => {
   t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }));
@@ -77,4 +76,49 @@ test("62-4B-1a a round in a worktree reads its @ picks of the workspace there it
   assert.deepEqual(split, { read: [plus, note], own: [file, folder, definition] });
   assert.deepEqual(requestData(worktreeReads(split.own).text, "mentions_read_in_worktree"), { items: [{ path: "src/a.ts" }, { path: "src/lib/" }, { path: "src/a.ts", line: 3, name: "currentStreak" }] },
     "listed as data, in no person's words");
+});
+
+test("a read-only check revalidates its source on the first click, a retry, a skill change and a continuation", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }));
+  const values = new Map<string, string>();
+  const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); }, delete: (key: string) => values.delete(key) };
+  const context = { services: { storage } } as never;
+  const record = { session_id: "s", runtime_id: "prologue", runtime_session_id: "rs" } as never;
+  const ref = { session_id: "rs", run_id: "source" }, next = { session_id: "rs", run_id: "check" };
+  const write = { name: "write", call_id: "w", activity_kind: "file-change", target: "a.ts", state: "completed" };
+  const command = { name: "run-command", call_id: "c", activity_kind: "command", target: "pnpm test", state: "completed", command_end: 0 };
+  const source = { ref, activity: [write], command_outputs: [] as { run_id: string; call_id: string }[] };
+  const actions = { invoke: async (_action: unknown, [, asked]: [unknown, typeof ref]) => ({
+    frozen: { text_materials: [], directory: { canonical_path: "/repo", realpath_verified: true } },
+    ...(asked.run_id === ref.run_id ? source : { ref: next, activity: [] }),
+  }) } as never;
+  const open = (body: Record<string, unknown>) => roundOpening(context, actions, record, body, null, {});
+  saveRound(storage, ref, { request: "Original edit", origin_task: "Original edit" });
+  const project = { continued_from: ref, project_check: true };
+  const one = { continued_from: ref, rerun_check: "c" };
+  const repeat = { repeat_run_id: next.run_id }, resume = { continued_from: next, resume: "from-stop" };
+  const changed = { text_key: "coding.round.card.check-changed" };
+  const whole = await open(project);
+  assert.deepEqual(requestData(whole.opening.text, "project_check"), { operation: "read_only_check", run: ref });
+  assert.equal(whole.receipt.request, "只读检查");
+  saveRound(storage, next, whole.receipt);
+  for (const request of [repeat, resume]) assert.deepEqual((await open(request)).opening, whole.opening);
+  source.command_outputs.push({ run_id: "source", call_id: "w:diagnostics" });
+  await assert.rejects(open(project), changed);
+  source.command_outputs.length = 0;
+  source.activity.push(command, { ...write, call_id: "w2" });
+  for (const request of [project, repeat, resume]) await assert.rejects(open(request), changed);
+  const previous = await open(one);
+  assert.deepEqual(requestData(previous.opening.text, "previous_check"), {
+    operation: "read_only_check", run: ref, call_id: "c", tool: "run-command", target_summary: "pnpm test",
+  });
+  saveRound(storage, next, previous.receipt);
+  for (const request of [repeat, resume]) assert.deepEqual((await open(request)).opening, previous.opening);
+  source.activity.push({ ...command, call_id: "different" });
+  for (const request of [one, repeat, resume]) await assert.rejects(open(request), changed);
+  source.activity.pop();
+  command.target = "another check";
+  for (const request of [repeat, resume]) await assert.rejects(open(request), changed);
+  source.activity.push({ ...command });
+  await assert.rejects(open(one), changed);
 });

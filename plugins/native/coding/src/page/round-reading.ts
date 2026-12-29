@@ -26,7 +26,7 @@ export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunVi
   readonly memory_recalled?: { readonly injected: readonly { readonly memory_id: string }[]; readonly answered?: readonly { readonly memory_id: string }[] };
   readonly memory_carried?: readonly string[];
   readonly turns?: readonly { readonly kind: string; readonly at?: string | null }[];
-  readonly frozen?: { readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
+  readonly frozen?: { readonly role_id?: string; readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
   readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly parent_id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly unknown_outcome?: boolean }[] };
   /** The after-write checks whose receipts the round holds; absent when the reader did not look. */
   readonly write_checks?: readonly WriteCheck[];
@@ -208,9 +208,19 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): MwMadeRow[] => {
     const { failed, passed, rerun, writes, none } = checks, row = (check: CommandCheck, more: Partial<MwMadeRow>): MwMadeRow => ({ name: check.command || uiText.text("coding.round.command"), meta: checkWords(check), ...more, ...rowKey(run, `check:${check.call_id}`) });
     const files = (kinds: readonly string[]) => writeCheckWords(writes).filter(({ kind }) => kinds.includes(kind)).map(({ kind, text }): MwMadeRow => ({ name: text, ...WRITE_MARK[kind], ...rowKey(run, `write-check:${kind}`) }));
+    // A previous command remains evidence for its own round. Reading code never produces a new command result.
+    if (run.frozen?.role_id === "reader" && run.frozen.text_materials?.some(item => item.material_id === "rerun-check")) {
+      return [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle", attention: true, ...rowKey(run, "read-only-check") }];
+    }
+    const offer = rerun || none && context.goesOn ? {
+      attention: true,
+      ...(!context.passive ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.card.rerun-check"),
+        attrs: { "data-coding-rerun-checks": run.ref.run_id, ...(rerun ? { "data-coding-check-call": rerun } : {}) } }] } : {}),
+      meta: passed ? uiText.text("coding.round.card.read-previous", { result: checkWords(passed) }) : uiText.text("coding.round.card.read-project"),
+    } : {};
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true })), ...files(["failed", "unknown"]),
-      ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true } : {}), ...(rerun && !context.passive ? { actions: [{ variant: "secondary", label: uiText.text("coding.round.card.rerun-check"), attrs: { "data-coding-rerun-checks": run.ref.run_id, "data-coding-check-call": rerun } }] } : {}) })] : []), ...files(["unchecked", "passed"]),
-      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...(context.goesOn && !context.passive ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.run-check"), attrs: { "data-coding-run-check": "" } }] } : {}), ...rowKey(run, "write-check:none") }] : [])];
+      ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true } : {}), ...offer })] : []), ...files(["unchecked", "passed"]),
+      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...offer, ...rowKey(run, "write-check:none") }] : [])];
   };
 
   /** Why it did not come to its end, and the way on. Only the newest round can be gone on from; one that was cut off is closed first. */

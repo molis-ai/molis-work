@@ -49,10 +49,13 @@ test("A Coding pick and the run details follow the exact installation's current 
           const op = document.createElement("button"), node = document.createElement("section");
           op.dataset.codingRerunChecks = "first";
           op.dataset.codingCheckCall = "original-check";
-          const first = { ref: { session_id: "sdk", run_id: "first" }, frozen: { role_id: "builder" },
-            activity: [{ call_id: "original-check", name: "run-command", state: "completed", command_end: 0, target: "pnpm check @test.ts" }] };
-          const check = { ...first, ref: { ...first.ref, run_id: "check" }, round: { request: t.text("coding.round.card.rerun-check") } };
-          const sent = [], s = { allRuns: [first, check], current: "app", intent: "discuss", workspaceId: "w" };
+          const write = { call_id: "before", name: "write", activity_kind: "file-change", state: "completed", target: "test.ts" };
+          const first = { ref: { session_id: "sdk", run_id: "first" }, frozen: { role_id: "builder" }, phase: "completed",
+            activity: [write, { call_id: "original-check", name: "run-command", activity_kind: "command", state: "completed",
+              command_end: 0, target: "pnpm check @test.ts" }, { ...write, call_id: "after" }] };
+          const check = { ref: { ...first.ref, run_id: "check" }, frozen: { role_id: "reader" }, phase: "completed", activity: [],
+            round: { request: t.text("coding.round.card.rerun-check") } };
+          const sent = [], s = { allRuns: [first, check], lastRun: check, current: "app", intent: "execute", workspaceId: "w" };
           for (const name of ["methodSelections", "mcpSourceSelections", "materialSelections",
             "characterSelections", "characterSkills"]) s[name] = new Map();
           const done = Promise.withResolvers();
@@ -71,7 +74,7 @@ test("A Coding pick and the run details follow the exact installation's current 
           document.dispatchEvent(new CustomEvent("molis:skill-redo", { detail: { reply: "coding:check", named: [{ ref }] } }));
           if (sent.length !== 2) throw new Error(node.textContent || "No redo was sent");
           await done.promise;
-          return { sent, error: node.textContent };
+          return { sent, intent: s.intent, error: node.textContent };
         } finally { listeners.abort(); restore(); }
       };
       globalThis.redraw = (locale, packs, skills, run) => {
@@ -122,15 +125,16 @@ test("A Coding pick and the run details follow the exact installation's current 
       await page.viewport(width, 820);
       const [line, facts, wake, answered, missing] = await page.evaluate<[string, string, string[], string[], string[]]>(`redraw(...${JSON.stringify([locale,
         ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), catalog, body.runs[0]])})`);
-      const { sent, error } = await page.evaluate<{ sent: Array<Record<string, unknown>>; error: string }>(`operations(...${JSON.stringify([
+      const { sent, intent, error } = await page.evaluate<{ sent: Array<Record<string, unknown>>; intent: string; error: string }>(`operations(...${JSON.stringify([
         locale, ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), ref])})`);
       assert.deepEqual(sent[0]!.continued_from, { session_id: "sdk", run_id: "first" });
       assert.equal(sent[0]!.rerun_check, "original-check");
-      assert.equal(sent[0]!.intent, "execute");
+      assert.equal(sent[0]!.intent, "discuss");
       assert.ok(!("task" in sent[0]!) && !("material_notice_offsets" in sent[0]!));
       assert.ok(!JSON.stringify(sent[0]).includes("pnpm check @test.ts"), "only the source run can supply the command");
       assert.equal(sent[1]!.repeat_run_id, "check");
-      assert.equal(sent[1]!.intent, "execute");
+      assert.equal(sent[1]!.intent, "discuss");
+      assert.equal(intent, "execute");
       assert.deepEqual(sent[1]!.named_skills, [ref]);
       assert.equal(sent[1]!.auto_skills, false);
       assert.ok(!("task" in sent[1]!) && sent.every(entry => !("original_input" in entry)));

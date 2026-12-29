@@ -343,14 +343,15 @@ const ROUTES: RouteMaker[] = [
       busy.add(record.session_id);
       try {
         const body = bodyOf(request), role_then = roleAsKept(context, record.session_id);
-        if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from
-          || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
-          || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
-          || body.executor_material !== undefined || body.resume_answer !== undefined))
+        const projectCheck = body.project_check === true && body.rerun_check === undefined;
+        const previousCheck = typeof body.rerun_check === "string" && body.rerun_check && body.project_check === undefined;
+        if ((body.rerun_check !== undefined || body.project_check !== undefined)
+          && (!(projectCheck || previousCheck) || !body.continued_from || ["reask", "plan_revision", "plan_version_uuid", "continue_plan_of",
+            "task", "material_notice_offsets", "wait_for", "executor_material", "resume_answer", "board_go_on", "images"].some(key => body[key] !== undefined)))
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "reask", "board_go_on", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "reask", "board_go_on", "rerun_check", "project_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {

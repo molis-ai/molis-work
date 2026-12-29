@@ -172,9 +172,10 @@ function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBefo
   return { input_id, text, written_by, occurred_at };
 }
 
-export function roleForIntent(intent: unknown): (typeof CODING_WAYS)[CodingWay] {
+export function roleForIntent(intent: unknown, round?: CodingRound): (typeof CODING_WAYS)[CodingWay] {
   if (!isCodingWay(intent)) throw codingErrors.invalid("Missing or unsupported round intent", { key: "coding.server.pick-intent" });
-  return CODING_WAYS[intent];
+  // A check or its continuation stays read-only even when a replay asks for the composer's usual role.
+  return round?.replay?.read_check ? CODING_WAYS.discuss : CODING_WAYS[intent];
 }
 
 /**
@@ -265,7 +266,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-  const { opening, continued_from, resume, receipt: opened, reask, image_materials, selectedMaterials, carriedMentions } = await roundOpening(
+  const { opening, checkSource, continued_from, resume, receipt: opened, reask, image_materials, selectedMaterials, carriedMentions } = await roundOpening(
     context, codingActions(context, beforeWrite), record, body, plan, savedInput.question_drafts);
   // An explicit continuation must neither replay nor replace the original start of this confirmed version.
   const planStartKey = plan && continueOf === undefined ? `plan-start:${record.session_id}:${plan.confirmed.version_uuid}` : undefined;
@@ -285,7 +286,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       if (existing.frozen.text_materials.some(item => item.source_version_uuid === plan!.confirmed!.version_uuid)) return { run: { ref: existing.ref, frozen: existing.frozen }, existing: true };
     }
   }
-  const role = roleForIntent(body.intent);
+  const role = roleForIntent(body.intent, opened);
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
@@ -306,6 +307,17 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const receipt: CodingRound = { ...openedRest, ...(Object.keys(replay).length ? { replay } : {}) };
   const tree = await chosenWorktree(a, body, workspace.workspace_id, beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
+  // The person may have switched folders since this turn. A check never changes their selection or follows it elsewhere.
+  if (receipt.replay?.read_check) {
+    if (!checkSource?.directory?.realpath_verified) throw codingErrors.invalid("Unknown check folder", { key: "coding.round.card.check-changed" });
+    const place = checkSource.directories?.execution, samePath = checkSource.directory.canonical_path === directory.canonical_path;
+    if (place?.kind === "worktree") {
+      if (!samePath || place.worktree_id !== tree?.worktree_id || checkSource.directories?.default !== workspace.workspace_id)
+        throw codingErrors.invalid("Check belongs to another worktree", { key: "coding.round.card.check-worktree" });
+    } else if (!samePath || tree || place && place.workspace_id !== workspace.workspace_id) {
+      throw codingErrors.invalid("Check belongs to another folder", { key: "coding.round.card.check-folder" });
+    }
+  }
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
   const control = codingActionControl(beforeWrite);
   let task = ownReads.length ? joinMaterialText(opening, "\n\n", worktreeReads(ownReads)) : opening;
@@ -330,8 +342,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, beforeWrite);
   const text_materials: AgentTextMaterial[] = [];
   // Only the verified check and its replays get these instructions. Quoted commands and role prompts carry no such request.
-  if (receipt.replay?.rerun_check) text_materials.push({
-    material_id: "rerun-check", title: "Previous check", instruction_prompt_id: "coding.rerun-check", text: "", this_round_only: true,
+  if (receipt.replay?.read_check) text_materials.push({
+    material_id: "rerun-check", title: "Read-only check", instruction_prompt_id: "coding.rerun-check", text: "", this_round_only: true,
   });
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);

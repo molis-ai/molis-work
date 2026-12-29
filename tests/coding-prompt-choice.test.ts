@@ -5,10 +5,15 @@ import { createContext, runInContext } from "node:vm";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
+import { command, ended, readRound, wrote } from "./fixtures/coding-round.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { codingModule } from "./coding-piece.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
-import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { PromptCommands } from "../plugins/native/coding/src/browser/main/prompt-commands.js";
 
 const row = (text = "First $ARGUMENTS", origin = "project") => ({
@@ -20,7 +25,7 @@ const commands = codingModule("main/prompt-commands"), composer = codingModule("
 async function mount(locale: "zh" | "en" | "ja" = "zh", active = true) {
   const packs = ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), readText = pageTextForPacks(locale, packs);
   const reads: { path: string; resolve(value: unknown): void; reject(reason: Error): void }[] = [];
-  const tasks: unknown[][] = [], scopes: string[] = [];
+  const tasks: unknown[][] = [], scopes: string[] = [], starts: Record<string, unknown>[] = [];
   const waiting = Promise.withResolvers<void>();
   let mounted!: ComposerOptions, input!: () => void, hold = false, refreshes = 0;
   const ctx = createContext({
@@ -63,6 +68,7 @@ async function mount(locale: "zh" | "en" | "ja" = "zh", active = true) {
         },
         open: (_id: string, _task: string, _arrived: unknown, start: () => Promise<boolean>) => start(),
         start: async (id: string, request: { workspace_id: string; task: string; command_prompt?: true }) => {
+          starts.push(structuredClone(request));
           tasks.push([id, request.workspace_id, request.task, request.command_prompt]); lifetime.alive = false; return {};
         },
       },
@@ -79,7 +85,7 @@ async function mount(locale: "zh" | "en" | "ja" = "zh", active = true) {
   await setImmediate();
   const first = list()[0]!;
   const draw = runInContext(codingModuleHelpers, ctx).drawComposer;
-  return { list, send, first, prompts, reads, tasks, scopes, page, s, mounted, readText, input,
+  return { ctx, starts, list, send, first, prompts, reads, tasks, scopes, page, s, mounted, readText, input,
     holdScope() { hold = true; return waiting.resolve; }, draw() { draw(page); return refreshes; } };
 }
 
@@ -268,4 +274,103 @@ test("the command route reports only the source that failed, preserving the othe
   calls.length = 0;
   assert.deepEqual(await read({}), mine);
   assert.deepEqual(calls, ["commands.personal.list"]);
+});
+
+test("the result button starts one read-only round, without steering, rewriting the draft or switching the next send", async () => {
+  const clicks = codingModule("main/click-round");
+  const ref = { session_id: "runtime-one", run_id: "r1" };
+  for (const stale of [false, true]) for (const intent of ["execute", "discuss", "review", "plan"]) {
+    const { ctx, starts, page, s, mounted, tasks } = await mount("zh", false);
+    const run = ended(stale ? [wrote("w"), command("c", "pnpm test", 0), wrote("w2")] : [wrote("w")], { ref, frozen: { role_id: "builder" } });
+    Object.assign(s, { lastRun: run, allRuns: [run] });
+    Object.assign(page.refs, { hooks: { surfaceChanged() {} } });
+    const toggle = mounted.controls?.find(control => control.id === "look-only");
+    assert.ok(toggle?.kind === "toggle");
+    if (intent === "discuss") toggle.change!(true);
+    else s.intent = intent;
+    const old = structuredClone(s.configurations);
+    const [action] = readRound(run).results.flatMap(row => row.actions ?? []);
+    assert.ok(action?.attrs);
+    Object.assign(ctx.molisWorkRequest, { show() {} });
+    const handlers = runInContext(clicks, ctx).ROUND_CLICKS;
+    const attrs = action.attrs;
+    const click = handlers.find(([selector]: [string]) => Object.keys(attrs).some(key => selector === "[" + key + "]"))[1];
+    const target = { dataset: { codingRerunChecks: attrs["data-coding-rerun-checks"], codingCheckCall: attrs["data-coding-check-call"] } };
+    const updated = ended([...run.activity, command("later", "pnpm build", 0)], { ref, frozen: { role_id: "builder" } });
+    Object.assign(s, { lastRun: updated, allRuns: [updated] });
+    await click(page, target);
+    assert.equal(starts.length, 0, "a changed check cannot become another request");
+    Object.assign(s, { lastRun: run, allRuns: [run] });
+    await Promise.all([click(page, target), click(page, target)]);
+    assert.equal(tasks.length, 1);
+    assert.equal(starts.length, 1);
+    const request = starts[0]!;
+    assert.equal(request.intent, "discuss");
+    assert.deepEqual(request.continued_from, ref);
+    assert.deepEqual([request.project_check, request.rerun_check], stale ? [undefined, "c"] : [true, undefined]);
+    assert.deepEqual([request.task, request.original_input, request.command_prompt], [undefined, undefined, undefined]);
+    assert.ok(!JSON.stringify(request).includes("pnpm test"));
+    assert.deepEqual([s.intent, structuredClone(s.configurations), page.input.value], [intent, old, words]);
+  }
+});
+
+test("a read-only check, continuation and redo stay in the source folder or worktree, even without any previous command", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }));
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db), at = "2026-09-01T12:00:00Z", seed = async () => {};
+  await sessions.create(seed, { project_id: "board", session_id: "one", title: "Check", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(seed, "board", "one", "runtime", at);
+  await sessions.inputs.write(seed, "one", 0, { draft: words });
+  const values = new Map<string, string>();
+  const sent: AgentStartRequest[] = [], ref = { session_id: "runtime", run_id: "edit" };
+  let tree = false, stale = false;
+  const read = "git.writers.list";
+  const actions = {
+    availability: ({ capability_id }: { capability_id: string }) => ({ available: capability_id === read }),
+    async invoke({ capability_id: id }: { capability_id: string }, args: unknown[]) {
+      if (id === agentCollaborationActions.read.capability_id) return { sessions: [] };
+      if (id === agent.availableRoles.capability_id) return ["reader", "builder"].map(role_id => ({ role_id, available: true }));
+      if (id === agent.listActions.capability_id) return [];
+      if (id === projectDirectoryActions.get.capability_id) return { directories: ["a", "b"].map(workspace_id => ({ workspace_id, canonical_path: "/" + workspace_id, realpath_verified: true })) };
+      if (id === read) return ["copy", "other"].map(worktree_id => ({ worktree_id, canonical_path: "/copy" }));
+      if (id === agent.readRun.capability_id) return ended(stale ? [wrote("w"), command("c", "pnpm test", 0), wrote("w2")] : [wrote("w")], {
+        ref: args[1], frozen: { role_id: "builder", text_materials: [], directory: { canonical_path: tree ? "/copy" : "/a", realpath_verified: true },
+          directories: { default: "a", execution: tree ? { kind: "worktree", worktree_id: "copy" } : { kind: "folder", workspace_id: "a" } } },
+      });
+      if (id === agent.startRun.capability_id) {
+        sent.push(args[1] as AgentStartRequest);
+        return { ref: { session_id: "runtime", run_id: "check-" + sent.length }, frozen: {} };
+      }
+      throw new Error("Unexpected capability " + id);
+    },
+  };
+  const context = { project_id: "board", services: { actions, storage: { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => values.set(key, value) },
+    // Stop at Agent Host acceptance. No model, background follower or command runs.
+    background: { keep: () => ({ done: Promise.resolve(), cancel() {} }) } } };
+  const route = codingFixtureRoutes(context as never, sessions, [{ provider_id: "p", model_id: "m", label: "M" }]).find(r => r.route_id === "coding.start-run")!;
+  const start = (body: object) => route.handle({
+    method: "POST", pathname: "/sessions/one/runs", params: { sessionId: "one" }, query: {}, actor_id: "web-user",
+    body: { intent: "execute", character: null, provider_id: "p", model_id: "m", workspace_id: "a", ...body },
+  });
+  for (tree of [false, true]) for (stale of [false, true]) {
+    const original = tree ? { worktree_id: "copy" } : {}, other = tree ? { worktree_id: "other" } : { workspace_id: "b" };
+    const check = { continued_from: ref, ...(stale ? { rerun_check: "c" } : { project_check: true }) };
+    const id = "check-" + (sent.length + 1);
+    for (const operation of [check, { repeat_run_id: id }, { continued_from: { ...ref, run_id: id }, resume: "from-stop" }]) {
+      const before = sent.length;
+      const refused = await start({ ...operation, ...other });
+      assert.equal(refused.status, 400, JSON.stringify(refused.body));
+      assert.equal((refused.body as { text_key: string }).text_key, tree ? "coding.round.card.check-worktree" : "coding.round.card.check-folder");
+      assert.equal(sent.length, before);
+      const allowed = await start({ ...operation, ...original });
+      assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+      assert.equal(sent.length, before + 1);
+      const run = sent.at(-1)!;
+      assert.equal(run.role_id, "reader");
+      assert.equal(run.directory?.canonical_path, tree ? "/copy" : "/a");
+      assert.ok(run.text_materials?.some(item => item.instruction_prompt_id === "coding.rerun-check"));
+      assert.equal(sessions.inputs.read("one").draft, words);
+    }
+  }
 });

@@ -18,26 +18,32 @@ import { goOnAnswered, showRound } from "./board.js";
 import { readCurrent, tellAssistant } from "./read.js";
 import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
-import { sendBeside } from "./composer-mount.js";
+import { roundChecks } from "../../round-checks.js";
 
 
-async function rerunChecks(page: Page, target: HTMLButtonElement) {
+async function readOnlyCheck(page: Page, target: HTMLButtonElement) {
   const { s } = page;
   if (sessionSending(page)) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingRerunChecks);
-  if (!run || run.light) return;
   const call = target.dataset.codingCheckCall;
-  if (!call) { status(page, uiText.text("coding.turn.redo-unavailable"), true); return; }
+  const current = run && !run.light ? roundChecks(run) : undefined;
+  if (!run || !current || (call === undefined ? !current.none || run.ref.run_id !== s.lastRun?.ref.run_id : current.rerun !== call)) {
+    status(page, uiText.text("coding.round.card.check-changed"), true);
+    return;
+  }
   const id = s.current, modelValue = page.refs.composerModels.value();
   (s.sendingSessions ??= new Set()).add(id);
   controls(page);
   try {
-    await startRound(page, id, undefined, "execute", modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: call, continuation_line: uiText.text("coding.round.card.rerun-check") });
+    await startRound(page, id, undefined, "discuss", modelValue, currentSelection(page, id), {
+      continued_from: run.ref, ...(call ? { rerun_check: call } : { project_check: true }),
+    });
+    if (s.current !== id || !page.lifetime.alive) return;
     s.follow.resume();
     await refreshState(page);
-    await readCurrent(page);
+    if (s.current === id) await readCurrent(page);
   } catch (error) {
-    status(page, { error });
+    if (s.current === id) status(page, { error });
   } finally {
     s.sendingSessions?.delete(id);
     controls(page);
@@ -233,9 +239,7 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-env-action]", handleEnvAction],
   ["[data-skill-pick]", openSkillPick],
   ["[data-coding-mcp-settings-link],[data-coding-mcp-close]", page => page.q<HTMLDialogElement>("[data-coding-mcp-dialog]").close()],
-  ["[data-coding-rerun-checks]", rerunChecks],
-  // Asked for in words the person sees in the conversation: which checks a project has is the AI's to find.
-  ["[data-coding-run-check]", page => sendBeside(page, page.s.current, uiText.text("coding.round.run-check-prompt"), () => undefined).catch(error => status(page, { error }))],
+  ["[data-coding-rerun-checks]", readOnlyCheck],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {
     page.q<HTMLDialogElement>("[data-coding-method-dialog]").close();

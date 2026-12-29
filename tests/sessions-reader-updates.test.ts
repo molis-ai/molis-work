@@ -4,10 +4,10 @@ import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { EXTERNAL_SESSION_HISTORY_DEFAULT as pageSize } from "@molis-ai/molis-work-contracts/services/sessions";
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const packs = chinesePagePacks(), text = pageTextForPacks("zh", packs);
-const page = pageTextScriptForPacks("zh", packs) + "\n" + buildSync({
+const page = buildSync({
   entryPoints: ["apps/workbench/src/browser/sessions/entry.ts"], bundle: true, platform: "browser", format: "iife", write: false,
 }).outputFiles[0]!.text;
 
@@ -28,6 +28,7 @@ class Slot extends EventTarget {
   contains() { return false; }
   closest() { return null; }
   setAttribute() {}
+  toggleAttribute() {}
   removeAttribute() {}
   focus() {}
   fire(type: string, target: object) { this.dispatchEvent(Object.defineProperty(new Event(type), "target", { value: target })); }
@@ -47,10 +48,10 @@ const history = (first: number, last: number) => ({
     position: "turn:" + (first + i), role: first + i === 1 ? "you" : "tool", text: "Reply " + (first + i) + ".", at: null,
   })),
 });
-const view = (state: "running" | "idle", revision: number, delivered: string | null = null) =>
+const view = (state: "running" | "idle" | "stuck", revision: number, delivered: string | null = null) =>
   ({ state, revision, delivered, session_key: row.session_key, messages: [], controllable: true });
 
-async function mount() {
+async function mount(projectId = "", locale = "zh") {
   const root = new Slot(), document = new Slot(), detail = root.add("[data-sessions-detail]");
   const bar = detail.add("[data-session-bar]");
   detail.add(".mw-transcript__log");
@@ -59,15 +60,19 @@ async function mount() {
   root.add("[data-sources-toggle]");
   document.add("[data-sessions-attribution-dialog]");
   document.add("[data-toast], [data-settings-toast]");
-  const failures: unknown[] = [];
+  const failures: unknown[] = [], visits: string[] = [];
   const calls: Array<PromiseWithResolvers<unknown> & { name: string; body: Record<string, unknown> }> = [];
   const request = (path: string, init: { body: Record<string, unknown> }) => {
+    if (path.endsWith("/api/assistant/names")) return Promise.resolve([{ id: "plugin:writer", title: "Writer", plugin: true }]);
     const pending = Promise.withResolvers<unknown>();
     calls.push({ ...pending, name: path.slice("/api/sessions/".length), body: structuredClone(init.body) });
     return pending.promise;
   };
-  const start = runInNewContext(page + "\nmolisWorkbenchPluginFactories.sessions", {
-    document: Object.assign(document, { documentElement: {}, body: new Slot() }), window: new EventTarget(),
+  const language = locale === "zh" ? packs : [...packs, shippedPagePack("workbench", locale)];
+  const words = pageTextScriptForPacks(locale, language);
+  const start = runInNewContext(words + "\n" + page + "\nmolisWorkbenchPluginFactories.sessions", {
+    document: Object.assign(document, { documentElement: {}, body: { dataset: { projectId } } }), window: Object.assign(new EventTarget(), { setTimeout: () => 0 }),
+    crypto, URLSearchParams, CSS: { escape: (id: string) => id }, location: { assign: (address: string) => visits.push(address) },
     CustomEvent, Event, AbortController, AbortSignal, setTimeout, clearTimeout,
     molisWorkRequest: Object.assign(request, { toast: (_: unknown, error: unknown) => failures.push(error) }),
   }) as (host: { root: Slot }) => void;
@@ -83,7 +88,7 @@ async function mount() {
     sessions: [row], total: 1, sources: [{ state: "complete", entry_id: "claude-code", display_name: "Claude Code", session_count: 1 }],
   });
   await setImmediate();
-  return { root, detail, bar, next, failures, calls };
+  return { root, detail, bar, next, failures, calls, visits, words: pageTextForPacks(locale, language) };
 }
 
 async function running(first = 0, last = 0) {
@@ -181,4 +186,106 @@ test("SRB-08: reading back and receiving an overlapping page keeps every entry i
     assert.equal(detail.innerHTML.lastIndexOf(message), position);
     previous = position;
   }
+});
+
+const saved = {
+  session_key: row.session_key, project_id: "alpha", original: "stop", stage: "stopping",
+  handoff_id: "handoff1", request_id: "handoff1", to: { kind: "plugin", plugin_id: "writer" },
+  task: "  核对月光\n计划  ", carried: ["要点乙", "要点甲"], whole: false,
+};
+
+async function stalled(project: string, locale = "zh", handoff = saved) {
+  const app = await mount(project, locale);
+  const panel = app.root.querySelector("[data-sessions-handoff]")!;
+  panel.add("[data-handoff-body]");
+  panel.add('[data-handoff-slot="items"]');
+  const actions = panel.add('[data-handoff-slot="end"]');
+  const press = (action: string) => panel.clickOn("[data-handoff]", { handoff: action });
+  app.root.clickOn("[data-session-key]", { sessionKey: row.session_key });
+  (await app.next("history")).resolve(history(0, 2));
+  (await app.next("handoff")).resolve({ tools: [], handoff });
+  (await app.next("control")).resolve(view("stuck", 4));
+  const watching = await app.next("control");
+  assert.equal(watching.body.after_revision, 4);
+  app.detail.clickOn("[data-session-handoff]");
+  (await app.next("control")).resolve(view("stuck", 4));
+  await setImmediate();
+  return { ...app, press, actions, panel };
+}
+
+for (const original of [saved, { ...saved, whole: true, carried: [] }]) {
+  test("SRB-18: a reopened request keeps exactly the selected material when switching to parallel, whole = " + original.whole, async () => {
+    const { press, actions, next, calls } = await stalled("alpha", "zh", original);
+    assert.ok(actions.innerHTML.includes('data-handoff="go-parallel"'));
+    press("go-parallel");
+    press("go-parallel");
+    const cancel = await next("handoff/cancel");
+    assert.deepEqual(cancel.body, { handoff_id: original.handoff_id });
+    cancel.resolve({});
+    const begin = await next("handoff/begin");
+    assert.equal(begin.body.original, "parallel");
+    for (const field of ["project_id", "session_key", "task", "to", "whole", "carried"] as const) {
+      assert.deepEqual(begin.body[field], original[field], field);
+    }
+    assert.equal(calls.length, 0);
+  });
+}
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("SRB-18: returning from another project only navigates, without cancelling or submitting (" + locale + ")", async () => {
+    const { actions, press, calls, visits, words } = await stalled("beta", locale);
+    assert.ok(!actions.innerHTML.includes('data-handoff="go-parallel"'));
+    assert.ok(actions.innerHTML.includes(words("workbench.sessions.handoff.return-project")));
+    press("return-project");
+    await setImmediate();
+    assert.equal(calls.length, 0);
+    assert.deepEqual(visits, ["/projects/alpha/?openPlugin=sessions&openItem=one"]);
+  });
+}
+
+for (const again of [false, true]) {
+  test("SRB-18: a late cancellation cannot restart the handoff after leaving the session, reopened = " + again, async () => {
+    const { root, press, next, calls } = await stalled("alpha");
+    press("go-parallel");
+    const cancel = await next("handoff/cancel");
+    root.clickOn("[data-sessions-back]");
+    const key = again ? row.session_key : "different";
+    root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: key } }));
+    (await next("history")).resolve({ ...history(0, 2), session: { ...row, session_key: key } });
+    (await next("handoff")).resolve({ tools: [], handoff: null });
+    (await next("control")).resolve({ ...view("idle", 1), session_key: key });
+    cancel.resolve({});
+    await setImmediate();
+    assert.equal(calls.length, 0);
+  });
+}
+
+test("SRB-18: an unavailable receiver leaves the saved handoff intact", async () => {
+  const { actions, press, calls } = await stalled("alpha", "zh", { ...saved, to: { kind: "plugin", plugin_id: "unavailable" } });
+  assert.ok(actions.innerHTML.includes(text("workbench.sessions.handoff.receiver-unavailable")));
+  assert.ok(!actions.innerHTML.includes('data-handoff="go-parallel"'));
+  press("go-parallel");
+  await setImmediate();
+  assert.deepEqual(calls, []);
+});
+
+test("SRB-18: a refused parallel request leaves the original choices available for a manual retry", async () => {
+  const { panel, actions, press, next, calls } = await stalled("alpha");
+  press("go-parallel");
+  (await next("handoff/cancel")).resolve({});
+  (await next("handoff/begin")).reject(Object.assign(new Error("refused"), { status: 409 }));
+  (await next("control")).resolve(view("stuck", 4));
+  (await next("handoff")).resolve({ tools: [], handoff: null });
+  await setImmediate();
+  assert.equal(calls.length, 0);
+  assert.ok(panel.innerHTML.includes(saved.task));
+  const items = panel.querySelector('[data-handoff-slot="items"]')!.innerHTML;
+  for (const note of saved.carried) assert.ok(items.includes(note));
+  assert.ok(!items.includes('data-handoff="source:'));
+  assert.ok(actions.innerHTML.includes('data-handoff="begin:parallel"'));
+  press("begin:parallel");
+  const retry = await next("handoff/begin");
+  assert.deepEqual(retry.body.to, saved.to);
+  assert.equal(retry.body.whole, false);
+  assert.deepEqual(retry.body.carried, saved.carried);
 });

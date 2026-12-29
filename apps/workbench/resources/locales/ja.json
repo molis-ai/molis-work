@@ -14661,6 +14661,8 @@
     "workbench.sessions.handoff.unprepared": "引き継ぎ内容をまとめられませんでした。次にすることを入力してください。",
     "workbench.sessions.handoff.prepare-again": "もう一度まとめる",
     "workbench.sessions.handoff.parallel": "並行して引き継ぐ",
+    "workbench.sessions.handoff.return-project": "元のプロジェクトに戻って引き継ぐ",
+    "workbench.sessions.handoff.receiver-unavailable": "現在、引き継ぎ先を利用できません。利用できるようになったら、このセッションを開き直してください。",
     "workbench.sessions.handoff.stop-and": "停止して引き継ぐ",
     "workbench.sessions.handoff.away-note": "別の場所で開いているため、ここでは停止できません。先に止める場合はそちらで停止してください。状態はこちらにも反映されます。",
     "workbench.sessions.handoff.unknown-note": "実行中か確認できません。状態を選んでください。",

@@ -14796,6 +14796,8 @@
     "workbench.sessions.handoff.unprepared": "未能整理交接内容。请写下接下来要做的事。",
     "workbench.sessions.handoff.prepare-again": "重新整理",
     "workbench.sessions.handoff.parallel": "并行交接",
+    "workbench.sessions.handoff.return-project": "回到原项目交接",
+    "workbench.sessions.handoff.receiver-unavailable": "接手方暂时不可用。请在它恢复后重新打开会话。",
     "workbench.sessions.handoff.stop-and": "停止原会话并交接",
     "workbench.sessions.handoff.away-note": "原会话正在其他位置打开，无法在此停止。若要先停止再交接，请在原处停止，状态将同步更新。",
     "workbench.sessions.handoff.unknown-note": "无法确认原会话是否还在运行。请选择当前状态。",

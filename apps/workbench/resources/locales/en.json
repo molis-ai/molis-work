@@ -16022,6 +16022,8 @@
     "workbench.sessions.handoff.unprepared": "Couldn’t prepare the handoff. Describe what to do next.",
     "workbench.sessions.handoff.prepare-again": "Prepare again",
     "workbench.sessions.handoff.parallel": "Hand off in parallel",
+    "workbench.sessions.handoff.return-project": "Return to the original project to hand off",
+    "workbench.sessions.handoff.receiver-unavailable": "The receiver is unavailable. Reopen this session when the receiver is available.",
     "workbench.sessions.handoff.stop-and": "Stop and hand off",
     "workbench.sessions.handoff.away-note": "The original session is open elsewhere. To stop it before handing off, stop it where it’s open—its status will update here.",
     "workbench.sessions.handoff.unknown-note": "Can’t verify whether the original session is still running. Choose its current status.",

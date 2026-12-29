@@ -60,27 +60,27 @@ export const ASSISTANT_AGENT: AgentManifest = {
     // A long conversation carries summaries of its earlier work and a page on how things stand alongside the person's protected instructions.
     full: { prompt_id: "assistant-compaction" },
   },
-  roles: [{ role_id: "thread-reply", name: "评论中的个人助理", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
+  roles: [{ role_id: "thread-reply", name: "Assistant in comments", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
     // The round's root is the folder the person chose or the default one. File changes require individual approval, commands stay out.
-    role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", execution: "operate",
+    role_id: ASSISTANT_ROLE_ID, name: "Assistant", execution: "operate",
     prompts: ["assistant-base", "assistant-round", "assistant-work"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "list", "search", "write", "edit-file"],
     skills: [assistantMethod("project-materials"), assistantMethod("connecting-services"), assistantMethod("skill-authoring")],
   }, {
     // A report of a task no conversation started (specs/work-line contract-design §9): read-only execution (queries only,
     // a browser only looked at), no host tools, and no delegate or memory hints.
-    role_id: ASSISTANT_REPORT_ROLE_ID, name: "后台任务的汇报", execution: "read-only",
+    role_id: ASSISTANT_REPORT_ROLE_ID, name: "Background task report", execution: "read-only",
     prompts: ["assistant-base", "assistant-round"], host_tools: [], skills: [assistantMethod("project-materials")],
   }, {
     // It asks the person and proposes; the arranging actions are the only ones its rounds see (`agent_session`).
-    role_id: ASSISTANT_ARRANGE_ROLE_ID, name: "整理空间", execution: "operate",
+    role_id: ASSISTANT_ARRANGE_ROLE_ID, name: "Space setup", execution: "operate",
     prompts: ["assistant-base", "assistant-round", "assistant-arrange"], host_tools: ["ask-user", "context-remaining"],
   }, {
-    role_id: ASSISTANT_SCHEDULED_ROLE_ID, name: "定时办的事", execution: "read-only",
+    role_id: ASSISTANT_SCHEDULED_ROLE_ID, name: "Scheduled request", execution: "read-only",
     prompts: ["assistant-base", "assistant-round"], host_tools: ["read-file", "list", "search"], skills: [assistantMethod("project-materials")],
   }, {
     // Delegating one level deep, and keeping or forgetting on the person's words, are the Host's checks on the work itself
     // (`assistant-delegation.ts`, `assistant-memory-bridge.ts`); this role carries only what being delegated means for the reply.
-    role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", execution: "operate",
+    role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "Delegated sub-task", execution: "operate",
     prompts: ["assistant-base", "assistant-round", "assistant-delegated"], host_tools: [...CONVERSATION_CHILD_HOST_TOOLS],
     skills: [assistantMethod("project-materials"), assistantMethod("connecting-services")],
   }],

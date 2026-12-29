@@ -244,7 +244,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 @container feed-workbench (max-width: 575px) {
   ${F} .plugin-stage-workspace .feed-stage-item-detail { padding: 0 16px 44px; }
   ${F} .feed-reader-bar { gap: 4px; }
-  ${F} .feed-reader-bar:has(.mw-heading-index:not([hidden])) .feed-reader-back span { display: none; }
+  ${F} .feed-reader-bar:has(.mw-heading-index:not([hidden])) .feed-reader-back-label { display: none; }
   ${F} .feed-stage-item-detail .feed-reader-head { padding-top: 12px; }
   ${F} .feed-stage-item-detail .feed-reader-head h1 { font-size: 22px; }
   ${F} .feed-stage-item-detail .feed-detail-meta { gap: 2px 11px; font-size: 12px; }
@@ -254,7 +254,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   ${F} .feed-list .mw-stage-entry .mw-stage-leading { padding-inline-start: 30px; }
 }
 @container feed-workbench (max-width: 410px) {
-  ${F} .feed-reader-bar .feed-reader-back span, ${F} .feed-reader-actions > .mw-btn svg { display: none; }
+  ${F} .feed-reader-bar .feed-reader-back-label, ${F} .feed-reader-actions > .mw-btn svg { display: none; }
   ${F} .feed-reader-actions > .mw-btn { padding-inline: 8px; max-width: calc(100cqi - 182px); }
   ${F} .feed-reader-bar .mw-reading-index__chapter, ${F} .feed-stage-item-detail:not([data-scrolled]) .mw-reading-index__toggle::before { display: none; }
   ${F} .feed-reader-bar .mw-reading-index__marks { display: grid; max-height: 25px; padding: 2px; gap: 4px; }

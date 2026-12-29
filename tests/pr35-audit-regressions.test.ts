@@ -426,6 +426,8 @@ test("PR-35 P1-43 S3-3-P1-14 a drawn block reads what the page holds and takes n
             const port = ev.ports[0];
             if (!port) return;
             port.onmessage = replyEvent => {
+              // The frame also receives its theme on connect. Match the outstanding read like the block bridge.
+              if (replyEvent.data?.type !== "reply" || replyEvent.data.id !== 1) return;
               refreshReply = replyEvent.data as Record<string, unknown>;
               handshake.port1.close();
               port.close();

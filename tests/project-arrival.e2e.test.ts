@@ -211,13 +211,18 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
     await command("Network.setCookie", { name: "molis_work_locale", value: lang, url: origin }, sessionId);
     await navigate(() => command("Page.navigate", { url }, sessionId));
     assert.deepEqual(documents.at(-1), { status: 503, mimeType: "text/html" });
+    // This static error page can reach DOMContentLoaded before its stylesheet arrives.
+    await waitFor("document.readyState === 'complete'");
     assert.equal(await evaluate("document.documentElement.lang"), lang === "zh" ? "zh-CN" : "en");
     assert.equal(await evaluate("document.querySelector('main h2')?.innerText"), heading);
     assert.equal(await evaluate("document.querySelector('main p')?.innerText"), guidance);
     assert.equal(await evaluate("document.querySelector('main a[href]')?.innerText"), retry);
     assert.equal(await evaluate("[...document.querySelectorAll('main h2, main p, main a[href]')].every(node => node.checkVisibility())"), true);
     assert.doesNotMatch(await evaluate<string>("document.documentElement.outerHTML"), /actions\.service_unavailable|synthetic catalog failure|catalog\.sqlite/u);
-    if (width < 600) assert.ok(await evaluate<number>("document.querySelector('main a[href]').getBoundingClientRect().height") >= 44);
+    if (width < 600) {
+      const size = await evaluate<{ width: number; height: number }>("document.querySelector('main a[href]').getBoundingClientRect().toJSON()");
+      assert.ok(size.width >= 44 && size.height >= 44, `Retry target was ${size.width} × ${size.height}`);
+    }
     await assertLayoutClean(evaluate, `workbench 503 (${lang}, ${width}px, ${scheme})`);
   }
 

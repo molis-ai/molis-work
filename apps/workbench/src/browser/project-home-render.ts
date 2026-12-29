@@ -298,18 +298,16 @@ function shownObjects(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, Surfa
       all.push({ item, row, group, waiting, at: timeOf(row), turn: turnOf(row, waiting) });
     }
   }
-  const order = new Map(all.map((entry, index) => [entry, index]));
-  const pinOf = (entry: Shown) => overrides.get(rowOverrideKey(entry.row.subject))?.pinned_position ?? Number.POSITIVE_INFINITY;
-  return all.sort((a, b) => Number(b.waiting) - Number(a.waiting) || pinOf(a) - pinOf(b)
-    || (a.waiting ? 0 : Date.parse(b.at ?? "") || 0) - (a.waiting ? 0 : Date.parse(a.at ?? "") || 0) || order.get(a)! - order.get(b)!);
+  return all;
 }
 
-function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Map<string, HomeControl>, count?: number, name?: string): string {
+function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Map<string, HomeControl>, count?: number, name?: string) {
   const recent = data.recent;
-  if (!recent?.events.length && !recent?.issues.length) return "";
+  if (!recent?.events.length && !recent?.issues.length) return { body: "" };
   const fresh = recent.events.filter(event => after(event.occurred_at, view.since));
   const since = Boolean(view.since && fresh.length), pool = since ? fresh : recent.events;
-  const opening = count ?? (since ? BLOCK_ROWS.since : BLOCK_ROWS.recent);
+  const defaultRows = since ? BLOCK_ROWS.since : BLOCK_ROWS.recent;
+  const opening = count ?? defaultRows;
   const rows = view.showAll ? recent.events : pool.slice(0, opening), more = recent.events.length - rows.length;
   const list = rows.map(event => {
     const key = "recent:" + event.id;
@@ -322,8 +320,9 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
   const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("workbench.home.show-less") } : null;
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
     + recent.issues.map((_, index) => `<p class="mw-first-page__quiet" data-home-recent-issue="${index}">${e(home("workbench.home-event-actions.source-unavailable"))}</p>`).join("");
-  return renderFirstPageSection({ title: name ?? home(since ? "workbench.home.since" : "workbench.home.recent"), note: since ? homeAt("workbench.home.since-after", view.since!) : undefined,
+  const body = renderFirstPageSection({ title: name ?? home(since ? "workbench.home.since" : "workbench.home.recent"), note: since ? homeAt("workbench.home.since-after", view.since!) : undefined,
     attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`}</div>` + quiet });
+  return { body, defaultRows };
 }
 
 function outlineSections(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>, controls: Map<string, HomeControl>,
@@ -488,17 +487,17 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
       // The frame is the plugin's own document, and the section keeps its shape where the plugin is not running here.
       return { title, body: renderFirstPageSection({ title, attrs: { "data-home-group": "view:" + block.id }, body: offer
         ? `<iframe class="home-view" data-height="${e(offer.height)}" title="${e(title)}" loading="lazy" src="${e(view.cells.frame(block.plugin_id, block.view_id))}"></iframe>`
-        : `<p class="mw-first-page__quiet">${e(home("workbench.home.word.disabled"))}</p>` }) };
+        : `<p class="mw-first-page__quiet">${e(home(data.groups.some(group => group.owner_plugin_id === block.plugin_id && group.state === "disabled") ? "workbench.home.word.disabled" : "workbench.home.figure.unoffered"))}</p>` }) };
     }
     if (block.kind === "plugin") {
-      return { title: block.name ?? ownerOf(data, block.plugin_id).name, body: pluginSection(data, block, byKey, controls, view, overrides, outlineVisible, standsAfterGoing(block) ? underWay : NOTHING, fix), rows: block.count ?? BLOCK_ROWS.plugin };
+      return { title: block.name ?? ownerOf(data, block.plugin_id).name, body: pluginSection(data, block, byKey, controls, view, overrides, outlineVisible, standsAfterGoing(block) ? underWay : NOTHING, fix), defaultRows: BLOCK_ROWS.plugin };
     }
     if (block.kind === "platform") {
       const title = block.name ?? layoutWord(BLOCK_TITLES[block.block]);
       if (block.block === "lede") return { title, body: head || (filled ? factsLine(data, block.count) : "") };
-      if (block.block === "going") { const rows = block.count ?? BLOCK_ROWS.going; return { title, body: goingHtml(going, title, rows, view.opened?.has("platform:going") ?? false), rows }; }
+      if (block.block === "going") return { title, body: goingHtml(going, title, block.count ?? BLOCK_ROWS.going, view.opened?.has("platform:going") ?? false), defaultRows: BLOCK_ROWS.going };
       if (!filled) return { title, body: "" };
-      if (block.block === "since") return { title, body: sinceSection(data, view, controls, block.count, block.name), rows: block.count ?? BLOCK_ROWS.recent };
+      if (block.block === "since") return { title, ...sinceSection(data, view, controls, block.count, block.name) };
       return { title, body: block.block === "outline" ? outlineSections(data, byKey, controls, overrides, fix) : "" };
     }
     const piece = block.kind === "piece" ? view.cells.drawings.get(block.id) ?? data.pieces?.[block.piece_id]?.content : undefined;

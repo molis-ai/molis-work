@@ -134,7 +134,7 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
 /** Six stand in the bar, as drawn; what plugins add after them is in the menu beside them, with its name. */
 const SHOWN = 6;
 /** The tools at the right end of the bar, as many as there is room for (docs/design/whole-product). */
-export function createBarTools(tools: HTMLElement, onFit: (width: number) => void) {
+export function createBarTools(tools: HTMLElement) {
   const more = tools.querySelector<HTMLElement>("[data-side-more]");
   if (!more) return;
   const phone = matchMedia("(max-width: 760px)");
@@ -170,9 +170,6 @@ export function createBarTools(tools: HTMLElement, onFit: (width: number) => voi
     more.toggleAttribute("hidden", !tucked.length);
     more.setAttribute("aria-pressed", String(tucked.some((tool) => tool.getAttribute("aria-pressed") === "true")));
     more.innerHTML = icon(phone.matches ? "panel" : "more");
-    // The grid cell includes spare room. Only the buttons left in it, including More, set the column's width.
-    const visible = n + Number(tucked.length > 0);
-    if (!phone.matches && visible && each > gap) onFit(visible * each - gap);
   };
   more.addEventListener("click", () => {
     if (menu.matches(":popover-open")) {

@@ -180,7 +180,9 @@ export class AssistantOffers {
       if (item.kind === "object") return [{ kind: "object", subject: item.subject }];
       if (item.kind === "figure") return [{ kind: "figure", plugin_id: item.plugin_id, block_id: item.block_id, ...(item.subject ? { subject: item.subject } : {}) }];
       const { title, summary, reference, input, status, updated_at } = this.ports.store.card(work.work_id, item.card_id);
-      return [{ kind: "action", title, summary, reference, input: input as Record<string, unknown>, ...(status === "done" && updated_at ? { done_at: updated_at } : {}) }];
+      // What the person put away, or was made for a state that has passed, is not brought back as something new to do.
+      if (status === "dismissed" || status === "stale") return [];
+      return [{ kind: "action", title, summary, reference, input: input as Record<string, unknown>, ...(status === "done" && updated_at ? { done_at: updated_at } : {}), ...(status === "running" || status === "unknown" ? { unsure: true as const } : {}) }];
     });
     if (!items.length) throw assistantErrors.invalid("Nothing left on the card", { key: "common.error.invalid" });
     return { title: card.title, content: { kind: "card", items }, // It is on the home by now, whatever was moved on the card meanwhile.
@@ -239,7 +241,7 @@ export class AssistantOffers {
     if (card.source_object) {
       const version = card.source_object.version;
       this.ports.store.relations.link(identity(work), input.work_id ? "material" : "origin", { kind: card.source_object.kind, id: card.source_object.id,
-        revision: version === undefined || version === null ? null : String(version) }, `来自「${source.title ?? source.surface}」页面的操作卡`);
+        revision: version === undefined || version === null ? null : String(version) }, `assistant.page_card:${source.surface}`);
     }
     this.ports.store.setSetting(this.ports.actorId, `page-card:${key}`, JSON.stringify({ work_id: work.work_id, card_id: offer_id }));
     return { work_id: work.work_id, card: cardView(this.ports.store.card(work.work_id, offer_id)) };

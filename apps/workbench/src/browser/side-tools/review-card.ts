@@ -74,7 +74,7 @@ export function bindReviewCard(tool: ReviewCardTool) {
     for (const answer of approval.querySelectorAll(`[${tool.answerAttribute}]`)) answer.ariaDisabled = busy;
   };
   const focusTab = () => {
-    if (tool.visible()) document.querySelector<HTMLElement>(`[data-side-block=${tab}] [data-side-fold]`)?.focus({ preventScroll: true });
+    if (tool.visible()) document.querySelector<HTMLElement>(`[data-side-block=${tab}] [data-side-switch]`)?.focus({ preventScroll: true });
   };
   const watch = () => {
     clearTimeout(timer);

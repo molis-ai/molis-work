@@ -354,12 +354,15 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
   if (!match) return false;
   const projectId = decodeURIComponent(match[1]!);
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
-  if (!await ports.projectExists(projectId)) {
-    sendLocalWebRefusal(response, browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
-    return true;
-  }
-  const page = ports.browsers().existingPage(projectId);
+  const uploadControl = match[2] === "upload" && request.method === "POST"
+    ? webEffectControl(request, response, ports.host, ports.assertAccountCurrent) : undefined;
   try {
+    if (!await ports.projectExists(projectId)) {
+      sendLocalWebRefusal(response, browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
+      return true;
+    }
+    uploadControl?.assertCurrent();
+    const page = ports.browsers().existingPage(projectId);
     if (match[2] === "capture" && request.method === "POST") {
       if (!page) throw browserErrors.page_missing("No browser page to capture", { key: "common.error.browser-no-page" });
       json(200, { capture: await page.capture() });
@@ -370,9 +373,10 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       json(200, { picture: await page.picture(String((await readNativePluginJsonBody(request, 1_000)).key ?? "")) });
       return true;
     }
-    if (match[2] === "upload" && request.method === "POST") {
+    if (uploadControl) {
       if (!page) throw browserErrors.page_missing("No browser page for upload", { key: "common.error.browser-no-page" });
       const body = await readNativePluginJsonBody(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4));
+      uploadControl.assertCurrent();
       const files = Array.isArray(body.files) ? body.files as Array<{ name?: unknown; data?: unknown }> : [];
       if (!files.length) throw browserErrors.invalid("Browser upload has no files", { key: "common.error.invalid" });
       // C-03: a separator or control character cannot become part of a path on disk; otherwise the name is the person's, whole (decision 91).
@@ -396,7 +400,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
           fs.writeFileSync(target, bytes, { mode: 0o600 });
           return target;
         });
-        await page.chooseFiles(String(body.chooser_id ?? ""), written);
+        await page.chooseFiles(String(body.chooser_id ?? ""), written, uploadControl.assertCurrent);
         json(200, { chosen: written.map(file => path.basename(file)) });
       } catch (error) {
         // The page did not take the copy. One it took is the page's until it closes (`BrowserPage.chooseFiles`).
@@ -432,6 +436,8 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       sendLocalWebRefusal(response, error);
     }
     return true;
+  } finally {
+    uploadControl?.dispose();
   }
 }
 

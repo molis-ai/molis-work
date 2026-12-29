@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { handleBrowserHttp } from "@molis-ai/molis-work-app-local-host/testing";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WebSessions, WEB_PAGE_SESSION_HEADER, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { browserTransport } from "./fixtures/surface-transport.js";
 
 /** The side panel browser's file upload (`/api/browser/upload`): the files the person picked reach the page's chooser under their own names. */
@@ -25,6 +27,59 @@ async function uploads(t: test.TestContext) {
     body: JSON.stringify({ chooser_id: "c", files: files.map(file => ({ name: file.name, data: Buffer.from(file.text).toString("base64") })) }) });
   return { upload, chosen };
 }
+
+test("an upload needs the original page session and account through the last file handoff", { timeout: 15_000 }, async t => {
+  const f = await browserTransport(t);
+  await f.page.ensure();
+  await f.chooser();
+  const chooser = f.page.snapshot().file_chooser;
+  assert.ok(chooser);
+  let phase: "reading" | "dispatch" | "valid" = "reading", now = 0, accountCurrent = true;
+  const sessions = new WebSessions("browser-upload-test", () => now, 60_000);
+  t.after(() => sessions.close());
+  const choose = f.page.chooseFiles.bind(f.page);
+  t.mock.method(f.page, "chooseFiles", (...args: Parameters<typeof choose>) => {
+    if (phase === "dispatch") accountCurrent = false;
+    return choose(...args);
+  });
+  const server = http.createServer((request, response) => {
+    sessions.bind(request, "browser-upload-test", response);
+    if (request.url === "/") { response.end(sessions.pageToken(request)); return; }
+    request.once("end", () => { if (phase === "reading") now += 60_001; });
+    void withWebSessionRequest(request, () => handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), {
+      browsers: () => f.host, projectExists: async () => true,
+      assertAccountCurrent: () => {
+        if (!accountCurrent) throw new ActionError("actions.forbidden", "Account changed", { text_key: "common.error.forbidden" });
+      },
+    }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const upload = async () => {
+    const page = await fetch(origin);
+    const cookie = page.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+    const proof = await page.text();
+    assert.ok(cookie && proof);
+    return fetch(`${origin}/projects/project/api/browser/upload`, {
+      method: "POST", headers: { "content-type": "application/json", cookie, [WEB_PAGE_SESSION_HEADER]: proof },
+      body: JSON.stringify({ chooser_id: chooser.id, files: contract }),
+    });
+  };
+  for (const stage of ["reading", "dispatch"] as const) {
+    phase = stage;
+    const rejected = await upload();
+    assert.equal(rejected.status, 403);
+    assert.equal((await rejected.json() as { code: string }).code, "actions.forbidden");
+    assert.equal(f.frames.some(frame => frame.method === "DOM.setFileInputFiles"), false);
+    assert.deepEqual(f.page.snapshot().file_chooser, chooser);
+    assert.deepEqual(existsSync(f.host.uploadsRoot) ? readdirSync(f.host.uploadsRoot) : [], []);
+  }
+  phase = "valid";
+  accountCurrent = true;
+  assert.equal((await upload()).status, 200);
+  assert.equal(f.frames.filter(frame => frame.method === "DOM.setFileInputFiles").length, 1);
+});
 
 test("decision 91: an uploaded file keeps the whole name the person gave it", async t => {
   const { upload, chosen } = await uploads(t);

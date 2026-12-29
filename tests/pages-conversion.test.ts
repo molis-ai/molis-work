@@ -7,7 +7,7 @@ import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { convertedBlocks, convertedNodes } from "@molis-ai/molis-work-plugin-pages";
 import {
   applyHeading, applyListSelection, deleteRow, deleteSpan, dragRows, duplicateRow, duplicateSpan, linkAt, outdentListItem, previewDrop,
-  nudgeColumnShare, outdentFromContainer, replaceAllFindHits, replaceFindHit, setLink,
+  insertImage, nudgeColumnShare, outdentFromContainer, pasteHtml, pasteMarkdown, pasteUrl, replaceAllFindHits, replaceFindHit, setLink,
   turnBlockInto, turnRowInto, turnSpanInto, unwrapAtStart, unwrapColumns, collapseEmptyColumn,
 } from "@molis-ai/molis-work-plugin-pages";
 
@@ -249,6 +249,54 @@ test("same-type conversion preserves checked state, numbering, language and cont
   assert.equal(repeated.docChanged, false);
   assert.ok(repeated.selection.eq(state.selection));
   assert.equal(repeated.doc.child(0).child(0).attrs.checked, true);
+});
+
+test("pasting over a blank line keeps its note on the first new block only", () => {
+  const note = "本人备注\n  第二行";
+  const source = p("", [], note);
+  const heading = s.node("heading", { level: 2, note }, s.text("原话"));
+  for (const nested of [false, true]) {
+    const wrap = (...nodes: Node[]) => docOf(...(nested ? [s.node("callout", { note: "外层" }, nodes)] : nodes), p("原文"));
+    const before = EditorState.create({ doc: wrap(source), plugins: [history()] });
+    for (const tr of [
+      pasteMarkdown(before, "## 原话\n\n下一行"),
+      pasteHtml(before, [{ tag: "h2", children: ["原话"] }, { tag: "p", children: ["下一行"] }]),
+    ]) {
+      const after = changed(before, tr);
+      assert.ok(after.doc.eq(wrap(heading, p("下一行"))));
+      assert.equal(after.selection.$from.parent.type.name, "heading");
+      roundTrip(before, after);
+    }
+  }
+});
+
+test("a bookmark or picture carries a note only if it takes the empty paragraph's place", () => {
+  const note = "留在原段";
+  const url = "https://example.org/", image = url + "picture.png";
+  const before = EditorState.create({ doc: docOf(p("", [], note), p("后")), plugins: [history()] });
+  for (const [tr, kind, link] of [
+    [pasteUrl(before, url), "bookmark", url],
+    [pasteUrl(before, image), "image", image],
+    [insertImage(before, image), "image", image],
+  ] as const) {
+    const after = changed(before, tr);
+    assert.ok(after.selection instanceof NodeSelection);
+    const selected = after.selection.node;
+    assert.equal(selected.type.name, kind);
+    assert.equal(selected.attrs.note, note);
+    assert.equal(selected.attrs.src ?? selected.attrs.href, link);
+    assert.equal(after.doc.lastChild, before.doc.lastChild);
+    roundTrip(before, after);
+  }
+  const original = p("原段", [], note);
+  const keep = stateAt(docOf(original), "原段");
+  const below = changed(keep, insertImage(keep, image));
+  assert.equal(below.doc.firstChild, original);
+  assert.equal(below.doc.child(1).attrs.note, "");
+  const selected = stateAt(docOf(original), "原段", "原段");
+  const linked = changed(selected, pasteUrl(selected, url));
+  assert.equal(linked.doc.firstChild?.attrs.note, note);
+  assert.equal(linked.doc.textContent, "原段");
 });
 
 test("a text selection in a column or callout changes only that text block", () => {

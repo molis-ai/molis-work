@@ -658,7 +658,9 @@ export function insertImage(state: EditorState, src: string, alt = "") {
     const at = $from.before();
     const $at = state.doc.resolve(at);
     if ($at.parent.canReplace($at.index(), $at.index() + 1, Fragment.from(image))) {
-      const tr = state.tr.replaceWith(at, $from.after(), image);
+      const replacement = withNote(image, $from.parent.attrs.note);
+      if (!replacement) return null;
+      const tr = state.tr.replaceWith(at, $from.after(), replacement);
       return tr.setSelection(NodeSelection.create(tr.doc, at));
     }
   }

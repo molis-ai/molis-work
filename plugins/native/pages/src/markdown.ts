@@ -3,6 +3,7 @@ import { bookmarkLabel, cardText, imageAlt, mentionTitle, readPagesText as local
 import { nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { blocksFromMarkdown } from "./written-markdown.js";
+import { withNote } from "./convert.js";
 
 /** `localImages` writes the bytes of a picture kept in the document; `asSeen` leaves out the marks inside a line. */
 interface Writing { readonly localImages?: boolean; readonly asSeen?: boolean; readonly draft?: boolean }
@@ -383,11 +384,7 @@ export function pasteHtml(state: EditorState, nodes: Array<PasteLeaf | string>) 
     const end = Math.min(from + blocks[0].content.size, tr.doc.content.size);
     return tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
   }
-  const container = $from.node($from.depth - 1);
-  const index = $from.index($from.depth - 1);
-  if (!container.canReplace(index, index + 1, Fragment.from(blocks))) return null;
-  const tr = state.tr.replaceWith($from.before(), $from.after(), Fragment.from(blocks));
-  return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min($from.before() + 1, tr.doc.content.size)), 1));
+  return fillEmptyBlock(state, blocks);
 }
 
 /** Blocks that should replace a multi-block selection. Plain text stays paragraphs, one per line. */
@@ -409,9 +406,17 @@ export function pasteMarkdown(state: EditorState, text: string) {
   if (!blocks) return null;
   const { empty, $from } = state.selection;
   if (!empty || !$from.parent.isTextblock || $from.parent.content.size > 0 || $from.depth < 1) return null;
+  return fillEmptyBlock(state, blocks);
+}
+
+/** The first pasted block takes the place of the blank line and keeps its note. */
+function fillEmptyBlock(state: EditorState, blocks: Node[]) {
+  const { $from } = state.selection;
+  const first = withNote(blocks[0], $from.parent.attrs.note);
+  if (!first) return null;
   const container = $from.node($from.depth - 1);
   const index = $from.index($from.depth - 1);
-  const fragment = Fragment.from(blocks);
+  const fragment = Fragment.from(blocks).replaceChild(0, first);
   if (!container.canReplace(index, index + 1, fragment)) return null;
   const tr = state.tr.replaceWith($from.before(), $from.after(), fragment);
   const caret = Math.min($from.before() + 1, tr.doc.content.size);
@@ -440,9 +445,10 @@ export function pasteUrl(state: EditorState, raw: string) {
   if (!$from.parent.isTextblock) return null;
   if ($from.parent.content.size === 0 && $from.parent.type === pagesSchema.nodes.paragraph && $from.depth >= 1) {
     const image = safePagesImageSrc(href);
+    const note = $from.parent.attrs.note;
     const card = image
-      ? pagesSchema.nodes.image.create({ src: image, alt: imageAlt(image) })
-      : pagesSchema.nodes.bookmark.create({ href, title: bookmarkLabel(href) });
+      ? pagesSchema.nodes.image.create({ src: image, alt: imageAlt(image), note })
+      : pagesSchema.nodes.bookmark.create({ href, title: bookmarkLabel(href), note });
     const at = $from.before();
     const $at = state.doc.resolve(at);
     if ($at.parent.canReplace($at.index(), $at.index() + 1, Fragment.from(card))) {

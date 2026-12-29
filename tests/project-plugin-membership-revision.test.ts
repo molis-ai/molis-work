@@ -268,11 +268,12 @@ test("BL-project-membership-revision-read the member list matches the unversione
     SELECT event_id FROM project_events WHERE project_id = ? AND type IN ('project.plugin_added', 'project.plugin_removed')
     ORDER BY rowid DESC LIMIT 1
   `).get(project))?.event_id ?? null;
-  const check = (project: string, label: string) => {
+  const check = (project: string, label: string, switchedOff: string[] = []) => {
     const versioned = get(project);
     const { plugins } = versioned;
     assert.deepEqual({ plugins }, projects.query.projectPluginMembership(project), label);
-    const facts = [project, [...plugins].sort(), latestEvent(project)];
+    assert.deepEqual(versioned.switched_off ?? [], switchedOff, label);
+    const facts = [project, [...plugins].sort(), switchedOff, latestEvent(project)];
     assert.equal(versioned.revision, createHash("sha256").update(JSON.stringify(facts)).digest("hex"), label);
   };
   check(projectId, "fresh project");
@@ -283,6 +284,9 @@ test("BL-project-membership-revision-read the member list matches the unversione
   const at = "2026-11-08T02:00:00.000Z";
   f.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?), (?, ?, ?, ?)").run(projectId, builtinPluginUuid("goals"), at, actorId, projectId, builtinPluginUuid("pages"), at, actorId);
   check(projectId, "stored members in byte order");
+  const switchedOff = ["goals", "pages"].map(builtinPluginUuid);
+  for (const id of switchedOff) projects.commands.setPartitionPluginDisabled(projectId, id, actorId, true);
+  check(projectId, "switched-off members still belong and contribute to the revision", switchedOff.sort());
   assert.deepEqual(get().plugins, ["pages", "feed", "goals", "inbox"].map(builtinPluginUuid).sort());
 
   const recycle = f.projects.recycle;

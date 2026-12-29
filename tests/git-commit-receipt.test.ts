@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { prepareGitOperation, readGitSummary } from "@molis-ai/molis-work-plugin-git";
-import { gitText } from "../plugins/native/git/src/errors.js";
+import { gitText } from "../plugins/native/git/dist/errors.js";
 import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 import { workspaceContext } from "./fixtures/test-vcs.js";
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { branchId, handoverId } from "../plugins/native/git/src/changes.js";
+import { branchId, handoverId } from "../plugins/native/git/dist/changes.js";
 import { pageText } from "./fixtures/page-text.js";
 import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 

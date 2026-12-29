@@ -584,6 +584,7 @@
     "todo.field.request-id": "リクエスト ID",
     "todo.field.delete-revision": "削除を確認した時点のバージョン",
     "todo.field.read-revision": "変更前のバージョン",
+    "todo.field.nudge-revisions": "送信前の ToDo のバージョン",
     "todo.field.read-title": "変更前のタイトル",
     "todo.field.read-notes": "変更前のメモ",
     "todo.field.items": "ToDo",
@@ -635,6 +636,7 @@
     "todo.note.repeat-stopped": "繰り返しを停止しました。今回の ToDo は残ります。",
     "todo.note.completed-next": "「{title}」を完了しました。次回分（{date}）を作成しました。",
     "todo.note.nudged": "{who} へのフォローアップを記録しました",
+    "todo.note.nudged-some": "{count} 件のフォローアップを記録しました。{skipped} は返信待ちが終わったか、フォローアップの内容が変わったため記録していません",
     "todo.nudge.title": "フォローアップのメッセージ",
     "todo.nudge.items-label": "今回フォローアップする項目",
     "todo.nudge.sent": "自分で送信済み（記録のみ）",
@@ -654,7 +656,7 @@
     "todo.actions.nudge-draft.title": "フォローアップメッセージの下書きを作成",
     "todo.actions.nudge-draft.description": "選択した ToDo と関連資料の抜粋をもとに、同じ相手へのフォローアップメッセージを作成します。モデルの利用量に応じて課金されます。下書きは送信も保存もしません。",
     "todo.actions.nudge-record.title": "フォローアップを記録",
-    "todo.actions.nudge-record.description": "相手待ちのままの ToDo にのみ、フォローアップ日時と次回フォローアップ日を記録します。メッセージは送信しません。",
+    "todo.actions.nudge-record.description": "フォローアップ日時と次回の予定日を記録します。相手待ちの状況が変わった ToDo は除きます。メッセージは送信しません。",
     "todo.agent-prompt.todo-nudge-draft.title": "フォローアップメッセージの下書きを作成",
     "todo.agent-prompt.todo-nudge-draft.purpose": "同じ相手からの返信を待っている複数件を短いフォローアップメッセージにまとめます。編集と送信はご自身で行います。",
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "ToDo の「フォローアップのメッセージ」パネル",
@@ -673,7 +675,7 @@
     "todo.work-event.planned-on": "{date} に予定",
     "todo.work-event.follow-up-on": "{date} にフォローアップ",
     "todo.view.closed": "終了済み",
-    "todo.note.no-longer-waiting": "選択した ToDo はすべて相手待ちではなくなったため、フォローアップは記録していません。",
+    "todo.note.no-longer-waiting": "選択した ToDo は返信待ちが終わったか、フォローアップの内容が変わったため記録していません。",
     "todo.view.search": "未アーカイブの ToDo すべて"
   }
 }

@@ -637,6 +637,7 @@
     "todo.field.request-id": "Request ID",
     "todo.field.delete-revision": "Version confirmed for deletion",
     "todo.field.read-revision": "Version before edit",
+    "todo.field.nudge-revisions": "To-dos before sending",
     "todo.field.read-title": "Title before edit",
     "todo.field.read-notes": "Notes before edit",
     "todo.field.items": "To-dos",
@@ -712,6 +713,7 @@
     "todo.note.repeat-stopped": "Repeating stopped. This to-do is kept.",
     "todo.note.completed-next": "Completed “{title}”. Next occurrence created for {date}.",
     "todo.note.nudged": "Recorded follow-up with {who}",
+    "todo.note.nudged-some": "Recorded the follow-up for {count} of your to-dos. Skipped {skipped} because the wait ended or the follow-up details changed",
     "todo.nudge.title": "Follow-up message",
     "todo.nudge.items-label": "Select items to follow up on",
     "todo.nudge.sent": "I already sent it — record follow-up",
@@ -731,7 +733,7 @@
     "todo.actions.nudge-draft.title": "Draft a follow-up message",
     "todo.actions.nudge-draft.description": "Uses a metered model to draft a follow-up to one person from the selected to-dos and related excerpts. The draft isn’t sent or saved.",
     "todo.actions.nudge-record.title": "Record follow-up",
-    "todo.actions.nudge-record.description": "Records the follow-up and next reminder date only for to-dos still marked as waiting. Sends no message.",
+    "todo.actions.nudge-record.description": "Records the follow-up and the next reminder date. Skips to-dos whose waiting details have changed. Sends no message.",
     "todo.agent-prompt.todo-nudge-draft.title": "Draft a follow-up message",
     "todo.agent-prompt.todo-nudge-draft.purpose": "Drafts a brief follow-up covering selected items waiting on the same person, for you to edit and send.",
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "Todo’s follow-up message panel",
@@ -750,7 +752,7 @@
     "todo.work-event.planned-on": "Planned for {date}",
     "todo.work-event.follow-up-on": "Follow up on {date}",
     "todo.view.closed": "Closed",
-    "todo.note.no-longer-waiting": "None of the selected to-dos are still waiting for a reply. No follow-up was recorded.",
+    "todo.note.no-longer-waiting": "No follow-up was recorded. The selected to-dos are no longer waiting for a reply or their follow-up details changed.",
     "todo.view.search": "All unarchived to-dos"
   }
 }

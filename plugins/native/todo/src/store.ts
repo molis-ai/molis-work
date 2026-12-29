@@ -124,6 +124,13 @@ export abstract class TodoStoreBase {
     return fromRow(row);
   }
 
+  /** A receipt belongs to the wait seen before sending. Editing an unrelated field such as notes does not start a new wait. */
+  sameWaitSince(item: TodoItem, revision: number | undefined): boolean {
+    if (revision === undefined || revision > item.revision) return false;
+    return revision === item.revision || !this.db.get(`SELECT 1 FROM todo_changes WHERE item_id = ? AND revision_after > ?
+      AND (kind = 'create' OR json_type(after_json, '$.status') IS NOT NULL OR json_type(after_json, '$.waiting') IS NOT NULL) LIMIT 1`, [item.id, revision]);
+  }
+
   /** What the same nudge asked about and is still waited on until the same day, `item` included, the oldest first. */
   nudgedTogether(item: TodoItem): string[] {
     return this.db.all(`SELECT id FROM todo_items WHERE status = 'waiting' AND archived_at IS NULL AND waiting_json ->> '$.nudged_at' = ?

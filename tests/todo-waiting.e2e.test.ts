@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -111,6 +111,27 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   release();
   await until(() => item(credits).waiting!.contact?.address, address => address === "chen@riverside.example", "the nudge is written down");
   assert.equal(sent.length, 2);
+
+  // TDF-01. While the mock mailbox holds the receipt, another window assigns one item to a different person.
+  const finish = hold();
+  await page.waitFor(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`);
+  await page.click(`[data-todo-nudge="mail:${contact.address}"]`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]')?.value && !document.querySelector('${SEND}')?.disabled`);
+  await steady();
+  await browser.click(SEND);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]')?.readOnly`);
+  const changed = store(value => value.update(power, { waiting: {
+    who: "陈默", contact: { channel: "email", address: "chen@riverside.example" }, what: "电源位置", follow_up_on: day(4),
+  } }, access).item);
+  finish();
+  const partial = zh("todo.note.nudged-some", { count: 1, skipped: listArg([changed.title]) });
+  await page.waitFor(`document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(partial)}`);
+  assert.equal(item(hours).waiting!.follow_up_on, day(2));
+  assert.deepEqual(item(power), changed);
+  await page.click(".todo-dock [data-todo-undo]");
+  await until(() => item(hours).waiting!.nudged_at, time => time === null, "the remaining follow-up was undone");
+  assert.deepEqual(item(power), changed);
+  assert.equal(sent.length, 3);
 });
 
 test("an existing to-do previews the remaining dates after the first of three is done", { timeout: 120_000 }, async t => {

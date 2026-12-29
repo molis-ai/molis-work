@@ -267,6 +267,45 @@ test("nudge: recording it marks everything it asked about, says once at nine by 
   await assert.rejects(f.me.invoke(todoNudgeActions.record, { ids: [hours.id], follow_up_on: null, address: "场地方" }), { code: "todo.invalid" });
 });
 
+test("TDF-01: a delayed nudge receipt leaves a different wait alone and undoes only what the letter still covered", async t => {
+  const f = fixture(t);
+  const original = () => wait(f, "Budget", "Lee", "2026-12-17", { contact: mail("lee@a.example") });
+  const send = (...items: TodoItem[]) => {
+    const receipt = Promise.withResolvers<void>();
+    const input = { ids: items.map(item => item.id), read_revisions: items.map(({ id, revision }) => ({ id, revision })),
+      address: "lee@a.example", follow_up_on: "2026-12-19" };
+    return { release: receipt.resolve, result: receipt.promise.then(() => f.me.invoke(todoNudgeActions.record, input)) };
+  };
+  const first = await original(), single = send(first);
+  const changed = await f.me.invoke(actions.update, { id: first.id, waiting: {
+    who: "Kim", contact: mail("kim@b.example"), what: "Review", follow_up_on: "2026-12-21",
+  } });
+  const before = await f.me.invoke(actions.get, { id: first.id });
+  single.release();
+  assert.deepEqual(await single.result, { items: [], batch_id: null });
+  assert.deepEqual(await f.me.invoke(actions.get, { id: first.id }), before);
+  assert.equal(f.store.overviewRemindAt(changed.item.id), local("2026-12-21", "09:00").toISOString());
+
+  const another = await original(), restarted = await original(), kept = await original(), deferred = await original();
+  const many = send(another, restarted, kept, deferred);
+  const reassigned = await f.me.invoke(actions.update, { id: another.id, waiting: {
+    who: "Lee", contact: mail("lee@b.example"), what: "Budget", follow_up_on: null,
+  } });
+  await f.me.invoke(actions.status, { id: restarted.id, status: "done" });
+  const reopened = await f.me.invoke(actions.status, { id: restarted.id, status: "waiting" });
+  await f.me.invoke(actions.update, { id: kept.id, notes: "Keep this note" });
+  const moved = await f.me.invoke(actions.update, { id: deferred.id, waiting: { who: "Lee", what: "Budget", follow_up_on: "2026-12-22" } });
+  many.release();
+  const recorded = await many.result;
+  assert.deepEqual(recorded.items.map(item => [item.id, item.notes, item.waiting!.nudged_at]), [[kept.id, "Keep this note", f.clock.now.toISOString()]]);
+  assert.equal(f.store.overviewRemindAt(kept.id), local("2026-12-19", "09:00").toISOString());
+  for (const { item } of [reassigned, reopened, moved]) assert.deepEqual(f.store.find(item.id), item);
+  const undone = await f.me.invoke(actions.revert, { batch_id: recorded.batch_id! });
+  assert.deepEqual(undone.items.map(item => [item.id, item.notes, item.waiting]), [[kept.id, "Keep this note", kept.waiting]]);
+  assert.equal(f.store.overviewRemindAt(kept.id), null);
+  for (const { item } of [reassigned, reopened, moved]) assert.deepEqual(f.store.find(item.id), item);
+});
+
 test("nudge: what was finished or deleted while the letter was on its way does not keep the rest from being written down", async t => {
   const f = fixture(t);
   const hours = await wait(f, "露台借用时间", "场地方", "2026-12-14"), power = await wait(f, "电源在哪一侧", "场地方", "2026-12-15"), invoice = await wait(f, "发票", "场地方", "2026-12-16");

@@ -1,5 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { dateArg, escapeHtml, icon, renderButton, renderSelect } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml, icon, listArg, renderButton, renderSelect } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoWaitingPerson } from "../contract.js";
 import type { TodoNudgeDraft, TodoNudged } from "../nudge.js";
 import { isMailAddress } from "../shared.js";
@@ -18,7 +18,7 @@ interface Letter {
   /** What the draft asks about, so that one nobody touched is written again once that changed. */
   about: string;
   /** What the letter asked about when Send was pressed, from then until it is known what became of it and, if it went out, written down. */
-  sending: string[] | null;
+  sending: Pick<TodoRow, "id" | "revision" | "title">[] | null;
 }
 type Drafting = "drafting" | "ready" | "no-model" | "unread" | "failed";
 
@@ -62,7 +62,7 @@ export function installNudge(page: TodoPage): void {
         // Correcting the address alone is not writing the letter.
         if (written || letter.typed) Object.assign(letter, { subject, text, typed: written });
         if (letter.typed && stage !== "ready") { drafting?.abort(); drafting = null; stage = "ready"; paint(); }
-      }, onSending: on => { letter.sending = on ? asked().map(item => item.id) : null; paint(); } });
+      }, onSending: on => { letter.sending = on ? asked() : null; paint(); } });
       const paint = () => {
         const none = asked().length === 0, waiting = stage === "drafting";
         place.hidden = none;
@@ -121,14 +121,15 @@ export function installNudge(page: TodoPage): void {
       };
       const record = async () => {
         if (busy) return;
-        const ids = letter.sending ?? asked().map(item => item.id), to = letter.address.trim();
+        const selected = letter.sending ?? asked(), to = letter.address.trim();
+        const ids = selected.map(item => item.id), read_revisions = selected.map(({ id, revision }) => ({ id, revision }));
         if (!ids.length) return;
         busy = true;
         error.hidden = true;
         paint();
         let payload: TodoNudged;
         try {
-          payload = await page.request<TodoNudged>("POST", "/nudge", { ids, follow_up_on: letter.follow === null ? null : inDays(letter.follow), ...(isMailAddress(to) ? { address: to } : {}) });
+          payload = await page.request<TodoNudged>("POST", "/nudge", { ids, read_revisions, follow_up_on: letter.follow === null ? null : inDays(letter.follow), ...(isMailAddress(to) ? { address: to } : {}) });
         } catch (failure) {
           busy = false;
           if (isAbort(failure)) return;
@@ -149,8 +150,12 @@ export function installNudge(page: TodoPage): void {
           if (!isAbort(failure)) page.showFailure(failure);
           return;
         }
-        if (payload.batch_id) page.showNote(uiText.text("todo.note.nudged", { who: person.who }), { undo: { batch_id: payload.batch_id } });
-        else page.showNote(uiText.text("todo.note.no-longer-waiting"));
+        if (!payload.batch_id) { page.showNote(uiText.text("todo.note.no-longer-waiting")); return; }
+        const recorded = new Set(payload.items.map(item => item.id));
+        const skipped = selected.filter(item => !recorded.has(item.id));
+        const result = skipped.length ? uiText.text("todo.note.nudged-some", { count: recorded.size, skipped: listArg(skipped.map(item => item.title)) })
+          : uiText.text("todo.note.nudged", { who: person.who });
+        page.showNote(result, { undo: { batch_id: payload.batch_id } });
       };
       $<HTMLSelectElement>("[data-nudge-follow]").addEventListener("change", event => { const { value } = event.target as HTMLSelectElement; letter.follow = value ? Number(value) : null; }, { signal });
       sent.addEventListener("click", () => void record(), { signal });

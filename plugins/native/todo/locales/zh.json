@@ -559,6 +559,7 @@
     "todo.field.request-id": "请求编号",
     "todo.field.delete-revision": "确认删除时的版本",
     "todo.field.read-revision": "修改前版本",
+    "todo.field.nudge-revisions": "发送前的待办版本",
     "todo.field.read-title": "修改前标题",
     "todo.field.read-notes": "修改前备注",
     "todo.field.items": "待办",
@@ -610,6 +611,7 @@
     "todo.note.repeat-stopped": "已停止重复，本次待办已保留",
     "todo.note.completed-next": "已完成「{title}」，已创建下一次待办（{date}）",
     "todo.note.nudged": "已记录对 {who} 的跟进",
+    "todo.note.nudged-some": "已为 {count} 项待办记录跟进。{skipped} 的等待已结束或跟进信息已更改，本次未记录",
     "todo.nudge.title": "跟进消息",
     "todo.nudge.items-label": "选择本次要跟进的事项",
     "todo.nudge.sent": "我已自行发送，记录跟进",
@@ -629,7 +631,7 @@
     "todo.actions.nudge-draft.title": "起草跟进消息",
     "todo.actions.nudge-draft.description": "根据所选待办及相关材料为同一对象起草一条跟进消息。模型按用量计费。仅生成草稿，不会发送或保存。",
     "todo.actions.nudge-record.title": "记录跟进",
-    "todo.actions.nudge-record.description": "仅为仍处于等待状态的待办记录跟进时间与下次跟进日期，不发送消息。",
+    "todo.actions.nudge-record.description": "记录跟进时间和下次跟进日期，跳过等待情况已变的待办。不会发送消息。",
     "todo.agent-prompt.todo-nudge-draft.title": "起草跟进消息",
     "todo.agent-prompt.todo-nudge-draft.purpose": "将等待同一人回复的多项事项整理为一条简短的跟进消息草稿，由你编辑和发送。",
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "待办的「跟进消息」面板",
@@ -648,7 +650,7 @@
     "todo.work-event.planned-on": "计划 {date} 处理",
     "todo.work-event.follow-up-on": "{date} 跟进",
     "todo.view.closed": "已结束",
-    "todo.note.no-longer-waiting": "所选待办均已不再等待他人回复，未记录跟进。",
+    "todo.note.no-longer-waiting": "所选待办的等待已结束或跟进信息已更改，本次未记录跟进。",
     "todo.view.search": "全部未归档待办"
   }
 }

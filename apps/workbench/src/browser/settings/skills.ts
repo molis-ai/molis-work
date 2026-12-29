@@ -102,7 +102,7 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
 const stateControls = (
   skill: SkillCatalogEntry,
   project: string,
-  changed: (next: SkillCatalogEntry, restore: Restore, committed: boolean) => void,
+  changed: (restore: Restore) => void,
   failure: (cause: unknown, retry: Retry) => void,
   compact = false,
 ) => {
@@ -155,7 +155,7 @@ const stateControls = (
           requestKey,
         );
         Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
-        changed(next, restore, true);
+        changed(restore);
       } catch (cause) {
         radio.checked = false;
         group.querySelector<HTMLInputElement>('input[value="' + was + '"]')!.checked = true;
@@ -524,10 +524,12 @@ export const detail = (
     stateControls(
       skill,
       project,
-      (_, restore, committed) => {
+      restore => {
+        // Keep the saved state in the catalog, but only this detail can own its page’s Undo.
+        if (!hooks.notice.parentElement?.contains(box)) return;
         failure.hidden = true;
         hooks.redraw();
-        if (committed) showSavedNotice(hooks, skill, project, restore);
+        showSavedNotice(hooks, skill, project, restore);
       },
       (cause, retry) => showError(failure, cause, retry),
       true,

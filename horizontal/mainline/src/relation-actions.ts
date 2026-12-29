@@ -12,9 +12,9 @@ import { type BareHabit, type BareRelation, pairOf, relationsAmong, type FoundRe
 import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, type SaidPart, subjectKey as keyOf, type Suggestion, writeSuggestions } from "./suggestions.js";
 
 /** What a round that begins is recorded with. */
+const SESSION_KIND = "agent_session", NO_MATTER = "";
 /** Of a pair, these are told only when nothing was read of it. */
 const AFTER_READ: ReadonlySet<RelationReasonCode> = new Set(["opened_together", "both_use"]);
-const SESSION_KIND = "agent_session", NO_MATTER = "";
 /** The work line looks as far back. */
 const LOOK_BACK_MS = 30 * 24 * 3_600_000;
 /** That two things are used together is of the two, whichever matters they are in: put away, it stays so when one of them moves. */

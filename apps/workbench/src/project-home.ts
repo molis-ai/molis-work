@@ -72,6 +72,7 @@ export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShel
       <div class="mw-first-page__column">
         <div class="mw-first-page__meta"><span>${uiText("workbench.project-home.project-home")}</span><span class="mw-first-page__grow"></span><span data-home-version></span>
           <div class="home-page-actions">${renderButton({ label: uiText.text("workbench.home.layout.adjust"), variant: "ghost", size: "sm", icon: "tune", attrs: { "data-home-control": "adjust" } })}${renderButton({ label: uiText.text("workbench.home.refresh"), variant: "ghost", size: "sm", icon: "refresh", iconOnly: true, attrs: { "data-home-control": "refresh" } })}${renderHelpButton({ topic: "workbench-home", label: uiText.text("common.help.title"), size: "sm" })}</div>
+          <div class="home-bar" data-home-bar hidden></div>
         </div>
         <h1>${e(name)}</h1>
         ${personal ? `${firstRun ? renderFirstRunCard(firstRun) : ""}${renderJotLine()}${renderCollapsible({

@@ -64,9 +64,9 @@ test("a press right after typing does what it says and keeps the words; the keyb
   const scroll = "document.querySelector('[data-home-scroll]')", mouse = (type: string, x: number, y: number, buttons: number) => b.command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }, b.sessionId);
   const grip = await b.evaluate(`(async () => { ${scroll}.scrollTop = 0; for (let left = 5; left; left--) await new Promise(requestAnimationFrame); const { left, top } = document.querySelector('[data-home-grip]').getBoundingClientRect(); return { x: left + 8, y: top + 8 }; })()`) as { x: number; y: number };
   await mouse("mousePressed", grip.x, grip.y, 1); await mouse("mouseMoved", grip.x + 6, 400, 1);
-  await b.waitFor(`${scroll}.scrollTop > 40 && document.querySelector(".home-landing")?.hidden === false`, 5_000);
+  await b.waitFor(`${scroll}.scrollTop > 40 && document.querySelector(".home-slot")`, 5_000);
   await key("Escape", 27); await mouse("mouseReleased", grip.x + 6, 400, 0);
-  await b.waitFor(`!document.querySelector(".is-carried")`);
+  await b.waitFor(`!document.querySelector(".is-carried, .home-slot") && [...document.querySelector("[data-home-groups]").children].every(child => !child.style.order)`);
   await b.setViewport(1440, 900);
 
   // One step back; from there the way is forward.

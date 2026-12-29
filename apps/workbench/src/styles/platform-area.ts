@@ -1,5 +1,6 @@
 import { CHART_STYLES, ITEM_ROW_STYLES, PRESENTATION_FORM_STYLES } from "@molis-ai/molis-work-design-system";
 import { FIRST_PAGE_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PAGE_COLUMN } from "./page-column.js";
 export { PACKAGE_INSTALL_AREA_STYLES } from "./package-install-area.js";
 
 /**
@@ -246,12 +247,16 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
   /* The first page: one column to read and its sources in a line at the foot (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
   .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px 24px 48px; }
+  /* A page of things side by side: wider than the column that is only read, on the same axis. */
   .tab-pane-body .immersive-home .home-scroll {
-    --home-column: var(--mw-page-width);
+    --mw-page-width: min(880px, 100vw - var(--work-line-sides, 432px)); --mw-page-gap: 30px; --home-column: var(--mw-page-width);
+    ${PAGE_COLUMN}
     padding-inline: var(--mw-page-start) var(--mw-page-gap);
+    /* What is carried past the side of the page does not make it wider. */
+    overflow-x: hidden;
     & > .mw-first-page__grid { grid-template-columns: 0 minmax(0, var(--home-column)); }
     @media (max-width: 760px) {
-      --home-column: 100%;
+      --mw-page-width: 100%; --home-column: 100%;
       padding-inline: max(0px, var(--phone-input-inset) - (100vw - 100%) / 2);
     }
   }
@@ -264,17 +269,17 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   /* What was published to the project is something in it, though none of its own. */
   [data-has-references] .home-groups [data-home-group="start"] > .mw-first-page__facts { display: none; }
   .home-rows { display: grid; min-inline-size: 0; }
-  .home-recent-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding-block: 10px; }
-  .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: var(--type-note-size, 12px); }
+  .home-recent-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; padding-block: 9px; font-size: 15px; line-height: 22px; }
+  .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: 13px; }
   .home-recent-row time { white-space: nowrap; }
   .home-recent-row small { display: block; margin-block-start: 3px; }
   .home-recent-row button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; }
   @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }
-  .home-going { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding-block: 9px; > svg { align-self: center; } time, small { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; } time { white-space: nowrap; }
+  .home-going { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding-block: 9px; font-size: 15px; line-height: 22px; > svg { align-self: center; } time, small { color: var(--muted); font-size: 13px; line-height: 20px; } time { white-space: nowrap; }
     &.is-waiting .home-going__name { font-weight: var(--weight-title, 600); } }
   .home-going__said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; } small { min-inline-size: 0; overflow-wrap: anywhere; } }
   .home-row { min-inline-size: 0; }
-  .home-row.mw-first-page__row > .mw-badge { margin-inline-start: 88px; }
+  .home-row.mw-first-page__row > .mw-badge { margin-inline-start: 28px; }
   /* Why the page is arranged this way is one small line, its scope beside it, not a paragraph of its own. */
   .home-groups > .surface-correction-reason { margin-block-start: 10px; font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); }
   .home-groups > .surface-correction-reason > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .7rem; min-inline-size: 0; }
@@ -284,13 +289,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .immersive-home .mw-first-page__meta { flex-wrap: wrap; }
   .home-page-actions { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
   .immersive-home .mw-first-page__version { max-inline-size: 100%; white-space: normal; margin-inline-end: 0; }
-  .home-groups { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px 32px; align-items: start; margin-block-start: 26px; }
+  .home-groups { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 34px 32px; align-content: start; align-items: start; margin-block-start: 30px; }
   .home-groups > * { grid-column: 1 / -1; min-inline-size: 0; }
   @container home-column (min-width: 560px) {
     .home-groups { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-    .home-cell[data-home-width="2"] { grid-column: span 2; } .home-cell[data-home-width="3"] { grid-column: span 3; } .home-cell[data-home-width="4"] { grid-column: span 4; }
+    .home-groups > [data-home-width="2"] { grid-column: span 2; } .home-groups > [data-home-width="3"] { grid-column: span 3; } .home-groups > [data-home-width="4"] { grid-column: span 4; }
   }
-  @container home-column (max-width: 559px) { .home-cell__resize { display: none; } }
   .home-cell { position: relative; }
   /* While the page is customized the input says so in a line over it and suggests in its first line: that much more of the foot is under it.
      What is scrolled to stops between that and the line that stays at the top, which takes two rows in a narrow window. */
@@ -298,11 +302,17 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-groups.is-editing > :is(.home-cell, .home-add), .home-groups.is-editing :is(button, input, select, textarea) { scroll-margin-block-end: 24px; }
   .home-cell > .home-cell__body { container-type: inline-size; min-inline-size: 0; }
   .home-cell .mw-first-page__section, .home-cell .mw-first-page__facts, .home-cell .mw-first-page__lede, .home-cell .mw-first-page__section > h2 { margin-block-start: 0; }
-  .home-cell.is-tinted > .home-cell__body { padding: 14px 18px; border-radius: 14px; background: var(--mist, color-mix(in srgb, var(--ink) 4%, var(--paper))); }
+  .home-cell .mw-first-page__section > h2 { white-space: nowrap; }
+  /* The tint is under what the block holds. Its name stands over it, where the names of the others are. */
+  .home-cell.is-tinted > .home-cell__body { position: relative; z-index: 0; padding: 16px 18px; &::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 14px; background: var(--surface-soft); } }
+  .home-cell.is-tinted:not(.is-untitled, .is-editing) > .home-cell__body:has(> .mw-first-page__section) { padding-block-start: 0; &::before { inset-block-start: 36px; } > .mw-first-page__section > h2 { margin: 0 -18px 20px; } }
   .home-cell:is(.is-untitled, .is-editing) .mw-first-page__section > h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .home-edit { position: sticky; inset-block-start: -34px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-block-size: 48px; padding-block: 8px; background: var(--paper); margin-inline: -16px; padding-inline: 16px; }
-  .home-edit.is-proposal { gap: 8px 14px; } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 22px; text-wrap: pretty; }
-  .home-ask { margin-block-start: -18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > input { flex: 1 1 220px; } > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
+  .home-bar { flex: 1; min-inline-size: 0; &[hidden] { display: none; } }
+  /* The page's own line becomes the one that says it is being customized, and stays in sight: nothing under it moves. */
+  .immersive-home .mw-first-page__meta:has(> .home-bar:not([hidden])) { position: sticky; inset-block-start: -34px; z-index: 8; min-block-size: 28px; padding-block: 10px 5px; margin-block: -10px -5px; margin-inline: -16px; padding-inline: 16px; background: var(--paper); > :not(.home-bar) { display: none; } }
+  .home-edit { display: flex; align-items: center; gap: 8px 14px; > .mw-btn--primary { margin-inline-start: auto; } > :not(.home-edit__said) { flex: none; } &:is(.is-proposal, :has([role="alert"])) { flex-wrap: wrap; } }
+  .home-edit.is-proposal { padding: 14px 16px 14px 20px; border-radius: 16px; background: var(--surface-soft); } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 22px; text-wrap: pretty; }
+  .home-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > input { flex: 1 1 220px; } > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
   .home-ask__trouble { flex: 1 0 100%; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink); }
   .home-ask__changes { flex: 1 0 100%; order: 3; display: flex; flex-wrap: wrap; gap: 6px; }
   .home-ask__change { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); font-size: 13px; line-height: 20px; overflow-wrap: anywhere;
@@ -329,31 +339,59 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .work-card__foot { margin-block-start: 6px; > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; > span { color: var(--muted); font-size: 13px; } > i { flex: 1; } } }
   .work-card__off { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-end: 6px; > span { color: var(--muted); font-size: 13px; } }
   @container (max-width: 460px) { .work-card .mw-presentation--row .mw-item { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "owner title end" ". fields fields"; } }
-  .home-edit__said { flex: 1 1 260px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
-  .home-edit__how { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; text-wrap: pretty; }
-  .home-edit__how.is-narrow { display: none; }
-  @container home-column (max-width: 559px) { .home-edit__how { display: none; &.is-narrow { display: inline; } } }
+  .home-edit__said { flex: 0 1 auto; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
+  .home-edit__how { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+  @container home-column (max-width: 559px) { .home-edit__said:has(> .home-edit__how) { display: none; } }
   .home-edit__acts, .home-cell__fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .home-edit__acts { gap: 6px; }
-  .home-cell__head { display: flex; align-items: center; gap: 4px; min-block-size: 32px; margin-block-end: 4px; }
-  .home-cell__title { flex: 0 1 auto; min-inline-size: 0; margin-inline-end: auto; display: flex; align-items: center; gap: 4px; padding: 4px 6px; margin-inline-start: -6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); text-align: start; overflow-wrap: anywhere; cursor: pointer; &:hover { background: var(--nav-hover); } }
-  .home-cell__title svg { flex: none; inline-size: 14px; block-size: 14px; color: var(--muted); transition: rotate var(--dur-hover) var(--ease-quint); }
+  .home-cell__head { display: flex; align-items: center; gap: 8px; block-size: 32px; margin-block-end: 4px; }
+  .home-cell__title { flex: 0 1 auto; min-inline-size: 0; margin-inline-end: auto; display: flex; align-items: center; gap: 5px; block-size: 32px; padding: 0 8px; margin-inline-start: -8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 17px; line-height: 32px; font-weight: var(--weight-title, 600); letter-spacing: -.01em; text-align: start; cursor: pointer; > span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } &:hover { background: var(--nav-hover); } }
+  .home-cell__title svg { flex: none; inline-size: 13px; block-size: 13px; color: var(--muted); transition: rotate var(--dur-hover) var(--ease-quint); }
   .home-cell__title[aria-expanded="true"] svg { rotate: 180deg; }
-  .home-cell__grip { flex: none; display: grid; place-items: center; inline-size: 26px; block-size: 32px; margin-inline-start: -30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: grab; touch-action: none; &:hover { color: var(--ink); background: var(--nav-hover); } }
-  .home-cell__grip svg { inline-size: 14px; block-size: 14px; }
-  /* A narrow page has no room outside its column. */
-  @container home-column (max-width: 559px) { .home-cell__grip { margin-inline-start: -12px; } }
-  .home-cell.is-editing > .home-cell__body { opacity: .62; transition: opacity var(--dur-hover) var(--ease-quint); }
-  .home-cell.is-open > .home-cell__body { opacity: 1; }
-  .home-cell__options { display: grid; gap: 10px; margin-block: 2px 12px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
-  .home-cell__field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-inline-size: 0; font-size: var(--type-note-size, 12px); > span:first-child { color: var(--muted); } }
+  /* One that stands without a name keeps its words where they are: its name is in the space over it. */
+  .home-cell.is-bare > .home-cell__head { position: absolute; z-index: 2; inset-inline: 0; inset-block-end: 100%; margin: 0; }
+  .home-cell.is-bare > .home-cell__head > .home-cell__title { color: var(--muted); font-size: 13px; font-weight: var(--weight-control, 500); letter-spacing: 0; }
+  .home-cell.is-bare.is-editing > .home-cell__grip { inset-block-start: -28px; }
+  .home-cell__away { flex: none; margin-inline-end: -8px; color: var(--muted); }
+  /* The grip stands in the margin beside the name, and the edge between two blocks in the space between them. Both come with the pointer and are
+     never in the way of the words; while the page is customized they stay. */
+  .home-cell__grip { position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-start: -28px; display: grid; place-items: center; inline-size: 22px; block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 16px; block-size: 16px; } }
+  .home-cell__resize { position: absolute; z-index: 1; inset-block: 40px 0; inset-inline-end: -22px; inline-size: 12px; min-block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
+    &::after { content: ""; position: absolute; inset-inline-start: 4px; inset-block: max(0px, 50% - 28px); inline-size: 4px; border-radius: 2px; background: var(--line-strong); transition: background-color var(--dur-hover) var(--ease-quint); }
+    &:is(:hover, :focus-visible, .is-held)::after { background: var(--accent); } }
+  .home-cell:hover > :is(.home-cell__grip, .home-cell__resize), .home-cell.is-editing > .home-cell__grip, :is(.home-cell__grip, .home-cell__resize):is(:focus-visible, .is-held) { opacity: 1; }
+  /* What puts a block away comes with the pointer too: one at a time, not one on every block. */
+  @media (hover: hover) and (pointer: fine) { .home-cell__away { opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); } .home-cell:is(:hover, .is-open) .home-cell__away, .home-cell__away:focus-visible { opacity: 1; } }
+  .home-groups:not(.is-editing) .home-cell:not(:hover) > .home-cell__resize { pointer-events: none; }
+  /* What would be taken along, shown under the pointer before it is. */
+  .home-cell::before { content: ""; position: absolute; z-index: -1; inset: -10px -14px; border-radius: 16px; background: var(--surface-soft); opacity: 0; pointer-events: none; transition: opacity var(--dur-hover) var(--ease-quint); }
+  .home-cell:has(> .home-cell__grip:is(:hover, :focus-visible))::before { opacity: 1; }
+  .home-groups { isolation: isolate; }
+  @media (hover: hover) and (pointer: fine) { .home-cell.is-editing { cursor: grab; &:hover::before { opacity: 1; } } }
+  html.is-home-dragging, html.is-home-dragging * { user-select: none; cursor: inherit !important; }
+  html.is-home-dragging .home-cell:not(.is-carried) > :is(.home-cell__grip, .home-cell__resize:not(.is-held)), html.is-home-dragging .home-cell:not(.is-carried)::before { opacity: 0; }
+  html.is-home-dragging :is(.home-groups, .home-margin, .placement-related) { pointer-events: none; }
+  /* In hand: on its own paper over the others, held by the point it was taken at. */
+  .home-cell.is-carried { position: absolute; z-index: 6; inset-block-start: 0; inset-inline-start: 0; margin: 0; pointer-events: none; transition: scale var(--dur-move) var(--ease-quint); will-change: translate; &::before { opacity: 1; background: var(--paper); box-shadow: var(--lift-3); transition: none; } > :is(.home-cell__grip, .home-cell__resize), .home-cell__away { opacity: 0; } }
+  /* The place kept for it. */
+  .home-slot { min-block-size: 48px; border-radius: 14px; background: color-mix(in srgb, var(--ink-soft) 7%, transparent); outline: 1px dashed color-mix(in srgb, var(--ink-soft) 32%, transparent); outline-offset: -1px; }
+  .home-stretch { position: absolute; z-index: 5; pointer-events: none; &::before { content: ""; position: absolute; inset: -10px -14px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--accent); } &::after { content: attr(data-said); position: absolute; inset-block-start: 0; inset-inline-end: -4px; min-inline-size: 28px; box-sizing: border-box; padding: 2px 8px; border-radius: 999px; text-align: center; background: var(--accent); color: var(--paper); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; } }
+  /* A narrow page has no room beside its column: the grip stands before the name, and there is no edge to draw. */
+  @container home-column (max-width: 559px) {
+    .home-cell__resize { display: none; }
+    .home-groups:not(.is-editing) .home-cell__grip { display: none; }
+    .home-cell::before { inset-inline: -3px; }
+    .home-cell__away { margin-inline-end: 0; }
+    .home-cell.is-editing { > .home-cell__head { position: static; margin-block-end: 4px; padding-inline-start: 26px; } > .home-cell__grip { inset-block-start: 4px; inset-inline-start: 0; place-items: center start; } }
+    .immersive-home .mw-first-page__meta:has(> .home-bar:not([hidden])) { margin-inline: 0; padding-inline: 0; }
+  }
+  @media (hover: none) { .home-groups:not(.is-editing) :is(.home-cell__grip, .home-cell__resize) { display: none; } }
+  .home-cell__options { display: grid; gap: 10px; margin-block: 2px 14px; padding-block-end: 14px; border-block-end: 1px solid var(--line); cursor: default; }
+  .home-cell.is-open::before { opacity: 1; }
+  .home-cell__field { display: grid; grid-template-columns: 5em minmax(0, 1fr); align-items: center; justify-items: start; gap: 4px 10px; min-inline-size: 0; font-size: 13px; > span:first-child { color: var(--muted); } > .mw-toggle-group { max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; > .mw-toggle { flex: none; white-space: nowrap; } } }
+  .home-cell[data-home-width="2"] > .home-cell__options .home-cell__field { grid-template-columns: minmax(0, 1fr); }
   .home-cell__text { inline-size: 100%; resize: vertical; }
-  .home-cell__resize { position: absolute; inset-inline-end: -14px; inset-block-end: -10px; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: ew-resize; touch-action: none;
-    &::after { content: ""; position: absolute; inset-inline-end: 7px; inset-block-end: 7px; inline-size: 9px; block-size: 9px; border: solid var(--line-strong); border-width: 0 2px 2px 0; border-end-end-radius: 4px; }
-    &:is(:hover, :focus-visible)::after { border-color: var(--accent); } }
-  .home-cell.is-carried { z-index: 6; pointer-events: none; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
-  .home-landing { position: absolute; z-index: 7; border-radius: 2px; background: var(--accent); pointer-events: none; &[hidden] { display: none; } }
-  .home-add { margin-block-start: 14px; > h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: var(--weight-title, 600); } }
+  .home-add { margin-block-start: 18px; > h2 { margin: 0; font-size: 17px; line-height: 24px; font-weight: var(--weight-title, 600); } }
   .home-add__groups { display: flex; flex-wrap: wrap; gap: 14px 34px; }
   .home-add__group { margin-block-start: 14px; min-inline-size: 0; h3 { margin: 0 0 7px; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; font-weight: var(--weight-body, 400); } }
   .home-add__tiles, .home-add__away, .home-add__pick { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -372,7 +410,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-groups button:focus-visible { outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: 2px; }
   /* What a plugin draws itself, in its own frame and at the height it asked for. */
   .home-view { display: block; inline-size: 100%; block-size: 240px; border: 0; border-radius: 14px; background: none; &[data-height="short"] { block-size: 140px; } &[data-height="tall"] { block-size: 400px; } }
-  .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
+  .home-text-block { font-size: 15px; line-height: 1.8; p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; &:last-child { margin-block-end: 0; } } }
   /* What the person puts here themself. A tall picture keeps its shape and stops at the height of the window. */
   .home-picture { margin: 0; img { display: block; inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: min(70vh, 640px); border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
     &[data-height] img { inline-size: 100%; block-size: 220px; max-block-size: none; object-fit: cover; } &[data-height="short"] img { block-size: 140px; } &[data-height="tall"] img { block-size: 360px; } &[data-whole] img { object-fit: contain; }
@@ -387,9 +425,9 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell__caption { flex: 1 1 180px; }
   /* Under a finger each of these is as large as any other control (DESIGN, touch). */
   @media (max-width: 760px), (pointer: coarse) {
-    .home-cell__grip, .home-ask__change button, .home-pens__tone, .home-cell__resize { min-inline-size: 44px; min-block-size: 44px; }
-    .home-cell__title { min-block-size: 44px; }
-    .home-cell__resize { inset-inline-end: -20px; inset-block-end: -20px; &::after { inset-inline-end: 13px; inset-block-end: 17px; } }
+    .home-cell__grip, .home-ask__change button, .home-pens__tone { min-inline-size: 44px; min-block-size: 44px; }
+    .home-cell__head, .home-cell__title { block-size: 44px; line-height: 44px; }
+    .home-cell.home-cell.is-editing > .home-cell__grip { inset-block-start: 0; }
   }
   .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }

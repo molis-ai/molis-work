@@ -13,11 +13,11 @@ import {
   renderFirstPageSection, renderFirstPageSource, renderMenu, renderMenuItem, renderPresentationForm,
   renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { addPanel, cellHtml, editBar, figureHtml, variantOf, type AddView, type CellContent, type CellView, type EditBarView } from "./home/cells.js";
+import { addPanel, cellHtml, editBar, figureHtml, overPage, variantOf, type AddView, type CellContent, type CellView, type EditBarView } from "./home/cells.js";
 import { goingHtml } from "./home/going.js";
 import { inkHtml, pictureHtml } from "./home/pieces.js";
 import type { ProposedChange, Standing } from "./home/proposal.js";
-import { rowOverrideKey, rowOverridesOf } from "./home/layout.js";
+import { rowOverrideKey, rowOverridesOf, widthOf } from "./home/layout.js";
 
 
 type PresentationAction = NonNullable<PresentationFormValues["actions"]>[number];
@@ -367,14 +367,16 @@ function ledeHtml(page: NonNullable<ReturnType<typeof pageLede>>, numbers: Reado
   }).join("")}</p>`;
 }
 
-function factsLine(data: SurfaceHomeDisplay, count: number = BLOCK_ROWS.lede): string {
-  const summaries = data.groups.filter(group => group.kind === "plugin" && group.state !== "disabled" && group.plugin_card?.summary && group.items.length)
-    .slice(0, count).map(group => say.text(group.plugin_card!.summary!));
+/** The plugins the facts line speaks for, where nobody has written the page's lede. */
+const factsOf = (data: SurfaceHomeDisplay, count: number = BLOCK_ROWS.lede) =>
+  data.groups.filter(group => group.kind === "plugin" && group.state !== "disabled" && group.plugin_card?.summary && group.items.length).slice(0, count);
+function factsLine(data: SurfaceHomeDisplay, count?: number): string {
+  const summaries = factsOf(data, count).map(group => say.text(group.plugin_card!.summary!));
   return summaries.length ? `<p class="mw-first-page__facts" data-home-facts>${summaries.map(e).join('<span aria-hidden="true">　·　</span>')}</p>` : "";
 }
 
 function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kind: "plugin" }>, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>,
-  controls: Map<string, HomeControl>, view: HomePageView, overrides: ReadonlyMap<string, HomeRowOverride>, outlineVisible: boolean, above: ReadonlySet<string>, fix?: CorrectionRender): string {
+  controls: Map<string, HomeControl>, view: HomePageView, overrides: ReadonlyMap<string, HomeRowOverride>, outlineVisible: boolean, above: ReadonlySet<string>, told: ReadonlySet<string>, fix?: CorrectionRender): string {
   const group = data.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === block.plugin_id);
   if (!group) return "";
   const outlined = outlineVisible && !block.form
@@ -398,7 +400,8 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   const rest = group.plugin_card?.rest ?? 0, open = rest && !more ? group.plugin_card?.open : undefined, restKey = controlKey(block.plugin_id, "rest");
   if (open) controls.set(restKey, { owner_plugin_id: block.plugin_id, target: open });
   const fold = more > 0 ? { key: "more:" + key, label: home("workbench.home.since-more", more + rest) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("workbench.home.show-less") } : null;
-  const summary = group.plugin_card?.summary ? say.text(group.plugin_card.summary) : undefined;
+  // Said once: the line at the top of the page has it already.
+  const summary = group.plugin_card?.summary && !told.has(block.plugin_id) ? say.text(group.plugin_card.summary) : undefined;
   return renderFirstPageSection({ title: block.name ?? ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": "plugin:" + block.plugin_id },
     body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
       + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
@@ -472,14 +475,16 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     .map(({ owner_plugin_id, subject }) => subjectKey(owner_plugin_id, subject)));
   const goingAt = blocks.findIndex(block => block.kind === "platform" && block.block === "going" && !block.hidden);
   const standsAfterGoing = (block: HomeBlock) => goingAt >= 0 && blocks.indexOf(block) > goingAt;
+  const factsBlock = blocks.find(block => block.kind === "platform" && block.block === "lede" && !block.hidden);
+  const told = new Set(factsBlock && !head && filled ? factsOf(data, factsBlock.kind === "platform" ? factsBlock.count : undefined).map(group => group.owner_plugin_id!) : []);
   /** What the block is called and what stands in it. The name the person gave it takes the place of its own everywhere. */
   const content = (block: HomeBlock): CellContent => {
     if (block.kind === "text") {
       const body = textHtml(block.body);
-      return { title: block.name ?? layoutWord("workbench.home.layout.text-untitled"), body: block.name ? renderFirstPageSection({ title: block.name, body }) : body };
+      return { title: block.name ?? layoutWord("workbench.home.layout.text-untitled"), bare: !block.name, body: block.name ? renderFirstPageSection({ title: block.name, body }) : body };
     }
     if (block.kind === "figure") {
-      const read = view.cells.figures.get(block.id), title = block.name ?? (read?.title ? say.text(read.title) : ownerOf(data, block.plugin_id).name), variant = variantOf(read, block.plugin_id);
+      const read = view.cells.figures.get(block.id), title = block.name ?? (read?.title ? say.text(read.title) : ownerOf(data, block.plugin_id).name), variant = variantOf(read, block.plugin_id, title);
       return { title, body: renderFirstPageSection({ title, ...(variant ? { note: variant } : {}), attrs: { "data-home-figure": block.id }, body: figureHtml(block, title, view.cells) }) };
     }
     if (block.kind === "view") {
@@ -490,11 +495,11 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
         : `<p class="mw-first-page__quiet">${e(home(data.groups.some(group => group.owner_plugin_id === block.plugin_id && group.state === "disabled") ? "workbench.home.word.disabled" : "workbench.home.figure.unoffered"))}</p>` }) };
     }
     if (block.kind === "plugin") {
-      return { title: block.name ?? ownerOf(data, block.plugin_id).name, body: pluginSection(data, block, byKey, controls, view, overrides, outlineVisible, standsAfterGoing(block) ? underWay : NOTHING, fix), defaultRows: BLOCK_ROWS.plugin };
+      return { title: block.name ?? ownerOf(data, block.plugin_id).name, body: pluginSection(data, block, byKey, controls, view, overrides, outlineVisible, standsAfterGoing(block) ? underWay : NOTHING, told, fix), defaultRows: BLOCK_ROWS.plugin };
     }
     if (block.kind === "platform") {
       const title = block.name ?? layoutWord(BLOCK_TITLES[block.block]);
-      if (block.block === "lede") return { title, body: head || (filled ? factsLine(data, block.count) : "") };
+      if (block.block === "lede") return { title, bare: true, body: head || (filled ? factsLine(data, block.count) : "") };
       if (block.block === "going") return { title, body: goingHtml(going, title, block.count ?? BLOCK_ROWS.going, view.opened?.has("platform:going") ?? false), defaultRows: BLOCK_ROWS.going };
       if (!filled) return { title, body: "" };
       if (block.block === "since") return { title, ...sinceSection(data, view, controls, block.count, block.name) };
@@ -508,7 +513,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     if (piece.kind === "card") return { title, piece, body: renderFirstPageSection({ title, attrs: { "data-home-group": "card:" + block.id, "data-home-card-piece": block.piece_id }, body: `<div data-home-card-slot="${e(block.id)}"></div>` }) };
     const live = piece.kind === "ink" && view.cells.editing && view.cells.open === block.id;
     const body = piece.kind === "picture" ? pictureHtml(block, piece, view.cells) : piece.kind === "ink" && (live || piece.strokes.length) ? inkHtml(piece, title, live ? block.id : undefined) : "";
-    return { title, piece, live, body: block.name && body ? renderFirstPageSection({ title: block.name, attrs: { "data-home-group": "own:" + block.id }, body }) : body };
+    return { title, piece, live, bare: !block.name, body: block.name && body ? renderFirstPageSection({ title: block.name, attrs: { "data-home-group": "own:" + block.id }, body }) : body };
   };
   // A block with nothing in it takes no room, while customizing too: there would be nothing to see of what a change does. What the person put there stays.
   const isTheirs = (block: HomeBlock) => block.kind !== "platform" && block.kind !== "plugin";
@@ -516,9 +521,10 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const cells = standing.filter(({ block, content }) => content.body || content.beside || view.cells.editing && isTheirs(block));
   const drawn = cells.map(({ block, content }) => cellHtml(block, blocks, content, look)).join("");
   const isOwn = cells.some(({ block }) => isTheirs(block));
-  const body = view.cells.editing
-    ? editBar({ canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, unsaved: Boolean(view.unsaved), undone: Boolean(view.undone), asking: view.asking ?? { busy: false },
-      ...(proposal ? { proposal: { why: proposal.why, changes: proposal.changes.map(change => change.kind === "moved" ? layoutWord(CHANGE_KEYS.moved) : layoutWord(CHANGE_KEYS[change.kind], { name: content(proposal.blocks.find(block => block.id === change.id)!).title })) } } : {}) }) + drawn
+  const over: EditBarView | null = view.cells.editing ? { canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, unsaved: Boolean(view.unsaved), undone: Boolean(view.undone), asking: view.asking ?? { busy: false },
+    ...(proposal ? { proposal: { why: proposal.why, changes: proposal.changes.map(change => change.kind === "moved" ? layoutWord(CHANGE_KEYS.moved) : layoutWord(CHANGE_KEYS[change.kind], { name: content(proposal.blocks.find(block => block.id === change.id)!).title })) } } : {}) } : null;
+  const body = over
+    ? overPage(over) + drawn
       + (proposal ? "" : addPanel({ offers: view.add?.offers ?? null, views: data.views ?? [], picking: view.add?.picking ?? null, said: view.add?.said ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
         hidden: blocks.filter(block => block.hidden && block.kind !== "kept").map(block => ({ id: block.id, title: content(block).title })) }))
     : filled || isOwn ? drawn + (filled ? "" : startSection(view, !inviting)) : head + startSection(view, !inviting);
@@ -534,7 +540,9 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     const things = group ? group.items.length + waits : block.kind === "platform" && block.block === "going" ? going.length : undefined;
     return { block, title, empty: !body, holds: [block.kind === "text" ? block.body : piece?.kind === "page" ? piece.asked : "", things === undefined ? "" : `${things} things, ${waits} waiting for the person`].filter(Boolean).join(" · ") };
   });
-  return { column: body, margin, version, customizable, standings };
+  /** What stands where and how wide: the page moves things to their places when this is not what it was. */
+  const shape = JSON.stringify([cells.map(({ block }) => [block.id, widthOf(block)]), view.cells.editing && view.cells.open, Boolean(over), Boolean(proposal)]);
+  return { column: body, bar: over ? editBar(over) : "", shape, margin, version, customizable, standings };
 }
 
 export function renderHomePeek(data: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, controls: Map<string, HomeControl>, framed?: readonly FramedSurfaceControl[]) {

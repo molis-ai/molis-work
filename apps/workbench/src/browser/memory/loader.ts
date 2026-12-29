@@ -21,15 +21,14 @@ const lines = new WeakMap<HTMLElement, { asked: number; about: MemoryNotedAbout;
 const noted = async (slot: HTMLElement, about: MemoryNotedAbout): Promise<void> => {
   const line = lines.get(slot) ?? { asked: 0, about }, mine = ++line.asked;
   line.about = about; lines.set(slot, line);
-  try {
-    const read = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept"));
-    // Most conversations keep nothing: the program that draws the line is fetched for one that did.
-    if (!line.draw && !read.kept.length) return;
-    await load();
-    if (line.asked === mine) (line.draw ??= globalThis.molisMemoryNotedLine!(slot, () => noted(slot, line.about)))(about, read);
-  } catch { /* Not read just now: what stands under the answer stays as it was, and the next time the answer is drawn it is asked again. */ }
+  const read = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept", about.since));
+  // Most answers leave nothing in memory: the program that draws the line is fetched for one that did.
+  if (!line.draw && !read.kept.length) return;
+  await load();
+  if (line.asked === mine) (line.draw ??= globalThis.molisMemoryNotedLine!(slot, () => noted(slot, line.about)))(about, read);
 };
-window.molisMemoryNoted = (slot, about) => { void noted(slot, about); };
+// Not read just now: what stands under the answer stays as it was, and it is asked again the next time the answer is drawn.
+window.molisMemoryNoted = (slot, about) => { void noted(slot, about).catch(() => undefined); };
 let last: SideTarget | undefined;
 const KEPT = "molis-memory-side", VIEWS = new Set(["one", "card", "category", "tidied", "round"]);
 const remembered = (): SideTarget => {

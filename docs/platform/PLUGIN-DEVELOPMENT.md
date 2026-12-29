@@ -499,6 +499,8 @@ window.molisMemoryNoted?.(slot, { session: { kind: "coding", id, project_id, plu
 
 - The platform reads, draws and answers its buttons. The element stays hidden while nothing was kept, and holds one line however much was.
 - Leave the element out while a round goes on, and take it away when the person sends their next message.
+- `since` leaves out rounds that went on by themselves (`frozen.continued_from`): the person said nothing new in those, and their words are the earlier round's.
+- Only a page that is part of the workbench has this call. A page in a frame of its own (an installed plugin's) does not have it yet, so keep the `?.`.
 - Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
 
 ### What runs next

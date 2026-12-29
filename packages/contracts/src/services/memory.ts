@@ -913,6 +913,8 @@ export interface MemoryLedgerPort {
   /** Newest first. Only records visible in the requested work and session count toward the limit. */
   changes(actorId: string, limit: number, filter?: {
     work_id?: string;
+    /** Only those recorded at this time or later. */
+    since?: string;
     include?(change: Pick<MemoryChangeRecord, "spaces" | "memory_id" | "session_id">): boolean;
   }): MemoryChangeRecord[];
   /** Every change recorded for one memory, newest first. */

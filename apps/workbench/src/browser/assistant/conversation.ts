@@ -9,7 +9,7 @@ import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-gro
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
-import { keptSince, notedLine } from "../memory/noted.js";
+import { keptSince, notedLine, notedUnder } from "../memory/noted.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
 import { answeredSince } from "./work-objects.js";
 import type { createReceipts } from "./receipts.js";
@@ -597,11 +597,12 @@ export function createConversation(options: Options) {
   const { pageCard: ofPage, placeCard, renderCards, renderCard } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
   const workCards = createWorkCards({ session, api, host, readText, renderCard, render: options.render, fold: options.fold, showWorkError, inPartition: options.inPartition, objects: options.objects });
   const pageCard = (card: Card) => !workCards.holds(card) && ofPage(card);
-  /** What was kept since the person last spoke, under the latest answer only: said once that answer is over, and gone with their next message. */
+  /** What was kept since the person last spoke, under the latest answer only. */
   const notedOf = (round: Round): string => {
-    const view = session.view, rounds = view?.rounds ?? [], spoken = [...rounds].reverse().find(one => !one.written_by) ?? rounds[0];
-    return !view?.memory_changes?.length || !spoken || round.run_id !== rounds.at(-1)?.run_id || !(round.phase === "unknown" || isTerminalOrReconcilingAgentPhase(round.phase)) ? ""
-      : notedLine(keptSince(view.memory_changes, spoken.started_at), { project_id: view.work.scope.project_id, title: session.project?.title });
+    const view = session.view;
+    if (!view?.memory_changes?.length) return "";
+    const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
+    return under?.id === round.run_id ? notedLine(keptSince(view.memory_changes, under.since), { project_id: view.work.scope.project_id, title: session.project?.title }) : "";
   };
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);

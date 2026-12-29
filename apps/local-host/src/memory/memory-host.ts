@@ -92,6 +92,14 @@ export function memoryHostFor(localHost: HostActionClients & HostActionDirectory
   return hosts.get(localHost)?.host;
 }
 
+/** Those told which runtime conversation a plugin's learning has just ended in: a work of the Assistant's that the plugin carries shows what was kept there. */
+const learned = new WeakMap<object, Set<(sessionId: string) => void>>();
+export function onPluginLearned(localHost: object, listener: (sessionId: string) => void): () => void {
+  const listeners = learned.get(localHost) ?? new Set();
+  learned.set(localHost, listeners.add(listener));
+  return () => { listeners.delete(listener); };
+}
+
 /** Whether what a round looked up is still this reader's to be given, asked before each of its model requests. */
 export function assertMemories(localHost: Parameters<typeof memoryHostFor>[0], reader: Omit<MemoryCaller, "actor_id" | "work" | "person">, memoryIds: readonly string[]): void {
   memoryHostFor(localHost)?.service.assertStands({ actor_id: LOCAL_PERSON_ACTOR_ID, ...reader }, memoryIds);
@@ -198,7 +206,11 @@ function memoryBackgroundWork(input: {
       assertBusiness();
       // What a round read across was bound when it began; which projects there are is asked again, the first time after a start above all.
       await refreshProjects();
-      if (task.payload.source_kind === "plugin-run") { await pluginLearning.run(task); return; }
+      if (task.payload.source_kind === "plugin-run") {
+        await pluginLearning.run(task);
+        for (const tell of learned.get(ports.localHost) ?? []) tell(task.session_id);
+        return;
+      }
       const outcome = await learnFromQueuedWork(task, { adapter: ports.agentHost.adapter(RUNTIME), service,
         ports: servicePorts, backend: control => prologueMemoryBackend(store, control),
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}),

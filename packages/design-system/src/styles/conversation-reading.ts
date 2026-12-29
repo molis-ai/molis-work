@@ -39,7 +39,7 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   .mw-process__amiss::before { content: "· "; color: var(--faint); }
   .mw-process__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Words that change in place keep to one line; what a turn came to is read whole. */
-  .mw-process[data-state="ended"] .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
+  .mw-process[data-state="ended"]:not([data-brief]) .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
   .mw-process__declined { position: relative; min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
   /* The dot between the two hangs in the gap: on a line of its own the refusal has no gap before it, and the dot is clipped. */
   .mw-process__declined::before { content: "·"; position: absolute; left: -8px; color: var(--faint); }

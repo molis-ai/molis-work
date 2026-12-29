@@ -376,6 +376,8 @@ export interface AssistantRound {
   written_by?: "host";
   /** On such a brief: the person's own words it was handed out for, each as they wrote it. */
   person_said?: readonly string[];
+  /** It went on by itself from the round before (a command it waited for had ended, say): the person said nothing new in it. */
+  goes_on?: true;
   /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
   trigger?: "subtask-update";
   materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated" | "use" | "file_attachment" | "reference">>;

@@ -91,7 +91,7 @@ export async function readExecutorPart(
       ...(original?.written_by === "host" ? { written_by: "host" } : {}),
     }, run, undefined);
     // Only the executor can re-ask its own question. Keep it in the step history after the run ends.
-    return { ...view, executor: "plugin" as const, awaiting_input: isTerminalAgentPhase(run.phase) ? [] : view.awaiting_input };
+    return { ...view, executor: "plugin" as const, ...(frozen?.continued_from ? { goes_on: true as const } : {}), awaiting_input: isTerminalAgentPhase(run.phase) ? [] : view.awaiting_input };
   }), new Map(visible.map(run => [run.ref.run_id, run])));
   const host = await ports.host();
   const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));

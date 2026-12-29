@@ -8,6 +8,7 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { spokenSince } from "../../shown-round.js";
 import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReceiptActions } from "../input-receipts.js";
 
@@ -577,11 +578,11 @@ export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", se
 /** Right under the latest answer once it is over: what the platform kept from this conversation since the person last spoke, in the platform's own line. */
 export function keptLine({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
   for (const line of turns.querySelectorAll<HTMLElement>("[data-coding-kept]")) if (!over || line.parentElement !== block) line.remove();
-  const spoken = [...all].reverse().find(run => run.original_input?.written_by === "person") ?? all[0];
-  if (!over || !s.current || !spoken?.started_at) return [];
+  const since = over ? spokenSince(all) : undefined;
+  if (!s.current || !since) return [];
   let line = block.querySelector<HTMLElement>(":scope > [data-coding-kept]");
   if (!line) { line = el("div", "", "coding-reading"); line.dataset.codingKept = ""; line.hidden = true; }
-  window.molisMemoryNoted?.(line, { session: memoryOf(host, s.current).session, since: spoken.started_at });
+  window.molisMemoryNoted?.(line, { session: memoryOf(host, s.current).session, since });
   return [line];
 }
 /** Another session is on show, or a round of this one has ended: the block goes along if it is open on one from here. */

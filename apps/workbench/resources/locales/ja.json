@@ -7549,6 +7549,7 @@
     "workbench.home.ask.more": "配置案への変更を入力",
     "workbench.home.ask.hint": "自分の対応待ちの項目を先頭に表示する、など",
     "workbench.home.ask.more-hint": "申し込み一覧をカードで表示する、など",
+    "workbench.home.ask.cost": "送信するとテキストモデルを使用します。停止しても料金が発生する場合があります。",
     "workbench.home.ask.busy": "配置案を作成しています…",
     "workbench.home.ask.stop": "停止",
     "workbench.home.ask.agree": "この配置を適用",

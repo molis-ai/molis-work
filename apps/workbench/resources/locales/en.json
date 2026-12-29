@@ -8227,6 +8227,7 @@
     "workbench.home.ask.more": "Describe further changes",
     "workbench.home.ask.hint": "Try “Put items that need my attention first”",
     "workbench.home.ask.more-hint": "Try “Show registrations as cards”",
+    "workbench.home.ask.cost": "Sending a request uses a text model. Your provider may charge you even if you stop.",
     "workbench.home.ask.busy": "Preparing a layout…",
     "workbench.home.ask.stop": "Stop",
     "workbench.home.ask.agree": "Apply layout",

@@ -9,7 +9,7 @@ import { pageTextForPacks, shippedPagePack } from "./page-text-packs.js";
 
 const bundle = buildSync({
   stdin: {
-    contents: 'export { mountHome } from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";',
+    contents: 'export { mountHome } from "./project-home.js"; export { barReceivers } from "./plugin-frame/bar-receivers.js"; export { installLanguageText } from "./appearance-view.js";',
     resolveDir: fileURLToPath(new URL("../../apps/workbench/src/browser", import.meta.url)), loader: "ts",
   },
   bundle: true, write: false, platform: "browser", format: "iife", globalName: "home",
@@ -67,6 +67,11 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     MutationObserver: Observer, IntersectionObserver: Observer, crypto, CustomEvent, AbortController, AbortSignal, DOMException, URL, URLSearchParams, TextEncoder, TextDecoder,
     CSS: { escape: (word: string) => word }, queueMicrotask, requestAnimationFrame: (run: () => void) => { queueMicrotask(run); return 1; }, setTimeout, clearTimeout, console,
   }) as {
+    barReceivers: { front(): { options: {
+      notice?(): { text: string; tone: "info" | "readonly" } | null;
+      submit(input: { text: string }): Promise<unknown>;
+      draft: { adapter: { read(): Promise<string>; write(words: string): Promise<void> } };
+    } } | null };
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(port: object): { sync(): Promise<void>; dispose(): void };
   };
@@ -152,7 +157,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   click("adjust"); await setImmediate(); click("cell:open:" + (text?.blocks[0]?.id ?? "fig"));
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
-    click, choose, file, caption, picture, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
+    receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };
 }

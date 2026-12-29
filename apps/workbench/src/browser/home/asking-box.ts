@@ -49,6 +49,7 @@ export function createAskingBox(port: AskingBoxPort) {
     return {
       kind: "ai", entry: "home", sources: false,
       labels,
+      notice: () => ({ tone: "info", text: homeWord("workbench.home.ask.cost") }),
       suggestions: () => now?.ideas ?? [],
       draft: { adapter: { read: async () => port.words(key), write: async words => port.keep(key, words) } },
       receiver: () => now && { label: now.name, icon: now.icon },

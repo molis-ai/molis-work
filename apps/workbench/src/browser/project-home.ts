@@ -879,7 +879,7 @@ export function mountHome(host: HomeHost) {
     const drawing = editing && openCell === block.id ? undefined : asking.drawing(block.id);
     const reason = asking.crashed(block.id, block.piece_id), card = asking.card(block.id), unsure = asking.unsure(block.id), id = encodeURIComponent(block.id);
     return (!drawing ? "" : drawing.state === "failed" ? troubleHtml(drawing.reason ?? "", drawing.fault) : `<p class="mw-first-page__quiet" role="status">${escapeHtml(homeWord("workbench.home.draw.making"))}</p>`)
-      + (reason === undefined || asking.drawing(block.id)?.state === "making" ? "" : `<div class="home-draw__broke" role="status"><span>${escapeHtml(homeWord("workbench.home.draw.broke"))}</span>${renderButton({ label: homeWord("workbench.home.draw.fix"), variant: "secondary", size: "sm", attrs: { "data-home-control": "ask:fix:" + id } })}</div>`)
+      + (reason === undefined || asking.drawing(block.id)?.state === "making" ? "" : `<div class="home-draw__broke" role="status"><span>${escapeHtml(homeWord("workbench.home.draw.broke"))}</span><span>${escapeHtml(homeWord("workbench.home.ask.cost"))}</span>${renderButton({ label: homeWord("workbench.home.draw.fix"), variant: "secondary", size: "sm", attrs: { "data-home-control": "ask:fix:" + id } })}</div>`)
       + (unsure ? `<p class="home-ask__trouble" role="alert">${escapeHtml(unsure)}</p>` : "")
       + (card ? `<div class="home-draw__card" role="group" aria-live="polite" data-home-asked="${escapeHtml(block.id)}"${card.running ? ' aria-busy="true" inert' : ""}>${card.card.html}${card.failed ? `<p class="home-ask__trouble" role="alert">${escapeHtml(card.failed)}</p>` : ""}</div>` : "");
   }

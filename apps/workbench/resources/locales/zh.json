@@ -7594,6 +7594,7 @@
     "workbench.home.ask.more": "补充布局要求",
     "workbench.home.ask.hint": "例如，把待处理事项放在最上方",
     "workbench.home.ask.more-hint": "例如，将报名名单改为卡片显示",
+    "workbench.home.ask.cost": "发送请求会使用文字模型。即使停止，服务商也可能已计费。",
     "workbench.home.ask.busy": "正在生成布局建议…",
     "workbench.home.ask.stop": "停止",
     "workbench.home.ask.agree": "应用布局",

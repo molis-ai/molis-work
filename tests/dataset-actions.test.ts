@@ -694,7 +694,10 @@ async function mountDatasetClient(
     token: () => testHome.controlToken,
     newKey: () => `k-${Date.now()}-${Math.random()}`,
     readText,
-  }, tag => new MiniElement(tag));
+  }, tag => new MiniElement(tag), {
+    documentElement: body,
+    addEventListener: (type, listener) => body.addEventListener(type, event => listener({ target: event.target })),
+  });
   const molisWorkRequest = Object.assign(
     async (url: string, init: Record<string, unknown> = {}) => {
       const run = () => uiRequest(url, init as never);
@@ -999,6 +1002,41 @@ for (const failedRead of ["/datasets", "/rows", "/versions"]) {
     assert.deepEqual(f.readStored(f.a.id), f.a);
   });
 }
+
+test("DPRV-04 checking a lost column receipt offline never repeats the committed addition", async t => {
+  let writes = 0, checked = false;
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (path.endsWith("/generate-column") && ++writes === 1) {
+      await next();
+      throw Object.assign(new Error("no answer"), { recovery: "check_result" });
+    }
+    if (writes === 1 && path.endsWith("/rows")) {
+      checked = true;
+      throw new Error("offline");
+    }
+    return next();
+  } });
+  await f.open();
+  const input = f.find("ai-prompt");
+  input.value = "交货日期";
+  f.find("generate").click();
+  await f.wait(() => f.ready() && writes === 1, "lost column answer");
+  const check = f.find("note").querySelector('[data-molis-failure-step="check_result"]');
+  assert.ok(check, f.find("note").textContent);
+  check.click();
+  await f.wait(() => f.ready() && checked, "failed check");
+  assert.equal(input.value, "交货日期");
+  f.find("generate").click();
+  await f.wait(() => f.ready() && writes === 2, "retry confirmed");
+  assert.deepEqual(f.readStored(f.a.id).columns.map(column => column.name), ["名称", "交货日期"]);
+  assert.deepEqual(f.columns().map(col => col.value), ["名称", "交货日期"]);
+  assert.equal(input.value, "交货日期", "a read never clears unconfirmed text");
+  f.find("generate").click();
+  await f.wait(() => f.ready() && writes === 3, "new request after seeing the table");
+  assert.equal(f.readStored(f.a.id).columns.length, 3);
+  assert.equal(f.columns().length, 3);
+});
 
 test("DPRV-04 a confirmed column survives a failed read and a later directory failure stays in the list", async t => {
   const f = await interruptRefresh(t, "/generate-column", ["/rows", "/datasets"], "column-read");

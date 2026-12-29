@@ -1,5 +1,5 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAbort, statusOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, isAbort, statusOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
@@ -32,8 +32,10 @@ async function leaveEditing(page: DatasetPage): Promise<boolean> {
   }
 }
 
+type ColumnRequest = { ask: string; key: string };
+
 /** Reads the open table again, asking first when what is typed would be lost. Also how a write whose outcome is not known is checked. */
-async function reload(page: DatasetPage): Promise<void> {
+async function reload(page: DatasetPage, checked?: ColumnRequest): Promise<void> {
   const { s } = page;
   const seq = s.editorSeq;
   clearTimeout(s.saveTimer);
@@ -46,6 +48,7 @@ async function reload(page: DatasetPage): Promise<void> {
   // Typed on, or moved to another table, while it was being read: that stays.
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
   await page.fillEditor(table);
+  if (checked && s.columnAsks.get(checked.ask) === checked.key) s.columnAsks.delete(checked.ask);
   await page.loadList();
 }
 
@@ -129,12 +132,17 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
   await page.save();
   if (!page.scope.alive || s.selected?.id !== table.id) return;
   // The same ask sent again is the same request: one key until the column is added, so a column already added is not added twice.
-  const ask = JSON.stringify([table.id, withModel, prompt]), key = s.columnAsks.get(ask) ?? crypto.randomUUID();
+  const ask = JSON.stringify([table.id, withModel, prompt]), prior = s.columnAsks.get(ask), key = prior ?? crypto.randomUUID();
   s.columnAsks.set(ask, key);
   let payload: Reply;
   try { payload = await page.request<Reply>("POST", datasetUrl(page, table.id, withModel ? "/generate-ai-column" : "/generate-column"), { prompt }, undefined, key); }
   catch (error) {
-    if (s.selected?.id === table.id || isAbort(error)) throw error;
+    if (isAbort(error)) throw error;
+    if (s.selected?.id === table.id) {
+      // The Host refuses a completed key before it reaches the plugin. Show the current table without guessing which column is ours.
+      if (prior && codeOf(error) === "actions.conflict" && statusOf(error) === 409) return reload(page, { ask, key });
+      return showCommandFailure(page, error, { ask, key });
+    }
     page.host.showToast(toastText(uiText.text("dataset.ai.failed-elsewhere", { title: datasetDisplayTitle(table) }), () => uiText.text("dataset.ai.check-table")), true);
     return;
   }
@@ -395,7 +403,7 @@ const withOpen = (selector: string, run: Command["run"], when?: Command["when"])
 
 /** In the order they are looked for: the first control the click is inside (and that can be used now) is the command. */
 const COMMANDS: readonly Command[] = [
-  withOpen("[data-dataset-reload]", reload),
+  withOpen("[data-dataset-reload]", page => reload(page)),
   always("[data-dataset-new]", createTable),
   withOpen("[data-dataset-artifact]", pinFixed),
   always("[data-dataset-back]", backToList),
@@ -419,8 +427,8 @@ const COMMANDS: readonly Command[] = [
 ];
 
 /** Why a command failed, on the note line, with the way on it names. */
-function showCommandFailure(page: DatasetPage, error: unknown): void {
-  const { s } = page;
+function showCommandFailure(page: DatasetPage, error: unknown, column?: ColumnRequest): void {
+  const { s } = page, table = s.selected?.id;
   const failure = error as Failure;
   if (page.scope.alive && failure.code === "dataset.conflict") s.saveError = error;
   const details = failure.code === "dataset.invalid" ? failure.body?.details : undefined;
@@ -429,9 +437,10 @@ function showCommandFailure(page: DatasetPage, error: unknown): void {
   // Whether the write was done is not known: reading the table again shows it. Truncated AI replies already carry
   // common.error.model-output-truncated and diagnostic call_id, so route them through showFailure as well.
   page.showFailure(error, undefined, truncated ? undefined : { check_result: () => {
-    // The person looks now: whatever the table shows, the next ask is a new one.
-    s.columnAsks.clear();
-    void page.work.inTurn(() => s.selected ? reload(page) : page.loadList()).catch((next: unknown) => page.showFailure(next));
+    // Only a completed check of this request lets a repeated prompt create a new column.
+    void page.work.inTurn(async () => {
+      if (s.selected?.id === table) await (table ? reload(page, column) : page.loadList());
+    }).catch((next: unknown) => page.showFailure(next));
   } }, reply);
 }
 

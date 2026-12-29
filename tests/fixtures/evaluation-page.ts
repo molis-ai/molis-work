@@ -97,16 +97,15 @@ class FakeElement {
     return this.children.map((c) => c.outerHTML).join("") || this.text;
   }
   set innerHTML(html: string) {
-    this.children = [];
-    this.text = "";
     const parsed = parseHtml(html, this.doc);
+    this.textContent = parsed.text;
     for (const child of parsed.children) this.append(child);
-    this.text = parsed.text;
   }
   get textContent(): string {
     return this.children.length ? this.children.map((c) => c.textContent).join("") : this.text;
   }
   set textContent(value: string) {
+    for (const child of this.children) child.parentElement = null;
     this.children = [];
     this.text = value;
   }

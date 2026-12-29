@@ -463,6 +463,11 @@ test("an interrupted account pull shows its missing count and local retry beside
       assert.ok(place.includes('data-source-runtime-action="retry" data-source-id="source-a"'), locale);
       assert.ok(!place.includes("data-source-retry-set-aside"));
     }
+    const both = taskConfigPanel(drawFeed({ surface: "workbench", model: model({ sources: [{ ...account, set_aside: 1 }] }) }, locale), "source-a");
+    assert.ok(both.includes(text("feed.ui.not-read-in-hint")));
+    assert.ok(both.includes(text("feed.ui.retry")) && both.includes(text("feed.ui.reimport")));
+    assert.notEqual(text("feed.ui.retry"), text("feed.ui.reimport"));
+    assert.equal(both.split('data-source-name="Design"').length - 1, 2);
   }
   const draw = (overrides: Partial<typeof account>) => drawFeed({ surface: "workbench", model: model({ sources: [{ ...account, ...overrides }] }) });
   assert.ok(!draw({ missing: 0 }).includes('data-source-runtime-action="retry"'));

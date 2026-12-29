@@ -301,6 +301,22 @@ test("the missing-message retry stays with the chosen source, refreshes the coun
   assert.equal(page.toasts.at(-1), 'feed.sources.retry-recovered {"count":1}');
 });
 
+test("after switching sources, both retry receipts still name the source that was clicked", async t => {
+  const attrs = { "data-source-id": "source-1", "data-source-name": "Ops A" };
+  const local = new Node("button", { ...attrs, "data-source-runtime-action": "retry" });
+  const poll = new Node("button", { ...attrs, "data-source-runtime-action": "sync", "data-source-retry-set-aside": "" });
+  const page = await feedPage(t, [local, poll]);
+  await page.click(local);
+  await page.moveOn();
+  page.underWay("POST", "/sources/source-1/retry").answer({ recovered: 1, blocked: 0, conflicts: 0, set_aside: 0 });
+  await settle();
+  await page.click(poll);
+  page.underWay("POST", "/sources/source-1/sync").answer({ created: 1, deduped: 0 });
+  await settle();
+  assert.equal(page.toasts.length, 2);
+  for (const message of page.toasts) assert.ok(message.includes("Ops A"));
+});
+
 test("a pull after the service forgot the position asks for a new one, from the settings and from the header", async t => {
   const lost = new Node("button", { "data-source-runtime-action": "sync", "data-source-rebuild": "", "data-source-id": "source-1" });
   const page = await feedPage(t, [lost]);

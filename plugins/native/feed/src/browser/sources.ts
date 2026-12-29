@@ -23,10 +23,18 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
   search_quota: "feed.run.search-quota",
 });
 
-function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncAnswer): void {
+/** The person may be looking at a different source by the time a retry finishes. */
+function fromSource(name: string | undefined, message: string): string {
+  if (!name) return message;
+  const named = uiText.text("common.punctuation.label-value", { label: name, value: message });
+  return named.length <= 4_000 ? named : message;
+}
+
+function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncAnswer, name?: string): void {
   const kind = run && feedRunFailure({ ...run, http_status: feedRunHttpStatus(run.receipt) }), reason = kind ? uiText.text(RUN_FAILURE[kind]) : null;
-  if (reason) host.showToast(uiText.text("feed.sources.pull-failed-reason", { reason }), true);
-  else host.showToast(uiText.text(run?.outcome === "partial" ? "feed.sources.pull-partial" : "feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
+  const result = reason ? uiText.text("feed.sources.pull-failed-reason", { reason })
+    : uiText.text(run?.outcome === "partial" ? "feed.sources.pull-partial" : "feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 });
+  host.showToast(fromSource(name, result), Boolean(reason));
 }
 
 const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]";
@@ -424,12 +432,13 @@ export function feedSources(page: FeedPage) {
         const check = page.guard();
         const action = runtime.dataset.sourceRuntimeAction || "sync";
         const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync!;
+        const name = runtime.dataset.sourceName;
         if (action === "retry") {
           let result: FeedRetryResult;
           try { result = await page.api<FeedRetryResult>("/sources/" + encodeURIComponent(id) + "/retry", "POST", {}); }
           catch (error) {
             // Earlier messages may already be in. Keep the error and reread the count.
-            page.failed(check, error, () => { page.error(error); void changed().catch(page.error); });
+            page.failed(check, error, () => { page.error(error); void changed().catch(page.error); }, name);
             return;
           }
           const { recovered, blocked, conflicts, set_aside } = result;
@@ -439,7 +448,7 @@ export function feedSources(page: FeedPage) {
           if (blocked) message.push(uiText.text("feed.sources.retry-blocked", { count: blocked }));
           if (conflicts) message.push(uiText.text("feed.sources.retry-conflicts", { count: conflicts }));
           if (set_aside) message.push(uiText.text("feed.sources.retry-set-aside", { count: set_aside }));
-          host.showToast(message.join(" "), incomplete);
+          host.showToast(fromSource(name, message.join(" ")), incomplete);
           await page.reread(check, changed());
           return;
         }
@@ -447,7 +456,7 @@ export function feedSources(page: FeedPage) {
           // `pullRebuilds`: this pull finds a new position.
           : runtime.hasAttribute("data-source-rebuild") ? { mode: "rebuild_cursor" } : {});
         await page.reread(check, changed(action === "sync" ? undefined : id));
-        if (action === "sync") showSyncResult(host, result);
+        if (action === "sync") showSyncResult(host, result, name);
         else host.showToast(uiText.text(action === "pause" ? "feed.sources.source-paused-messages-history-retained" : action === "resume" ? "feed.sources.source-resumed" : "feed.sources.account-disconnected-no-further-pulls-will-run"));
       });
       return true;

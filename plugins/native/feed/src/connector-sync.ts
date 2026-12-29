@@ -39,6 +39,15 @@ export class FeedConnectorSync {
   }
 
   private async open(source: FeedSourceRecord, beforeEffect: FeedSourceSyncGuard, write: <T>(operation: () => T) => Promise<T>, retried?: Set<string>) {
+    // The listener commits one message at a time. A failed commit must not claim a judgment
+    // that was already waiting for an older version of the same item.
+    let changed: string | undefined;
+    const recordCommit = async <T>(operation: () => T) => {
+      changed = undefined;
+      const result = await write(operation);
+      if (changed) retried?.add(changed);
+      return result;
+    };
     const ingest: AfterAccepted = (item, signal, occurredAt) => {
       // Delivered inside the commit of its signal: the item lands only on the source this pull checked.
       beforeEffect.check();
@@ -67,7 +76,7 @@ export class FeedConnectorSync {
         attachments: item.attachments,
         bodyOmitted: item.body_omitted === "too_large",
       });
-      if (stored.created || stored.updated) retried?.add(stored.item.item_id);
+      changed = stored.created || stored.updated ? stored.item.item_id : undefined;
       // Mail that came after the source was added is kept with its files. What was in the mailbox before is only listed: a first pull
       // reads all of it, and its files are fetched one by one when the person opens them.
       if (stored.created && item.attachments?.length && occurredAt !== null && Date.parse(occurredAt) >= Date.parse(latest.imported_at)) this.ports.wantAttachments?.(stored.item.item_id);
@@ -76,7 +85,8 @@ export class FeedConnectorSync {
     return await this.ports.createListener(source, this.ports.commit ? ingest : async (item, signal, occurredAt) => {
       await beforeEffect();
       ingest(item, signal, occurredAt);
-    }, this.ports.commit ? write : undefined);
+      if (changed) retried?.add(changed);
+    }, this.ports.commit ? (retried ? recordCommit : write) : undefined);
   }
 
   /** A local retry shares the source's pull lease and write checks. Only messages recovered by this click need judging. */
@@ -88,8 +98,17 @@ export class FeedConnectorSync {
       const listener = await this.open(source, beforeEffect, write, retried);
       await beforeEffect();
       if (!listener.retry) throw feedErrors.source_connection_changed("Account recovery unavailable", { key: "feed.error.delivery-scope" });
-      const result = await listener.retry(beforeEffect);
-      if (retried.size) await this.feed.flushPendingJudgments(this.ports.caller, retried);
+      const judgeRecovered = async () => {
+        if (!retried.size) return;
+        await beforeEffect();
+        await this.feed.flushPendingJudgments(this.ports.caller, retried);
+      };
+      const result = await listener.retry(beforeEffect).catch(async error => {
+        // A later delivery can fail independently. A cancellation or refusal stops the whole action.
+        if (error instanceof ActionError && error.code === "listener.delivery_failed") await judgeRecovered();
+        throw error;
+      });
+      await judgeRecovered();
       return result;
     } finally { release?.(); }
   }

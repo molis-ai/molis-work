@@ -1,5 +1,6 @@
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { throwIfCallRefused } from "../out-rules.js";
 import type {
   ConnectorHostApi,
   ConnectorRawEvent,
@@ -468,6 +469,8 @@ async function acceptListenerDelivery(
     return accepted(receipt);
   } catch (error) {
     await beforeEffect();
+    // Refusing or cancelling this call is not a bad delivery. Do not spend a retry or start further work.
+    throwIfCallRefused(error);
     const nextAttempt = delivery.attempt + 1;
     const quarantined = nextAttempt >= (options.maxDeliveryAttempts ?? 5);
     const at = now().toISOString();

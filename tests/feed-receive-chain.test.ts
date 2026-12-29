@@ -104,7 +104,7 @@ function accountDelivery(t: TestContext) {
   const judged: string[] = [], feed = createDemoFeedApplication(store.db, { homeJudgment: async row => { judged.push(row.id); } }, projectId);
   const source = feed.sources.upsert(accountSourceRecord("gmail", { status: "active" })), id = source.source_id;
   const calls = { polls: 0, checks: 0, adapted: [] as string[], events: [] as ConnectorRawEvent[], allowed: true, account: "first",
-    fail: "two", provideScope: true, pause: async () => {} };
+    fail: "two", provideScope: true, pause: async () => {}, rollback: "" };
   const message = (key: string): ConnectorRawEvent => ({
     ...rawEvent(key, { at: key }), payload: { externalId: key, title: key, summary: "summary", body: key + "  original\ntext", attention: false },
   });
@@ -141,7 +141,16 @@ function accountDelivery(t: TestContext) {
   t.after(actions.registerProvider({ provider: { provider_id: FEED_PLUGIN_ID, title: "Feed", kind: "plugin", project_id: projectId },
     definitions: FEED_SOURCE_ACTIONS, handlers: createFeedSourceHandlers(projectId, { feed: () => feed, sources: () => assert.fail("No public source"),
       connectorSync: context => createRuntimeConnectorSync({ feed, caller: context, projectId, sql, signals: signals.commands, services: services as never,
-        commit: async operation => { authorize(); return sql.transaction(operation); }, acquireSync: lease, appendEvent: () => {} }) }) }));
+        commit: async operation => {
+          authorize();
+          return sql.transaction(() => {
+            const value = operation();
+            if (calls.rollback && sql.get("SELECT 1 FROM listener_deliveries WHERE provider_dedupe_id = ? AND state = 'accepted'", calls.rollback)) {
+              throw new Error("Write interrupted before commit");
+            }
+            return value;
+          });
+        }, acquireSync: lease, appendEvent: () => {} }) }) }));
   const routes = createFeedRouteHandlers({ actions: { invoke: ((definition, input) => actions.invoke(caller, definition, input)) as FeedRouteHandlerPorts["actions"]["invoke"] } });
   return {
     calls, message, feed, source, judged,
@@ -195,6 +204,66 @@ test("account delivery: a refresh leaves missing messages for a local retry and 
   }
   assert.ok(!f.judged.includes(unrelated.item_id), "a retry does not pay for other waiting judgments");
   assert.ok(f.rows().every(row => row.delivery_scope === null));
+});
+
+test("account delivery: after a partial retry only the committed message goes through the enabled rules", async t => {
+  const f = accountDelivery(t);
+  f.calls.events = ["two", "three"].map(f.message);
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  const unrelated = f.feed.ingestItem({ source: f.source, externalId: "later", title: "later", summary: "", occurredAt: null }).item;
+  f.calls.fail = "three";
+  await assert.rejects(f.retry(), { code: "listener.delivery_failed", text_key: "feed.run.existing-kept-retry-later" });
+  assert.equal(f.missing(), 1);
+  const first = f.items().find(item => item.title === "two")!;
+  assert.deepEqual(f.judged, [first.item_id]);
+  f.calls.fail = "";
+  await f.retry();
+  await f.retry();
+  assert.equal(f.missing(), 0);
+  assert.deepEqual(f.judged, [first.item_id, f.items().find(item => item.title === "three")!.item_id]);
+  assert.ok(!f.judged.includes(unrelated.item_id));
+  assert.equal(f.calls.polls, 1);
+});
+
+test("account delivery: when authority lapses halfway through a retry no further rule is called", async t => {
+  const f = accountDelivery(t);
+  f.calls.events = ["two", "three"].map(f.message);
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  f.calls.fail = "";
+  let adapted = 0;
+  f.calls.pause = async () => { if (++adapted === 2) f.calls.allowed = false; };
+  await assert.rejects(f.retry(), { code: "actions.forbidden" });
+  assert.deepEqual(f.items().map(item => item.title), ["two"]);
+  assert.equal(f.missing(), 1);
+  assert.deepEqual(f.judged, []);
+});
+
+test("account delivery: a rolled back retry does not judge the older message at that id", async t => {
+  const f = accountDelivery(t);
+  f.calls.events = ["two", "three"].map(f.message);
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  f.feed.ingestItem({ source: f.source, externalId: f.source.source_id + ":three", title: "original", summary: "", occurredAt: null });
+  f.calls.fail = "";
+  f.calls.rollback = "three";
+  await assert.rejects(f.retry(), { code: "listener.delivery_failed" });
+  assert.deepEqual(f.items().map(row => row.title).sort(), ["original", "two"]);
+  assert.equal(f.missing(), 1);
+  assert.deepEqual(f.judged, [f.items().find(item => item.title === "two")!.item_id]);
+});
+
+test("account delivery: cancellation while adapting the next message is not a delivery failure", async t => {
+  const f = accountDelivery(t);
+  f.calls.events = ["two", "three"].map(f.message);
+  await assert.rejects(f.sync("first"), { code: "feed.source_sync_interrupted" });
+  f.calls.fail = "";
+  const last = f.rows().at(-1);
+  let adapted = 0;
+  f.calls.pause = async () => {
+    if (++adapted === 2) throw new ActionError("actions.cancelled", "Stopped", { text_key: "common.error.cancelled" });
+  };
+  await assert.rejects(f.retry(), { code: "actions.cancelled" });
+  assert.deepEqual(f.rows().at(-1), last);
+  assert.deepEqual(f.judged, []);
 });
 
 test("account delivery: a fresh redelivery uses only the new event in the original scope and never overwrites a newer version", async t => {

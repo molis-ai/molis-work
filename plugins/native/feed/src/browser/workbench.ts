@@ -24,7 +24,7 @@ function missingMessages(source: FeedUiSource | undefined, p: FeedUiPrimitives, 
   if (!source?.missing) return "";
   const disabled = !source.enabled || source.status === "paused" || source.status === "disconnected" || source.status_kind === "syncing";
   const name = uiText.text("feed.ui.missing-count", { count: source.missing }), hint = uiText.text("feed.ui.missing-hint");
-  const control = `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-runtime-action="retry" data-source-id="${p.escape(source.source_id)}"${disabled ? " disabled" : ""}>${uiText("feed.ui.retry")}</button>`;
+  const control = `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-name="${p.escape(source.name)}" data-source-runtime-action="retry" data-source-id="${p.escape(source.source_id)}"${disabled ? " disabled" : ""}>${uiText("feed.ui.retry")}</button>`;
   return rail ? `<div class="feed-source-retry" role="group" aria-label="${p.escape(source.name)}"><strong>${p.escape(name)}</strong>${control}<span>${p.escape(hint)}</span></div>`
     : renderSettingRow({ name, hint, control });
 }
@@ -346,7 +346,7 @@ function renderSourceSettings(source: FeedUiSource, model: FeedUiModel): string 
       control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="disconnect" data-source-id="${id}">${uiText("feed.ui.disconnect-account")}</button>` }) : "")
     + missingMessages(source, p)
     + (source.set_aside ? renderSettingRow({ name: uiText.text("feed.ui.not-read-in-count", { count: source.set_aside }), hint: uiText.text("feed.ui.not-read-in-hint"),
-      control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="sync" data-source-retry-set-aside data-source-id="${id}"${canSync ? "" : " disabled"}>${uiText("feed.ui.retry")}</button>` }) : "")
+      control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-name="${p.escape(source.name)}" data-source-runtime-action="sync" data-source-retry-set-aside data-source-id="${id}"${canSync ? "" : " disabled"}>${uiText("feed.ui.reimport")}</button>` }) : "")
     + `<p class="mw-settings-subhead">${uiText("feed.ui.last-pull")}</p><div class="mw-settings-section__block feed-source-runs">${renderSourceRuns(source, p)}</div>` });
   const remove = renderSettingsSection({ title: uiText.text("feed.ui.remove-source"), className: "feed-source-remove", body: renderSettingRow({ name: uiText.text("feed.ui.keep-local-history"),
     hint: uiText.text("feed.ui.pulling-stops-messages-already-collected-their-history-kept"),

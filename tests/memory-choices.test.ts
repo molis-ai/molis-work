@@ -46,7 +46,7 @@ test("本次对话不用: from its next round on one conversation is not given i
   await service.change(person, { memory_id: skipped, action: "always", always: true });
   service.noteOpened(LOCAL_PERSON_ACTOR_ID, "talk", [skipped, kept]);
   const given = async (id: string) => (await service.forRun(talking(id), {}))!.pinned.map(one => one.memory_id);
-  const found = async (id: string) => { const caller = { ...talking(id), spaces: ["*", PROJECT], purpose: "task" as const }; return [(await service.list(caller, { card_id: MEMORY_UNFILED })).items, (await service.recall(caller, {})).items].map(all => all.map(one => one.memory_id).sort()); };
+  const found = async (id: string) => { const caller = { ...talking(id), spaces: ["*", PROJECT], purpose: "task" as const }; return [(await service.list(caller, { card_id: MEMORY_UNFILED })).items, (await service.recall(caller, { card_id: MEMORY_UNFILED })).items].map(all => all.map(one => one.memory_id).sort()); };
   assert.deepEqual(await given("talk"), [skipped, kept], "given a round already");
   assert.throws(() => service.skipInSession(talking("talk"), "talk", skipped, true), { code: "memory.forbidden" }, "no AI chooses it");
   assert.deepEqual(service.skipInSession(person, "talk", skipped, true), [skipped]);

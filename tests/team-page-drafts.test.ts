@@ -506,6 +506,8 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
         if (s === 'textarea[name]') return this.tagName === 'TEXTAREA' && Boolean(this.name);
         if (s === 'select[name]') return this.tagName === 'SELECT' && Boolean(this.name);
         if (/^[a-z]+$/.test(s)) return this.tagName === s.toUpperCase();
+        const place = /^\[data-git-place="(\d+)"\] (.+)$/.exec(s);
+        if (place) return this.matches(place[2]!) && this.closest('[data-git-place]')?.dataset.gitPlace === place[1];
         const dataMatch = /^\[data-git-([a-z-]+)\]$/.exec(s);
         if (dataMatch) {
           const camel = 'git' + dataMatch[1]!.replace(/(^|-)([a-z])/g, (_, __, ch: string) => ch.toUpperCase());
@@ -883,6 +885,7 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
     const prDraft = new StubInputElement('checkbox', '', ''); prDraft.dataset.gitPrDraft = '';
     const conflictText = new StubTextAreaElement('', ''); conflictText.dataset.gitConflictText = '';
     const places = new StubElement('ol'); places.dataset.gitConflictPlaces = '';
+    const earlier = new StubElement('div'); earlier.dataset.gitConflictEarlier = '';
     const conflictChanged = new StubElement('div'); conflictChanged.dataset.gitConflictChanged = '';
     const conflictLeft = new StubElement('span'); conflictLeft.dataset.gitConflictLeft = '';
     const conflictState = new StubElement('span'); conflictState.dataset.gitConflictState = '';
@@ -895,7 +898,7 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
     const draftNote = new StubElement('span'); draftNote.dataset.gitDraftNote = '';
     const draftRetry = new StubElement('button'); draftRetry.dataset.gitDraftRetry = '';
     const pullsBox = new StubElement('div'); pullsBox.dataset.gitPulls = '';
-    root.append(message, prTitle, prBody, prBase, prDraft, conflictText, places, conflictChanged, conflictLeft, conflictState, conflictRaw, conflictResolve, conflictKeepEdit, conflictUseDisk, draftStatus, draftNote, draftRetry, pullsBox);
+    root.append(message, prTitle, prBody, prBase, prDraft, conflictText, places, earlier, conflictChanged, conflictLeft, conflictState, conflictRaw, conflictResolve, conflictKeepEdit, conflictUseDisk, draftStatus, draftNote, draftRetry, pullsBox);
 
     const disk = 'head\n<<<<<<< ours\nteam-ours\n=======\nteam-theirs\n>>>>>>> theirs\ntail\n';
     const page = {

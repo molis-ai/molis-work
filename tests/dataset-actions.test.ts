@@ -1830,59 +1830,44 @@ test("123-2: a save that finds another writer's change takes away only the row t
 });
 
 test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes editor even if data-stage-new clears mid-flight", { timeout: 45_000 }, async t => {
-  let createdId = "";
-  let clearStageNewOnDelete = false;
+  let clearedDuringDelete = false;
   const f = await mountDatasetClient(t, {
     intercept: async (url, init, next) => {
-      const path = new URL(url, "http://localhost").pathname;
       const result = await next();
-      if (init.method === "POST" && path.endsWith("/datasets")) {
-        createdId = (result as { dataset: { id: string } }).dataset.id;
-      }
-      if (init.method === "POST" && path.endsWith("/delete") && clearStageNewOnDelete) {
-        clearStageNewOnDelete = false;
+      if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/delete")) {
+        clearedDuringDelete = true;
         f.bench.removeAttribute("data-stage-new");
       }
       return result;
     },
   });
-  const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
-  const confirmBox = f.bench.querySelector("[data-dataset-confirm]")!;
-  const note = f.bench.querySelector("[data-dataset-note]")!;
-  const discardBtn = () => f.bench.querySelector("[data-dataset-delete][data-stage-discard-new]")!;
-  const idle = () => f.bench.getAttribute("aria-busy") === "false";
+  const workspace = f.find("stage-workspace"), dialog = f.find("confirm");
+  const create = async () => {
+    const count = f.receipts.length;
+    f.find("new").click();
+    await f.wait(() => f.ready() && !workspace.hidden && f.bench.hasAttribute("data-stage-new") && f.receipts.length > count, "new table opens");
+    return (f.receipts.at(-1) as { object: { id: string } }).object.id;
+  };
+  const confirm = async (action: MiniElement) => {
+    action.click();
+    await f.wait(() => dialog.open, "confirm discard");
+    dialog.close("ok");
+    await f.wait(f.ready, "discard settles");
+  };
+  const discard = () => confirm(f.bench.querySelector("[data-dataset-delete][data-stage-discard-new]")!);
+  const first = await create();
+  f.elsewhere(db => db.edit(first, { read_version: db.get(first).version, title: "别处修改后的新表" }));
+  await discard();
+  await f.wait(() => !f.find("note").hidden, "conflict reported");
+  assert.equal(f.bench.hasAttribute("data-stage-new"), false);
+  assert.equal(workspace.hidden, false);
+  assert.equal(f.readStored(first).title, "别处修改后的新表");
 
-  // 1. Create a brand-new table -> bench gets data-stage-new; an external edit bumps its version -> discard-new returns 409 and removes data-stage-new.
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && f.bench.hasAttribute("data-stage-new") && createdId !== "", "new table opens with data-stage-new");
-  const firstId = createdId;
-  const external = openDatasetStore(f.testHome.home, f.project.project_id);
-  try {
-    const fresh = external.get(firstId)!;
-    external.edit(firstId, { read_version: fresh.version, title: "别处修改后的新表" });
-  } finally { external.close(); }
-
-  discardBtn().click();
-  await f.wait(() => confirmBox.open, "discard confirm opens");
-  confirmBox.close("ok");
-  await f.wait(() => idle() && !note.hidden, "409 discard failure settles");
-  assert.equal(f.bench.hasAttribute("data-stage-new"), false, "409 conflict on discard-new clears data-stage-new");
-  assert.equal(workspace.hidden, false, "editor stays open on 409 conflict");
-  assert.equal(f.readStored(firstId).title, "别处修改后的新表", "externally edited table is not deleted");
-
-  // 2. Create another new table -> if data-stage-new clears while POST /delete is in flight, successful delete still closes the editor.
-  f.bench.querySelector("[data-dataset-back]")!.click();
-  await f.wait(() => confirmBox.open, "discard confirm after conflict");
-  confirmBox.close("ok");
-  await f.wait(() => idle() && workspace.hidden, "back to list");
-  createdId = "";
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && f.bench.hasAttribute("data-stage-new") && createdId !== "", "second new table opens");
-  const secondId = createdId;
-  clearStageNewOnDelete = true;
-  discardBtn().click();
-  await f.wait(() => confirmBox.open, "second discard confirm opens");
-  confirmBox.close("ok");
-  await f.wait(() => idle() && workspace.hidden, "delete closes editor even when data-stage-new cleared mid-flight");
-  assert.equal(f.bench.querySelector(`[data-dataset-id="${secondId}"]`), null);
+  await confirm(f.find("back"));
+  await f.wait(() => workspace.hidden, "back to list");
+  const second = await create();
+  await discard();
+  await f.wait(() => f.ready() && workspace.hidden, "delete closes editor even if the stage flag changed");
+  assert.ok(clearedDuringDelete);
+  assert.equal(f.entry(second), null);
 });

@@ -740,18 +740,18 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     await settle();
     assert.equal(bench.hasAttribute("data-stage-new"), false, "linking a table changes the new form");
 
-    // Select another form before each write returns. The new editor must keep its own status.
+    // Selecting a form queues behind the write. Its receipt belongs to the previous form only.
     const note = parts.get("[data-form-note]")!;
     await open("f1", "preview");
     parts.get("[data-form-pane=preview]")!.listeners.submit!({ preventDefault() {} });
     await settle();
     assert.deepEqual(writes, ["/forms/f-409/delete", "/forms/f-del/delete", "/forms/f-tbl/table", "/forms/f1/submit"]);
     await open("f-tbl", "results");
-    assert.equal(title.value, "");
-    note.textContent = "正在查看表单";
+    assert.equal(title.value, "已有表单");
     submit.resolve({ ok: true });
     await settle();
-    assert.equal(note.textContent, "正在查看表单");
+    assert.equal(title.value, "");
+    assert.equal(note.textContent, "");
 
     const input = parts.get("[data-form-import-files]")!;
     Object.assign(input, { files: [{ name: "a.json", text: async () => "{}" }] });
@@ -759,11 +759,11 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     await settle();
     assert.equal(writes.at(-1), "/forms/f-tbl/answers");
     await open("f1", "editor");
-    assert.equal(title.value, "已有表单");
-    note.textContent = "已切回原表单";
+    assert.equal(title.value, "");
     imported.resolve({ imported: 1, skipped: 0, rejected: [] });
     await settle();
-    assert.equal(note.textContent, "已切回原表单");
+    assert.equal(title.value, "已有表单");
+    assert.equal(note.textContent, "");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

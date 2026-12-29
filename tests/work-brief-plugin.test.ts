@@ -1439,6 +1439,8 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     history: homeWin.history,
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     HTMLElement: FakeHtmlElement,
+    HTMLTextAreaElement: class extends FakeHtmlElement {},
+    HTMLInputElement: class extends FakeHtmlElement {},
     Element: FakeHtmlElement,
     Node: FakeHtmlElement,
     MutationObserver: FakeObserver,

@@ -39,17 +39,6 @@ export function joinLines(lines: readonly DiffLine[]): string {
   return text;
 }
 
-/** Rebuild both sides from the ops, so a round trip can be asserted. */
-export function reconstructSides(ops: readonly DiffOp[]): { before: string; after: string } {
-  const before: DiffLine[] = [];
-  const after: DiffLine[] = [];
-  for (const op of ops) {
-    if (op.kind !== "insert") before.push(op.line);
-    if (op.kind !== "delete") after.push(op.line);
-  }
-  return { before: joinLines(before), after: joinLines(after) };
-}
-
 /**
  * Identity of a line, ending included — which is what keeps CRLF visible.
  *

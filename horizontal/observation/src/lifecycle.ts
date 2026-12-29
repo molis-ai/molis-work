@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { ObservationEvidence, ObservationSubject } from "@molis-ai/molis-work-contracts/services/observation";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import {
   createLocalPayloadProtection,
   homeSqlitePath,
@@ -253,7 +253,7 @@ export const OBSERVATION_HOLDS_HOME_TABLES: HomeTables = {
 };
 
 export function holdsKept(db: DatabaseSync): boolean {
-  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'evaluation_hold_records'").get() !== undefined;
+  return sqliteTableExists(db, "evaluation_hold_records");
 }
 
 /** Whether an active hold covers the `records` row, for a `WHERE` or a column; its one parameter is now. */

@@ -31,7 +31,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@molis-ai/molis-work-plugin-runtime";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workDelegationKey, type AgentHost, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
@@ -485,7 +485,7 @@ function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantR
 function actionTitle(ports: AuthorizationManagementPorts, target: ExactActionReference, projectId: string | null, audience: "user" | "workflow" = "user"): string {
   const ref = projectId ? ports.projects.get(projectId) : undefined;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  const live = ports.host.inspectActionMetadata(caller, ref).find(view => view.capability_id === target.capability_id && view.provider.provider_id === target.provider_id);
+  const live = ports.host.inspectActionMetadata(caller, ref).find(view => isExactAction(view, target));
   if (live) return audience === "workflow" ? resolveActionLibraryWords([live], { host: ports.host, homeDirectory: ports.home }).titles.get(live) ?? live.action.title : live.action.title;
   const installed = installedProjectPlugins(ports.home).find(entry => entry.plugin_id === target.provider_id);
   const manifest = installed?.manifest;

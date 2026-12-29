@@ -1,4 +1,4 @@
-import { DIFF_PAGE_LINES, DIFF_SIGN, diffLineEnding, textDiffPages } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { countChangedLines, DIFF_PAGE_LINES, DIFF_SIGN, diffLineEnding, textDiffPages } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -21,7 +21,7 @@ export function renderFullChange(pages: readonly { label: string; value: string 
 
 export function renderTextDiff(diff: TextDiff, detail: string, escape: Escape): { html: string; added: number; removed: number } {
   const rows = diff.ops;
-  const added = rows.filter(row => row.kind === "insert").length, removed = rows.filter(row => row.kind === "delete").length;
+  const { added, removed } = countChangedLines(rows);
   if (diff.identical) return { html: `<p class="agent-review-meta">${escape(t.text("workbench.agent-review.unchanged"))}</p>`, added, removed };
   const keep = new Array<boolean>(rows.length).fill(false);
   rows.forEach((row, index) => {

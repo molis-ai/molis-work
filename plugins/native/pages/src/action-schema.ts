@@ -1,12 +1,11 @@
 import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_REQUIREMENTS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDelegationDeclaration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { arraySchema as array, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, objectSchema as object, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { PAGES_AI_COMMANDS, PAGES_AI_STYLES } from "./schema-attrs.js";
 import type { PagesRecord } from "./contract.js";
 import { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./store-support.js";
-import { createHash } from "node:crypto";
 import type { DocumentDraft, PagesStore } from "./store.js";
 import { pagesErrors } from "./document.js";
 
@@ -125,7 +124,7 @@ export interface CreatedPagesDocument {
 export function createPagesDocument(store: PagesStore, fields: DocumentDraft, requestId: string | undefined, asked: object = fields): CreatedPagesDocument {
   if (requestId === undefined) return store.createTracked(fields);
   const { folder_id, ...document } = fields;
-  const request_hash = createHash("sha256").update(JSON.stringify(asked)).digest("hex");
+  const request_hash = sha256Json(asked);
   let creation_token: string | undefined;
   const replay = {
     changed: () => pagesErrors.unavailable("Document content changed on creation replay", { key: "pages.error.creation-changed" }),

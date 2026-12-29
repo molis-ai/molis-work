@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { syncError } from './sync-errors.js';
+import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
 
 const SYNC_SCHEMA = `
 CREATE TABLE IF NOT EXISTS sync_policy(id INTEGER PRIMARY KEY CHECK(id=1),json TEXT NOT NULL);
@@ -86,7 +87,7 @@ export function hasProtectedSyncPayloads(home: string, namespace: string): boole
   const file = homeSqlitePath(home, 'sync');
   if (!existsSync(file)) return false;
   return readSqliteStore(file, db => {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_payload_modes'").get()) return false;
+    if (!sqliteTableExists(db, "sync_payload_modes")) return false;
     return !!db.prepare(`SELECT 1 FROM sync_payload_modes WHERE namespace=? AND protected=1 AND
     (EXISTS(SELECT 1 FROM sync_blob_parts WHERE namespace=?) OR
      EXISTS(SELECT 1 FROM sync_failures WHERE namespace=? AND event IS NOT NULL))`).get(namespace, namespace, namespace);

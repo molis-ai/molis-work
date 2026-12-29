@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { actionDirectoryLookup, callerSees, inDirectoryPassAsync, sampleRetainedActionDirectoryAsync } from "@molis-ai/molis-work-kernel";
@@ -86,7 +87,7 @@ export class HostAvailability {
     if (!state.available) return state;
     if (collector) {
       const descriptor = this.capabilities.descriptor(
-        { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+        actionReferenceOf(view),
         caller.project_id,
       );
       const token = descriptor && this.capabilities.registrationToken(descriptor);
@@ -241,7 +242,7 @@ function collectRequiredRoles(views: readonly ActionView[]): RequiredRole[] {
 
 /**
  * Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. A reference
- * is resolved as the registry resolves it (`actionDirectoryLookup`, `discoverForProviderCheck`): by its provider, or as the only one of its
+ * is resolved as the registry resolves it (`actionDirectoryLookup`, `discoverForProviderCheckAsync`): by its provider, or as the only one of its
  * identity; a named provider that is gone gets the row that now has the identity, so the check says the provider changed.
  */
 function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[], plannedRoles?: readonly RequiredRole[]): DiscoveryPass {

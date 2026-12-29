@@ -62,6 +62,15 @@ test("the list is one folder's; a change answers the list as it now is, and a ne
   assert.deepEqual((await f.request<AgentChecksView>(f.project, ROUTE, { remove: saved.body.checks[0]!.check_id })).body.checks, []);
 });
 
+test("a new project's default folder has its list before it is there; running one makes it", { timeout: 120_000 }, async t => {
+  const f = await fixture(t), [output] = (await f.directories(f.project)).directories;
+  const made = async () => (await f.directories(f.project)).directories[0]!.state;
+  const saved = await f.request<AgentChecksView>(f.project, ROUTE, { save: TYPES, shared: false });
+  assert.deepEqual([saved.body.folder.workspace_id, saved.body.checks.length, await made()], [output!.workspace_id, 1, "not_created"], saved.text);
+  const tried = await f.request<{ state: string }>(f.project, ROUTE, { try: { ...TYPES, command: "true" } });
+  assert.deepEqual([tried.status, await made()], [200, "ok"], tried.text);
+});
+
 test("a refusal says in the person's words what is wrong, and changes nothing", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   await f.link(f.project, "app");

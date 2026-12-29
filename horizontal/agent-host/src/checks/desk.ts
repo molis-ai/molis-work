@@ -1,13 +1,14 @@
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors, notThePerson } from "../errors.js";
 import type { RoundChecks } from "../adapters/prologue-checks.js";
 import { checkIsOn, checkRows, claudeHooks, rememberSeen, repositoryChecks, turnChecks, unseenHooks, type RepositoryChecks } from "./folder-checks.js";
+import { PROJECT_COMMAND_FILES, projectCommands } from "./project-commands.js";
 import { FILE_ENDING, HooksFileBroken, addHook, checkOf, matcherOf, removeHook, replaceHook } from "./hooks-file.js";
 
 /**
@@ -49,21 +50,11 @@ async function writeHooks(folder: string, text: string): Promise<void> {
   finally { await rm(next, { force: true }); }
 }
 
-const SCRIPTS: readonly { readonly kind: "types" | "lint" | "test"; readonly names: readonly string[] }[] = [
-  { kind: "types", names: ["typecheck", "type-check", "check-types", "check:types", "tsc"] }, { kind: "lint", names: ["lint"] }, { kind: "test", names: ["test"] }];
-const LOCKS: readonly (readonly [file: string, runner: string])[] = [["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"], ["bun.lock", "bun run"], ["bun.lockb", "bun run"]];
-/** The script `npm init` writes: it only fails. */
-const NO_TEST = /no test specified/u;
-
-/** The commands a project already has for this, by the names its package file or its language gives them. */
-async function projectCommands(folder: string): Promise<NonNullable<AgentChecksView["suggested"]>> {
-  const has = (file: string) => lstat(join(folder, file)).then(seen => seen.isFile(), () => false);
-  const manifest = parseJson<unknown>(await readFile(join(folder, "package.json"), "utf8").catch(() => undefined), undefined), scripts = isRecord(manifest) && isRecord(manifest.scripts) ? manifest.scripts : {};
-  const runner = (await Promise.all(LOCKS.map(async ([file, name]) => await has(file) ? name : undefined))).find(Boolean) ?? "npm run";
-  const found = SCRIPTS.flatMap(({ kind, names }) => { const name = names.find(one => typeof scripts[one] === "string" && !NO_TEST.test(scripts[one] as string)); return name ? [{ command: `${runner} ${name}`, kind }] : []; });
-  if (found.length) return found;
-  if (await has("Cargo.toml")) return [{ command: "cargo check", kind: "types" }, { command: "cargo test", kind: "test" }];
-  return await has("go.mod") ? [{ command: "go vet ./...", kind: "lint" }, { command: "go test ./...", kind: "test" }] : [];
+/** The commands the folder's project already has, offered while the person has no check of their own there. */
+async function commandsOf(folder: string): Promise<NonNullable<AgentChecksView["suggested"]>> {
+  const there = new Set((await Promise.all(PROJECT_COMMAND_FILES.map(async file => await lstat(join(folder, file)).then(seen => seen.isFile(), () => false) ? [file] : []))).flat());
+  const manifest = there.has("package.json") ? parseJson<unknown>(await readFile(join(folder, "package.json"), "utf8").catch(() => undefined), undefined) : undefined;
+  return projectCommands(file => there.has(file), manifest)?.commands ?? [];
 }
 
 export function createChecksDesk({ checks, permissions, sandboxed, folderState, changedBy }: ChecksDeskDeps): AgentChecksCapability {
@@ -126,7 +117,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
     async read(at) {
       const [kept, last, repository, claude] = await Promise.all([store.read(at.project_id, at.workspace_id), store.last(at.project_id, at.workspace_id), repositoryChecks(at.folder), claudeHooks(at.folder)]);
       const rows = await checkRows({ folder: at.folder, kept, repository, last, isOn: isOn(at) });
-      const suggested = kept.own.length ? [] : await projectCommands(at.folder);
+      const suggested = kept.own.length ? [] : await commandsOf(at.folder);
       return { checks: rows, sandboxed: sandboxed(), ...(repository.broken ? { broken: repository.broken } : {}), ...(claude && kept.imported !== claude.digest ? { importable: claude.rows } : {}), ...(suggested.length ? { suggested } : {}) };
     },
     async change(at, caller, change) {

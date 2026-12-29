@@ -15,10 +15,10 @@ import {
   evidenceKey, fitKey, matchProjectAutomation, modelAutomationFit, openCandidates, reportDocument,
   type AutomationCandidate, type AutomationFit, type AutomationFitPort, type AutomationFitQuestion,
 } from "./fit.js";
-import { scanProjectAutomation, type ScanDirectory, type ScanServiceHints } from "./scan.js";
+import { scanProjectAutomation, type ScanDirectory, type ScannedCommands, type ScanServiceHints } from "./scan.js";
 
 export type { AutomationCandidate, AutomationFitPort } from "./fit.js";
-export type { ScanServiceHints } from "./scan.js";
+export type { ScannedCommands, ScanServiceHints } from "./scan.js";
 
 const SCHEMA_VERSION = 1;
 export const AUTOMATION_PREFERENCES_PATH = "config/automation-recommendations.json";
@@ -267,7 +267,7 @@ export interface AutomationScanPorts {
   readonly background?: boolean;
   read(query: WorkspaceFileQuery): Promise<WorkspaceFileResult>;
   /** What can be suggested, and the services' declared project hints the scan looks for. */
-  candidates(): Promise<{ rows: readonly AutomationCandidate[]; gaps: readonly AutomationGap[]; hints?: readonly ScanServiceHints[]; assertCurrent(): void }>;
+  candidates(): Promise<{ rows: readonly AutomationCandidate[]; /** The checks worth having, from the commands the scan found. */ checks?(commands: readonly ScannedCommands[]): readonly AutomationCandidate[]; gaps: readonly AutomationGap[]; hints?: readonly ScanServiceHints[]; assertCurrent(): void }>;
   assertCurrent(): void;
 }
 type SavedReport = {
@@ -299,7 +299,7 @@ export class AutomationRecommender {
     let preferences: AutomationReport["preferences"];
     try { preferences = readAutomationPreferences(this.home, subject); }
     catch { preferences = null; gaps.push({ code: "preferences-unavailable" }); }
-    const open = openCandidates(directory.rows, gaps, files.existing);
+    const open = openCandidates([...directory.rows, ...directory.checks?.(files.commands) ?? []], gaps, files.existing);
     const fits = await this.#judge(open, files, gaps, { signal: ports.signal, background: ports.background === true }, assertCurrent);
     const complete = matchProjectAutomation(files.evidence, open, fits);
     const filtered = new Set(preferences?.choices.map(item => item.id));

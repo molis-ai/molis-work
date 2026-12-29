@@ -13,16 +13,18 @@ import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.j
  * The person's checks and hooks of a project's folders (115-3, S-42), read and changed on the platform's own surfaces: the list in a plugin's
  * settings page and the card in a conversation. A plugin's page only gives them a place; no Agent, client, workflow or plugin can call these.
  */
+/** `prepare`: makes a default location that is not there yet, before something is run or written in it. */
+type CheckFolder = AgentCheckFolder & { readonly at: AgentChecksAt; readonly prepare?: () => Promise<void> };
 interface ChecksEntry {
   readonly desk: AgentChecksCapability;
-  readonly folders: readonly (AgentCheckFolder & { readonly at: AgentChecksAt })[];
-  readonly chosen: AgentCheckFolder & { readonly at: AgentChecksAt };
+  readonly folders: readonly CheckFolder[];
+  readonly chosen: CheckFolder;
   readonly page?: { assertCurrent(): void; beforeEffect(): Promise<void> };
 }
 
 const door = webEntryDoor<ChecksEntry>("agent:checks");
 
-const shown = ({ at: _at, ...folder }: ChecksEntry["chosen"]): AgentCheckFolder => folder;
+const shown = ({ workspace_id, name, read_only }: CheckFolder): AgentCheckFolder => ({ workspace_id, name, read_only });
 const viewOf = async (entry: ChecksEntry): Promise<AgentChecksView> => ({ ...await entry.desk.read(entry.chosen.at), folders: entry.folders.map(shown), folder: shown(entry.chosen) });
 
 const text = { type: "string" } as const, ids = { type: "array", maxItems: 200, items: text } as const;
@@ -41,6 +43,7 @@ export const agentChecksActions = {
   }, async (entry, input, caller) => {
     const change = changeOf(input);
     await caller.beforeEffect(); await entry.page?.beforeEffect();
+    if ("save" in change && change.shared) await entry.chosen.prepare?.();
     await entry.desk.change(entry.chosen.at, caller, change);
     return viewOf(entry);
   }),
@@ -48,6 +51,7 @@ export const agentChecksActions = {
     description: "本人当场跑一次这条检查，看它通不通。", input_schema: { type: "object", required: ["check"], properties: { check } },
   }, async (entry, input, caller): Promise<AgentCheckRun> => {
     await caller.beforeEffect(); await entry.page?.beforeEffect();
+    await entry.chosen.prepare?.();
     return entry.desk.tryOnce(entry.chosen.at, input.check as AgentCheckInput);
   }),
   catchUp: door.define({ capability_id: "agent_checks.catch_up", ...write, title: "补跑检查",
@@ -78,7 +82,7 @@ export interface AgentChecksHttpPorts {
   readonly projectId: string;
   readonly agentHost: AgentHost;
   /** The project's folders as they stand now, the default one first. */
-  readonly folders: () => Promise<readonly { readonly workspace_id: string; readonly display_name: string; readonly canonical_path: string; readonly read_only: boolean }[]>;
+  readonly folders: () => Promise<readonly { readonly workspace_id: string; readonly display_name: string; readonly canonical_path: string; readonly read_only: boolean; readonly prepare?: () => Promise<void> }[]>;
   readonly assertAccountCurrent?: () => void;
 }
 
@@ -99,8 +103,8 @@ export async function handleAgentChecksHttp(request: IncomingMessage, response: 
     const desk = ports.agentHost.adapter(RUNTIME).checks;
     if (!desk) throw new ActionError("actions.service_unavailable", "This runtime runs no checks", { text_key: "common.error.unavailable" });
     const page = pluginPageRequest(request), session = url.searchParams.get("session") ?? undefined;
-    const folders = (await ports.folders()).map(({ workspace_id, display_name, canonical_path, read_only }) =>
-      ({ workspace_id, name: display_name, read_only, at: { project_id: ports.projectId, workspace_id, folder: canonical_path, read_only } }));
+    const folders = (await ports.folders()).map(({ workspace_id, display_name, canonical_path, read_only, prepare }) =>
+      ({ workspace_id, name: display_name, read_only, ...(prepare ? { prepare } : {}), at: { project_id: ports.projectId, workspace_id, folder: canonical_path, read_only } }));
     const worked = session === undefined ? undefined : await workedIn(ports, session, page?.plugin_id);
     const wanted = url.searchParams.get("workspace") ?? undefined, chosen = folders.find(folder => worked ? worked === folder.at.folder : wanted === undefined || folder.workspace_id === wanted) ?? (worked ? folders[0] : undefined);
     if (!chosen) throw new ActionError("actions.missing", "The folder is not in this project", { text_key: folders.length ? "common.error.not-found" : "workbench.checks.refusal.no-folder" });

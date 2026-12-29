@@ -425,11 +425,13 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 ];
 
 /** The person's checks and hooks by project folder (115-3). */
-export const agentChecksRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-checks", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions, homeActions }) => {
+export const agentChecksRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-checks", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions, homeActions, composition }) => {
   if (url.pathname !== AGENT_CHECKS_PATH) return false;
   await agentReady();
-  const folders = async () => (await homeActions.invoke(projectDirectoryActions.get, {})).directories.filter(folder => folder.realpath_verified && folder.state === "ok")
-    .sort((a, b) => Number(b.default) - Number(a.default)).map(folder => ({ ...folder, read_only: folder.access !== "read_write" }));
+  const folders = async () => (await homeActions.invoke(projectDirectoryActions.get, {})).directories.filter(folder => folder.realpath_verified && folder.state !== "missing")
+    .sort((a, b) => Number(b.default) - Number(a.default)).map(folder => ({ ...folder, read_only: folder.access !== "read_write",
+      // The default location is made the first time something is run or written in it (SSC-24), a check of the person's too.
+      ...(folder.state === "not_created" ? { prepare: () => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory! }, catalog => { catalog.prepareWorkspaceDirectory(options.projectId, folder.workspace_id, "write"); }) } : {}) }));
   return handleAgentChecksHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, folders, assertAccountCurrent: serverOptions.assertAccountCurrent });
 } };
 

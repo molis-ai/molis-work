@@ -99,7 +99,7 @@ interface MattersControls {
   reloadDetails(): void;
   openThing(id: string, entry: MainlineContentEntryView): void;
   unfold(key: string, id: string, choose?: boolean): Promise<void>;
-  showItem(id: string, face: "all" | "line"): void;
+  showItem(id: string, face: "all" | "line", pinContents?: boolean): void;
   chooseDay(node: HTMLElement, date: string): Promise<void>;
   finish(step: WorkPathNow, completed?: boolean): Promise<void>;
   note(name: string): Promise<string>;
@@ -161,7 +161,7 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   else if (data.mtUndo) { const one = state.just?.step.key === data.mtUndo ? state.just : settled.find(row => row.key === data.mtUndo); one?.undo?.(); }
   else if (data.mtFirst) { const step = at(data.mtFirst); state.starting = ""; if (step) chooseFirst(step); }
   else if (data.mtAhead) { const step = read.ahead.find(one => one.key === data.mtAhead); if (step?.way.code === "put_off") { state.stood = { ...step, reason: { code: "chosen" } }; host.line.takeBack(step.subject.id); } else if (step?.item_id) void unfold("ahead:" + step.key, step.item_id, true); else if (step) { const place = placeOf(step); if (place) host.openPlace(place); } }
-  else if (data.mtStart) showItem(data.mtStart, "line");
+  else if (data.mtStart) showItem(data.mtStart, "line", !menu);
   else if (data.mtDetails) {
     state.expanded = state.expanded === data.mtDetails ? "" : data.mtDetails;
     if (state.expanded) void load(state.expanded);
@@ -615,7 +615,7 @@ export function createMatters(host: MattersHost) {
   /** Whether there is more to a matter than the things in it, from what is known now: opening one waits for nobody. */
   const bears = (id: string) => view().mainline.orders.some(({ first, then }) => first === id || then === id) || Boolean(relations.read().found?.relations.some(({ a, b }) => a.item_id === id || b.item_id === id));
   const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.shown && state.face === "line" && state.open === key && !bears(id) ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok" && only[0]!.subject.kind !== "workspace_folder") { state.open = ""; draw(); openThing(id, only[0]!); } };
-  const showItem = (id: string, face: "all" | "line") => {
+  const showItem = (id: string, face: "all" | "line", pinContents = false) => {
     if (!state.page && !state.menu) return;
     if (!state.menu || face === "all") state.face = face;
     if (face === "line") {
@@ -624,6 +624,7 @@ export function createMatters(host: MattersHost) {
       if (step) state.stood = step;
       state.expanded = id;
       draw('[data-stop="now"] .mt-title'); park();
+      if (pinContents) related.pinStarted(id);
     } else {
       state.open = id; draw(tail(id));
       state.page?.querySelector(tail(id))?.scrollIntoView({ block: "nearest" });

@@ -1,6 +1,6 @@
 {
-  "revision": "36460f93f8569731aef9095a1c8edfc61d29d7ab",
-  "generatedAt": "2026-12-29T07:34:15Z",
+  "revision": "cbad29840fec3c42eb3199d13b96e904603ce0b5",
+  "generatedAt": "2026-12-29T07:35:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/36460f93f8569731aef9095a1c8edfc61d29d7ab/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/cbad29840fec3c42eb3199d13b96e904603ce0b5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10122,11 +10122,7 @@
     },
     {
       "number": 4540,
-      "title": "设置按用途直达，技能与工具分列，助理支持 @ 多个技能"
-    },
-    {
-      "number": 4548,
-      "title": "逐项复验 57 项，修复项目首次加载、设置恢复和插件安装，移除 13 项待办"
+      "title": "设置目录直达，技能卡墙与侧栏详情，角色和场景装配及助理多技能引用"
     },
     {
       "number": 4577,

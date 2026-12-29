@@ -45,9 +45,10 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
       attrs: { "data-plugin-slot-account": true, "data-saved": slot.connection_id ?? "", "data-tenant": slot.tenant,
         "aria-label": uiText.text("workbench.settings-plugin-slots.account-used", { name }) },
     }) : "";
+    const connectLabel = uiText.text("workbench.settings-plugin-slots.connect-service", { service });
     const action = !needsAccount ? "" : !card || card.availability === "placeholder"
       ? `<span class="connection-unavailable">${uiText("workbench.settings-plugin-slots.unavailable")}</span>`
-      : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-connector-open="${e(slot.service_id)}">${selected?.confirmation ? uiText("workbench.settings-connector-account.confirm-required") : uiText(selected ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service })}</button>`;
+      : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-connector-open="${e(slot.service_id)}" data-connect-label="${e(connectLabel)}">${selected?.confirmation ? uiText("workbench.settings-connector-account.confirm-required") : selected ? uiText("workbench.settings-plugin-slots.reconnect-service", { service }) : e(connectLabel)}</button>`;
     const target = { install_id: slot.install_id, plugin_id: slot.plugin_id, slot_id: slot.slot_id, service_id: slot.service_id };
     return `<div class="settings-plugin-slot" data-plugin-slot="${e(JSON.stringify(target))}">
       ${renderObjectRow({ name, mark: p.mark(slot.service_id), hint: slot.reason, action: picker + action })}

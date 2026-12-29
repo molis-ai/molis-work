@@ -298,10 +298,7 @@ function shownObjects(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, Surfa
       all.push({ item, row, group, waiting, at: timeOf(row), turn: turnOf(row, waiting) });
     }
   }
-  const order = new Map(all.map((entry, index) => [entry, index]));
-  const pinOf = (entry: Shown) => overrides.get(rowOverrideKey(entry.row.subject))?.pinned_position ?? Number.POSITIVE_INFINITY;
-  return all.sort((a, b) => Number(b.waiting) - Number(a.waiting) || pinOf(a) - pinOf(b)
-    || (a.waiting ? 0 : Date.parse(b.at ?? "") || 0) - (a.waiting ? 0 : Date.parse(a.at ?? "") || 0) || order.get(a)! - order.get(b)!);
+  return all;
 }
 
 function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Map<string, HomeControl>, count?: number, name?: string): string {
@@ -488,7 +485,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
       // The frame is the plugin's own document, and the section keeps its shape where the plugin is not running here.
       return { title, body: renderFirstPageSection({ title, attrs: { "data-home-group": "view:" + block.id }, body: offer
         ? `<iframe class="home-view" data-height="${e(offer.height)}" title="${e(title)}" loading="lazy" src="${e(view.cells.frame(block.plugin_id, block.view_id))}"></iframe>`
-        : `<p class="mw-first-page__quiet">${e(home("workbench.home.word.disabled"))}</p>` }) };
+        : `<p class="mw-first-page__quiet">${e(home(data.groups.some(group => group.owner_plugin_id === block.plugin_id && group.state === "disabled") ? "workbench.home.word.disabled" : "workbench.home.figure.unoffered"))}</p>` }) };
     }
     if (block.kind === "plugin") {
       return { title: block.name ?? ownerOf(data, block.plugin_id).name, body: pluginSection(data, block, byKey, controls, view, overrides, outlineVisible, standsAfterGoing(block) ? underWay : NOTHING, fix), rows: block.count ?? BLOCK_ROWS.plugin };

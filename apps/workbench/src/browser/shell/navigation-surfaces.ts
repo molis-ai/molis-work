@@ -390,8 +390,8 @@ function mountEditingWorkspace(
         globalThis.molisWorkHomeView?.mountHome({
           root: surface,
           shown: () => page.pageLifetime.visible,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: (suffix, body, signal, readOnly) =>
+            molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
           navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
           market: () => page.tabWorkspace?.setExclusive("market"),
           picker: () => setTimeout(() => document.querySelector<HTMLElement>('[data-bar-menu="plugins"]')?.click()),

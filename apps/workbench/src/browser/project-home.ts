@@ -19,11 +19,12 @@ import { troubleHtml } from "./home/pieces.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
 import { createAsking } from "./home/asking.js";
+import { COVER_WORDS, watchCover } from "./plugin-frame/card-cover.js";
 import { createAskingBox, ideasFor, type AskingTarget } from "./home/asking-box.js";
 import type { CircleRecorder } from "./work-circle-log.js";
 import { createKeptCards } from "./home/kept-card.js";
 import type { createPositionViews } from "./project-position.js";
-import { placesOf, proposedLayout, type Offered } from "./home/proposal.js";
+import { placesOf, type Offered } from "./home/proposal.js";
 import { createOwnContent } from "./home/own-content.js";
 import { editLayout, rowOverridesOf, type BlockChange, type LayoutEdit } from "./home/layout.js";
 import { homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord, renderHome, renderHomePeek, subjectKey, type HomeControl } from "./project-home-render.js";
@@ -35,12 +36,15 @@ import { subscribeShellEvents } from "./shell-event-stream.js";
 });
 
 /** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
+/** How long a browser holds a press to be the person's, at most. */
+const PRESS_LASTS_MS = 5000;
 const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
 interface HomeHost {
   root?: HTMLElement;
   shown(): boolean;
-  read<Output>(suffix: string, body: unknown, signal: AbortSignal): Promise<Output>;
+  /** `readOnly` where the question changes nothing: one that got no answer is then not said to be something that may have been done. */
+  read<Output>(suffix: string, body: unknown, signal: AbortSignal, readOnly?: boolean): Promise<Output>;
   navigationFrom(source: HTMLElement): (result: unknown) => boolean;
   market(): void;
   picker?(): void;
@@ -354,8 +358,8 @@ async function arrangeHomeLayout(
   const before = shared[0];
   if (!before || shared[3]) return;
   const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay) => JSON.stringify(rowOverridesOf(display.layout?.layout));
-  const put = ({ pieces, ...layout }: HomeLayoutAnswer) => {
-    const next = { ...shared[0]!, layout, ...(pieces ? { pieces } : {}) };
+  const put = ({ pieces, stays_here, ...layout }: HomeLayoutAnswer) => {
+    const next = { ...shared[0]!, layout, ...(pieces ? { pieces } : {}), ...(stays_here ? { stays_here } : {}) };
     shared[0] = next; page.repaint(next);
     if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   };
@@ -365,7 +369,7 @@ async function arrangeHomeLayout(
       put({ layout: change.layout, can_undo: true, pieces: { ...before.pieces, ...added } });
       page.drawn?.();
     }
-    const { pieces, ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal);
+    const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal);
     if (request.signal.aborted) return;
     // Reading says nothing about a change that did not reach the Host: only another change of the person's settles that.
     if (change.change !== "read") page.unsaved(null);
@@ -374,7 +378,8 @@ async function arrangeHomeLayout(
     const back = change.change === "undo" ? page.undone(true) : change.change === "read" && !moved || page.undone(false);
     if (!shared[0]) return;
     // This page's own change comes back as a notice too: nothing differs, and what is on the page stays as it is.
-    if (JSON.stringify(shared[0].layout) !== JSON.stringify(state) || pieces && Object.keys(pieces).some(id => !shared[0]!.pieces?.[id])) put({ ...state, ...(pieces ? { pieces } : {}) });
+    if (JSON.stringify(shared[0].layout) !== JSON.stringify(state) || pieces && Object.keys(pieces).some(id => !shared[0]!.pieces?.[id])
+      || stays_here.join() !== (shared[0].stays_here ?? []).join()) put({ ...state, ...(pieces ? { pieces } : {}), stays_here });
     if (rows(before) !== rows(shared[0])) await page.sync();
     if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted) return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "reset" ? "workbench.home.layout.reset-done" : back ? "workbench.home.layout.undone" : "workbench.home.layout.redone")) + "</p>"
@@ -452,7 +457,7 @@ export function mountHome(host: HomeHost) {
   let clicking: AbortController | null = null;
   let shown = false, needsRead = true, receipt: HomeControl | null = null, showAll = false;
   // Customizing the page: which cell has its look and size open, what could be put on it, and an arrangement that is not saved yet.
-  let editing = false, openCell: string | null = null, offers: readonly SurfaceBlockOffer[] | null = null, picking: AddView["picking"] = null, unsaved: HomeLayoutSave | null = null;
+  let editing = false, openCell: string | null = null, offers: AddView["offers"] = null, picking: AddView["picking"] = null, unsaved: HomeLayoutSave | null = null;
   const figures = new Map<string, SurfaceBlockResult>(), figureReads = new Map<string, { want: string; turn: number }>();
   let turns = 0, undone = false, sourcesOpen = false, finding: AbortController | null = null;
   /** What went wrong, by the name it has on the page, for the words and the way on the Host gives it. */
@@ -470,11 +475,17 @@ export function mountHome(host: HomeHost) {
     { source: () => ({}), expanded: () => false, visible, displayed: () => shared[0] ?? undefined, lookup: key => controls.get(key), navigate: async () => {} });
   const [syncBlocks, refreshBlocks, disposeBlocks] = createCustomBlockController(groups, { display: () => shared[0],
     invoke: (id, reference, input, signal) => asking.invoke(id, reference, input, signal), crashed: (id, asset, reason) => asking.broke(id, asset, reason) });
-  const caption = (word?: string, button?: string, error?: unknown) => captionHomeStatus(status, word, button, error);
+  const caption = (word?: string, button?: string, error?: unknown) => { captionHomeStatus(status, word, button, error); if (!word && !error) tellUnsaved(); };
+  /** The line over the page being customized says it there; at any other time the page itself does, for as long as it is so. */
+  function tellUnsaved(): void {
+    const told = status.querySelector("[data-home-unsaved]");
+    if (!unsaved || editing) { if (told) status.replaceChildren(); return; }
+    if (!told) status.innerHTML = `<p role="alert" data-home-unsaved>${escapeHtml(homeWord("workbench.home.unsaved"))}</p>` + homeButton("layout:save-again", homeWord("workbench.home.edit.save-again"));
+  }
   const cards = createKeptCards({
     mount: (at, port) => host.positions()?.workCard(at, port),
     objects: (at, piece, changed) => host.positions()?.objects(at, (body, signal) => host.read("/card?piece=" + encodeURIComponent(piece()), body, signal), { source: () => ({}), onChange: changed }),
-    read: (body, signal) => host.read("", body, signal), address: path => (host.routePrefix ?? "") + path,
+    read: (body, signal, changes) => host.read("", body, signal, !changes), address: path => (host.routePrefix ?? "") + path,
     put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
@@ -488,11 +499,13 @@ export function mountHome(host: HomeHost) {
     closePeek(); placement.close(false); needsRead = true; if (release) drop();
   };
   function paint(result: SurfaceHomeDisplay) {
+    // An answer that came while the page was away is read against the page as it is now.
+    if (asking.take()) queueMicrotask(() => { void readFigures(); showProposal(); });
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, unsaved: Boolean(unsaved), undone, sourcesOpen,
       cells: { editing, open: openCell, figures, media: (plugin, path) => mediaAddress(host, plugin, path),
-        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing },
+        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, staysHere: id => result.stays_here?.includes(id) ?? false },
       asking: { busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
@@ -510,7 +523,7 @@ export function mountHome(host: HomeHost) {
     const customizeButton = root.querySelector<HTMLElement>('[data-home-control="adjust"]');
     if (customizeButton) customizeButton.hidden = editing || !page.customizable;
     groups.classList.toggle("is-editing", editing);
-    box.sync();
+    box.sync(); watchAsked(); tellUnsaved();
   }
   /** A block somebody was sent here to see: shown once it is on the page. */
   let sought: string | null = null;
@@ -564,7 +577,13 @@ export function mountHome(host: HomeHost) {
   }
   const arrange = async (change: LayoutChange, focus?: string, drawn?: () => void) => {
     if (change.change === "save") undone = false;
-    await arrangeHomeLayout(host, groups, status, shared, change, focus, { sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}), unsaved: held => { if (unsaved === held) return; unsaved = held; redraw(); } });
+    await arrangeHomeLayout(host, groups, status, shared, change, focus, { sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}), unsaved: held => {
+      if (unsaved === held) return;
+      const first = !unsaved && held;
+      unsaved = held; redraw();
+      // What was changed may be far from the top of the page, where it is said.
+      if (first && !editing) host.receipt(homeWord("workbench.home.unsaved"));
+    } });
     void readFigures();
     if (layoutMoved && !shared[3]) await rereadLayout();
   };
@@ -620,7 +639,7 @@ export function mountHome(host: HomeHost) {
     const until = life.signal, turn = ++turns, fresh = new Set(asked.filter(({ id, want }) => figureReads.get(id)?.want !== want).map(({ id }) => id)), mine = (id: string) => figureReads.get(id)?.turn === turn;
     for (const { id, want } of asked) figureReads.set(id, { want, turn });
     try {
-      const answer = await withAnswerWords(await host.read<HomeFiguresAnswer>("", { figures: asked.map(({ id, block }) => ({ id, block })) }, until), host.keepWords, until);
+      const answer = await withAnswerWords(await host.read<HomeFiguresAnswer>("", { figures: asked.map(({ id, block }) => ({ id, block })) }, until, true), host.keepWords, until);
       if (until.aborted || !shared[0]) return;
       for (const { id } of asked) if (answer.figures[id] && mine(id)) figures.set(id, answer.figures[id]);
     } catch {
@@ -630,8 +649,9 @@ export function mountHome(host: HomeHost) {
     redraw();
   }
   async function readOffers(): Promise<void> {
-    try { offers = (await withAnswerWords(await host.read<HomeOffersAnswer>("", { available: true }, life.signal), host.keepWords, life.signal)).blocks; }
-    catch (error) { if (life.signal.aborted) return; offers = []; caption("workbench.home.refresh-failed", undefined, error); }
+    offers = null;
+    try { offers = (await withAnswerWords(await host.read<HomeOffersAnswer>("", { available: true }, life.signal, true), host.keepWords, life.signal)).blocks; }
+    catch { if (life.signal.aborted) return; offers = "unread"; }
     if (editing) redraw();
   }
   const life = new AbortController();
@@ -692,7 +712,8 @@ export function mountHome(host: HomeHost) {
     return typeof title === "string" && title ? [{ id: row.subject.id, label: title }] : [];
   }) ?? [];
   /** What the plugins offer, each with what it would be about. */
-  const offered = (): Offered[] => (offers ?? []).flatMap((offer): Offered[] => {
+  const offersRead = () => offers === "unread" ? [] : offers ?? [];
+  const offered = (): Offered[] => offersRead().flatMap((offer): Offered[] => {
     const name = say.text(offer.title), looks = firstLooks(offer);
     return offer.of ? objectsHere(offer).map(about => ({ offer, looks, about, name: `${name} · ${about.label}` })) : [{ offer, looks, name }];
   });
@@ -726,16 +747,22 @@ export function mountHome(host: HomeHost) {
   }
   const asking = createAsking({
     records: () => host.records?.(),
-    read: (body, signal) => host.read("", body, signal), blocks, places: () => placesOf(standings(), offered()), data: () => homePageData(shared[0]), redraw: () => redraw(),
+    read: (body, signal, changes) => host.read("", body, signal, !changes), here: () => shared[0] !== null, blocks,
+    places: () => placesOf(standings(), offered(), id => { const read = figures.get(id); return read?.state === "ok" ? read.looks : undefined; }), data: () => homePageData(shared[0]), redraw: () => redraw(),
     content: id => { const block = blocks().find(held => held.id === id); return block?.kind === "piece" ? shared[0]?.pieces?.[block.piece_id]?.content : undefined; },
     put(id, content, name) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },
-    save: next => edit({ kind: "all", blocks: proposedLayout(next, []).blocks }, '[data-home-control="layout:undo"]'),
+    save: next => edit({ kind: "all", blocks: next }, '[data-home-control="layout:undo"]'),
     reason: error => why(error, "workbench.home.ask.failed"), fault: faultOf,
     proposed() { void readFigures(); showProposal(); },
     returned: (request, blockId) => box.giveBack(blockId ? "draw:" + blockId : "arrange", request),
     asks: id => groups.querySelector(`[data-home-asked="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }),
-    // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
-    pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); return frame !== null && document.activeElement === frame && navigator.userActivation?.isActive !== false; },
+    // A press inside the frame puts the page's focus on it. A block can take the focus by itself, so what was pressed on the page just before
+    // counts for the page, unless the pointer is over the block now.
+    pressed(id) {
+      const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`);
+      if (!frame || document.activeElement !== frame || navigator.userActivation?.isActive === false) return false;
+      return performance.now() - pressedOutside > PRESS_LASTS_MS || frame.matches(":hover") || matchMedia("(hover: none)").matches;
+    },
   });
   function besideDrawn(block: { id: string; piece_id: string }, piece: { kind: string }): string {
     if (piece.kind !== "page") return "";
@@ -754,10 +781,27 @@ export function mountHome(host: HomeHost) {
     if (subject) host.positions()?.open(subject);
   });
   margin.addEventListener("toggle", event => { if (event.target instanceof HTMLDetailsElement) sourcesOpen = event.target.open; }, { capture: true, signal: life.signal });
-  // Only the person's own press runs what a drawn block asked for.
+  let pressedOutside = -Infinity;
+  document.addEventListener("pointerdown", event => { if (event.isTrusted) pressedOutside = event.timeStamp; }, { capture: true, signal: life.signal });
+  // Only the person's own press runs what a drawn block asked for. The block brings the question up and can move it by its own height, so the
+  // button must have stood in one place before the press began.
+  // Its row is what is watched: the button itself answers the pointer by moving a little.
+  const askedRuns = () => [...groups.querySelectorAll('[data-home-asked] [data-ix-action="run"]')].map(run => run.parentElement!);
+  let askedWatch: { refused: ReturnType<typeof watchCover>; stop: AbortController } | null = null;
+  function watchAsked(): void {
+    if (!askedRuns().length) { askedWatch?.stop.abort(); askedWatch = null; return; }
+    if (askedWatch) return;
+    const stop = new AbortController();
+    askedWatch = { stop, refused: watchCover(document, askedRuns, { signal: AbortSignal.any([life.signal, stop.signal]), fresh: true, still: true }) };
+  }
   groups.addEventListener("click", event => {
     const press = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-home-asked] [data-ix-action]") : null;
-    if (press && event.isTrusted) void asking.decide(press.closest<HTMLElement>("[data-home-asked]")!.dataset.homeAsked!, press.dataset.ixAction === "run");
+    if (!press || !event.isTrusted) return;
+    const asked = press.closest<HTMLElement>("[data-home-asked]")!, run = press.dataset.ixAction === "run", reason = !run ? null : askedWatch ? askedWatch.refused() : "moved";
+    if (!reason) { void asking.decide(asked.dataset.homeAsked!, run); return; }
+    let line = asked.querySelector<HTMLElement>("[data-home-asked-again]");
+    if (!line) { line = document.createElement("p"); line.className = "home-ask__trouble"; line.dataset.homeAskedAgain = ""; line.setAttribute("role", "alert"); asked.append(line); }
+    line.textContent = globalThis.t.text(COVER_WORDS[reason]);
   });
   function askFor(key: string): void {
     const [, verb, first = ""] = decoded(key);
@@ -777,7 +821,7 @@ export function mountHome(host: HomeHost) {
       const { offer, look, found } = picking, name = found.find(object => object.id === first)?.label;
       return add({ id: crypto.randomUUID(), kind: "figure", plugin_id: offer.plugin_id, block_id: offer.block_id, look, subject: { kind: offer.of!, id: first }, width: 3, ...(name ? { name } : {}) });
     }
-    const offer = kind === "figure" ? offers?.find(held => held.plugin_id === first && held.block_id === second) : undefined, look = third as PresentationBlockLook;
+    const offer = kind === "figure" ? offersRead().find(held => held.plugin_id === first && held.block_id === second) : undefined, look = third as PresentationBlockLook;
     if (!offer) return;
     if (!offer.of) return add({ id: crypto.randomUUID(), kind: "figure", plugin_id: first, block_id: second, look, ...(look === "wall" || look === "single" ? {} : { width: 3 as const }) });
     const card = shared[0]?.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === offer.plugin_id)?.plugin_card;
@@ -792,12 +836,12 @@ export function mountHome(host: HomeHost) {
     const mine = finding = new AbortController();
     const found = await host.objects(asked.offer.of!, query, AbortSignal.any([life.signal, mine.signal])).catch(() => null);
     if (life.signal.aborted || mine.signal.aborted || picking !== asked) return;
-    picking = { ...asked, found: found ?? [], failed: !found }; redraw();
+    picking = { ...asked, found: found ?? [], failed: !found, searched: true }; redraw();
   }
   function customize(on: boolean) {
     own.flush(); own.quiet(); asking.drop();
     editing = on; openCell = null; picking = null;
-    if (!on) offers = null; else void readOffers();
+    if (on) void readOffers(); else offers = null;
     redraw();
     (on ? groups.querySelector<HTMLElement>('[data-home-control="layout:done"]') : root.querySelector<HTMLElement>('[data-home-control="adjust"]'))?.focus({ preventScroll: true });
   }
@@ -812,6 +856,7 @@ export function mountHome(host: HomeHost) {
     if (key === "layout:save-again") return inTurn(async () => { if (unsaved) await arrange({ change: "save", ...unsaved }); });
     if (own.act(key)) return;
     if (key.startsWith("ask:")) return askFor(key);
+    if (key === "add:read-again") { const reading = readOffers(); redraw(); return reading; }
     if (key === "add:page") {
       const piece_id = crypto.randomUUID(), block: HomeBlock = { id: crypto.randomUUID(), kind: "piece", piece_id };
       own.quiet(); addAll([block], null, [{ piece_id, content: { kind: "page", html: "", css: "", js: "", asked: "" } }]);
@@ -869,7 +914,7 @@ export function mountHome(host: HomeHost) {
     show(block: string) { sought = block; reveal(); },
     dispose() {
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
-      disposeSlices(); life.abort(); unbindArranging(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); for (const release of releases) release();
+      disposeSlices(); life.abort(); unbindArranging(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); askedWatch?.stop.abort(); for (const release of releases) release();
       unwatch(); primary.stop(); shown = false; cancel(true);
     },
   };

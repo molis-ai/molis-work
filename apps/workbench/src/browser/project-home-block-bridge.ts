@@ -71,7 +71,8 @@ function installBlockBridge(cfg: { challenge: string; assetId: string; origin: s
     channel.start();
     while (readyQueue.length) channel.postMessage(readyQueue.shift());
     const reportSize = () => {
-      const h = Math.max(120, document.documentElement.scrollHeight || document.body.scrollHeight || 160);
+      // The document's own scroll height is never less than the frame's, so a block that got shorter would keep the room it had.
+      const h = Math.max(120, Math.ceil(document.documentElement.getBoundingClientRect().height), document.body.scrollHeight);
       channel.postMessage({ type: "resize", height: h });
     };
     if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);

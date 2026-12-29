@@ -53,9 +53,11 @@ test("what the person keeps from AI is named to no model: not among the objects 
 });
 
 test("a drawn block may ask only for a plugin's own change on this machine", () => {
-  const view = (capability_id: string, more: { kind?: string; operation?: string; effect?: string; audiences?: string[]; available?: boolean; input_type?: string } = {}) => ({ capability_id, operation: more.operation ?? "command",
-    provider: { kind: more.kind ?? "plugin", provider_id: "p", title: "p" }, availability: { available: more.available ?? true }, action: { effect: more.effect ?? "local_write", audiences: more.audiences ?? ["user", "agent"], ...(more.input_type ? { input_type: more.input_type } : {}) } }) as unknown as ActionView;
-  const all = [view("ok"), view("kept-from-agents", { audiences: ["user"] }), view("protocol", { input_type: "molis.presentation.values.request.v1" }), view("system", { kind: "system" }), view("read", { operation: "query", effect: "read" }), view("send", { effect: "external_write" }), view("wipe", { effect: "destructive" }), view("agent", { audiences: ["agent"] }), view("off", { available: false })];
+  const view = (capability_id: string, more: { kind?: string; operation?: string; effect?: string; audiences?: string[]; available?: boolean; input_type?: string; permissions?: string[]; external?: boolean; account?: object } = {}) => ({ capability_id, operation: more.operation ?? "command",
+    provider: { kind: more.kind ?? "plugin", provider_id: "p", title: "p" }, availability: { available: more.available ?? true }, action: { effect: more.effect ?? "local_write", audiences: more.audiences ?? ["user", "agent"], permissions: more.permissions ?? [], ...(more.external ? { external: true } : {}), ...(more.account ? { account: more.account } : {}), ...(more.input_type ? { input_type: more.input_type } : {}) } }) as unknown as ActionView;
+  const all = [view("ok"), view("kept-from-agents", { audiences: ["user"] }), view("protocol", { input_type: "molis.presentation.values.request.v1" }), view("system", { kind: "system" }), view("read", { operation: "query", effect: "read" }), view("send", { effect: "external_write" }), view("wipe", { effect: "destructive" }), view("agent", { audiences: ["agent"] }), view("off", { available: false }),
+    // Changing something here on the way does not make it a change on this machine: what is on the page would go out with it.
+    view("fetches", { permissions: ["materials:fetch"] }), view("outside", { external: true }), view("account", { account: { service: "x" } })];
   assert.deepEqual(homePageActions(all, "project-1").map(found => found.capability_id), ["ok"]);
 });
 

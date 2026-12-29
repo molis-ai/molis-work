@@ -192,7 +192,9 @@ export function isPresentationBlockReader(action: unknown, gives: PresentationBl
   if (!isRecord(action)) return false;
   const metadata = metadataOf(action), kinds = Array.isArray(metadata.subject_kinds) ? metadata.subject_kinds : [];
   const given = of === undefined ? [] : ["subject"], input = metadata.input_schema;
+  // Pages of a project ask for it, for the person looking: one that answers neither would be installed and never seen.
   return isAutomaticPresentationRead(action, metadata) && metadata.output_type === PRESENTATION_BLOCK_OUTPUT_TYPES[gives]
+    && metadata.scope === "project" && Array.isArray(metadata.audiences) && metadata.audiences.includes("user")
     && (of === undefined ? kinds.length === 0 : kinds.length === 1 && kinds[0] === of)
     // A block about an object says so in its schema: whoever calls it without one is told what is missing, not that something was not found.
     && isRecord(input) && given.every(key => Array.isArray(input.required) && input.required.includes(key))

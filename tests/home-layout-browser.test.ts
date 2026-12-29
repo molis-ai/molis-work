@@ -525,7 +525,7 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
   const asking = createAsking({
     records: () => ({ subject: (kind, id) => ({ kind, id }), interaction: list => ({ presented: items => said.push(`${list}: ${ids(items)}`), viewed: () => said.push("viewed"),
       chosen: (item, index) => said.push(`took ${index} ${item.id}`), dismissed: () => said.push("dismissed") }) }),
-    read: async <Output>() => next() as Output, blocks: () => blocks, places: () => placesOf(blocks.map(block => ({ block, title: block.id, holds: "", empty: false })), []),
+    read: async <Output>() => next() as Output, here: () => true, blocks: () => blocks, places: () => placesOf(blocks.map(block => ({ block, title: block.id, holds: "", empty: false })), []),
     content: () => undefined, data: () => ({ items: [], project: "" }) as never, put: () => {}, save: next => { saves.push(next); }, reason: String, redraw: () => { asking?.proposal(); }, pressed: () => false, proposed: () => {}, returned: request => { back.push(request); }, fault: () => "1", asks: () => {},
   });
   await asking.arrange("排一下");

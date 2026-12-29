@@ -174,7 +174,12 @@ class FakeElement {
   _open = false;
   tabIndex = 0;
   type = "";
-  style: Record<string, string> = {};
+  readonly style = Object.assign({} as Record<string, string>, {
+    setProperty(name: string, value: string) { Object.assign(this, { [name]: value }); },
+  });
+  selectionStart = 0;
+  selectionEnd = 0;
+  setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
   scrollTop = 0;
   onclick: ((ev: unknown) => unknown) | null = null;
   readonly options: FakeElement[] = [];
@@ -377,14 +382,12 @@ class FakeElement {
       this.children.unshift(node);
     }
   }
-  before(node: FakeElement) {
-    if (!this.parentElement) return;
-    const idx = this.parentElement.children.indexOf(this);
-    if (idx >= 0) {
-      node.remove();
-      node.parentElement = this.parentElement;
-      this.parentElement.children.splice(idx, 0, node);
-    }
+  set outerHTML(html: string) {
+    this.before(...parseSimpleHtml(this.ownerDocument, html));
+    this.remove();
+  }
+  before(...nodes: FakeElement[]) {
+    for (const node of nodes) this.parentElement?.insertBefore(node, this);
   }
   after(node: FakeElement) {
     if (!this.parentElement) return;
@@ -469,14 +472,13 @@ class FakeElement {
     let curr: FakeElement | null = this;
     while (curr && !event.stopped) {
       for (const fn of [...(curr.listeners.get(event.type) ?? [])]) fn(event);
+      if (event.type === "click") curr.onclick?.(event);
       curr = curr.parentElement;
     }
     return !event.defaultPrevented;
   }
   click() {
-    const ev = new FakeEvent("click");
-    this.dispatchEvent(ev);
-    if (this.onclick) this.onclick(ev);
+    this.dispatchEvent(new FakeEvent("click"));
   }
   focus() { this.ownerDocument.activeElement = this; }
   scrollIntoView() { /* Geometry is exercised in the browser. */ }
@@ -3380,9 +3382,9 @@ test("Undo restores a removed role once even when neither updated roster can loa
 
 const personalReview = { source: { kind: "plugin", plugin_id: "39118601-276f-43fe-84ee-2dbb379fd92b" }, skill_id: "review" };
 const projectReview = { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, skill_id: "review" };
-const roleSkills = (project: boolean) => ({
+const roleSkills = (project: boolean, personalEnabled = false) => ({
   skills: [
-    { ref: personalReview, name: "Review", pack: { title: "Shared", scope: "home" }, state: project ? "off" : "auto",
+    { ref: personalReview, name: "Review", pack: { title: "Shared", scope: "home" }, state: project && !personalEnabled ? "off" : "auto",
       settings_revision: 1, description: "Check a draft", availability: { available: true } },
     ...(project ? [{ ref: projectReview, name: "Review", pack: { title: "Team", scope: "project" }, state: "auto",
       settings_revision: 1, description: "Read a handover", availability: { available: true } }] : []),
@@ -3417,6 +3419,8 @@ async function roleSkillPage(t: import("node:test").TestContext, existing: typeo
     return previous(url, init);
   };
   const checks = () => get("[data-character-skills-list]").querySelectorAll("input");
+  const chips = () => get("[data-character-skill-chips]");
+  const names = () => chips().querySelectorAll("[data-unpick] span").map(chip => chip.textContent);
   const toggle = (index: number) => {
     const box = checks()[index]!;
     assert.ok(box);
@@ -3429,16 +3433,20 @@ async function roleSkillPage(t: import("node:test").TestContext, existing: typeo
   const open = async () => { await ui.act("open"); await ui.click("[data-roles-drawer=skills]"); };
   const save = () => ui.click("[data-roles-drawer=save]");
   const where = (target: string) => ui.click("[data-roles-where=" + target + "]");
-  return { ...ui, list: (readList: typeof list) => { list = readList; }, checks, toggle, fill, open, save, where, read, puts };
+  return { ...ui, list: (readList: typeof list) => { list = readList; }, checks, chips, names, toggle, fill, open, save, where, read, puts };
 }
 
 test("Role skills use the member's project and keep its selections when the person changes where to save", async t => {
-  const page = await roleSkillPage(t);
+  const page = await roleSkillPage(t, [personalReview]);
   await page.open();
   assert.deepEqual(page.read, ["/projects/p/api/skills/list"]);
+  assert.deepEqual(page.checks().map(input => input.checked), [true, false]);
+  await page.click("[data-character-skill-chips] [data-unpick=0]");
+  assert.deepEqual(page.names(), []);
   const rows = page.get("[data-character-skills-list]").querySelectorAll("label");
   assert.equal(rows.length, 2);
   assert.ok(rows[0]!.textContent.includes("Turned off in Skill settings"));
+  assert.equal(page.checks()[0]!.disabled, true);
   assert.ok(rows[1]!.textContent.includes("Read a handover"));
   page.toggle(1);
   await page.where("mine");
@@ -3456,6 +3464,7 @@ test("Role skills use the member's project and keep its selections when the pers
 
 test("Role skills distinguish a personal source with the same name and ID from a project pack", async t => {
   const page = await roleSkillPage(t);
+  page.list(async project => roleSkills(project, true));
   await page.open();
   page.toggle(0);
   page.toggle(1);
@@ -3470,8 +3479,8 @@ test("Role skills keep existing selections through a failed check and a retry wi
   const page = await roleSkillPage(t, [projectReview]);
   page.list(async () => { throw new Error("Offline"); });
   await page.open();
-  assert.equal(page.checks()[0]!.checked, true);
-  assert.ok(!page.get("[data-character-skills-list]").textContent.includes("no longer in the library"));
+  assert.deepEqual(page.names(), ["review"]);
+  assert.ok(!page.chips().textContent.includes("no longer in the library"));
   await page.click("[data-roles-drawer=back]");
   page.fill("instructions", "Look carefully");
   await page.where("mine");
@@ -3522,16 +3531,21 @@ test("Role skills for a new personal original ignore a late project directory", 
 for (const present of [false, true]) test("Role skills missing from this project require verification only when new to the original " + present, async t => {
   const missing = { ...projectReview, source: { kind: "plugin", plugin_id: "494ae48b-ae33-4c41-92a5-519d6251f06e" } };
   const page = await roleSkillPage(t, [missing], present ? [missing] : []);
+  page.list(async project => roleSkills(project, true));
   await page.open();
   page.toggle(0);
   await page.where("mine");
-  assert.deepEqual(page.checks().map(input => input.checked), [true, false, true]);
+  assert.deepEqual(page.checks().map(input => input.checked), [true, false]);
+  assert.deepEqual(page.names(), ["review", "Review"]);
+  assert.ok(page.chips().textContent.includes("no longer in the library"));
   assert.equal(page.get("[data-roles-drawer=save]").disabled, !present);
   if (!present) {
     const feedback = page.get("[data-character-drawer-foot]").textContent;
     assert.ok(!feedback.includes("Team"));
     assert.ok(feedback.includes("verify"));
-    page.toggle(2);
+    await page.click("[data-character-skill-chips] [data-unpick=0]");
+    assert.deepEqual(page.names(), ["Review"]);
+    assert.ok(!page.chips().textContent.includes("no longer in the library"));
   }
   await page.save();
   assert.deepEqual(page.puts, [{ original: { capabilities: { host_tools: null, action_tools: null, skills: present ? [missing, personalReview] : [personalReview] } }, follow: ["capabilities"] }]);
@@ -3559,11 +3573,20 @@ function kitDom(t: import("node:test").TestContext) {
     getClientRects: () => [],
     replaceWith(this: FakeElement, node: FakeElement) { this.parentElement!.insertBefore(node, this); this.remove(); },
   });
-  return provide;
+  return { provide, realm: {
+    document: doc, window, Element: FakeElement, HTMLElement: FakeElement, HTMLAnchorElement: class {}, matchMedia,
+    CSS, URL, URLSearchParams, crypto, AbortController, queueMicrotask, setTimeout, clearTimeout, requestAnimationFrame,
+    t: sdkUi.t, format: sdkUi.format,
+  } };
+}
+
+async function chooseKitPrompts(root: FakeElement) {
+  setField(settingsControls(root).get("[data-kit-kind]"), "prompt", "change");
+  await flush();
 }
 
 async function inlineKitPrompt(t: import("node:test").TestContext) {
-  kitDom(t);
+  const { realm } = kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   doc.body.innerHTML = renderKitSettings({ projectId: "p" });
   const root = doc.querySelector("[data-kit-settings]")!;
@@ -3593,8 +3616,7 @@ async function inlineKitPrompt(t: import("node:test").TestContext) {
     return pending.promise;
   };
   const { mountKit } = browserModule("kit/page", {
-    document: doc, URL, location: { href: "http://example.invalid/" }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
-    setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
+    ...realm, location: { href: "http://example.invalid/" }, molisWorkRequest: molisWorkRequestMock,
   });
   mountKit(root);
   await flush();
@@ -3602,21 +3624,21 @@ async function inlineKitPrompt(t: import("node:test").TestContext) {
   const field = () => get(".kit-prompt-form textarea");
   const type = (value: string) => {
     const area = field();
-    area.focus();
-    area.value = value;
-    Object.assign(area, { selectionStart: 1, selectionEnd: 3 });
-    area.dispatchEvent(new FakeEvent("input"));
+    assert.equal(area.hidden, false);
+    typeIn(area, value);
+    area.setSelectionRange(1, 3);
   };
   const expectText = (value: string, focused = true) => {
     const area = field();
     assert.equal(area.value, value);
+    assert.equal(area.hidden, false);
     if (focused) assert.equal(doc.activeElement, area);
-    assert.equal(Reflect.get(area, "selectionStart"), 1);
-    assert.equal(Reflect.get(area, "selectionEnd"), 3);
+    assert.deepEqual([area.selectionStart, area.selectionEnd], [1, 3]);
   };
   const open = (key: string) => click("[data-kit-act=item][data-kit-v=" + key + "]");
   const save = (value?: string) => {
     if (value !== undefined) type(value);
+    assert.equal(get(".kit-prompt-form .mw-btn--primary").hidden, false);
     return click(".kit-prompt-form .mw-btn--primary");
   };
   const retry = () => {
@@ -3627,9 +3649,14 @@ async function inlineKitPrompt(t: import("node:test").TestContext) {
   };
   const saved = (i: number, body?: string) => respond(writes[i]!.pending, response("a", body));
   const undo = () => click("[data-kit-prompt-undo]");
+  const toggle = () => click(".kit-heading [data-markdown-toggle]");
+  await chooseKitPrompts(root);
   await open("a");
   assert.equal(field().value, "Default a");
-  return { get, field, type, expectText, click, open, writes, lists, opened, save, saved, retry, undo, response, catalog };
+  assert.equal(field().hidden, true);
+  assert.equal(get(".kit-prompt-form .mw-btn--primary").hidden, true);
+  await toggle();
+  return { get, field, type, expectText, click, open, toggle, writes, lists, opened, save, saved, retry, undo, response, catalog };
 }
 
 test("Inline kit prompt keeps edits and selection across the save reply and the later catalog refresh", async t => {
@@ -3642,6 +3669,10 @@ test("Inline kit prompt keeps edits and selection across the save reply and the 
   ui.expectText("First  and second");
   ui.type("First  and second\n\nThird");
   await respond(ui.lists[0]!, ui.catalog);
+  ui.expectText("First  and second\n\nThird");
+  await ui.toggle();
+  assert.equal(ui.field().hidden, true);
+  await ui.toggle();
   ui.expectText("First  and second\n\nThird");
   await ui.save();
   assert.deepEqual(ui.writes[1]!.body, { body: "First  and second\n\nThird" });
@@ -3661,8 +3692,9 @@ for (const afterWrite of [false, true]) test("Inline kit prompt leaves another p
   const ui = await inlineKitPrompt(t);
   await ui.save("First");
   if (afterWrite) await ui.saved(0, "First");
-  await ui.click("[data-kit-act=up]");
+  else await ui.click("[data-kit-act=up]");
   await ui.open("b");
+  await ui.toggle();
   ui.type("Second  only");
   if (!afterWrite) await ui.saved(0, "First");
   ui.lists[0]?.resolve(ui.catalog);
@@ -3712,7 +3744,8 @@ test("Inline kit prompt serializes restore and save, preserves later typing on r
   assert.equal(ui.writes.length, 3);
   await ui.save();
   assert.deepEqual(ui.writes[3]!.body, { body: "After  save" });
-  const other = ui.get("[data-kit-search]");
+  const other = doc.createElement("button");
+  doc.body.append(other);
   other.focus();
   await ui.saved(3, "After  save");
   await respond(ui.lists[2]!, ui.catalog);
@@ -3785,7 +3818,7 @@ for (const swap of [true, false]) test("Skill picks redo just this turn without 
 });
 
 async function linkedSkillDirectory(t: import("node:test").TestContext, project = "p", issue?: string) {
-  const provide = kitDom(t);
+  const { provide, realm: sharedRealm } = kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   const origin = "http://localhost";
   const base = "/projects/" + project;
@@ -3822,9 +3855,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const settings: unknown[] = [];
   let fail = false, reads = 0;
   const realm = {
-    document: doc, HTMLElement: FakeElement, Element: FakeElement, CustomEvent: FakeEvent, navigator: { platform: "" }, location: here,
-    window, CSS, URL, URLSearchParams, crypto, AbortController, queueMicrotask, setTimeout, clearTimeout, requestAnimationFrame,
-    t: sdkUi.t, format: sdkUi.format, matchMedia: () => ({ matches: true }), sessionStorage, molisWorkLoadKit: async () => {},
+    ...sharedRealm, CustomEvent: FakeEvent, navigator: { platform: "" }, location: here, sessionStorage, molisWorkLoadKit: async () => {},
     DOMParser: class {
       parseFromString(html: string) {
         const temp = doc.createElement("div");
@@ -3843,6 +3874,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
         if (issue === "undo" && reads > 1) shared.skill.state = "off";
         return structuredClone({ entries, packs, issues: [] });
       }
+      if (path === base + "/api/skills/body") return { results: [{ ok: true, body: "Review a draft" }] };
       if (path === base + "/api/skills/set") {
         settings.push(structuredClone(init?.body));
         const { state } = init.body as { state: string };
@@ -3855,7 +3887,9 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
     }, { show: (target: FakeElement, e: Error) => { target.textContent = e.message; } }),
     molisSkillUI: { detail: (box: FakeElement, value: { ref: unknown }, scope: string) => {
       selected.push({ ref: value.ref, project: scope });
-      box.append(doc.createTextNode("Showing Review"));
+      const facts = doc.createElement("details");
+      facts.className = "kit-facts";
+      box.append(doc.createTextNode("Showing Review"), facts);
     } },
   };
   if (issue === "undo") Object.assign(realm, { molisSkillUI: browserModule("settings/skills", realm) });
@@ -3872,8 +3906,11 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const root = () => doc.querySelector("[data-kit-settings]")!;
   const openInstructions = async () => {
     await open(kit);
-    await clickAndWait(root().querySelector("[data-kit-act=item][data-kit-v=instructions]")!);
-    return root().querySelector(".kit-prompt-form textarea")!;
+    await chooseKitPrompts(root());
+    const { click, get } = settingsControls(root());
+    await click("[data-kit-act=item][data-kit-v=instructions]");
+    await click(".kit-heading [data-markdown-toggle]");
+    return get(".kit-prompt-form textarea");
   };
   return { open, openInstructions, directory, root, selected, receipts, pages, ref, hostRef, kit, address, save, settings, reads: () => reads,
     fail: () => { fail = true; } };
@@ -3884,6 +3921,7 @@ test("Project kit links leave an unfinished Skill in its original panel until th
   await ui.open();
   const original = ui.root();
   const heading = original.querySelector("h1")!.textContent;
+  await clickAndWait(original.querySelector("[data-kit-act=up]")!);
   await clickAndWait(original.querySelector("[data-kit-act=skill-new]")!);
   const field = original.querySelector("[data-au-field=intent]")!;
   setField(field, "Two  spaces\nand another line");
@@ -3948,8 +3986,8 @@ for (const project of ["p", "personal"]) test("Skill picks open the exact Skill 
   assert.deepEqual(paths, ["/projects/" + project + "/api/skills/list"]);
   assert.deepEqual(ui.selected, [{ ref, project }]);
   assert.deepEqual(ui.pages, [(project === "p" ? ui.address : ui.kit + "?install=host%3Ateam&skill=review") + "&embed=1"]);
-  assert.equal(ui.root().querySelector("[data-kit-act=pack][aria-current=true]")!.dataset.kitV,
-    project === "p" ? "plugin:shared" : "system:builtin");
+  assert.equal(ui.root().querySelector(".kit-rail [data-kit-act=item][aria-current=true]")!.dataset.kitV,
+    project === "p" ? "review" : "builtin");
 });
 
 for (const issue of ["missing", "repeated", "ambiguous", "mixed", "source", "scope"]) test("Kit links leave the choice to the person when " + issue, async t => {
@@ -3957,9 +3995,9 @@ for (const issue of ["missing", "repeated", "ambiguous", "mixed", "source", "sco
   await ui.open(issue === "missing" ? ui.kit + "?install=removed&skill=review" : ui.address +
     (issue === "repeated" ? "&skill=missing" : issue === "mixed" ? "&role=user&owner=id" : ""));
   assert.deepEqual(ui.selected, []);
-  assert.equal(ui.root().querySelectorAll("[data-kit-act=pack][aria-current=true]").length, 0);
+  assert.equal(ui.root().querySelector("[data-kit-act=item][aria-current=true]"), null);
+  assert.equal(ui.root().querySelector(".kit-detail"), null);
   assert.ok(ui.root().querySelector("[data-kit-notice]")!.textContent.includes("Choose a Skill from the list"));
-  await clickAndWait(ui.root().querySelector("[data-kit-act=pack]")!);
   await clickAndWait(ui.root().querySelector("[data-kit-act=item][data-kit-v=builtin]")!);
   assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
 });
@@ -4004,10 +4042,7 @@ for (const changed of [false, true]) test("Kit verifies an uncertain undo withou
 });
 
 async function sceneDraftPage(t: import("node:test").TestContext, locale = "en", value: unknown = "Before a", fromDraft = false) {
-  const { provide } = mockMatterDom(t);
-  provide(FakeElement.prototype, { setSelectionRange(this: FakeElement, start: number, end: number) {
-    Object.assign(this, { selectionStart: start, selectionEnd: end });
-  } });
+  mockMatterDom(t);
   const words = workbenchText(locale);
   doc.body.innerHTML = '<main data-scene-workspace data-project="p"><p data-scene-context></p><p data-scene-purpose></p><div data-scene-main></div><div data-scene-aside></div><p data-scene-error hidden></p></main><div class="arrival-bar"><div class="bar-end"></div></div>';
   const source = { kind: "draft", draft_id: "draft1", revision: 2 };
@@ -4263,6 +4298,7 @@ test("Scene target can retry a failed preview and return to the submitted choice
 test("The New Skill toolbar preserves an in-flight save, a rejection and the edited retry", async t => {
   const ui = await inlineKitPrompt(t);
   const create = "[data-kit-act=skill-new]";
+  await ui.click("[data-kit-act=up]");
   await ui.click(create);
   await ui.click("[data-kit-act=au-self]");
   const type = (name: string, text: string) => setField(ui.get("[data-au-field=" + name + "]"), text);
@@ -4295,10 +4331,11 @@ for (const via of ["up", "new", "search", "filter"]) test("Inline kit prompt res
   const ui = await inlineKitPrompt(t);
   const draft = "Edited  A\nand B";
   ui.type(draft);
+  await ui.click("[data-kit-act=up]");
   if (via === "up") {
-    await ui.click("[data-kit-act=up]");
     await ui.open("b");
     assert.equal(ui.field().value, "Default b");
+    await ui.toggle();
     ui.type("Only B");
     await ui.click("[data-kit-act=up]");
   } else if (via === "new") {
@@ -4310,7 +4347,7 @@ for (const via of ["up", "new", "search", "filter"]) test("Inline kit prompt res
     setField(filter, search ? "unmatched" : "skill", search ? "input" : "change");
     await flush();
     assert.equal(doc.querySelector(".kit-prompt-form"), null);
-    setField(filter, search ? "" : "all", search ? "input" : "change");
+    setField(filter, search ? "" : "prompt", search ? "input" : "change");
     await flush();
   }
   if (!doc.querySelector(".kit-prompt-form")) await ui.open("a");
@@ -4330,6 +4367,7 @@ for (const failure of [false, true]) test("Inline kit prompt returns during a pe
   const ui = await inlineKitPrompt(t);
   await ui.save("Submitted");
   ui.type("My later edit");
+  if (!failure) await ui.toggle();
   await ui.click("[data-kit-act=up]");
   await ui.open("a");
   assert.equal(ui.writes.length, 1);
@@ -4337,6 +4375,10 @@ for (const failure of [false, true]) test("Inline kit prompt returns during a pe
   if (failure) await refuse(ui.writes[0]!.pending, new Error("Offline"));
   else await ui.saved(0, "Submitted");
   assert.equal(ui.opened.length, 2);
+  if (!failure) {
+    assert.equal(ui.field().hidden, true);
+    await ui.toggle();
+  }
   ui.expectText("My later edit", false);
   assert.equal(ui.get(".kit-prompt-form .settings-form-error").hidden, !failure);
   assert.equal(ui.writes.length, 1);
@@ -4349,6 +4391,7 @@ test("Project kit links can return to a filtered prompt and proceed after its ed
   const ui = await linkedSkillDirectory(t);
   const area = await ui.openInstructions();
   setField(area, "Personal  edit");
+  await clickAndWait(ui.root().querySelector("[data-kit-act=up]")!);
   const search = ui.root().querySelector("[data-kit-search]")!;
   setField(search, "Absent entry");
   await flush();

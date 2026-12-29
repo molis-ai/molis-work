@@ -128,8 +128,12 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   const row = (list: HTMLElement, term: string, value: string) => { list.append(make("dt", "", term ? readText(term) : ""), make("dd", "", value)); };
   /** Both ends of a correction, as drawn on the same surface: the input this one corrects, and the latest one correcting it. */
   const ends = ({ at, turn }: Shown) => [at.byInput.get(turn.steer!.about ?? ""), at.byInput.get(at.fixes.get(turn.steer!.id)?.at(-1) ?? "")] as const;
-  const button = (cls: string, text: string, click: () => void) => {
-    const node = make("button", "mw-btn mw-btn--sm " + cls, text); node.type = "button"; node.addEventListener("click", click); return node;
+  // A redraw can move two controls with the same label, including two different withdrawals.
+  const targets = new WeakMap<Element, string>();
+  const button = (cls: string, text: string, click: () => void, target?: string) => {
+    const node = make("button", "mw-btn mw-btn--sm " + cls, text); node.type = "button"; node.addEventListener("click", click);
+    if (target) targets.set(node, target);
+    return node;
   };
   const reveal = (entry: Shown | undefined) => { if (!entry) return; entry.root.open = true; entry.root.scrollIntoView({ block: "nearest" }); entry.root.querySelector("summary")?.focus(); };
   const asking = (questions: readonly AgentInputQuestion[]) => {
@@ -152,7 +156,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     list.setAttribute("aria-label", readText("common.input-receipts.steps-added"));
     for (const step of steps) {
       const li = make("li", "mw-receipt__acts");
-      li.append(round?.openStep ? button("mw-btn--link", step.title, () => round.openStep!(step.id)) : make("span", "", step.title), make("span", "", step.state));
+      li.append(round?.openStep ? button("mw-btn--link", step.title, () => round.openStep!(step.id), "step:" + step.id) : make("span", "", step.title), make("span", "", step.state));
       list.append(li);
     }
     part.append(make("p", "mw-receipt__who", readText("common.input-receipts.steps-added")), list);
@@ -163,13 +167,13 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     const steer = entry.turn.steer!, act = entry.act;
     const [about, latest] = ends(entry);
     const links = make("div", "mw-receipt__acts");
-    if (about) links.append(button("mw-btn--link", readText("common.input-receipts.see-original"), () => reveal(about)));
-    if (latest) links.append(button("mw-btn--link", readText("common.input-receipts.see-correction"), () => reveal(latest)));
+    if (about) links.append(button("mw-btn--link", readText("common.input-receipts.see-original"), () => reveal(about), "original:" + about.turn.steer!.id));
+    if (latest) links.append(button("mw-btn--link", readText("common.input-receipts.see-correction"), () => reveal(latest), "latest:" + latest.turn.steer!.id));
     if (act && steer.state !== "withdrawn") {
       // Only a round under way can give one back from its receipt; one left waiting in the session is the session's to give back.
-      if (steer.state === "received") links.append(button("mw-btn--secondary", readText("common.input-receipts.withdraw"), () => withdraw(entry)));
+      if (steer.state === "received") links.append(button("mw-btn--secondary", readText("common.input-receipts.withdraw"), () => withdraw(entry), "withdraw"));
       else if (steer.state !== "unread") part.append(make("p", "mw-receipt__note", readText("common.input-receipts.ai-has-seen-so-can-t-be-withdrawn")));
-      if (!entry.form) links.append(button("mw-btn--ghost", readText("common.input-receipts.correct"), () => correct(entry)));
+      if (!entry.form) links.append(button("mw-btn--ghost", readText("common.input-receipts.correct"), () => correct(entry), "correct"));
     }
     if (entry.problem) part.append(make("p", "mw-receipt__problem", entry.problem));
     if (links.childElementCount) part.append(links);
@@ -189,10 +193,14 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   const redraw = (root: HTMLElement, ...parts: [summary: HTMLElement, part: HTMLElement, form?: HTMLElement]) => {
     const one = next.get(root) ?? { parts, paint() {
       const [summary, part, form] = one.parts, focused = document.activeElement;
-      const kept = focused && root.contains(focused) && !form?.contains(focused) ? focused.textContent : null;
+      const kept = focused && root.contains(focused) && !form?.contains(focused) ? focused : null;
       for (const child of [...root.children]) if (child !== form) child.remove();
       root.prepend(summary, part);
-      if (kept !== null) ([...part.querySelectorAll("button")].find(node => node.textContent === kept) ?? summary).focus();
+      if (kept) {
+        const target = targets.get(kept);
+        const same = target ? [...part.querySelectorAll("button")].find(node => targets.get(node) === target) : undefined;
+        (same ?? summary).focus();
+      }
     } };
     one.parts = parts; next.set(root, one);
     if (root.childElementCount) settled(one.paint); else one.paint();
@@ -389,7 +397,7 @@ export interface InputReceiptParts {
   readText(text: string, vars?: Record<string, string | number>): string;
   say(words: string): void;
   make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K];
-  button(cls: string, text: string, click: () => void): HTMLButtonElement;
+  button(cls: string, text: string, click: () => void, target?: string): HTMLButtonElement;
   latest(owner: Element): Array<{ turn: InputReceiptTurn; round?: InputReceiptRound; open(): void }>;
   attempt(holder: { problem?: string }, work: () => Promise<string | void>): Promise<void>;
   redraw(root: HTMLElement, summary: HTMLElement, part: HTMLElement): void;
@@ -442,8 +450,8 @@ export function createInputTray({ readText, say, make, button, latest, attempt, 
       for (const item of group) {
         const li = make("li", "mw-receipt__acts");
         // An item with a receipt opens it; one that only waits in the session has nothing to open, so taking it back is its button.
-        li.append(item.open ? button("mw-btn--link", item.text, item.open) : make("span", "", item.text));
-        if (item.queued && act) li.append(button("mw-btn--secondary", readText("common.input-receipts.withdraw"), () => void take(tray, item.id, act)));
+        li.append(item.open ? button("mw-btn--link", item.text, item.open, "open:" + item.id) : make("span", "", item.text));
+        if (item.queued && act) li.append(button("mw-btn--secondary", readText("common.input-receipts.withdraw"), () => void take(tray, item.id, act), "withdraw:" + item.id));
         list.append(li);
       }
       part.append(make("p", "mw-receipt__who", readText(GROUPS[index]!)), list);

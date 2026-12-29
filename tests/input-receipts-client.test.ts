@@ -397,6 +397,36 @@ test("RCPT-332, D38: an item opens its receipt and moves focus there; 撤回 tak
   assert.equal(ui.tray(here, [], { run_id: "run-2" })!.buttons().some(node => node.text === "撤回"), false, "without the page's actions it only lists");
 });
 
+test("RCPT-332: refreshing a queue keeps keyboard withdrawal on the selected input even with identical labels", async () => {
+  const { ui } = receipts(), { act, calls } = actions();
+  const list = (...ids: string[]) => ui.tray(here, ids.map(input_id => ({ input_id, text: "same" })), { run_id: "r" }, act)!;
+  const tray = list("one", "two");
+  tray.open = true;
+  tray.buttons()[1]!.focus();
+  list("one", "new", "two");
+  focus.on!.click();
+  await settled();
+  assert.deepEqual(calls, [["withdraw", "two"]]);
+  list("one", "new");
+  assert.equal(focus.on?.tag, "summary", "a removed input must not transfer focus to another withdrawal");
+  focus.on = null;
+});
+
+test("RCPT-332: after a step moves, keyboard activation opens the same step even when another has the same name", () => {
+  const { ui } = receipts(), opened: string[] = [];
+  const draw = (ids: string[]) => ui.line(here, supplement({ state: "read", read_by: "call" }), {
+    run_id: "r", added: () => ids.map(id => ({ id, title: "same", state: "ready" })),
+    openStep(id: string) { opened.push(id); },
+  })!;
+  const receipt = draw(["a", "b"]);
+  receipt.open = true;
+  receipt.buttons()[1]!.focus();
+  draw(["a", "new", "b"]);
+  focus.on!.click();
+  assert.deepEqual(opened, ["b"]);
+  focus.on = null;
+});
+
 test("RCPT-333: the tray is one element across repaints, and its count is said once when it changes, never on the first paint", async () => {
   const { ui, said } = receipts();
   drawn(ui);

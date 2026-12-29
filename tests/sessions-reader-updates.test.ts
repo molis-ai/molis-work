@@ -260,10 +260,10 @@ for (const original of [saved, { ...saved, whole: true, carried: [] }]) {
   });
 }
 
-for (const locale of ["zh", "en", "ja"]) {
-  test("SRB-18: returning from another project only navigates, without cancelling or submitting (" + locale + ")", async () => {
-    const { actions, press, calls, visits, words } = await openHandoff({ project: "beta", locale, handoff: saved });
-    assert.ok(!actions.innerHTML.includes('data-handoff="go-parallel"'));
+for (const locale of ["zh", "en", "ja"]) for (const stage of ["stopping", "failed"]) {
+  test("SRB-18: returning from another project only navigates, without cancelling or submitting (" + locale + ", " + stage + ")", async () => {
+    const { actions, press, calls, visits, words } = await openHandoff({ project: "beta", locale, handoff: { ...saved, stage } });
+    for (const name of ["go-parallel", "retry", "again"]) assert.ok(!actions.innerHTML.includes('data-handoff="' + name + '"'));
     assert.ok(actions.innerHTML.includes(words("workbench.sessions.handoff.return-project")));
     press("return-project");
     await setImmediate();
@@ -272,22 +272,36 @@ for (const locale of ["zh", "en", "ja"]) {
   });
 }
 
-for (const again of [false, true]) {
-  test("SRB-18: a late cancellation cannot restart the handoff after leaving the session, reopened = " + again, async () => {
-    const { root, press, next, calls } = await openHandoff({ handoff: saved });
-    press("go-parallel");
-    const cancel = await next("handoff/cancel");
+for (const action of ["go-parallel", "retry"]) for (const again of [false, true]) {
+  test("SRB-18: leaving the session retires a late " + action + ", reopened = " + again, async () => {
+    const retry = action === "retry";
+    const { root, press, next, calls } = await openHandoff({ handoff: retry ? { ...saved, stage: "failed" } : saved });
+    press(action);
+    const pending = await next(retry ? "handoff/retry" : "handoff/cancel");
     root.clickOn("[data-sessions-back]");
     const key = again ? row.session_key : "different";
     root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: key } }));
     (await next("history")).resolve({ ...history(0, 2), session: { ...row, session_key: key } });
     (await next("handoff")).resolve({ tools: [], handoff: null });
     (await next("control")).resolve({ ...view("idle", 1), session_key: key });
-    cancel.resolve({});
+    pending.resolve(retry ? { ...saved, stage: "ready" } : {});
     await setImmediate();
     assert.equal(calls.length, 0);
   });
 }
+
+test("SRB-18: changing a reopened failed handoff preserves the original selection", async () => {
+  const { press, items, next, actions } = await openHandoff({ handoff: { ...saved, stage: "failed" } });
+  assert.ok(actions.innerHTML.includes('data-handoff="again"'));
+  press("again");
+  (await next("handoff/cancel")).resolve({});
+  await setImmediate();
+  assert.ok(items.innerHTML.includes(saved.carried[1]!));
+  press("item:0");
+  press("begin:parallel");
+  const { body } = await next("handoff/begin");
+  assert.deepEqual([body.whole, body.carried, body.task, body.to], [false, saved.carried.slice(1), saved.task, saved.to]);
+});
 
 test("SRB-18: an unavailable receiver leaves the saved handoff intact", async () => {
   const { actions, press, calls } = await openHandoff({ handoff: { ...saved, to: { kind: "plugin", plugin_id: "unavailable" } } });
@@ -360,13 +374,34 @@ for (const locale of ["zh", "en", "ja"]) {
   }
 }
 
-test("SRB-18: a normal reopen still resumes the approved handoff under its existing request id", async () => {
-  const { existing, next, calls } = await openHandoff();
+for (const lost of ["send", "settle"]) test("SRB-18: reopen under the approved request and recover a lost " + lost + " without sending twice", async () => {
+  const { existing, actions, next, calls, press, words } = await openHandoff();
   existing.resolve({ tools: [], handoff: { ...saved, stage: "ready" } });
   const send = await next("/projects/alpha/api/assistant/send");
   assert.equal(send.body.request_id, saved.request_id);
   assert.equal(send.body.text, saved.task);
   assert.deepEqual(send.body.hand_to, [{ id: "plugin:writer", title: "Writer" }]);
+  const result = { work: { work_id: "started" } }, receipt = "/projects/alpha/api/assistant/requests/" + saved.request_id;
+  if (lost === "send") {
+    send.reject(new Error("offline"));
+    (await next(receipt)).resolve({ state: "unknown" });
+    await setImmediate();
+    assert.ok(actions.innerHTML.includes(words("workbench.sessions.control.check")));
+    press("send");
+    (await next(receipt)).resolve({ state: "sent", result });
+  } else {
+    send.resolve(result);
+    (await next("handoff/settle")).reject(new Error("offline"));
+    await setImmediate();
+    assert.ok(actions.innerHTML.includes(words("workbench.sessions.handoff.step-taken", { to: "Writer" })));
+    assert.ok(actions.innerHTML.includes(words("common.control.retry")));
+    press("send");
+  }
+  const confirmed = await next("handoff/settle");
+  assert.deepEqual(confirmed.body, { handoff_id: saved.handoff_id, request_id: saved.request_id, work_id: "started" });
+  confirmed.resolve({ ...saved, stage: "taken", target: { kind: "work", id: "started" } });
+  await setImmediate();
+  assert.ok(actions.innerHTML.includes('data-handoff="open"'));
   assert.deepEqual(calls, []);
 });
 

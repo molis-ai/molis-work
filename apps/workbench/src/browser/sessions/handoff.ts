@@ -46,7 +46,7 @@ interface HandoffState {
   shown: number | null;
   busy: boolean;
   reading: AbortController;
-  sending: string;
+  sending: "" | "paused" | "busy" | "unknown" | { work_id: string | null };
   again: number;
   uncopied: boolean;
   quote: string;
@@ -132,11 +132,16 @@ function renderHandoffProgress(
       }
       return steps(line("progress", "workbench.sessions.handoff.step-stopping", names), line("quiet", "workbench.sessions.handoff.step-then", names));
     case "ready": case "joining":
+      if (typeof sending === "object") return steps(original, sending.work_id
+        ? line("done", "workbench.sessions.handoff.step-taken", names) : line("attention", "workbench.sessions.handoff.step-failed", names))
+        + actions(button("send", uiText("common.control.retry"), "primary", off));
       if (sending === "paused") return steps(original, line("quiet", "workbench.sessions.handoff.step-not-yet", names))
         + actions(button("send", uiText("workbench.sessions.handoff.continue"), "primary", off));
       return steps(original, sending === "unknown" ? line("attention", "workbench.sessions.handoff.step-unsure", names) : line("progress", "workbench.sessions.handoff.step-waiting", names))
         + (sending === "unknown" ? actions(button("send", uiText("workbench.sessions.control.check"), "primary", off)) : "");
     case "failed":
+      if (!here(at)) return steps(original, line("attention", "workbench.sessions.handoff.step-failed", names))
+        + actions(button("return-project", uiText("workbench.sessions.handoff.return-project"), "primary", off));
       return steps(original, line("attention", "workbench.sessions.handoff.step-failed", names)) + (at.failure ? `<p class="sessions-handoff-note" data-tone="attention">${uiText(FAILURES[at.failure])}</p>` : "")
         + actions(view?.controllable && !live(view) && view.state !== "away" ? button("resume", uiText("workbench.sessions.handoff.resume", names), "secondary", off) : button("again", uiText("workbench.sessions.handoff.change"), "secondary", off), button("retry", uiText("workbench.sessions.handoff.retry"), "primary", off));
     case "copied":
@@ -191,7 +196,7 @@ interface ActionOps {
   prepare(): Promise<void>;
   begin(original: ExternalSessionHandoffOriginal): Promise<void>;
   canStart(to: ExternalSessionHandoffReceiver): boolean;
-  advance(): Promise<void>;
+  advance(manual?: boolean): Promise<void>;
   settle(next: ExternalSessionHandoffView | null): void;
   load(): Promise<void>;
 }
@@ -233,23 +238,31 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
       case "begin": await begin(value as ExternalSessionHandoffOriginal); break;
       case "force": await options.stop(true); break;
       case "stop-again": await options.stop(false); break;
-      case "send": state.sending = ""; await advance(); break;
+      case "send": await advance(true); break;
       case "copy": state.uncopied = !(await copyHandoffText(Promise.resolve(state.record?.message ?? ""))); break;
       case "open": if (state.record) openHandoffTarget(state.record, options.openSession); break;
       case "resume": await options.resume(); break;
-      case "retry": if (state.record) { settle(await sessionsApi.handoffRetry({ handoff_id: state.record.handoff_id })); await advance(); } break;
+      case "retry": {
+        const old = state.record;
+        if (old?.stage !== "failed" || !here(old)) break;
+        const next = await sessionsApi.handoffRetry({ handoff_id: old.handoff_id });
+        if (!active() || state.record !== old) break;
+        settle(next);
+        await advance();
+        break;
+      }
       case "return-project":
         if (state.record && !here(state.record)) returnToProject(state.record);
         break;
       case "again": case "go-parallel": {
         const old = state.record, parallel = name === "go-parallel";
-        if (!old || old.session_key !== state.row?.session_key) break;
+        if (!old || old.session_key !== state.row?.session_key || (old.stage === "failed" && !here(old))) break;
         if (parallel && (old.stage !== "stopping" || !here(old) || !ops.canStart(old.to))) break;
         if (old.stage !== "taken") await sessionsApi.handoffCancel({ handoff_id: old.handoff_id });
         if (!active() || state.record?.handoff_id !== old.handoff_id || (parallel && !here(old))) break;
         state.chosen = keyOf(old.to);
-        if (parallel) {
-          // A reopened form has defaults, but this press only changes whether the original must stop.
+        if (parallel || old.stage === "failed") {
+          // Editing an existing request must not restore the default of sharing the full conversation.
           state.task = old.task;
           state.whole = old.whole;
           state.dropped.clear();
@@ -312,6 +325,7 @@ export function createSessionHandoff(options: Options) {
   }
 
   function settle(next: ExternalSessionHandoffView | null): void {
+    if (next?.stage !== "ready" || (state.record && state.record.request_id !== next.request_id)) state.sending = "";
     state.record = next;
     draw();
     changed();
@@ -371,25 +385,39 @@ export function createSessionHandoff(options: Options) {
     await advance();
   }
   /** The Assistant takes it through its own send, which names the plugin it is for, under the handoff's request id: a repeat gets the first answer. */
-  async function advance(): Promise<void> {
-    const at = state.record;
-    if (at?.stage !== "ready" || at.to.kind === "tool" || state.sending === at.request_id) return;
-    state.sending = at.request_id;
+  async function advance(manual = false): Promise<void> {
+    const at = state.record, pending = state.sending, mine = state.reading;
+    if (at?.stage !== "ready" || at.to.kind === "tool" || pending === "busy" || (pending && !manual)) return;
+    const current = () => !mine.signal.aborted && state.record?.request_id === at.request_id;
+    state.sending = "busy";
     draw();
-    const named = nameOf(at.to);
-    const body: AssistantSendInput = { text: at.task, request_id: at.request_id, ...(at.to.kind === "plugin" ? { hand_to: [{ id: `plugin:${at.to.plugin_id}`, title: named || at.to.plugin_id }] } : {}), session_handoff: { handoff_id: at.handoff_id, title: uiText.text("workbench.sessions.handoff.material", { tool: tool() }) } };
-    let work_id: string | null;
-    try { work_id = (await sessionsApi.startWork(body, at.project_id)).work.work_id; } catch (error) {
-      // A failure says too little: the receiver may have the work already. Its own receipt decides, and only "not sent" may be tried as a new start.
-      const receipt = await sessionsApi.startReceipt(at.request_id, at.project_id).catch(() => ({ state: "unknown" as const }));
-      if (receipt.state === "unknown") { state.sending = "unknown"; draw(); return; }
-      work_id = receipt.state === "sent" ? receipt.result.work.work_id : null;
-      if (work_id === null) toastFailure(error);
+    let work_id: string | null | undefined, refused: unknown;
+    if (typeof pending === "object") work_id = pending.work_id;
+    else if (pending !== "unknown") {
+      const body: AssistantSendInput = { text: at.task, request_id: at.request_id, ...(at.to.kind === "plugin" ? { hand_to: [{ id: `plugin:${at.to.plugin_id}`, title: nameOf(at.to) || at.to.plugin_id }] } : {}), session_handoff: { handoff_id: at.handoff_id, title: uiText.text("workbench.sessions.handoff.material", { tool: tool() }) } };
+      try { work_id = (await sessionsApi.startWork(body, at.project_id)).work.work_id; }
+      catch (error) { refused = error; }
     }
-    const settled = await sessionsApi.handoffSettle({ handoff_id: at.handoff_id, request_id: at.request_id, work_id });
-    if (state.record?.handoff_id === at.handoff_id) settle(settled);
-    state.sending = "";
-    draw();
+    if (work_id === undefined) {
+      const receipt = await sessionsApi.startReceipt(at.request_id, at.project_id).catch(() => ({ state: "unknown" as const }));
+      if (receipt.state === "unknown") {
+        if (current()) { state.sending = "unknown"; draw(); }
+        return;
+      }
+      work_id = receipt.state === "sent" ? receipt.result.work.work_id : null;
+      if (work_id === null && refused && current()) toastFailure(refused);
+    }
+    // Complete the original record even after navigating away. Only its own pane can show the outcome.
+    try {
+      const settled = await sessionsApi.handoffSettle({ handoff_id: at.handoff_id, request_id: at.request_id, work_id });
+      if (current()) settle(settled);
+    } catch (error) {
+      if (!current()) return;
+      state.sending = { work_id };
+      toastFailure(error);
+      draw();
+      if (manual) await load();
+    }
   }
   async function load(): Promise<void> {
     if (!state.row) return;

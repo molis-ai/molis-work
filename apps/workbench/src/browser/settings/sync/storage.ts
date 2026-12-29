@@ -29,30 +29,25 @@ interface CopyProject {
   project_id: string;
   display_name: string;
 }
-interface Trash {
-  items: {
-    key: string;
-    title?: string;
-    project: boolean;
-    expiresAt: number;
-    namespace: string;
-    revision: number;
-    canRestore?: boolean;
-    canPurge?: boolean;
-  }[];
-  more: boolean;
-  next?: number;
-  permanentCleanup?: boolean;
+interface TrashItem {
+  key: string;
+  title?: string;
+  project: boolean;
+  expiresAt: number;
+  namespace: string;
+  revision: number;
+  canRestore?: boolean;
+  canPurge?: boolean;
 }
 
 export function historyViews(
-  { root, space, request, act }: SyncPage,
+  { root, space, request, read, act }: SyncPage,
   { sheet, button, beginRead, confirmPermanent, appendVersion }: Dialogs,
 ) {
   const readText = globalThis.t.text;
   const historyList = <T, C>(
     title: string,
-    read: (cursor?: C) => Promise<HistoryPage<T, C>>,
+    path: (cursor?: C) => string,
     row: (item: T, dialog: HTMLDialogElement, page: HistoryPage<T, C>) => HTMLElement,
     trash = false,
   ) => {
@@ -62,6 +57,7 @@ export function historyViews(
     problem.dataset.syncHistoryProblem = "";
     const loading = node("p", "settings-muted mw-loading", readText("workbench.settings-sync-history.loading"));
     const dialog = sheet(title, body, []);
+    const current = () => dialog.isConnected && space() === spaceId;
     body.append(problem, loading);
     let cursor: C | undefined;
     let pending = false;
@@ -74,8 +70,8 @@ export function historyViews(
       loading.hidden = false;
       if (more) more.disabled = true;
       try {
-        const page = await read(cursor);
-        if (!dialog.isConnected || space() !== spaceId) return;
+        const page = await read<HistoryPage<T, C>>(path(cursor), current);
+        if (!current()) return;
         if (page.more && (page.next == null || page.next === cursor)) throw new Error(readText("workbench.settings-sync.sync-temporarily-unavailable"));
         const entries = page.items.map(item => {
           const entry = row(item, dialog, page);
@@ -92,7 +88,7 @@ export function historyViews(
           body.append(more);
         } else more = null;
       } catch (failure) {
-        if (dialog.isConnected && space() === spaceId) {
+        if (current()) {
           molisWorkRequest.show(problem, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), more ? undefined : { retry: () => void load() });
           problem.hidden = false;
           if (!more && !stepOf(failure)) {
@@ -122,7 +118,7 @@ export function historyViews(
     const query = "?namespace=" + encodeURIComponent(ns);
     const keys = historyList<{ key: string }, string>(
       "workbench.settings-sync-history.cloud-history",
-      (after) => request("/history/keys" + query + (after === undefined ? "" : "&after=" + encodeURIComponent(after))),
+      (after) => "/history/keys" + query + (after === undefined ? "" : "&after=" + encodeURIComponent(after)),
       (item) => {
         const entry = node("div", "sync-row");
         entry.append(
@@ -130,7 +126,7 @@ export function historyViews(
           button("workbench.settings-sync-history.view-versions", () => {
             const versions = historyList<Version, number>(
               "workbench.settings-sync-history.cloud-history",
-              (before) => request("/history" + query + "&key=" + encodeURIComponent(item.key) + (before === undefined ? "" : "&before=" + before)),
+              (before) => "/history" + query + "&key=" + encodeURIComponent(item.key) + (before === undefined ? "" : "&before=" + before),
               (version) => {
                 const row = node("div", "sync-row");
                 const label = readText(
@@ -142,7 +138,7 @@ export function historyViews(
                   button("workbench.settings-sync-history.details", async () => {
                     const current = beginRead(row);
                     try {
-                      const view = await request<VersionDetail>("/history/version" + query + "&key=" + encodeURIComponent(item.key) + "&revision=" + version.revision);
+                      const view = await read<VersionDetail>("/history/version" + query + "&key=" + encodeURIComponent(item.key) + "&revision=" + version.revision, current);
                       if (!current()) return;
                       const body = node("div");
                       body.append(historyKey(view.key));
@@ -192,9 +188,9 @@ export function historyViews(
   };
   const openTrash = () => {
     const spaceId = space();
-    return historyList<Trash["items"][number], number>(
+    return historyList<TrashItem, number>(
       "workbench.settings-sync.trash",
-      (before) => request<Trash>("/trash" + (before === undefined ? "" : "?before=" + before)),
+      (before) => "/trash" + (before === undefined ? "" : "?before=" + before),
       (item, dialog, response) => {
         const row = node("section", "settings-section");
         const problem = node("p", "settings-form-error", null, { role: "alert", hidden: true });
@@ -248,7 +244,7 @@ export function historyViews(
 }
 
 export function bindStorage(
-  { root, error, space, request }: SyncPage,
+  { root, error, space, request, read }: SyncPage,
   { sheet, beginRead }: Dialogs,
   openTrash: ReturnType<typeof historyViews>["openTrash"],
   megabytes: (bytes: number, places: number) => ReturnType<typeof globalThis.numberArg>,
@@ -263,9 +259,10 @@ export function bindStorage(
     const activeSpace = space();
     if (!quotaDetails.open || !activeSpace) return;
     quotaRows.replaceChildren(node("dd", "settings-muted", readText("workbench.settings-sync.loading")));
+    const current = () => generation === quotaRead && root.isConnected && quotaDetails.open && space() === activeSpace;
     try {
-      const breakdown = await request<Quota>("/quota");
-      if (generation !== quotaRead || !root.isConnected || !quotaDetails.open || space() !== activeSpace) return;
+      const breakdown = await read<Quota>("/quota", current);
+      if (!current()) return;
       const rows: [string, number][] = [
         [readText("workbench.settings-sync.quota-current"), breakdown.currentBytes],
         [readText("workbench.settings-sync.quota-trash"), breakdown.trashBytes],
@@ -277,7 +274,7 @@ export function bindStorage(
         ...rows.flatMap(([label, bytes]) => [node("dt", "", label), node("dd", "settings-muted", readText("workbench.settings-sync.megabytes", { size: megabytes(bytes, 2) }))]),
       );
     } catch {
-      if (generation === quotaRead && root.isConnected && quotaDetails.open && space() === activeSpace)
+      if (current())
         quotaRows.replaceChildren(node("dd", "settings-muted", readText("workbench.settings-sync.sync-temporarily-unavailable")));
     }
   });
@@ -288,7 +285,7 @@ export function bindStorage(
     try {
       const spaceId = space();
       const title = "workbench.settings-sync.copy-local-projects";
-      const { projects } = await request<{ projects: CopyProject[] }>("/copy/projects");
+      const { projects } = await read<{ projects: CopyProject[] }>("/copy/projects", current);
       const body = node("div");
       if (!current()) return;
       if (!projects.length) {

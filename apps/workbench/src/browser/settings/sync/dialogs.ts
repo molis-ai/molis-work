@@ -77,6 +77,7 @@ export interface SyncPage {
   error: HTMLElement;
   space: () => string | undefined;
   request: Request;
+  read<T>(path: string, current: () => boolean): Promise<T>;
   act: (work: () => Promise<State>, options?: {
     retry?: () => void;
     propagate?: boolean;
@@ -481,7 +482,7 @@ function comparisonActions(view: Comparison, collection: Collection, choose: (ch
   return actions;
 }
 
-export function compareVersions({ space, request, act, error }: SyncPage, dialogViews: Dialogs) {
+export function compareVersions({ space, request, read, act, error }: SyncPage, dialogViews: Dialogs) {
   const { sheet } = dialogViews;
   const withConflictProgress = async (progress: HTMLElement, spaceId: string, work: () => Promise<State>) => {
     const control = new AbortController();
@@ -527,7 +528,7 @@ export function compareVersions({ space, request, act, error }: SyncPage, dialog
       const ns = namespace(collection.selection);
       const spaceId = space();
       const path = recovery ? "/recovery?id=" + encodeURIComponent(item.id!) : "/conflict?key=" + encodeURIComponent(item.key);
-      const view = await request<Comparison | null>(path + "&namespace=" + encodeURIComponent(ns));
+      const view = await read<Comparison | null>(path + "&namespace=" + encodeURIComponent(ns), current);
       if (!current()) return;
       if (!view || view.key !== item.key || (recovery
         ? !("hasRemote" in view) || typeof view.hasRemote !== "boolean" || view.id !== item.id

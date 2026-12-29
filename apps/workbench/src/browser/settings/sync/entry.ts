@@ -136,11 +136,11 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
   const live = (token: number, generation: number) =>
     ctx.root.isConnected && ctx.conflictGroups.get(ns) === group && token === pageRead &&
     ctx.actionGeneration === generation && ctx.state?.policy?.spaceId === space;
-  const queryPage = (cursor?: Cursor | null) => {
+  const queryPage = (current: () => boolean, cursor?: Cursor | null) => {
     const query = new URLSearchParams({ namespace: ns });
     if (group.partition) query.set("partition", group.partition);
     if (cursor) { query.set("after", cursor.key); query.set("waiting", String(cursor.waiting)); query.set("snapshot", cursor.snapshot); }
-    return ctx.request<ConflictPage | Unavailable>("/conflicts?" + query);
+    return ctx.page.read<ConflictPage>("/conflicts?" + query, current);
   };
   const pageNodes = (page: ConflictPage): HTMLElement[] => {
     const nodes = page.conflicts.map((item) => buildConflictRow(ctx, collection, item));
@@ -150,9 +150,9 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
       more.disabled = true;
       const token = ++pageRead, generation = ctx.actionGeneration;
       try {
-        const next = await queryPage(page.nextConflict);
-        if (!live(token, generation) || !more.isConnected) return;
-        if (next.available === false) return ctx.render(next);
+        const current = () => live(token, generation) && more.isConnected;
+        const next = await queryPage(current, page.nextConflict);
+        if (!current()) return;
         if (next.restarted && !body) {
           const read = ctx.readGeneration;
           const fresh = await ctx.request("");
@@ -196,9 +196,8 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
       group.partition = filter.value;
       partitionBody.replaceChildren(node("p", "settings-muted mw-loading", readText("workbench.settings-sync.loading")));
       try {
-        const page = await queryPage();
+        const page = await queryPage(() => live(token, generation));
         if (!live(token, generation)) return;
-        if (page.available === false) return ctx.render(page);
         const items = pageNodes(page);
         partitionBody.replaceChildren(...(items.length ? items : [node("p", "settings-muted", readText("workbench.agent-question-card.no-matches"))]));
       } catch (failure) {
@@ -247,8 +246,8 @@ function renderRetainedHistory(ctx: SyncCtx, data: Available) {
       ctx.dialogViews.button("workbench.settings-sync.local-history", async () => {
         const current = ctx.dialogViews.beginRead(entry);
         try {
-          const response = await ctx.request<{ items: SyncRecoveryRecord[] }>(
-            "/recoveries?namespace=" + encodeURIComponent(namespace(collection.selection)),
+          const response = await ctx.page.read<{ items: SyncRecoveryRecord[] }>(
+            "/recoveries?namespace=" + encodeURIComponent(namespace(collection.selection)), current,
           );
           if (!current()) return;
           const body = node("div", "");
@@ -445,7 +444,7 @@ export function mount(root: HTMLElement) {
     status.textContent = message;
     status.classList.remove("mw-loading");
   };
-  const request: Request = async <T = State>(path: string, body?: object, method?: Parameters<Request>[2], base = "/api/sync") => {
+  const request = async <T = State>(path: string, body?: object, method?: Parameters<Request>[2], base = "/api/sync", current?: () => boolean) => {
     const before = space();
     const value = await molisWorkRequest<T | Unavailable>(base + path, {
       method: method || "GET",
@@ -456,7 +455,7 @@ export function mount(root: HTMLElement) {
     // The Host can report a paused service on every sync route, including a write.
     if (path && base === "/api/sync" && value && typeof value === "object" && "available" in value && value.available === false) {
       const paused = value as Unavailable;
-      if (root.isConnected && space() === before) ctx.render(paused);
+      if (root.isConnected && space() === before && (!current || current())) ctx.render(paused);
       throw new Error(paused.reason);
     }
     return value as T;
@@ -513,7 +512,10 @@ export function mount(root: HTMLElement) {
         if (pending && pending.generation !== ctx.actionGeneration) void pending.reload();
     }
   };
-  const page: SyncPage = { root, error, space, request, act };
+  const page: SyncPage = {
+    root, error, space, request, act,
+    read: <T>(path: string, current: () => boolean) => request<T>(path, undefined, "GET", "/api/sync", current),
+  };
   const dialogViews = dialogs(root, error, space);
   const { cloudHistory, openTrash } = historyViews(page, dialogViews);
   const ctx: SyncCtx = {

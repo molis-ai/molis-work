@@ -245,8 +245,8 @@ test('PCSYNC-16 a late conflict comparison never covers the chosen version or re
     conflicts: ['A','B'].map(key => ({ key, title: key, reason: 'changed' })), nextConflict: null };
   const status = { available: true, device: {}, policy: { spaceId: 's', revision: 1, selections: [selection] },
     collections: [collection], unavailable: [], progress: { selected: 1, conflicts: 2 } };
-  const compare = (key: string) => ({ key, revision: 3, state: 'observed-' + key, local: 'mine ' + key, remote: 'cloud ' + key });
-  for (const action of ['confirm','cancel','failure']) {
+  const compare = (key: string) => ({ key, revision: key === 'A' ? 2 : 3, state: key.toLowerCase().repeat(64), local: 'mine ' + key, remote: 'cloud ' + key });
+  for (const action of ['confirm','cancel','failure','old pause']) {
     const root = Object.assign(new Element(), { querySelectorAll: () => [] });
     const { opened, find, realm } = syncDialogs();
     const late = Promise.withResolvers<unknown>();
@@ -257,6 +257,7 @@ test('PCSYNC-16 a late conflict comparison never covers the chosen version or re
       return new URL(path, 'http://localhost').searchParams.get('key') === 'A' ? late.promise : compare('B');
     };
     browserModule('settings/sync/entry', { ...realm, t: { text },
+      document: { ...realm.document, querySelectorAll: () => opened.filter(el => el.isConnected) },
       molisWorkRequest: Object.assign(request, { show(el: Element, error: Error) { el.textContent = error.message; } }),
     }).mount(root);
     await settle();
@@ -265,14 +266,19 @@ test('PCSYNC-16 a late conflict comparison never covers the chosen version or re
     for (const row of rows) find(row, text('workbench.settings-sync.compare-versions'))!.listeners.get('click')!();
     await settle();
     assert.ok(find(opened[0]!, 'mine B'));
-    if (action !== 'confirm') find(opened[0]!, text('common.control.cancel'))!.listeners.get('click')!();
+    const confirm = action === 'confirm' || action === 'old pause';
+    if (!confirm) find(opened[0]!, text('common.control.cancel'))!.listeners.get('click')!();
     if (action === 'failure') late.reject(new Error('A failed'));
+    else if (action === 'old pause') late.resolve({ available: false, reason: 'Earlier pause' });
     else late.resolve(compare('A'));
     await settle();
-    if (action === 'confirm') find(opened.at(-1)!, text('workbench.settings-sync.keep-local-version'))!.listeners.get('click')!();
+    if (confirm) {
+      assert.equal(opened.at(-1)!.isConnected,true);
+      find(opened.at(-1)!, text('workbench.settings-sync.keep-local-version'))!.listeners.get('click')!();
+    }
     await settle();
-    assert.deepEqual(writes, action === 'confirm' ? [['/api/sync/resolve', {
-      namespace: JSON.stringify(['notes','items']), key: 'B', choice: 'local', revision: 3, state: 'observed-B',
+    assert.deepEqual(writes, confirm ? [['/api/sync/resolve', {
+      namespace: JSON.stringify(['notes','items']), key: 'B', choice: 'local', revision: 3, state: 'b'.repeat(64),
     }]] : []);
     assert.equal(opened.length, 1);
     assert.equal(opened[0]!.isConnected, false);
@@ -292,6 +298,40 @@ const conflictStatus = (...names: string[]) => {
   return { available: true, device: {}, policy: { spaceId: 's', revision: 1, selections: collections.map(c=>c.selection) },
     progress: { selected: collections.length }, unavailable: [], collections };
 };
+
+test('PCSYNC-16 a current sync pause clears the list and retries only the status, a superseded pause does neither', async () => {
+  const { realm, find } = syncDialogs(), root = new Element(), status = conflictStatus('Notes');
+  const old = Promise.withResolvers<unknown>(), paths: string[] = [];
+  const request = async (path: string) => {
+    paths.push(path.split('?')[0]!);
+    if (path === '/api/sync') return status;
+    if (paths.length === 2) return old.promise;
+    if (paths.length === 3) return { conflicts: [{ key: 'active', title: 'Beta', reason: 'changed' }], nextConflict: null };
+    return { available: false, reason: 'Paused now' };
+  };
+  browserModule('settings/sync/entry', { ...realm, t: { text: pageText('en') }, molisWorkRequest: request,
+    document: { ...realm.document, querySelectorAll: () => [] },
+  }).mount(root);
+  await settle();
+  const rows = root.querySelector('[data-sync-conflicts]'), select = rows.children[0]!.children[0]!;
+  const change = (value: string) => { select.value = value; select.listeners.get('change')!(); };
+  change('a'); change('b');
+  await settle();
+  old.resolve({ available: false, reason: 'Earlier pause' });
+  await settle();
+  assert.ok(find(rows, 'Notes · Beta'));
+  const retry = root.querySelector('[data-sync-retry]');
+  assert.equal(retry.hidden,true);
+  change('a');
+  await settle();
+  assert.equal(rows.children.length,0);
+  assert.equal(root.querySelector('[data-sync-status]').textContent,'Paused now');
+  assert.equal(retry.hidden,false);
+  retry.listeners.get('click')!();
+  await settle();
+  assert.ok(find(rows,'Notes · First'));
+  assert.deepEqual(paths,['/api/sync','/api/sync/conflicts','/api/sync/conflicts','/api/sync/conflicts','/api/sync']);
+});
 
 test('PCSYNC-16 project filters and pages in separate collections do not supersede each other', async () => {
   for (const paging of [false, true]) {

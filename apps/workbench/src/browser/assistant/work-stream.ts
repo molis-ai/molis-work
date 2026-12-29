@@ -70,11 +70,15 @@ interface Reader {
   handedOver(): void;
 }
 
+/** A surface and its plugins need the actual project address, including for personal space. */
+export function workProjectRoute(project: string, session: Session, route: Host["route"], path: string) {
+  return session.project?.id === project ? route(path) : "/projects/" + encodeURIComponent(project) + path;
+}
+
 /** The chooser can show personal work while a different project is selected. Its
  * actions, history, children and original materials stay at the work's own address. */
 export function workRoute(project: string, session: Session, route: Host["route"], path: string) {
-  return session.project?.id === project ? route(path)
-    : project === PERSONAL_SPACE_PROJECT_ID ? path : "/projects/" + encodeURIComponent(project) + path;
+  return project === PERSONAL_SPACE_PROJECT_ID && session.project?.id !== project ? path : workProjectRoute(project, session, route, path);
 }
 
 export function workUrl(work: AssistantWork, session: Session, route: Host["route"], suffix: string) {

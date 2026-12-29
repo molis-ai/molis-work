@@ -40,7 +40,7 @@ import { createTurnActs } from "./turn-acts.js";
 import type { Api, Display, Editor, Host, Problem, Project, Round, Selection, Session, Store, Subject, Tray, View } from "./types.js";
 import { hasTasks, taskBoard, taskRecords } from "./work-objects.js";
 import { openWindows } from "./windows.js";
-import { boardOf, readingPlaces, workRoute } from "./work-stream.js";
+import { boardOf, readingPlaces, workProjectRoute, workRoute } from "./work-stream.js";
 import { conversationDirectory, createPresentation, createWorkItem, createWorks } from "./works.js";
 
 /** One for the document: the assistant may be made again in it. */
@@ -297,7 +297,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
     // What the person is writing, and what waits with it, stays in the box.
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
-    objects: { row: (subject) => acts.row(subject), peek: (subject, trigger) => acts.peek(subject, trigger), here: () => acts.canPeek() }, inPartition, fold: () => makeWay(),
+    objects: { row: (subject) => acts.row(subject), peek: (subject, trigger) => acts.peek(subject, trigger), here: () => acts.canPeek() },
+    inPartition: (project, path) => workProjectRoute(project, session, host.route, path), fold: () => makeWay(),
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   session.signal.addEventListener("abort", mountTurnIndex(thread, {
     label: readText("common.conversation.index"),

@@ -1,6 +1,6 @@
 import type { AssistantWork, AssistantWorkCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HomeFiguresAnswer } from "@molis-ai/molis-work-design-system";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { objectLink, webPageAddress } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { WorkCardThing, WorkCardView } from "../home/work-card.js";
 import { el, keyed, workApiPath } from "./stage.js";
 import type { Api, Card, Host, Put, ReadText, Session, Subject, View } from "./types.js";
@@ -32,15 +32,15 @@ export function createWorkCards({ session, api, host, readText, renderCard, rend
   function mount(node: HTMLElement, work: AssistantWork, id: string): WorkCardView | undefined {
     const project = work.scope.project_id, held = () => cardOf(session.view, id), path = workApiPath(work.work_id, "/work-cards/" + encodeURIComponent(id));
     const cardFor = (card: string) => session.view?.cards.find(one => one.card_id === card);
-    const titleHere = (subject: Subject) => session.view?.objects.find(object => object.subject.kind === subject.kind && object.subject.id === subject.id)?.title;
+    const openThere = ({ kind, id }: Subject) => {
+      // Only the original project can resolve this object. A web page is not a workbench destination.
+      if (webPageAddress({ kind, id })) { host.showToast?.(readText("workbench.initialization.object-has-no-page")); return; }
+      location.assign(objectLink(project, { kind, id }));
+    };
     return host.positions?.workCard?.(node, {
-      async row(subject) {
-        if (objects.here()) return objects.row(subject);
-        // This page is of another space: the conversation's own record says what it is called, and pressing it goes there.
-        const title = titleHere(subject);
-        return title ? `<span class="mw-presentation__row-title" tabindex="0"><strong>${escapeHtml(title)}</strong></span>` : null;
-      },
-      look: (subject, trigger) => void objects.peek(subject, trigger),
+      row: objects.row,
+      look: (subject, trigger) => objects.here() ? void objects.peek(subject, trigger) : openThere(subject),
+      ...(session.project?.id === project ? {} : { open: openThere }),
       figures: (figures, signal) => api<HomeFiguresAnswer>("", "POST", { figures }, inPartition(project, "/api/host/surface-home"), signal),
       address: at => inPartition(project, at),
       stands({ id: action }) {

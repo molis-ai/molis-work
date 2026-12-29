@@ -6,8 +6,51 @@ import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { connectorAssistantModel, untilSetup, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.js";
+import { testProjectReference } from "./fixtures/test-home.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+
+test("a personal work card shown in a project reads its rows and figures there in personal space, and opens the original item", { timeout: 120_000 }, async t => {
+  const calls: ScriptedCall[] = [];
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"],
+    prepareHome: async home => { await connectorAssistantModel(t, home, (_body, turn) => calls[turn - 1] ?? "已整理。"); } });
+  if (!b) return;
+  for (const name of ["todo", "dataset"]) await enablePersonalPlugin(b.web, builtinPluginUuid(name));
+  const ref = await testProjectReference(b.localHost!, b.homeDirectory)("personal"), me = await b.localHost!.localPersonContext(ref);
+  const client = typedActionClient(b.localHost!.actionClient(ref));
+  const { item } = await client.invoke(me, todoActions.create, { title: "核对个人报名" });
+  const { dataset } = await client.invoke(me, datasetActions.create, { title: "个人报名表" });
+  calls.push({ name: "suggest-action", input: { title: "报名进度", summary: "已整理。", items: [
+    { subject_kind: "todo_item", subject_id: item.id },
+    { plugin_id: builtinPluginUuid("dataset"), block_id: "figure", subject_kind: "dataset", subject_id: dataset.id },
+  ] } });
+  const { work } = await b.web.post<{ work: { work_id: string } }>("/api/assistant/send", { text: "核对报名人数", request_id: "req-personal-card-01", scope: "personal" });
+  await untilSetup(async () => {
+    const view = await b.web.get<{ work: { state: string }; work_cards?: unknown[] }>("/api/assistant/works/" + work.work_id);
+    if (view.work.state === "completed") { assert.equal(view.work_cards?.length, 1); return true; }
+  }, "the personal work to finish");
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId }, b.sessionId));
+  await b.waitFor("document.querySelector('[data-assistant-composer]')", 25_000);
+  await b.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: "${work.work_id}" } }))`);
+  const card = "[data-work-card]", row = card + ' [data-kind="object"] .mw-presentation__row-title';
+  await b.waitFor(`document.querySelector('${card} .mw-block__title')?.textContent.includes("个人报名表") && document.querySelector('${row}')?.textContent.includes("核对个人报名")`, 20_000);
+  assert.equal(await b.evaluate("document.body.dataset.projectId"), b.projectId);
+  const child = await pluginFrameBrowser(t, b, builtinPluginUuid("todo"));
+  const opened: string[] = [];
+  await b.command("Network.enable", {}, b.sessionId);
+  const off = b.on("Network.requestWillBeSent", event => {
+    const request = event.request as { url: string; postData?: string };
+    if (request.url.endsWith("/api/mainline/open") && request.postData && JSON.parse(request.postData).subject?.id === item.id) opened.push(new URL(request.url).pathname);
+  });
+  try {
+    await b.navigate(() => b.click(row));
+    await untilSetup(async () => opened.length ? true : undefined, "the original project to open the selected item");
+    assert.deepEqual(opened, ["/projects/personal/api/mainline/open"]);
+    await child.waitFor("document.querySelector('[data-todo-field=title]')?.value === '核对个人报名'", 20_000);
+  } finally { off(); }
+});
 
 // A card of several things (decision 132): made in a round, shown in its conversation, kept on the home. Only the model's words are
 // scripted; what it names is checked, read and run by the real Host.

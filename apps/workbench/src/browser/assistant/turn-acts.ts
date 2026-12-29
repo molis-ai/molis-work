@@ -9,6 +9,7 @@ import type { createSideKit } from "./side-kit.js";
 import type { AssistantTaskPage } from "./subtask-entry.js";
 import { el, moveFocusByArrow, workApiPath } from "./stage.js";
 import { answeredSince, goOnAfterAnswer } from "./work-objects.js";
+import { workProjectRoute } from "./work-stream.js";
 import type { Api, Host, ReadText, Session, Subject, View } from "./types.js";
 
 interface Options {
@@ -38,21 +39,28 @@ export function createTurnActs(options: Options) {
   const { thread, panel, session, api, host, readText, kit, showObject, openThere, adoptView, reload, render, release } = options;
   const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
+  let rows: typeof listed;
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
   const here = () => { const current = work(); return !!current && !!host.positions?.objects && current.scope.project_id === session.project?.id; };
 
   /** Follows the conversation in front: another one's objects are never asked for, and one whose objects changed is read again when next asked. */
   const sync = () => {
-    const id = here() ? session.curId : null;
+    const current = work(), local = here(), cards = session.view?.work_cards;
+    const id = current && host.positions?.objects && (local || cards?.length) ? current.work_id : null;
     if (id !== listedWork) {
-      listed?.destroy(); listed = undefined; listedWork = id; signature = "";
-      if (id) {
+      rows?.destroy(); rows = listed = undefined; listedWork = id; signature = "";
+      if (id && current) {
         const path = "/api/assistant" + workApiPath(id, "/surfaces");
-        listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), { source: () => ({}), onNavigate: options.fold, onChange: options.objectsChanged });
+        // A card may be the only place that names the object. Read its work's list even away from home,
+        // without offering the current page any of the other project's actions.
+        rows = host.positions!.objects!(thread, local ? (body, signal) => host.positionRead!(path, body, signal)
+          : (_body, signal) => api("", "POST", { expanded: true }, workProjectRoute(current.scope.project_id, session, host.route, path), signal),
+        { source: () => ({}), onNavigate: options.fold, onChange: options.objectsChanged });
+        if (local) listed = rows;
       }
     }
-    const next = listed ? JSON.stringify((session.view!.objects ?? []).map(object => [object.subject, object.relation, object.current_revision, object.state])) : "";
-    if (next !== signature) { signature = next; listed?.invalidate(); }
+    const next = rows ? JSON.stringify([cards?.map(card => card.card_id), (session.view!.objects ?? []).map(object => [object.subject, object.relation, object.current_revision, object.state])]) : "";
+    if (next !== signature) { signature = next; rows?.invalidate(); }
   };
 
   /** An object by the round's own record of it: its owner says now what it is called and where it opens. */
@@ -173,12 +181,12 @@ export function createTurnActs(options: Options) {
       failed: error => molisWorkRequest.text(error, readText("workbench.assistant-reading.changes-failed")), empty: readText("workbench.assistant-reading.no-changes") },
   });
   bindDiffFolds(thread, { signal: session.signal });
-  session.signal.addEventListener("abort", () => { changes.dispose(); listed?.destroy(); menu.remove(); }, { once: true });
+  session.signal.addEventListener("abort", () => { changes.dispose(); rows?.destroy(); menu.remove(); }, { once: true });
 
   /** An object in one line, for a card that holds it among other things. */
-  const row = async (subject: Subject) => { sync(); return await listed?.row(subject) ?? null; };
+  const row = async (subject: Subject) => { sync(); return await rows?.row(subject) ?? null; };
 
   return { sync, peek, open, row, canPeek: here,
-    clear: () => { listed?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
+    clear: () => { rows?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
     reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, askedByCard: run => session.view?.unsettled_writes?.filter(one => one.run_id === run).length ?? 0, goesOn: run => session.view?.rounds.at(-1)?.run_id === run && answeredSince(session)?.run_id === run, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
 }

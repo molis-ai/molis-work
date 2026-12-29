@@ -3699,3 +3699,69 @@ test("Inline kit prompt serializes restore and save, preserves later typing on r
   await flush();
   assert.equal(doc.activeElement, other);
 });
+
+async function skillPickPanel(t: import("node:test").TestContext, project: string, current: "local" | "inherited" | "default") {
+  mockMatterDom(t);
+  const { mountSkillPicks } = await import("../apps/workbench/src/browser/skill-picks.js");
+  const ref = { ...personalReview, install_id: "shared" };
+  const entry = { ref, name: "Review", description: "Check a draft", pack: { title: "Notes", scope: "home" },
+    state: "auto", availability: { available: true },
+    ...(current === "local" ? { local_state: "auto" } : {}),
+    ...(current === "default" ? {} : { enabled: { scope: current === "local" ? "project" : "home" } }) };
+  const writes: Array<{ path: string; body: unknown }> = [];
+  const cards: Array<{ title: string; detail: unknown; undo?: () => void }> = [];
+  requestHandler = async (path, init) => {
+    if (path === "/projects/" + project + "/api/skills/list") return { skills: [entry,
+      { ...entry, name: "Compare", state: "manual", ref: { ...ref, skill_id: "compare" } },
+      { ...entry, name: "Draft", state: "off", ref: { ...ref, skill_id: "draft" } }] };
+    writes.push({ path, body: structuredClone(init?.body) });
+    return { ...entry, state: (init?.body as { state: string }).state, enabled: undefined };
+  };
+  mountSkillPicks({ project, card: (title, detail, actions) => { cards.push({ title, detail, undo: actions[0]?.run }); } });
+  doc.dispatchEvent(new FakeEvent("molis:skill-pick-open", { detail: {
+    reply: "assistant:round", consumer: "assistant", picks: [{ ref, name: entry.name, picked: "auto" }], index: 0, box: { x: 0, y: 0, width: 0, height: 0 },
+  } }));
+  await flush();
+  const pop = doc.querySelector("[data-skill-why]")!;
+  const click = async (label: string) => {
+    const button = pop.querySelectorAll("[data-skill-why-action]").find(item => item.textContent.includes(label));
+    assert.ok(button, label);
+    button.click();
+    await flush();
+  };
+  return { pop, click, writes, cards };
+}
+
+for (const prior of ["inherited", "default", "local"] as const) test("Skill picks change just the current project and undo the " + prior + " choice", async t => {
+  const page = await skillPickPanel(t, "p", prior);
+  await page.click("Turn off");
+  const request = (state: string) => ({ path: "/projects/p/api/skills/set", body: { scope: "project", install_id: "shared", skill_id: "review", state } });
+  assert.deepEqual(page.writes, [request("off")]);
+  page.cards[0]!.undo!();
+  await flush();
+  assert.deepEqual(page.writes, [request("off"), request(prior === "local" ? "auto" : "inherit")]);
+  assert.equal(page.cards[1]!.undo, undefined);
+  assert.ok(page.pop.textContent.includes("this project"));
+});
+
+test("Skill picks in personal space keep the global choice for every other project", async t => {
+  const page = await skillPickPanel(t, "personal", "inherited");
+  await page.click("Set to manual only");
+  assert.deepEqual(page.writes, [{ path: "/projects/personal/api/skills/set",
+    body: { scope: "project", install_id: "shared", skill_id: "review", state: "manual" } }]);
+  assert.ok(page.pop.textContent.includes("personal space"));
+});
+
+for (const swap of [true, false]) test("Skill picks redo just this turn without changing settings, swap " + swap, async t => {
+  const page = await skillPickPanel(t, "p", "inherited");
+  const turns: unknown[] = [];
+  doc.addEventListener("molis:skill-redo", event => { turns.push(event.detail); });
+  if (swap) {
+    await page.click("Redo with another Skill");
+    assert.ok(!page.pop.textContent.includes("Draft"));
+    await page.click("Compare");
+  } else await page.click("Redo without Skills");
+  assert.deepEqual(turns, [{ reply: "assistant:round", named: swap ?
+    [{ ref: { ...personalReview, install_id: "shared", skill_id: "compare" }, name: "Compare" }] : [] }]);
+  assert.deepEqual(page.writes, []);
+});

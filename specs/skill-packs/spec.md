@@ -8,6 +8,8 @@
 
 设置页沿用项目页的范围切换和三档控件。`skills.settings.set` 的 `project` 写当前分区，`home` 写本人层。无分区的调用只能写本人层。现有「撤销」还原本层原来的选择；原先缺行时，撤销会清掉本次覆盖，继续继承。以隔离 Home 验证两种分区互不覆盖、本人设置跨分区生效、使用记录及 HTTP 读写。T6 只调整技能设置与使用记录；内容包创作、导入与安装权限沿用各自合同。直接使用现有表，不搬动历史行。
 
+助理与 Coding 的技能依据面板沿用同一分层。后续改为手动、自动或停用时，说明并且只改当前项目或个人空间。原来继承本人设置或包默认值时，撤销后继续继承。只重做本轮不写设置。用 `tests/pr34-settings-failures.test.ts` 和 `tests/skill-settings-layers.test.ts` 核对提交目标、原状态、撤销后的下一次继承和另一个项目的实际结果，不改变技能装配和授权。
+
 ### 第 113 批 X 线 · 目录与安装身份
 
 > **2026-12-08 架构校准（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 88 补充 A3](../slimming-and-unified-permissions/spec.md#ruling-28-supplement)）**：第 `113-5` 与 `113.3` 已彻底移除运行期签名、插件版本号与 Skill 整数 `version` 字段；下文提及的 Manifest `id`/`version`/签名与按精确版本冻结均属历史记录，现行 Skill 永远只留最新版、保存即生效，修改权归 `UnifiedPermissionService`（`asset:edit:skill:<id>`）。

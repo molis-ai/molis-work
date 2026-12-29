@@ -13294,6 +13294,8 @@
     "workbench.skill-picks.plain": "Redo without Skills",
     "workbench.skill-picks.plain-detail": "Runs the same request again without any Skills; settings stay unchanged",
     "workbench.skill-picks.from-now": "From now on",
+    "workbench.skill-picks.from-now-personal": "Only in your personal space",
+    "workbench.skill-picks.from-now-project": "Only in this project",
     "workbench.skill-picks.make-manual": "Set to manual only",
     "workbench.skill-picks.make-manual-detail": "Used only when you invoke it",
     "workbench.skill-picks.turn-off": "Turn off",

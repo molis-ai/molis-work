@@ -12180,6 +12180,8 @@
     "workbench.skill-picks.plain": "不使用技能重做",
     "workbench.skill-picks.plain-detail": "用同一请求重新执行本轮，不使用任何技能；原设置不变",
     "workbench.skill-picks.from-now": "后续生效",
+    "workbench.skill-picks.from-now-personal": "仅在个人空间生效",
+    "workbench.skill-picks.from-now-project": "仅在本项目生效",
     "workbench.skill-picks.make-manual": "设为仅手动",
     "workbench.skill-picks.make-manual-detail": "以后仅在你手动指定时使用",
     "workbench.skill-picks.turn-off": "停用",

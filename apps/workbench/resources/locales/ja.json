@@ -12050,6 +12050,8 @@
     "workbench.skill-picks.plain": "スキルなしでやり直す",
     "workbench.skill-picks.plain-detail": "スキルを使わずに同じ依頼をもう一度実行します（設定は変更しません）",
     "workbench.skill-picks.from-now": "今後",
+    "workbench.skill-picks.from-now-personal": "個人スペースのみ",
+    "workbench.skill-picks.from-now-project": "このプロジェクトのみ",
     "workbench.skill-picks.make-manual": "手動のみに変更",
     "workbench.skill-picks.make-manual-detail": "今後はあなたが指定したときだけ使用します",
     "workbench.skill-picks.turn-off": "オフにする",

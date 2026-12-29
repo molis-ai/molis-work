@@ -1,4 +1,5 @@
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { SkillCatalogEntry, SkillPick, SkillPickConsumer, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderSkillWhy, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { requestTransfer } from "./shell/spatial-transfer.js";
@@ -19,7 +20,7 @@ export interface SkillPickRequest {
 export interface SkillRedo { reply: string; named: Array<{ ref: SkillSelection; name: string }> }
 
 interface Ports {
-  /** The project the shell is in; null in the personal space. */
+  /** The current partition, including personal space. Only a global page has no partition. */
   project: string | null;
   /** The shell's card toast, with its follow-up buttons (placement.ts). */
   card(title: string, detail: unknown, actions: Array<{ label: string; run(): void }>, tone: "done" | "error"): void;
@@ -45,8 +46,8 @@ const NOW_DETAIL = {
  * for another round on `molis:skill-redo`. The catalog is read when the panel opens; nothing here is kept.
  */
 export function mountSkillPicks(ports: Ports): void {
-  const api = <T>(home: boolean, path: string, body: unknown = {}, key?: string) =>
-    molisWorkRequest<T>((ports.project && !home ? "/projects/" + encodeURIComponent(ports.project) : "") + "/api/skills/" + path, { body, key });
+  const api = <T>(path: string, body: unknown, key?: string) =>
+    molisWorkRequest<T>((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/api/skills/" + path, { body, key });
   const redo = (request: SkillPickRequest, named: SkillRedo["named"]) => {
     // Skills chosen for another round fly from the picker to the input carrying them (spatial transfer, T-21).
     if (named.length && request.box.width > 0 && request.box.height > 0) requestTransfer({
@@ -87,17 +88,23 @@ export function mountSkillPicks(ports: Ports): void {
       molisWorkRequest.show(fail, cause, uiText.text("workbench.skill-picks.failed"), { retry: () => { fail.hidden = true; retry(); } });
       place();
     };
-    // Sets one Skill's state where its setting lives (the project's or the personal space's); the toast offers the way back.
+    // The source of an inherited value isn't the destination of an edit.
+    const scope = uiText.text(ports.project === PERSONAL_SPACE_PROJECT_ID ? "workbench.skill-picks.from-now-personal"
+      : ports.project ? "workbench.skill-picks.from-now-project" : "workbench.skill-picks.from-now");
+    let saving = false;
     const setState = async (entry: SkillCatalogEntry, state: SkillState, undo: boolean, key = crypto.randomUUID()): Promise<void> => {
-      const home = entry.enabled?.scope === "home" || !ports.project, was = entry.state;
+      if (saving) return;
+      saving = true;
       try {
-        const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state }, key);
-        close();
-        ports.card(uiText.text(undo ? "workbench.skill-picks.restored" : NOW[state], { name: entry.name }), undo ? "" : uiText.text(NOW_DETAIL[state]),
-          undo ? [] : [{ label: uiText.text("workbench.skill-picks.undo"), run: () => void setState({ ...next, enabled: entry.enabled }, was, true) }], "done");
+        await api("set", { scope: ports.project ? "project" : "home", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id,
+          state: undo ? (entry.local_state ?? "inherit") : state }, key);
+        if (undo) return ports.card(uiText.text("workbench.skill-picks.restored", { name: entry.name }), "", [], "done");
+        if (pop.isConnected) close();
+        ports.card(uiText.text(NOW[state], { name: entry.name }), scope + " · " + uiText.text(NOW_DETAIL[state]),
+          [{ label: uiText.text("workbench.skill-picks.undo"), run: () => void setState(entry, state, true) }], "done");
       } catch (cause) {
         if (undo) ports.card(uiText.text("workbench.skill-picks.failed"), cause, [], "error"); else failed(cause, () => void setState(entry, state, false, key));
-      }
+      } finally { saving = false; }
     };
     // 「换一个重做」 and 「选一个」: the other Skills this page's rounds can use here, each with what it is for.
     const others = (all: SkillCatalogEntry[], keep: SkillRedo["named"], back?: () => void) => {
@@ -115,7 +122,7 @@ export function mountSkillPicks(ports: Ports): void {
       const kept = request.picks.filter(used => used.picked === "named" && used !== pick).map(({ ref, name }) => ({ ref, name }));
       show({ title: pick.name, reason: uiText.text(pick.picked === "auto" ? "workbench.skill-picks.why-auto" : "workbench.skill-picks.why-named"), facts, ...(entry ? {} : { note: uiText.text("workbench.skill-picks.gone") }) }, [
         { label: uiText.text("workbench.skill-picks.this-round"), actions: [{ label: uiText.text("workbench.skill-picks.swap"), detail: uiText.text("workbench.skill-picks.swap-detail"), run: () => others(all, kept, () => draw(all)) }, { label: uiText.text("workbench.skill-picks.plain"), detail: uiText.text("workbench.skill-picks.plain-detail"), run: () => { close(); redo(request, []); } }] },
-        ...(entry && entry.state !== "off" ? [{ label: uiText.text("workbench.skill-picks.from-now"), actions: [
+        ...(entry && entry.state !== "off" ? [{ label: scope, actions: [
           entry.state === "auto" ? { label: uiText.text("workbench.skill-picks.make-manual"), detail: uiText.text("workbench.skill-picks.make-manual-detail"), run: () => void setState(entry, "manual", false) }
             : { label: uiText.text("workbench.skill-picks.make-auto"), detail: uiText.text("workbench.skill-picks.make-auto-detail"), run: () => void setState(entry, "auto", false) },
           { label: uiText.text("workbench.skill-picks.turn-off"), detail: uiText.text("workbench.skill-picks.turn-off-detail"), run: () => void setState(entry, "off", false) },
@@ -128,7 +135,7 @@ export function mountSkillPicks(ports: Ports): void {
     };
     pop.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") pop.remove(); });
     show({ note: uiText.text("workbench.skill-picks.loading") }, []); pop.showPopover(); place();
-    const load = () => api<{ skills: SkillCatalogEntry[] }>(false, "list", { applies_to: request.consumer }).then(listed => { if (pop.isConnected) draw(listed.skills); }, cause => { if (pop.isConnected) { body.replaceChildren(); failed(cause, () => void load()); } });
+    const load = () => api<{ skills: SkillCatalogEntry[] }>("list", { applies_to: request.consumer }).then(listed => { if (pop.isConnected) draw(listed.skills); }, cause => { if (pop.isConnected) { body.replaceChildren(); failed(cause, () => void load()); } });
     void load();
   };
   document.addEventListener("molis:skill-pick-open", event => {

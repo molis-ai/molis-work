@@ -1765,6 +1765,7 @@
     "workbench.memory-page.add-it": "Add",
     "workbench.memory-page.add-not": "Cancel",
     "workbench.memory-page.ai-adds": "Let AI add memories automatically",
+    "workbench.memory-page.manage": "Manage memory",
     "workbench.memory-page.all": "All memories",
     "workbench.memory-page.always": "No expiration",
     "workbench.memory-page.anyone": "Any role",

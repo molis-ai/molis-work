@@ -51,7 +51,7 @@ async function createDeck(page: PptPage): Promise<void> {
   if (!await leaveDeck(page)) return;
   const left = page.s.editRev;
   const payload = await page.request<Reply>("POST", page.api, {});
-  await page.loadList().catch(page.listFailed);
+  void page.loadList().catch(page.listFailed);
   // Typed on in the deck still open while the new one was made: that is stored before it gives way.
   if (page.s.editRev !== left && !await leaveDeck(page)) return;
   page.s.slideKey = payload.presentation.slides[0]?.id || "";
@@ -69,6 +69,27 @@ async function openDeck(page: PptPage, id: string, signal = page.host.scope.sign
   // The deck now open stays editable while the other one is read, so it is stored and left only once that one is here.
   if (signal.aborted || !await leaveDeck(page) || signal.aborted) return;
   page.fillEditor(payload.presentation);
+}
+
+const chooseDeck = (page: PptPage, id: string) =>
+  page.work.choose(signal => openDeck(page, id, AbortSignal.any([page.host.scope.signal, signal])));
+
+/** Keep the rows while a read is retried. A missing creation receipt can only offer to read the list. */
+function directoryFailure(page: PptPage, error: unknown, retry?: () => Promise<void>): void {
+  const { directoryError: note } = page.el, { signal } = page.host.scope;
+  if (signal.aborted || isAbort(error)) return;
+  if (page.s.selected) return page.showFailure(error);
+  const again = (read: () => Promise<void>) => {
+    if (signal.aborted || page.s.selected || note.hidden) return;
+    note.hidden = true;
+    void read().catch(next => directoryFailure(page, next, read));
+  };
+  note.hidden = false;
+  molisWorkRequest.show(note, error, uiText.text("ppt.error.request"), {
+    ...(retry ? { retry: () => again(retry) } : {}),
+    check_result: () => again(() => page.loadList()),
+  });
+  note.scrollIntoView({ block: "nearest" });
 }
 
 async function backToList(page: PptPage): Promise<void> {
@@ -340,16 +361,22 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
   if (!button || button.closest("dialog") || button.disabled) return;
   const row = button.closest<HTMLElement>("[data-ppt-id]");
   const command = COMMANDS.find(({ selector, open }) => button.closest(selector) && (!open || s.selected));
+  if (!row && !command) return;
+  if (!s.selected) page.el.directoryError.hidden = true;
   // A pressed menu item has been answered: its menu closes and the focus goes back to the menu's own button.
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
   try {
-    if (row) return await page.work.choose(signal => openDeck(page, row.dataset.pptId ?? "", AbortSignal.any([page.host.scope.signal, signal])));
+    if (row) return await chooseDeck(page, row.dataset.pptId ?? "");
     if (!command) return;
     const found = button.closest<HTMLElement>(command.selector)!, pressedOn = s.selected?.id;
     const run = async () => { if (!command.open || s.selected && s.selected.id === pressedOn) await command.run(page, found); };
     await (command.when === "here" ? run() : page.work.press(button, () => page.work.inTurn(run)));
   } catch (error) {
+    if (!s.selected) {
+      const id = row?.dataset.pptId;
+      return directoryFailure(page, error, id ? () => chooseDeck(page, id) : button.matches("[data-ppt-more]") ? () => page.loadList(true) : undefined);
+    }
     if ((error as Failure).code === "ppt.conflict") s.saveError = error;
     if (s.saveError === error) page.showSaveFailure(error);
     else page.showFailure(error, undefined, command?.run === finalize ? "pin" : undefined);
@@ -394,7 +421,7 @@ export function installEvents(page: PptPage): void {
       await s.directory.read(async () => {});
       if (!current.aborted && !row() && s.selected?.id !== id) await openDeck(page, id, current);
     }).catch((error: unknown) => {
-      if (!signal.aborted && (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404)) page.showFailure(error);
+      if (!signal.aborted && (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404)) directoryFailure(page, error, () => chooseDeck(page, id));
     });
   }, { signal });
   // Before the bar moves this deck, store what has been typed. A failed save cancels the move.

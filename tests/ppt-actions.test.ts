@@ -1442,7 +1442,7 @@ test("PPT sends the space kept at the end of a deck or slide title once, not aga
   assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
 });
 
-async function openPptClient(t: test.TestContext, id: string,
+async function openPptClient(t: test.TestContext, id: string | null,
   request: (url: string, init?: { method?: string; body?: Record<string, unknown> }) => Promise<unknown>,
   show: UiFailureView["show"] = FAILURE_VIEW.show) {
   const { FakeEl, doc, docRoot, root } = createPptDom();
@@ -1465,7 +1465,7 @@ async function openPptClient(t: test.TestContext, id: string,
   const field = (selector: string) => docRoot.querySelector(selector)!;
   const click = async (selector: string) => { field(selector).dispatchEvent(new Event("click", { bubbles: true })); await settle(); };
   await settle();
-  await click(`[data-ppt-id="${id}"]`);
+  if (id) await click(`[data-ppt-id="${id}"]`);
   return { field, click, settle, refresh, stop };
 }
 
@@ -1585,4 +1585,79 @@ for (const whileSaving of [false, true]) test(`PPT fixed version from the editor
   const fixed = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(pinned[0]!)));
   assert.equal(fixed.title, store.get(id).title);
   assert.equal(fixed.slides[0].chart.total, "30");
+});
+
+const directoryDeck = { id: "first", project_id: "p", title: "First", description: "", version: 1, slides,
+  color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
+  updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+const nextDeck = { ...directoryDeck, id: "second", title: "Second" };
+
+for (const operation of ["create", "open", "more", "search"]) test(`PPT directory keeps failed ${operation} visible and only retries reads`, async t => {
+  let retry: (() => void) | undefined, writes = 0, fail = true;
+  const reads: string[] = [];
+  const { field, click, settle } = await openPptClient(t, null, async (url, init) => {
+    const { pathname, searchParams } = new URL(url, "http://local");
+    const writing = init?.method === "POST";
+    if (writing) ++writes;
+    else reads.push(pathname + (searchParams.has("cursor") ? "?cursor=" + searchParams.get("cursor") : ""));
+    if (!writing && reads.length === 1) return { items: [directoryDeck], next_cursor: "next", ai_available: false };
+    if (fail) throw Object.assign(new Error("Offline"), { recovery: writing ? "check_result" : "retry" });
+    if (pathname === "/ppt") return { items: searchParams.has("cursor") ? [nextDeck] : [directoryDeck, nextDeck], next_cursor: null, ai_available: false };
+    return { presentation: pathname === "/ppt/first" ? directoryDeck : nextDeck };
+  }, (target, error, fallback, steps) => {
+    FAILURE_VIEW.show(target, error, fallback);
+    retry = operation === "create" ? steps?.check_result : steps?.retry;
+  });
+  if (operation === "search") {
+    field("[data-ppt=workbench]").dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: nextDeck.id } }));
+    await settle();
+  } else await click(operation === "create" ? "[data-ppt-new]" : operation === "open" ? "[data-ppt-id]" : "[data-ppt-more]");
+  const list = field("[data-ppt=directory]");
+  assert.equal(field("[data-ppt-stage-workspace]").hidden, true);
+  assert.ok(list.textContent.includes("Offline"));
+  const note = field("[data-ppt-directory-error]");
+  assert.equal(note.hidden, false);
+  assert.equal(field("[data-ppt-id]").textContent.includes(directoryDeck.title), true);
+  assert.ok(retry);
+  fail = false;
+  retry();
+  retry();
+  await settle();
+  assert.equal(note.hidden, true);
+  assert.equal(writes, operation === "create" ? 1 : 0);
+  if (operation === "open" || operation === "search") {
+    const expected = operation === "open" ? directoryDeck : nextDeck;
+    assert.equal(field("[data-ppt-stage-workspace]").hidden, false);
+    assert.equal(field("[data-ppt-title]").value, expected.title);
+    assert.deepEqual(reads, ["/ppt", "/ppt/" + expected.id, "/ppt/" + expected.id]);
+  } else {
+    assert.equal(field("[data-ppt-stage-workspace]").hidden, true);
+    assert.equal(field("[data-ppt-more]").hidden, true);
+    assert.deepEqual(list.querySelectorAll("[data-ppt-id]").map(row => row.dataset.pptId).sort(), ["first", "second"]);
+    assert.deepEqual(reads, operation === "create" ? ["/ppt", "/ppt"] : ["/ppt", "/ppt?cursor=next", "/ppt?cursor=next"]);
+  }
+});
+
+test("PPT directory opens the created deck while the list is still loading", async t => {
+  const released = Promise.withResolvers<void>();
+  t.after(() => released.resolve());
+  let reads = 0, writes = 0;
+  const { field, click, settle } = await openPptClient(t, null, async (_url, init) => {
+    if (init?.method === "POST") { ++writes; return { presentation: nextDeck }; }
+    if (++reads > 1) await released.promise;
+    return { items: [directoryDeck], next_cursor: null, ai_available: false };
+  });
+  await click("[data-ppt-new]");
+  assert.equal(reads, 2);
+  assert.equal(field("[data-ppt-stage-workspace]").hidden, false);
+  assert.equal(field("[data-ppt-title]").value, nextDeck.title);
+  assert.equal(field("[data-ppt=workbench]").hasAttribute("data-stage-new"), true);
+  const title = field("[data-ppt-title]");
+  title.value = "My  first change";
+  title.dispatchEvent(new Event("input", { bubbles: true }));
+  released.resolve();
+  await settle();
+  assert.equal(title.value, "My  first change");
+  assert.equal(writes, 1);
+  assert.equal(field("[data-ppt=workbench]").hasAttribute("data-stage-new"), false);
 });

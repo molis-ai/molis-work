@@ -121,7 +121,7 @@ export function installList(page: PptPage): void {
   page.loadList = (more = false) => s.directory.read(() => readListPage(page, more, page.host.scope.signal));
   page.refresh = event => s.directory.read(() => refreshDirectory(page, event)).then(page.checkCharts);
 
-  // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
+  // A list that cannot be read says so where the list is, with a way to try again.
   page.listFailed = error => showListFailure(el.rowsEl, error, {
     empty: el.empty, title: uiText.text("ppt.list.failed-title"), hint: uiText.text("ppt.list.failed-hint"), signal: page.host.scope.signal, load: () => page.loadList(),
   });
@@ -309,6 +309,7 @@ export function installEditor(page: PptPage): void {
   };
 
   page.fillEditor = (record) => {
+    el.directoryError.hidden = true;
     if (s.selected && s.selected.id !== record.id) { s.closePicker?.(); page.closeOutline(); }
     page.el.bench.removeAttribute("data-stage-new");
     resetEditorState(page);

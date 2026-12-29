@@ -30,6 +30,7 @@ export interface Elements {
   readonly bench: HTMLElement;
   readonly list: HTMLElement;
   readonly rowsEl: HTMLElement;
+  readonly directoryError: HTMLElement;
   readonly empty: HTMLElement;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
@@ -214,6 +215,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
     bench,
     list: required(bench, "[data-ppt=directory]"),
     rowsEl: required(bench, "[data-ppt-rows]"),
+    directoryError: required(bench, "[data-ppt-directory-error]"),
     empty: required(bench, "[data-ppt-empty]"),
     workspace: required(bench, "[data-ppt-stage-workspace]"),
     titleEl: required(bench, "[data-ppt-editor-title]"),

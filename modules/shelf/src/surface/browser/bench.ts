@@ -62,14 +62,8 @@ const sourceClick: Handler = (page, event) => {
   return true;
 };
 
-/** The ··· menu of the bar: open or close it, start arranging. */
+/** Native popover handles dismissal and keyboard focus. The commands keep their original handlers. */
 const moreClick: Handler = (page, event) => {
-  const menu = page.bench.querySelector<HTMLElement>("[data-shelf-more-menu]");
-  if (menu && !closest(event, ".shelf-more")) menu.hidden = true;
-  if (closest(event, "[data-shelf-more]") && !closest(event, "[data-shelf-more-menu]")) {
-    if (menu) menu.hidden = !menu.hidden;
-    return true;
-  }
   if (!closest(event, "[data-shelf-arrange]")) return false;
   page.arranging = !page.arranging;
   renderBar(page, page.lastBarKind);
@@ -146,6 +140,9 @@ const HANDLERS: readonly Handler[] = [collapseClick, putClick, retryClick, sourc
 /** Clicks outside the directory run through the handlers in turn; the first that takes it ends the turn. */
 export async function benchClick(page: ShelfPage, event: Event): Promise<void> {
   if (page.directory.contains(event.target as Node)) return;
-  for (const handler of HANDLERS) if (await handler(page, event)) return;
+  const command = closest(event, "[data-shelf-more-menu] :is(button, a)");
+  // Send opens the destination picker at the command's bounds. Keep it visible until the handler dispatches.
+  for (const handler of HANDLERS) if (await handler(page, event)) break;
+  if (command) page.bench.querySelector<HTMLElement>("[data-shelf-more-menu]:popover-open")?.hidePopover();
 }
 

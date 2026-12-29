@@ -44,6 +44,7 @@ export class RoleEditor {
     this.observer?.disconnect();
     this.timer = undefined;
     this.step = null;
+    this.q("drawer").hidden = true;
   }
 
   select(source: Source, mode: Mode): void {
@@ -102,12 +103,12 @@ export class RoleEditor {
     heading.focus();
   }
 
-  back(): boolean {
+  back(restoreFocus = true): boolean {
     const step = this.step;
     if (step !== "skills" && step !== "tools") return false;
     this.show(this.returnTo);
     this.size();
-    this.q("compose").querySelector<HTMLButtonElement>('[data-roles-drawer="' + step + '"]')?.focus();
+    if (restoreFocus) this.q("compose").querySelector<HTMLButtonElement>('[data-roles-drawer="' + step + '"]')?.focus();
     return true;
   }
 
@@ -135,11 +136,14 @@ export class RoleEditor {
     }
   }
 
-  enterFrom(row: HTMLElement): void {
-    if (!this.position()) return;
-    const study = row.closest(".roles-roster")?.querySelector(".roles-study svg");
-    const origin = study?.clientWidth && row.classList.contains("is-previewed") ? study : row.querySelector(".roles-portrait");
-    if (origin?.clientWidth) this.move(origin.getBoundingClientRect());
+  reveal(row?: HTMLElement | null): void {
+    // The list leaves the layout as soon as the editor becomes visible.
+    const study = row?.closest(".roles-roster")?.querySelector(".roles-study svg");
+    const origin = study?.clientWidth && row?.classList.contains("is-previewed") ? study : row?.querySelector(".roles-portrait");
+    const from = origin?.clientWidth ? origin.getBoundingClientRect() : null;
+    this.q("drawer").hidden = false;
+    this.size();
+    if (from && this.position()) this.move(from);
   }
 
   private move(from: DOMRect): void {

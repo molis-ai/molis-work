@@ -1,4 +1,4 @@
-import { isAbort, isCraftStill, motionDuration, reflow, svgIcon, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, isCraftStill, motionDuration, reflow, svgIcon, waitForMotion, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxActionEntry } from "../actions.js";
 import { focusFallback, inView, isActive, keyOf, restoreInboxRowOrder, titleOf, type InboxPage } from "./page.js";
@@ -119,9 +119,9 @@ async function finish(page: InboxPage, inFlight: Set<string>, result: Outcome, u
     changed ? refreshFailed ? uiText.text("inbox.error.entry-changed") : uiText.text("inbox.note.changed", { count: changed }) : "",
     refreshFailed && applied.length ? uiText.text(undoing && !count ? "inbox.note.undone-refresh-failed" : "inbox.client.could-not-refresh-inbox-list") : "",
   ].filter(Boolean).join(" ");
-  // The frame accepts at most 4000 UTF-16 units for the entire toast. Use the count instead of cutting a title.
-  let words = message(done);
-  if (words.length > 4000 && note && applied.length === 1) words = message(uiText.text(note[1], { count: 1 }));
+  const words = note && applied.length === 1
+    ? toastText(message(done), () => message(uiText.text(note[1], { count: 1 })))
+    : message(done);
   const { advancedTo } = result;
   const undo = !undoing && applied.length ? () => { void takeBackChanges(page, inFlight, applied, advancedTo); } : undefined;
   if (words) page.host.showToast(words, { ...(count || refreshFailed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });

@@ -2,7 +2,7 @@ import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/action
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import { UI_ITEM_TITLE_LIMIT, type ToolbarActionEvent, type UiClientMount, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, UI_TOAST_TEXT_LIMIT, type ToolbarActionEvent, type UiClientMount, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sanitizeSvgDataUri, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import type { SettingsEditor } from "../../settings-view.js";
@@ -387,7 +387,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
   const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
   if (message.name === "showToast") {
-    if (!text(args[0], 4000)) return;
+    if (!text(args[0], UI_TOAST_TEXT_LIMIT)) return;
     const normalized = sanitizeFrameToastOptions(args[1]);
     if (normalized === null) return;
     const token = args[1] && typeof args[1] === "object" ? (args[1] as Record<string, unknown>).undo : undefined;

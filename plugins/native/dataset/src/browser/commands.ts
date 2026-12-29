@@ -1,9 +1,9 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, statusOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
-import { datasetUrl, showRefreshFailure, toastText, uiText } from "./page.js";
+import { datasetUrl, showRefreshFailure, uiText } from "./page.js";
 import * as grid from "./table.js";
 import { catchUp } from "./undo.js";
 import type { Dataset, DatasetPage, Failure, Place } from "./types.js";

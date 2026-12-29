@@ -61,6 +61,7 @@ export {
   stepOf,
   svgIcon,
   textCell,
+  toastText,
   type BrowserPage,
   type CollectPagesOptions,
   type PluginRequestMethod,

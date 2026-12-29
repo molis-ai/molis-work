@@ -11,9 +11,6 @@ export const datasetUrl = (page: DatasetPage, id: string, tail = "") => `${page.
 
 export const uiText = globalThis.t;
 
-/** The workbench accepts the whole toast, including its Undo, only up to 4000 UTF-16 units. */
-export const toastText = (message: string, short: () => string) => message.length <= 4000 ? message : short();
-
 /** Keep the read's diagnostic ID. A confirmed write needs neither a save retry nor a check for an unknown outcome. */
 export function showRefreshFailure(page: DatasetPage, error: unknown, message: string): void {
   if (!page.scope.alive || isAbort(error)) return;

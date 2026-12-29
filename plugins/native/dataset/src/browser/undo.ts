@@ -1,8 +1,9 @@
+import { toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DatasetTaken } from "../actions.js";
 import type { DatasetTable } from "../contract.js";
-import { datasetUrl, showRefreshFailure, toastText, uiText } from "./page.js";
+import { datasetUrl, showRefreshFailure, uiText } from "./page.js";
 import type { Dataset, DatasetPage, Removal } from "./types.js";
 
 /** Shows what a write to the open table left, once the page has not read that far itself. */

@@ -1,5 +1,5 @@
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
-import { codeOf, isAbort, readStoredJson, statusOf, stepOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, isAbort, readStoredJson, statusOf, stepOf, writeStoredJson, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { kindLabel } from "./list.js";
@@ -439,10 +439,8 @@ async function closeEditor(page: IssuesPage): Promise<void> {
   await page.back();
 }
 
-// The shell rejects a longer notice together with its Undo. Never shorten the person's title.
 function recordedMessage(title: string): string {
-  const message = t.text("issues.capture.recorded", { title });
-  return message.length <= 4_000 ? message : t.text("issues.editor.saved");
+  return toastText(t.text("issues.capture.recorded", { title }), () => t.text("issues.editor.saved"));
 }
 
 function showSavedCapture(page: IssuesPage, item: Pending, created: CreatedIssue): void {

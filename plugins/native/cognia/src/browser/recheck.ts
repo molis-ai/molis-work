@@ -1,3 +1,4 @@
+import { toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml as esc, icon, listArg, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -90,7 +91,7 @@ export async function settleRecheck(page: CogniaPage, button: HTMLElement, refre
   const say = (settled: boolean) => page.api(`/rechecks/${encodeURIComponent(item.id)}/settle`, { seen, settled });
   await say(true);
   const message = uiText.text("cognia.recheck.settled", { title: item.title });
-  page.host.showToast(message.length <= 4_000 ? message : uiText.text("cognia.recheck.settled-short"), {
+  page.host.showToast(toastText(message, () => uiText.text("cognia.recheck.settled-short")), {
     undo: () => void say(false).then(refresh, (error: unknown) => noticeFailure(page, error)),
   });
   await refresh();

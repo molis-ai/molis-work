@@ -1,12 +1,12 @@
 // Regression tests for PR-33: P1-37 (visible error channels), P1-38 (tab-workspace file drop), and P2-24 (characters view/drawer).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderCharacters } from "@molis-ai/molis-work-app-workbench/testing";
+import { renderSideBrowser, SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -47,7 +47,7 @@ function makeRealm(extra: Record<string, unknown>) {
 // P1-37 Part A: Side-panel browser visible error channel ([data-browser-live])
 // ============================================================================
 
-test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failures visibly with callId/recovery and preserves alert until user acts outside live", async () => {
+test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failures visibly with callId/recovery and preserves alert until user acts outside live", async t => {
   const makeNode = (selector: string) => {
     const node = Object.assign(new EventTarget(), {
       selector,
@@ -148,11 +148,11 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
     TextEncoder,
   });
 
-  const script = readFileSync(new URL("../apps/workbench/dist/side-panel.js", import.meta.url), "utf8");
-  assert.match(script, /data-browser-live/u, "rendered side-browser markup must include data-browser-live");
-  // Mount the live source bundle directly.
-  const entryBundle = browserModule("side-tools/browser/entry", realm);
-  void entryBundle;
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const panel = renderSideBrowser({ icon: () => "", readText: String, escapeHtml: String });
+  assert.match(panel, /data-browser-live\b/u, "the rendered browser needs a visible error channel");
+  vm.runInContext(SIDE_BROWSER_SCRIPT, realm);
+  assert.equal(sockets.length, 1, "mounting the browser opens one connection");
   const ws = sockets[0]!;
 
   // 1. WebSocket plain { type: "error", message } must surface its real message visibly in data-browser-live.

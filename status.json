@@ -1,6 +1,6 @@
 {
-  "revision": "b205ff2bc6eae618602611365f94bd33a8b49d18",
-  "generatedAt": "2026-12-29T05:38:55Z",
+  "revision": "e4f3a4baad2198dea2e1e2cbc3e80258c8e250d2",
+  "generatedAt": "2026-12-29T05:45:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8982,7 +8982,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b205ff2bc6eae618602611365f94bd33a8b49d18/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e4f3a4baad2198dea2e1e2cbc3e80258c8e250d2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10135,10 +10135,6 @@
       "title": "项目选择页复用运行指示器，移除重复加载的选项样式"
     },
     {
-      "number": 4566,
-      "title": "修复右栏同一份文件重复展开和窄栏操作被裁切"
-    },
-    {
       "number": 4577,
       "title": "换包到 Prologue aa92d8fc3c：旧对话按事情分段压缩"
     },
@@ -10153,10 +10149,6 @@
     {
       "number": 4581,
       "title": "把「花园与陶器」设为默认皮肤，统一组件板、工作台和插件的浅深配色"
-    },
-    {
-      "number": 4584,
-      "title": "每个测试文件用自己的临时目录，跑完就删"
     },
     {
       "number": 4585,

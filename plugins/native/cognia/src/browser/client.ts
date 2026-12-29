@@ -5,6 +5,7 @@ import { askAgain, askQuestion, closeSynthesis, goForModel, installAsks, openSyn
 import { chooseFolder, commitImport, importAgain, importAs, installDrop, openImport, seeSource, showOnly, stopImport } from "./importing.js";
 import { bindRows, clearFilters, setFilters, load, reload, renderAskLine, renderDrafts } from "./list.js";
 import { cancelButton, cogniaPage, dialogFailure, domainName, draw, filterValue, localPath, notice, noticeFailure, ownSource, q, type CogniaClientHost, type CogniaPage, type Source } from "./page.js";
+import { installReader, peek, turn } from "./navigation.js";
 import { fold, installEditor, leaveEditor, openDraft, openEditor, openMaterial, placeNow, stepBack, toggleRaw, unsaved } from "./reading.js";
 import { paintRechecks, settleRecheck, toggleChange } from "./recheck.js";
 
@@ -19,14 +20,14 @@ function mountCogniaWorkbench(root: HTMLElement): void {
     `<button type="button" class="mw-btn mw-btn--ghost${cls}" data-cognia-action="${action}"${extra ? " " + extra : ""}>${icon(glyph)}<span>${label}</span></button>`;
   mountPluginStage(root, { label: "Cognia", dataset: "cognia", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree cognia-list" data-cognia="directory">
-      ${renderPageHead({ title: uiText.text("cognia.directory.name"), actions: renderButton({ label: uiText.text("cognia.action.import"), icon: "upload", variant: "primary", attrs: { "data-cognia-action": "import" } }),
-        more: { id: "cognia-page-more", help: true, items: renderMenuItem({ label: uiText.text("cognia.action.add"), iconName: "plus", attrs: { "data-cognia-action": "add" } }) } })}
+      ${renderPageHead({ title: uiText.text("cognia.directory.name"), actions: renderButton({ label: uiText.text("cognia.action.add"), icon: "plus", variant: "secondary", attrs: { "data-cognia-action": "add" } }),
+        more: { id: "cognia-page-more", help: true, items: renderMenuItem({ label: uiText.text("cognia.action.import"), iconName: "upload", attrs: { "data-cognia-action": "import" } }) } })}
       <div class="cognia-find" data-cognia-find hidden>
-        <label class="cognia-search">${icon("search")}<textarea class="mw-input" rows="1" data-fit data-draft-kept data-cognia-search spellcheck="false" aria-label="${uiText("cognia.search.label")}" placeholder="${uiText("cognia.search.placeholder")}"></textarea></label>
-        <div class="cognia-filters"><select class="mw-select" data-cognia-domain aria-label="${uiText("cognia.field.domain")}"><option value="">${uiText("cognia.filter.all-domains")}</option></select><select class="mw-select" data-cognia-source aria-label="${uiText("cognia.field.source")}"><option value="">${uiText("cognia.filter.all-sources")}</option></select>${
+        <div class="cognia-query"><label class="cognia-search">${icon("search")}<textarea class="mw-input" rows="1" data-fit data-draft-kept data-cognia-search spellcheck="false" aria-label="${uiText("cognia.search.label")}" placeholder="${uiText("cognia.search.placeholder")}"></textarea></label><div data-cognia-ask-slot></div></div>
+        <div class="cognia-filters"><select class="mw-select" data-cognia-domain aria-label="${uiText("cognia.field.domain")}"><option value="">${uiText("cognia.filter.all-domains")}</option></select><select class="mw-select" data-cognia-source aria-label="${uiText("cognia.field.source")}"><option value="">${uiText("cognia.filter.all-sources")}</option></select><span data-cognia-count></span>${
           renderButton({ label: uiText.text("cognia.manage.title"), icon: "settings", iconOnly: true, variant: "ghost", attrs: { "data-cognia-action": "manage", title: uiText.text("cognia.manage.title") } })}</div>
+        <p class="cognia-low" data-cognia-scope hidden></p>
       </div>
-      <div data-cognia-ask-slot></div>
       <div data-cognia-rechecks hidden></div>
       <div data-cognia-drafts></div>
       <div class="cognia-rows" data-cognia-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("cognia.list.label")}" hidden></div>
@@ -37,28 +38,41 @@ function mountCogniaWorkbench(root: HTMLElement): void {
           + renderButton({ label: uiText.text("cognia.action.remove-picked"), icon: "trash", variant: "ghost", size: "sm", attrs: { "data-cognia-action": "remove-picked" } }) })}
     </div>
     <section class="plugin-stage-workspace cognia-workspace" data-cognia-workspace hidden>
+      <div class="cognia-pane">
       <header class="plugin-stage-detail-bar">
-        <button type="button" class="plugin-stage-back" data-cognia-action="back" aria-label="${uiText("cognia.reading.back")}" title="${uiText("cognia.reading.back")}">${icon("chevron-right")}</button>
-        <div class="plugin-stage-about"><h1 data-cognia-heading tabindex="-1">${uiText("cognia.reading.heading")}</h1><span data-placement-slot data-placement-saved="off"></span></div>
+        <button type="button" class="plugin-stage-back" data-cognia-action="back" aria-label="${uiText("cognia.reading.back")}">${icon("chevron-right")}<span></span></button>
+        <div class="cognia-steps" hidden>
+          ${renderButton({ label: uiText.text("cognia.reading.previous"), icon: "chevron-up", iconOnly: true, variant: "ghost", attrs: { "data-cognia-action": "previous" } })}
+          <details class="plugin-stage-more"><summary class="mw-btn mw-btn--ghost" aria-label="${uiText("cognia.list.label")}"></summary><div class="plugin-stage-more-actions"></div></details>
+          ${renderButton({ label: uiText.text("cognia.reading.next"), icon: "chevron-down", iconOnly: true, variant: "ghost", attrs: { "data-cognia-action": "next" } })}
+        </div>
+        <span data-placement-slot data-placement-saved="off"></span>
+        <button type="button" class="mw-btn mw-btn--ghost cognia-sources" data-cognia-action="sources" aria-controls="cognia-proof" aria-expanded="false" hidden>${icon("book")}<span>${uiText("cognia.reading.references")}</span><small></small></button>
         <div class="cognia-bar-set" data-cognia-bar="material" hidden>
-          <button type="button" class="mw-btn mw-btn--secondary" data-cognia-action="edit-material">${uiText("cognia.action.edit")}</button>
+          ${stageButton(uiText("cognia.action.synthesize"), "synthesize-current", "sparkles", " cognia-organize")}
+          <button type="button" class="mw-btn mw-btn--secondary" data-cognia-action="edit-material">${icon("edit")}<span>${uiText("cognia.action.edit")}</span></button>
           <details class="plugin-stage-more" data-cognia-more>
             <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("cognia.action.more")}" title="${uiText("cognia.action.more")}">${icon("more")}</summary>
-            <div class="plugin-stage-more-actions">${stageButton(uiText("cognia.action.synthesize"), "synthesize-current", "sparkles")}<a class="mw-btn mw-btn--ghost" data-cognia-download>${icon("download")}<span>${uiText("cognia.reading.download")}</span></a>${
+            <div class="plugin-stage-more-actions">${stageButton(uiText("cognia.action.synthesize"), "synthesize-current", "sparkles", " cognia-condensed")}<a class="mw-btn mw-btn--ghost" data-cognia-download>${icon("download")}<span>${uiText("cognia.reading.download")}</span></a>${
               stageButton(uiText("cognia.reading.view-raw"), "raw", "code", "", 'aria-pressed="false"')}${stageButton(uiText("cognia.action.remove"), "delete-material", "trash", "", "data-stage-danger")}</div>
           </details>
         </div>
         <div class="cognia-bar-set" data-cognia-bar="draft" hidden>
-          <button type="button" class="mw-btn mw-btn--ghost" data-cognia-action="delete-draft">${uiText("cognia.draft.remove")}</button>
           <button type="button" class="mw-btn mw-btn--primary" data-cognia-action="save-draft">${uiText("cognia.draft.save")}</button>
+          <details class="plugin-stage-more"><summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("cognia.action.more")}">${icon("more")}</summary>
+            <div class="plugin-stage-more-actions">${stageButton(uiText("cognia.draft.remove"), "delete-draft", "trash", "", "data-stage-danger")}</div>
+          </details>
         </div>
         <div class="cognia-bar-set" data-cognia-bar="editor" hidden>
-          <button type="button" class="mw-btn mw-btn--ghost" data-cognia-action="back">${uiText("cognia.dialog.cancel")}</button>
           <button type="submit" class="mw-btn mw-btn--primary" form="cognia-editor" data-cognia-save disabled></button>
+          <details class="plugin-stage-more"><summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("cognia.action.more")}">${icon("more")}</summary>
+            <div class="plugin-stage-more-actions">${stageButton(uiText("cognia.edit.discard-action"), "discard", "x", "", "data-stage-danger")}</div>
+          </details>
         </div>
       </header>
       <div class="cognia-reading" data-cognia-reading></div>
       <form class="cognia-reading cognia-editor" id="cognia-editor" data-cognia-editor hidden></form>
+      </div><aside id="cognia-proof" aria-label="${uiText("cognia.reading.references")}" hidden></aside>
     </section>
     <p class="cognia-notice" role="status" data-cognia-notice hidden></p>
     <form class="mw-popover cognia-synthesis" data-cognia-synthesis role="dialog" aria-label="${uiText("cognia.action.synthesize")}" hidden></form>
@@ -181,17 +195,18 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "delete-material": page => page.cur && remove(page, [page.cur.material.id]),
   "remove-picked": page => remove(page, [...page.picks]),
   raw: page => toggleRaw(page),
-  back: page => page.editing ? leaveEditor(page) : stepBack(page),
+  back: page => page.editing ? leaveEditor(page, false) : stepBack(page),
+  discard: page => leaveEditor(page, true),
+  previous: page => turn(page, -1, openMaterial),
+  next: page => turn(page, 1, openMaterial),
+  jump: (page, element) => openMaterial(page, idOf(element)),
+  sources: (page, element) => peek(page, element),
+  cite: (page, element) => peek(page, element),
   more: page => load(page, undefined, true),
   "clear-filters": page => clearFilters(page),
   link: (page, element) => openMaterial(page, idOf(element), undefined, { from: placeNow(page) }),
-  reference: (page, element) => openMaterial(page, idOf(element), Number(element.dataset.revision) || undefined, { from: placeNow(page) }),
-  current: async (page, element) => {
-    // The present version takes the place of the cited one: Back still leads to where the citation was.
-    const trail = page.trail;
-    await openMaterial(page, idOf(element));
-    if (page.cur?.material.id === idOf(element)) page.trail = trail;
-  },
+  reference: (page, element) => element.classList.contains("cognia-cite") ? peek(page, element) : openMaterial(page, idOf(element), Number(element.dataset.revision) || undefined, { from: placeNow(page) }),
+  current: (page, element) => openMaterial(page, idOf(element), undefined, { trail: page.trail }),
   draft: (page, element) => openDraft(page, idOf(element)),
   "save-draft": page => saveDraft(page),
   "delete-draft": page => discardDraft(page),
@@ -256,6 +271,9 @@ function installActions(page: CogniaPage): void {
   });
   root.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || composing(event) || page.dialog.open) return;
+    const menu = root.querySelector<HTMLDetailsElement>(".cognia-pane details[open]");
+    if (menu) { menu.open = false; menu.querySelector("summary")?.focus({ preventScroll: true }); event.preventDefault(); return; }
+    if (!q(page, "#cognia-proof").hidden) { peek(page); event.preventDefault(); event.stopPropagation(); return; }
     if (closeSynthesis(page, true)) { event.preventDefault(); event.stopPropagation(); return; }
     // Escape goes back from reading. From a sheet with words not saved yet only Cancel does.
     if (root.dataset.expanded === "true" && !unsaved(page)) { event.preventDefault(); void press(page, q(page, "[data-cognia-action=back]")); }
@@ -284,6 +302,7 @@ export function cogniaClient(host: CogniaClientHost): void {
   bindRows(page, open);
   installActions(page);
   installEditor(page);
+  installReader(page);
   installManage(page);
   installDrop(page);
 
@@ -336,11 +355,6 @@ export function cogniaClient(host: CogniaClientHost): void {
     page.editing?.kept.stop();
   });
   page.dialog.addEventListener("close", () => stopImport(page));
-  // A menu left open closes with the next press anywhere else.
-  root.addEventListener("pointerdown", event => {
-    const menu = q<HTMLDetailsElement>(page, "[data-cognia-more]");
-    if (menu.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
-  });
   void reload(page);
   installAsks(page);
 }

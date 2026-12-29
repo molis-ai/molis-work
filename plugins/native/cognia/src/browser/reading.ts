@@ -5,6 +5,7 @@ import { canEditMaterial } from "../types.js";
 import { reload } from "./list.js";
 import { renderBody, renderLink, renderReferences } from "./markdown.js";
 import { domainName, domainOptions, draftFacts, filterValue, libraryUrl, notice, noticeFailure, originOf, ownSource, part, q, whenOf, type CogniaPage, type Detail, type Draft, type Editing, type Link, type Material, type Place, type Words } from "./page.js";
+import { hideProof, navigation, peek, position, restore, updateOutline } from "./navigation.js";
 import { paintRechecks } from "./recheck.js";
 
 const uiText = globalThis.t;
@@ -23,7 +24,8 @@ export function publishContext(page: CogniaPage, unsaved = false): void {
 }
 
 /** Gives the sheet to one of its three uses, remembering where the list was when it leaves the front. */
-export function openSheet(page: CogniaPage, bar: Bar, heading: string): void {
+function openSheet(page: CogniaPage, bar: Bar): void {
+  hideProof(page);
   const directory = q(page, "[data-cognia=directory]");
   if (page.root.dataset.expanded !== "true") {
     const active = document.activeElement;
@@ -37,13 +39,14 @@ export function openSheet(page: CogniaPage, bar: Bar, heading: string): void {
   q(page, "[data-cognia-reading]").hidden = bar === "editor";
   if (bar === "editor") page.outline.update([]);
   q(page, "[data-cognia-editor]").hidden = bar !== "editor";
-  q<HTMLDetailsElement>(page, "[data-cognia-more]").open = false;
-  q(page, "[data-cognia-heading]").textContent = heading;
+  for (const menu of page.root.querySelectorAll<HTMLDetailsElement>(".cognia-pane details[open]")) menu.open = false;
+  navigation(page);
 }
 
 /** Closes the sheet and gives the list back its place; focus goes to the row the person came from. */
 export function fold(page: CogniaPage): void {
   page.opening?.abort();
+  hideProof(page);
   const id = page.cur?.material.id ?? page.draft?.id ?? null;
   if (page.root.dataset.expanded !== "true" && !page.cur && !page.draft && !page.editing) return;
   closeEditor(page);
@@ -62,7 +65,7 @@ export function fold(page: CogniaPage): void {
 }
 
 /** A line of facts under a title; an empty one is left out. */
-const metaLine = (facts: readonly string[]): string => `<p class="cognia-meta">${facts.filter(Boolean).map(fact => `<span>${fact}</span>`).join("")}</p>`;
+const metaLine = (facts: readonly string[]): string => `<div class="cognia-meta">${facts.filter(Boolean).map(fact => `<span>${fact}</span>`).join("")}</div>`;
 const beside = (title: string, rows: readonly string[]): string => rows.length ? `<section><h2>${uiText(title)}</h2>${rows.map(row => `<div class="cognia-beside">${row}</div>`).join("")}</section>` : "";
 const byTarget = (links: readonly Link[]): Link[] => [...new Map(links.map(link => [link.material_id ?? link.target, link])).values()];
 const aside = (html: string): string => html ? `<aside class="cognia-aside">${html}</aside>` : "";
@@ -94,9 +97,11 @@ function attachment(page: CogniaPage, material: Material): string {
 
 function materialHtml(page: CogniaPage, data: Detail, fixed: number | undefined): string {
   const { material } = data, text = data.json_invalid ? material.body : bodyOf(material);
-  const facts = [esc(originOf(material, page.state.sources)), esc(domainName(page, material.domain_id) || uiText.text("cognia.domain.unfiled")), esc(whenOf(material.updated_at)),
-    material.revision > 1 ? `${esc(uiText.text("cognia.reading.version", { number: material.revision }))} <button type="button" class="cognia-link" data-cognia-action="reference" data-id="${esc(material.id)}" data-revision="${material.revision - 1}">${uiText("cognia.reading.version-before")}</button>` : "", material.edited ? uiText("cognia.reading.edited-kept") : "", ...material.tags.map(tag => "#" + esc(tag))];
-  return `<article class="cognia-page">${versionNote(data, fixed)}<div data-cognia-recheck-here hidden></div><h2 class="cognia-title">${esc(material.title)}</h2>${metaLine(facts)}`
+  const facts = [icon(material.source_id === "knowledge" ? "sparkles" : "file") + esc(originOf(material, page.state.sources)),
+    icon("folder") + esc(domainName(page, material.domain_id) || uiText.text("cognia.domain.unfiled")), esc(whenOf(material.updated_at)),
+    material.revision > 1 ? `<details class="plugin-stage-more cognia-version"><summary>${esc(uiText.text("cognia.reading.version", { number: material.revision }))}${icon("chevron-down")}</summary>
+      <div class="plugin-stage-more-actions"><button type="button" class="mw-btn mw-btn--ghost" data-cognia-action="reference" data-id="${esc(material.id)}" data-revision="${material.revision - 1}">${uiText("cognia.reading.version-before")}</button></div></details>` : "", material.edited ? uiText("cognia.reading.edited-kept") : "", ...material.tags.map(tag => "#" + esc(tag))];
+  return `<article class="cognia-page"><h1 class="cognia-title" data-cognia-heading tabindex="-1">${esc(material.title)}</h1>${metaLine(facts)}${versionNote(data, fixed)}<div data-cognia-recheck-here hidden></div>`
     + (material.source_id === "knowledge" && !data.references.length ? uncitedNote() : "")
     + (material.role === "attachment" ? attachment(page, material) : `<div class="cognia-body" data-cognia-body>${renderBody(text, data, data.references, data.outgoing)}</div>`) + "<section data-cognia-recheck-citing hidden></section></article>"
     + aside(renderReferences(data.references)
@@ -131,32 +136,41 @@ async function withOpening<T>(page: CogniaPage, run: (signal: AbortSignal) => Pr
 
 /** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */
 export async function openMaterial(page: CogniaPage, id: string, revision?: number,
-  { refresh, quiet, from }: { refresh?: AbortSignal; quiet?: boolean; from?: Place } = {}): Promise<void> {
+  { refresh, quiet, from, trail }: { refresh?: AbortSignal; quiet?: boolean; from?: Place; trail?: Place[] } = {}): Promise<void> {
   const result = await withOpening(page, signal => readMaterial(page, id, revision, signal), { refresh, quiet });
   // What the page reads by itself never takes a sheet that was being written on since.
   if (!result || page.editing && (refresh || quiet)) return;
+  if (from && page.editing) {
+    if (page.editing.saving) return;
+    if (unsaved(page) && page.drafts.state !== "ready") {
+      notice(page, uiText.text("cognia.edit.not-kept"));
+      return;
+    }
+  }
   if (refresh) { showMaterial(page, result.value, revision, true); return; }
-  page.trail = from ? [...page.trail, from] : [];
+  page.trail = trail ?? (from ? [...page.trail, from] : []);
   showMaterial(page, result.value, revision);
 }
 
 function showMaterial(page: CogniaPage, data: Detail, revision?: number, refresh = false): void {
   const { material } = data, html = materialHtml(page, data, revision);
   // Nothing to see has changed: the selection, the open menu and the place being read stay as they are.
-  if (refresh && html === page.drawn && page.cur?.material.revision === material.revision) { page.cur = data; return; }
+  if (refresh && html === page.drawn && page.cur?.material.revision === material.revision) { page.cur = data; navigation(page); return; }
   // What was typed and not saved is kept for the next time that material is edited.
   closeEditor(page);
   page.draft = null;
   page.fixedRevision = revision;
   page.cur = data;
   publishContext(page);
-  if (refresh) q(page, "[data-cognia-heading]").textContent = material.title;
-  else openSheet(page, "material", material.title);
+  if (refresh) { hideProof(page); navigation(page); }
+  else openSheet(page, "material");
   const fixed = revision !== undefined && data.current_revision !== revision, text = material.role !== "attachment";
   q<HTMLAnchorElement>(page, "[data-cognia-download]").href = downloadUrl(page, material);
   q(page, "[data-cognia-action=edit-material]").hidden = fixed || !canEditMaterial(material);
   q(page, "[data-cognia-action=delete-material]").hidden = fixed;
-  q(page, "[data-cognia-action=synthesize-current]").hidden = !text;
+  for (const action of page.root.querySelectorAll<HTMLElement>("[data-cognia-action=synthesize-current]")) action.hidden = !text;
+  part(q(page, "[data-cognia-action=edit-material]"), "span").textContent =
+    uiText.text(page.drafts.entry(readKey(material.id)).value ? "cognia.edit.keep-writing" : "cognia.action.edit");
   const raw = q(page, "[data-cognia-action=raw]");
   raw.hidden = !text || Boolean(data.json_invalid);
   const asWritten = refresh && !raw.hidden && raw.getAttribute("aria-pressed") === "true";
@@ -187,29 +201,12 @@ export async function openDraft(page: CogniaPage, id: string, from?: Place[]): P
   page.draft = draft;
   page.trail = from ?? [];
   publishContext(page);
-  openSheet(page, "draft", uiText.text("cognia.draft.title"));
+  openSheet(page, "draft");
   q(page, "[data-cognia-action=save-draft]").textContent = uiText.text(draft.replaces ? "cognia.draft.update" : "cognia.draft.save");
   const domain = domainName(page, draft.domain_id);
-  paint(page, `<article class="cognia-page"><h2 class="cognia-title">${esc(draft.title)}</h2>${metaLine([uiText("cognia.draft.by-ai"), esc(draftFacts({ mode: draft.mode, cited: draft.references.length })),
+  paint(page, `<article class="cognia-page"><h1 class="cognia-title" data-cognia-heading tabindex="-1">${esc(draft.title)}</h1>${metaLine([uiText("cognia.draft.by-ai"), esc(draftFacts({ mode: draft.mode, cited: draft.references.length })),
     esc(draft.replaces ? uiText.text(draft.replaces_changed ? "cognia.draft.replaces-changed" : "cognia.draft.replaces") : domain ? uiText.text("cognia.draft.saves-to", { name: domain }) : uiText.text("cognia.draft.saves-unfiled")), esc(whenOf(draft.created_at))])}${draft.references.length ? "" : uncitedNote(Boolean(draft.replaces))}`
     + `<div class="cognia-body">${renderBody(draft.body, draft, draft.references)}</div></article>${aside(renderReferences(draft.references))}`, false);
-}
-
-/** The reader already removed the repeated title and rendered Markdown. Never interpret the raw text again. */
-function updateOutline(page: CogniaPage): void {
-  const reading = q(page, "[data-cognia-reading]");
-  const body = reading.querySelector(".cognia-body");
-  if (!body) { page.outline.update([]); return; }
-  const headings = [...body.querySelectorAll<HTMLElement>("h3,h4,h5,h6")];
-  const first = headings.reduce((level, node) => Math.min(level, Number(node.tagName[1])), 6);
-  const sidebar = reading.querySelector<HTMLElement>(".cognia-aside");
-  const sections = headings.map(target => ({
-    target, title: target.textContent.trim(), level: Math.min(3, Number(target.tagName[1]) - first + 1),
-  }));
-  const links = sidebar ? [...sidebar.querySelectorAll<HTMLElement>("section > h2")].map(target => ({
-    target, title: target.textContent, level: 1, sidebar,
-  })) : [];
-  page.outline.update([...sections, ...links].filter(item => item.title));
 }
 
 function paint(page: CogniaPage, html: string, refresh: boolean): void {
@@ -224,16 +221,43 @@ function paint(page: CogniaPage, html: string, refresh: boolean): void {
 }
 
 /** Where the reader is now, to come back to after a link or a citation. */
-export const placeNow = (page: CogniaPage): Place | undefined => page.draft ? { draft: page.draft.id }
-  : page.cur ? { material: page.cur.material.id, ...(page.fixedRevision === undefined ? {} : { revision: page.fixedRevision }) } : undefined;
+export function placeNow(page: CogniaPage): Place | undefined {
+  const view = position(page), proof = page.proof;
+  const beforePeek = proof && Math.abs(proof.at - view.top) < 2 ? proof.view.top : view.top;
+  const location = { view, cite: proof?.number, beforePeek };
+  if (page.draft) return { draft: page.draft.id, ...location };
+  if (page.cur) {
+    const mode = editorForm(page).querySelector<HTMLElement>("[data-mode][aria-pressed=true]")?.dataset.mode;
+    return { material: page.cur.material.id, revision: page.fixedRevision, ...location, editing: Boolean(page.editing),
+      preview: mode === "preview" || mode === "saved" ? mode : undefined, write: page.editing?.view,
+      raw: q(page, "[data-cognia-action=raw]").getAttribute("aria-pressed") === "true" };
+  }
+  return undefined;
+}
 
-/** One step back: to the text a link was followed from, or to the list. */
 export async function stepBack(page: CogniaPage): Promise<void> {
   const trail = [...page.trail], place = trail.pop();
   if (!place) { fold(page); return; }
-  if ("draft" in place) { await openDraft(page, place.draft, trail); return; }
-  await openMaterial(page, place.material, place.revision);
-  if (page.cur?.material.id === place.material) page.trail = trail;
+  if ("draft" in place) await openDraft(page, place.draft, trail);
+  else {
+    await openMaterial(page, place.material, place.revision, { trail });
+    if (page.trail !== trail || !page.cur) return;
+    if (place.editing && canEditMaterial(page.cur.material)) {
+      await openEditor(page, page.cur.material);
+      if (page.trail !== trail || !page.editing) return;
+      if (place.preview && place.write) {
+        restore(page, place.write);
+        part(editorForm(page), `[data-mode=${place.preview}]`).click();
+      }
+    } else if (place.raw) toggleRaw(page);
+  }
+  if (page.trail !== trail) return;
+  const button = q(page, ".cognia-sources");
+  restore(page, place.view);
+  if (place.cite && !button.hidden) {
+    peek(page, button, place.cite);
+    if (page.proof) page.proof.view.top = place.beforePeek ?? place.view.top;
+  }
 }
 
 /* ---- writing a material on the same sheet ---- */
@@ -310,7 +334,7 @@ async function standOnRead(page: CogniaPage, editing: Editing, material: Materia
 
 /** The sheet's heading and its button say whether this is a new material or one of the library. */
 function named(page: CogniaPage): void {
-  q(page, "[data-cognia-heading]").textContent = uiText.text(page.editing?.id ? "cognia.edit.title" : "cognia.action.add");
+  navigation(page);
   q(page, "[data-cognia-save]").textContent = uiText.text(page.editing?.id ? "cognia.edit.save" : "cognia.add.save");
 }
 
@@ -329,11 +353,15 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   const id = material?.id ?? null, pending = page.savingEdits?.get(id);
   const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
   if (!material) { page.cur = null; page.draft = null; page.trail = []; }
-  const sheet = editorForm(page);
+  const sheet = editorForm(page), top = material ? position(page).top : 0;
   sheet.innerHTML = `<div class="cognia-page"><textarea class="mw-textarea cognia-title" name="title" rows="1" data-fit spellcheck="false" aria-label="${uiText("cognia.field.title")}" placeholder="${uiText("cognia.field.title")}"></textarea>`
     + `<div class="cognia-meta"><label>${uiText("cognia.edit.put-in")}<select class="mw-select" name="domain_id">${domainOptions(page.state.domains)}</select></label>${
       material && text && !ownSource(material.source_id) ? `<span>${uiText("cognia.edit.keeps-yours")}</span>` : ""}</div><p class="cognia-low" data-cognia-kept role="status" hidden></p>`
-    + (text ? `<textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}"></textarea>` : "") + "</div>";
+    + (text ? `<div class="cognia-modes" data-view-switch role="group" aria-label="${uiText("cognia.reading.heading")}">
+        <button type="button" aria-pressed="true" data-mode="write">${uiText("cognia.edit.title")}</button>
+        <button type="button" aria-pressed="false" data-mode="preview">${uiText("cognia.edit.preview")}</button>
+        ${material ? `<button type="button" aria-pressed="false" data-mode="saved">${uiText("cognia.edit.saved")}</button>` : ""}
+      </div><div class="cognia-body" hidden></div><textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}"></textarea>` : "") + "</div>";
   // Parsing a textarea as HTML drops its first newline.
   // A save can already be in the library although its response has not reached this page.
   const stored = id ? page.drafts.entry<ReadBase>(readKey(id)).value : null;
@@ -347,14 +375,15 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
     pending.reopenedNew = id === null;
   }
   page.editing = pending ?? { id, revision: material?.revision, kept, base, saving: false, restoring: !!material, follow: () => follow(page) };
-  openSheet(page, "editor", "");
+  openSheet(page, "editor");
   named(page);
   notice(page, "");
   follow(page);
   const focus = part<HTMLTextAreaElement>(sheet, material && text ? "[name=body]" : "[name=title]");
   focus.focus({ preventScroll: true });
   if (material) focus.setSelectionRange(0, 0);
-  sheet.scrollTop = 0;
+  window.molisFit?.(focus);
+  sheet.scrollTop = top;
   if (pending) return;
   const editing = page.editing, restored = await kept.restore();
   if (page.editing !== editing) return;
@@ -379,20 +408,24 @@ function putAway(page: CogniaPage): void {
   editorForm(page).replaceChildren();
 }
 
-/** Cancel and Back: words not saved yet are given up only on the person's say. */
-export async function leaveEditor(page: CogniaPage): Promise<void> {
+/** Back keeps a stored draft. Explicit discard or a draft that could not be kept requires confirmation. */
+export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<void> {
   const editing = page.editing;
-  if (!editing) return;
-  if (unsaved(page)) {
+  if (!editing || editing.saving) return;
+  page.opening?.abort();
+  const reading = page.cur, top = editorForm(page).scrollTop;
+  if (unsaved(page) && (discard || page.drafts.state !== "ready")) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
       cancelLabel: uiText.text("cognia.edit.keep-writing"), tone: "danger" }) || page.editing !== editing) return;
     page.savingEdits?.delete(editing.id);
-    void editing.kept.clear();
-  }
-  putAway(page);
-  if (editing.id) markRead(page, editing.id);
-  const reading = page.cur;
-  if (reading && editing.id) showMaterial(page, reading, page.fixedRevision);
+    const cleared = editing.kept.clear();
+    if (editing.id) markRead(page, editing.id);
+    putAway(page);
+    await cleared;
+    if (page.editing || page.cur !== reading) return;
+  } else closeEditor(page);
+  notice(page, "");
+  if (reading && editing.id) { showMaterial(page, reading, page.fixedRevision); restore(page, { top }); }
   else fold(page);
 }
 
@@ -470,9 +503,10 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   } else {
     const cleared = editing.kept.clear();
     if (here()) {
+      const top = editorForm(page).scrollTop;
       putAway(page);
       if (editing.reopenedNew) await openEditor(page, null);
-      else if (read?.detail) showMaterial(page, read.detail); else fold(page);
+      else if (read?.detail) { showMaterial(page, read.detail); restore(page, { top }); } else fold(page);
     }
     if (editing.id) markRead(page, editing.id);
     await cleared;
@@ -500,6 +534,23 @@ export function installEditor(page: CogniaPage): void {
       if (page.editing === editing) { named(page); follow(page); }
     }
   };
+  sheet.addEventListener("click", event => {
+    const tab = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-mode]") : null;
+    if (!tab || !page.editing) return;
+    const mode = tab.dataset.mode, body = part<HTMLTextAreaElement>(sheet, "[name=body]"), preview = part(sheet, ".cognia-body");
+    if (!body.hidden) page.editing.view = position(page);
+    for (const item of sheet.querySelectorAll("[data-mode]")) item.setAttribute("aria-pressed", String(item === tab));
+    body.hidden = mode !== "write";
+    preview.hidden = !body.hidden;
+    if (preview.hidden) {
+      preview.replaceChildren();
+      body.focus({ preventScroll: true });
+      if (page.editing.view) restore(page, page.editing.view);
+    } else {
+      const data = page.cur;
+      preview.innerHTML = renderBody(mode === "saved" ? page.editing.base.body : body.value, {}, data?.references ?? [], data?.outgoing);
+    }
+  });
   const edited = () => {
     const editing = page.editing;
     // Typing after explicitly opening New again starts a separate draft. An untouched sheet still follows its save.

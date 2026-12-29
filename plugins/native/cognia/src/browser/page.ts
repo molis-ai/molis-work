@@ -34,7 +34,10 @@ export interface Workspace {
 export interface Detail extends AnswerFlags { material: Material; current_revision: number | null; outgoing: Link[]; incoming: Material[]; references: Reference[] }
 
 /** Where the reader was before a link or a citation was followed. */
-export type Place = { readonly material: string; readonly revision?: number } | { readonly draft: string };
+export interface Viewport { top: number; start?: number; end?: number }
+export type Place = ({ material: string; revision?: number } | { draft: string }) & {
+  view: Viewport; cite?: string; beforePeek?: number; editing?: boolean; preview?: "preview" | "saved"; write?: Viewport; raw?: boolean;
+};
 
 /** What the model is asked: a question to a domain, a few chosen materials (fixed versions) to put together, or a conclusion to write again. */
 export type AskInput = { readonly mode: "query"; readonly question: string; readonly domain_id: string }
@@ -55,6 +58,7 @@ export interface Words { readonly title: string; readonly body: string; readonly
  * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
  */
 export interface Editing {
+  view?: Viewport;
   id: string | null;
   revision?: number;
   kept: FormDraft;
@@ -79,6 +83,7 @@ export interface CogniaPage {
   readonly work: PageWork;
   readonly drafts: DraftStore;
   readonly dialog: HTMLDialogElement;
+  proof?: { number: string; anchor: HTMLElement; view: Viewport; at: number };
   readonly outline: ReturnType<typeof mountReadingIndex>;
   state: Workspace;
   picks: Set<string>;

@@ -81,7 +81,7 @@ function mount(t: TestContext, locale = "zh") {
   }) as {
     DraftStore: new (storage: object, options: { changed(): void }) => object;
     openEditor(page: object, material: Material | null): Promise<void>;
-    leaveEditor(page: object): Promise<void>;
+    leaveEditor(page: object, discard: boolean): Promise<void>;
     installEditor(page: object): void;
     fold(page: object): void;
     reload(page: object): Promise<void>;
@@ -147,7 +147,7 @@ function mount(t: TestContext, locale = "zh") {
     write(key: string, value: string) { field(key).value = value; field(key).dispatchEvent(new Event("input", { bubbles: true })); },
     async save() { assert.equal(button.disabled, false); sheet.emit("submit"); await settle(); },
     fail() { fail = true; }, async release() { gate.resolve(); await settle(); },
-    leave: () => editor.fold(page), discard: () => editor.leaveEditor(page),
+    leave: () => editor.fold(page), discard: () => editor.leaveEditor(page, true),
   };
 }
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, actionErrorFromAvailability, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -37,7 +37,7 @@ async function documentListReference(discover: () => Promise<readonly ActionView
   catch (error) {
     const list = views.find(view => documentGenerationRoleOf(view.action) === "generations.list" && view.availability.available);
     if (!list) throw error;
-    return { capability_id: list.capability_id, provider_id: list.provider.provider_id };
+    return actionReferenceOf(list);
   }
 }
 

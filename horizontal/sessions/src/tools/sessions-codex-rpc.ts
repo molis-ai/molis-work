@@ -17,6 +17,7 @@ import {
   type CodexThreadListResponse, type CodexThreadReadResponse, type SessionDirectoryEntry,
   type SessionPortFailureKind, type SessionsPorts,
 } from "../ports.js";
+import { isPathWithin } from "@molis-ai/molis-work-storage";
 import { endProgram, startProgram } from "@molis-ai/molis-work-host-base";
 
 // ---- Session source failure mapping ----
@@ -39,10 +40,6 @@ export function sourceFailure(kind: SessionPortFailureKind, diagnostic: string, 
 
 // ---- Contained file roots port (S-sessions-read-roots) ----
 
-function isInsideRoot(realRoot: string, candidate: string): boolean {
-  return candidate === realRoot || candidate.startsWith(realRoot + path.sep);
-}
-
 function resolveExistingOrLexical(target: string, mustStayUnderBase: string | null): { root: string; exists: boolean; valid: boolean } {
   try {
     if (!existsSync(target)) {
@@ -58,7 +55,7 @@ function resolveExistingOrLexical(target: string, mustStayUnderBase: string | nu
     const resolved = realpathSync.native(target);
     if (mustStayUnderBase !== null && existsSync(mustStayUnderBase)) {
       const realBase = realpathSync.native(mustStayUnderBase);
-      if (!isInsideRoot(realBase, resolved)) return { root: "", exists: false, valid: false };
+      if (!isPathWithin(realBase, resolved)) return { root: "", exists: false, valid: false };
     }
     return { root: resolved, exists: true, valid: true };
   } catch {
@@ -104,7 +101,7 @@ export async function resolveContainedTarget(root: string, relative: string, all
   }
 
   const lexical = relative ? path.resolve(realRoot, relative) : realRoot;
-  if (!isInsideRoot(realRoot, lexical)) {
+  if (!isPathWithin(realRoot, lexical)) {
     throw sourceFailure("read_error", "Session path outside declared root", false);
   }
 
@@ -123,7 +120,7 @@ export async function resolveContainedTarget(root: string, relative: string, all
     } catch {
       throw sourceFailure("read_error", "Invalid session symlink target", false);
     }
-    if (!isInsideRoot(realRoot, realTarget)) {
+    if (!isPathWithin(realRoot, realTarget)) {
       throw sourceFailure("read_error", "Session symlink outside declared root", false);
     }
     return { realRoot, realTarget };
@@ -136,7 +133,7 @@ export async function resolveContainedTarget(root: string, relative: string, all
     if (allowMissing && (error as NodeJS.ErrnoException)?.code === "ENOENT") return null;
     throw sourceFailure("read_error", "Cannot resolve session path", false);
   }
-  if (!isInsideRoot(realRoot, realTarget)) {
+  if (!isPathWithin(realRoot, realTarget)) {
     throw sourceFailure("read_error", "Session path outside declared root", false);
   }
   return { realRoot, realTarget };
@@ -169,7 +166,7 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
         } catch {
           continue;
         }
-        if (!isInsideRoot(resolved.realRoot, childReal)) continue;
+        if (!isPathWithin(resolved.realRoot, childReal)) continue;
         try {
           const st = await fs.stat(childReal);
           if (st.isFile()) result.push({ name: dirent.name, kind: "file", size: st.size, mtime_ms: st.mtimeMs });

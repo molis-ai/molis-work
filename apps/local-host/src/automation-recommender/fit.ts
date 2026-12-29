@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   AUTOMATION_CATEGORIES, type AutomationCategory, type AutomationEvidence, type AutomationGap,
   type AutomationNext, type AutomationReport, type AutomationSuggestion,
 } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { preparePrompt, promptFingerprint, promptRequest } from "../agent-definitions/instructions.js";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
@@ -147,7 +147,7 @@ export function matchProjectAutomation(evidence: readonly AutomationEvidence[], 
     else if (verdict?.fits && !verdict.already_configured) matches = verdict.evidence.flatMap(key => byKey.get(key) ?? []);
     else continue;
     if (!matches.length) continue;
-    const id = createHash("sha256").update(JSON.stringify([candidate.category, candidate.key, ...candidate.service ? [["service", candidate.service]] : []])).digest("hex");
+    const id = sha256Json([candidate.category, candidate.key, ...candidate.service ? [["service", candidate.service]] : []]);
     const group = byCategory.get(candidate.category) ?? [];
     if (group.some(item => item.id === id)) continue;
     const { category, title, effect, requirements, risk, next } = candidate;

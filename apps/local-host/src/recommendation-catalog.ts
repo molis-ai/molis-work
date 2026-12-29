@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { isExactAction, actionReferenceOf, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { AGENT_MCP_DESTINATION_ID, JUDGMENT_RULE_AUTHORING_SUBJECTS,
   type JudgmentRuleAuthoringCatalog, type JudgmentRuleAuthoringOption } from "@molis-ai/molis-work-contracts/modules/functions";
 import { subjectOfferChoices, type RegisteredJudgmentUses } from "@molis-ai/molis-work-kernel";
@@ -27,8 +27,8 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
     return availability ? [{ use, provider, availability }] : [];
   }));
   const agentActions: JudgmentRuleAuthoringOption[] = directory.filter(view => view.action.audiences.some(audience => audience === "agent" || audience === "mcp")).map(view => {
-    const action_ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-    return { option_id: "action." + createHash("sha256").update(JSON.stringify(action_ref)).digest("hex").slice(0, 56),
+    const action_ref = actionReferenceOf(view);
+    return { option_id: "action." + sha256Json(action_ref).slice(0, 56),
       action_ref, destination_id: AGENT_MCP_DESTINATION_ID, title: view.action.title, hint: view.action.description,
       effect: view.action.effect, source: view.provider.kind === "system" ? "system" : "plugin",
       plugin_id: pluginIdOf(view.provider), plugin_title: view.provider.title, subject_kinds: view.action.subject_kinds,
@@ -42,7 +42,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
     const offered = use.option_source === "subject-offers"
       ? choices.filter(choice => !use.subject_kinds.length || choice.subject_kinds.some(kind => use.subject_kinds.includes(kind))) : [];
     // The offered action's own effect; when it is not in the directory (the choice is then unavailable) nothing is guessed.
-    const effectOf = (choice: (typeof offered)[number]) => directory.find(action => action.capability_id === choice.action.capability_id && action.provider.provider_id === choice.action.provider_id)?.action.effect;
+    const effectOf = (choice: (typeof offered)[number]) => directory.find(action => isExactAction(action, choice.action))?.action.effect;
     for (const choice of offered) options.push({ option_id: choice.key, title: choice.title, destination_id: use.use_id, provider_id: provider.provider_id,
       hint: choice.availability.available ? choice.provider_title : choice.availability.reason,
       ...(effectOf(choice) ? { effect: effectOf(choice) } : {}),

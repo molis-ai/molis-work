@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError, requireSynchronous,
   type ActionCallContext, type ActionSubject, type ActionSubjectCurrentState, type ActionView,
@@ -67,8 +68,7 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
   return {
     capture(subject, source, reader, state, sourceAction) {
       assertLive();
-      const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-      return { subject: { ...subject }, reader: exact(reader), source: exact(sourceAction),
+      return { subject: { ...subject }, reader: actionReferenceOf(reader), source: actionReferenceOf(sourceAction),
         accept(retained) {
           assertLive();
           const current = retained.current();

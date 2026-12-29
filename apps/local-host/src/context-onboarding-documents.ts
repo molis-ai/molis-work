@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
+import { SECRET_TOKEN_PATTERNS, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -19,7 +18,7 @@ function isRecognizedByContent(filename: string): boolean {
 
 /** Stable approval key bound to `(kind, path, sha256)` so a modified file never inherits an old raw-send approval (S-onboarding-secret-hold). */
 function secretMaterialKey(kind: ContextSourceKind, filePath: string, sha256: string): string {
-  return createHash("sha256").update(JSON.stringify(["secret-hold", kind, filePath, sha256])).digest("hex");
+  return sha256Json(["secret-hold", kind, filePath, sha256]);
 }
 
 /** Names held on top of the platform's credential list (`isCredentialPath`, C-03). The word matches here only ever hold more files back. */
@@ -208,7 +207,7 @@ async function stageContextReference(
   const session = draft.kind === "sessions" ? sessionKeyOf(draft.path) : null;
   return {
     reference: {
-      source_id: createHash("sha256").update(JSON.stringify(draft.secretMode ? [draft.kind, draft.path, draft.sha256, draft.secretMode] : [draft.kind, draft.path, draft.sha256])).digest("hex"),
+      source_id: sha256Json(draft.secretMode ? [draft.kind, draft.path, draft.sha256, draft.secretMode] : [draft.kind, draft.path, draft.sha256]),
       version: 1,
       label: "",
       title: draft.title,

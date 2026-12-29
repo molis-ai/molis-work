@@ -4,7 +4,7 @@ import type { PluginJudgmentRule } from "@molis-ai/molis-work-contracts/platform
 import { actionSchemaAccepts, judgmentMismatchUnavailable, subjectOfferMismatch, type RegisteredJudgmentUses } from "@molis-ai/molis-work-kernel";
 import { isReadyToEvaluate, ruleFunctionAction, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
 
 /**
@@ -24,7 +24,6 @@ const resultOf = (use: JudgmentUse): ActionSchema => ({ type: "object", required
   suggested_behavior_ids: { type: "array", items: use.options ? { enum: use.options.map(option => option.key) } : {} } } });
 
 export const judgmentUseOwner = (provider: Pick<ActionView["provider"], "plugin_id" | "provider_id">): string => provider.plugin_id ?? provider.provider_id;
-const referenceOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const sameReference = (left: ActionReference, right: ActionReference) => left.capability_id === right.capability_id && (!right.provider_id || left.provider_id === right.provider_id);
 
 /** Why `judgment` cannot serve `use`, as a code a page words through `t()`; `undefined` when it can. `directory` is needed only for offers. */
@@ -74,13 +73,13 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
   /** The rule as this caller may use it for this use, or the refusal under `code`; a rule its owner deleted is said as deleted. */
   const usable = async (caller: ActionCallContext, declared: DeclaredJudgmentUse, rule: ActionReference, code: "actions.judgment_incompatible" | "actions.binding_invalid"): Promise<ExactActionReference> => {
     const { judgments, directory } = await directoryFor(caller, declared.use);
-    const view = judgments.find(item => sameReference(referenceOf(item), rule));
+    const view = judgments.find(item => sameReference(actionReferenceOf(item), rule));
     // One of the same name from somebody else is never taken for it: the person chooses again.
     const mismatch = view ? judgmentMismatch(declared, view, directory) : deleted(rule, caller) ? { code: "judgment_deleted" } as const
       : { code: judgments.some(item => item.capability_id === rule.capability_id) ? "judgment_provider_changed" : "judgment_missing" } as const;
     const refused = mismatch ? judgmentMismatchUnavailable(mismatch.code === "judgment_deleted" ? "actions.judgment_deleted" : code, mismatch) : view!.availability;
     if (!refused.available) throw actionErrorFromAvailability(refused);
-    return referenceOf(view!);
+    return actionReferenceOf(view!);
   };
   /** The person's rules are answered by a model; a judgment another plugin provides brings whatever answers it. */
   const available = (rule: ActionReference): ActionAvailability => ruleFunctionKey(rule) !== null && ports.modelAvailable?.() === false
@@ -96,7 +95,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
     async rules(caller: ActionCallContext, declared: DeclaredJudgmentUse): Promise<PluginJudgmentRule[]> {
       const { judgments, directory } = await directoryFor(caller, declared.use), words = titles(judgments, caller);
       return judgments.map(view => {
-        const mismatch = judgmentMismatch(declared, view, directory), shown = judgmentViewForCaller(caller, view), reference = referenceOf(view);
+        const mismatch = judgmentMismatch(declared, view, directory), shown = judgmentViewForCaller(caller, view), reference = actionReferenceOf(view);
         return { reference, function_key: ruleFunctionKey(reference), title: words?.titles.get(view) ?? shown.action.title,
           provider_title: words?.providers.get(view) ?? shown.provider.title, fits: !mismatch,
           availability: mismatch ? judgmentMismatchUnavailable("actions.judgment_incompatible", mismatch) : shown.availability };
@@ -147,7 +146,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
       const found = await Promise.all(lists.filter(view => view.availability.available).map(async view => {
         let listed: Partial<JudgmentSlots> | null;
         // An owner that cannot list its places leaves the others' standing.
-        try { listed = await actions.invoke(caller, referenceOf(view), {}) as JudgmentSlots | null; } catch (error) {
+        try { listed = await actions.invoke(caller, actionReferenceOf(view), {}) as JudgmentSlots | null; } catch (error) {
           caller.signal?.throwIfAborted();
           if (actionErrorKind(error) === "cancelled") throw error;
           return [];
@@ -174,7 +173,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
     async configure(caller: ActionCallContext, registered: readonly RegisteredJudgmentUses[], change: { use_id: string; provider_id: string; slot_id: string; enabled: boolean }, rule: ExactActionReference): Promise<void> {
       const part = (which: "slots" | "change") => matchingActions(actions, caller, (definition, provider) => provider.provider_id === change.provider_id && judgmentSlotUse(definition, which) === change.use_id);
       const [[list], [write]] = await Promise.all([part("slots"), part("change")]);
-      const listed = list && await actions.invoke(caller, referenceOf(list), {}) as JudgmentSlots | undefined;
+      const listed = list && await actions.invoke(caller, actionReferenceOf(list), {}) as JudgmentSlots | undefined;
       if (!write || !listed?.slots.some(slot => slot.slot_id === change.slot_id)) {
         throw new ActionError("actions.binding_missing", "The place this rule would be used is missing or inaccessible", { text_key: "workbench.judgment-rules.error.binding-missing" });
       }
@@ -186,7 +185,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
       const source = registered.find(({ provider }) => provider.provider_id === change.provider_id), use = source?.uses.find(item => item.use_id === change.use_id);
       if (!source || !use) throw new ActionError("actions.binding_missing", "Nobody declares this judgment use here", { text_key: "workbench.judgment-rules.error.binding-missing" });
       if (change.enabled) await check(caller, { use, owner: judgmentUseOwner(source.provider) }, rule);
-      await actions.invoke(caller, referenceOf(write), { use_id: change.use_id, slot_id: change.slot_id, rule, enabled: change.enabled });
+      await actions.invoke(caller, actionReferenceOf(write), { use_id: change.use_id, slot_id: change.slot_id, rule, enabled: change.enabled });
     },
   };
 }

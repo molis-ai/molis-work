@@ -6973,7 +6973,7 @@
     "workbench.connectors-settings.i-ve-authorized-check-result": "Check authorization result",
     "workbench.connectors-settings.keep": "Keep",
     "workbench.connectors-settings.key-checked-saved": "Key checked and saved.",
-    "workbench.connectors-settings.key-edited": "Your changes have not been submitted.",
+    "workbench.connectors-settings.key-edited": "Your later edits haven’t been submitted.",
     "workbench.connectors-settings.key-saved-check-where-used": "Key saved. Verify it where it’s used.",
     "workbench.connectors-settings.key-saved-finish-setting-up-check-where-used": "Key saved. Finish setting it up and check it where it is used.",
     "workbench.connectors-settings.list-more-count": "{list} and more ({count} total)",

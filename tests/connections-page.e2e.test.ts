@@ -1337,6 +1337,40 @@ test("ASC-80 ASC-81: a late rate limit cannot submit an edited key or a replacem
   assert.deepEqual(exceptions, []);
 });
 
+test("ASC-76 editing a connection name during save or refresh keeps the later name until the next submit", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, holdRefresh, pending, setLocale, rows, exceptions } = browser;
+  const form = `[data-connection-rename="${WORK}"]`, name = form + " input", save = form + " button";
+  for (const locale of ["zh", "en", "ja"] as const) {
+    setLocale(locale);
+    await page.viewport(locale === "ja" ? 390 : 1024, 960);
+    await open("gitlab");
+    await page.click("[data-connector-detail=gitlab] [data-connector-advanced] > summary");
+    await page.fill(name, "Work");
+    await page.click(save);
+    const first = await next();
+    assert.deepEqual([first.method, first.url, JSON.parse(first.body)], ["PATCH", `/api/settings/connectors/connections/${WORK}`, { display_name: "Work" }]);
+    rows[0] = account(WORK, "gitlab", "Work", "yijun-work", "oauth");
+    const refresh = locale !== "zh" ? holdRefresh() : null;
+    if (refresh) { answer(first, { connection: rows[0] }); await refresh.started; }
+    await page.fill(name, "Work · 设计");
+    if (refresh) refresh.release(); else answer(first, { connection: rows[0] });
+    await page.wait(`!document.querySelector('${save}').disabled`);
+    assert.equal(await page.evaluate(`document.querySelector('${name}').value`), "Work · 设计");
+    const result = await text(page, `document.querySelector('${form}').closest('[data-connection-scope]').querySelector('[data-connection-result]')`);
+    assert.ok(result.includes(word(locale, "workbench.connectors-settings.connection-name-updated")));
+    assert.ok(result.includes(word(locale, "workbench.connectors-settings.key-edited")));
+    assert.equal(pending(), 0);
+    await page.click(save);
+    const second = await next();
+    assert.deepEqual([second.method, second.url, JSON.parse(second.body)], ["PATCH", first.url, { display_name: "Work · 设计" }]);
+    rows[0] = account(WORK, "gitlab", "Work · 设计", "yijun-work", "oauth");
+    answer(second, { connection: rows[0] });
+    await page.wait(`!document.querySelector('${save}').disabled && document.querySelector('${name}').defaultValue === 'Work · 设计'`);
+  }
+  assert.deepEqual(exceptions, []);
+});
+
 test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings stay as a draft in this window, never a secret", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, exceptions } = browser;

@@ -6390,7 +6390,7 @@
     "workbench.connectors-settings.i-ve-authorized-check-result": "認可結果を確認",
     "workbench.connectors-settings.keep": "このまま残す",
     "workbench.connectors-settings.key-checked-saved": "キーを確認し、保存しました。",
-    "workbench.connectors-settings.key-edited": "変更した入力内容はまだ送信されていません。",
+    "workbench.connectors-settings.key-edited": "その後の変更はまだ送信されていません。",
     "workbench.connectors-settings.key-saved-check-where-used": "キーを保存しました。使用先で動作を確認してください。",
     "workbench.connectors-settings.key-saved-finish-setting-up-check-where-used": "キーを保存しました。使用する機能側で設定と確認を完了してください。",
     "workbench.connectors-settings.list-more-count": "{list}など計{count}か所",

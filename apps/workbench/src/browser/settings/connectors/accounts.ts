@@ -1,8 +1,8 @@
 import { connectorSwitchLeft as switchLeft } from "../../../scripts/settings-helpers.js";
 import type { Connected, ConnectionPage, Notice, SwitchReport, UsageRead } from "./page.js";
 
-type KeyCheck = { touched: WeakSet<HTMLInputElement>; edited?: boolean; closed?: boolean; cancelRetry?: () => void };
-type KeyForm = HTMLFormElement & { molisRetry?: ReturnType<typeof setTimeout>; molisCheck?: KeyCheck; molisSavedName?: string };
+type SaveCheck = { touched: WeakSet<HTMLInputElement>; edited?: boolean; closed?: boolean; cancelRetry?: () => void };
+type AccountForm = HTMLFormElement & { molisRetry?: ReturnType<typeof setTimeout>; molisCheck?: SaveCheck; molisSavedName?: string };
 type Failure = { code: string; body?: { details?: { missing?: string; retry_at?: string } } };
 type Item = { title?: string; name?: string; subject?: string };
 interface Preview {
@@ -50,15 +50,15 @@ function summarizePreview(context: ConnectionPage, node: HTMLElement, result: Pr
   }
 }
 
-const credentialValue = (form: KeyForm) => {
+const credentialValue = (form: AccountForm) => {
   const parts = [...form.querySelectorAll<HTMLInputElement>("[data-credential-part]")].map((input) => input.value.trim());
   return parts.length ? parts.join(form.dataset.credentialSeparator) : form.querySelector<HTMLInputElement>("[data-connector-token]")!.value.trim();
 };
-const keyInput = (form: KeyForm) => [...form.querySelectorAll<HTMLInputElement>("input[type=password]")].at(-1) || form.querySelector("input")!;
+const keyInput = (form: AccountForm) => [...form.querySelectorAll<HTMLInputElement>("input[type=password]")].at(-1) || form.querySelector("input")!;
 const closed = "[hidden], dialog:not([open]), details:not([open])";
 // Invalidate the submission even if the person restores the original value or reopens the form.
 // Keep only the state of the attempt, never a second copy of the key.
-function watchKey(context: ConnectionPage, form: KeyForm) {
+function watchEdits(context: ConnectionPage, form: AccountForm) {
   const invalidate = (reason: "edited" | "closed") => {
     const check = form.molisCheck;
     if (!check) return;
@@ -71,6 +71,7 @@ function watchKey(context: ConnectionPage, form: KeyForm) {
   };
   form.addEventListener("input", edit);
   form.addEventListener("reset", edit);
+  if (form.hasAttribute("data-connection-rename")) return;
   if (form.hasAttribute("data-connector-auth"))
     context.detailOf(form)?.querySelector("[data-connector-new-name]")?.addEventListener("input", edit);
   const visibility = new MutationObserver((records) => {
@@ -81,8 +82,8 @@ function watchKey(context: ConnectionPage, form: KeyForm) {
     visibility.observe(node, { attributeFilter: ["hidden", "open"], attributeOldValue: true });
 }
 
-const beginCheck = (context: ConnectionPage, form: KeyForm): KeyCheck => {
-  if (!form.molisCheck) watchKey(context, form);
+const beginCheck = (context: ConnectionPage, form: AccountForm): SaveCheck => {
+  if (!form.molisCheck) watchEdits(context, form);
   clearTimeout(form.molisRetry);
   delete form.molisRetry;
   form.querySelectorAll<HTMLElement>("[data-connector-key-error]").forEach((node) => node.remove());
@@ -91,7 +92,7 @@ const beginCheck = (context: ConnectionPage, form: KeyForm): KeyCheck => {
   return form.molisCheck;
 };
 
-function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTMLElement, error: Failure, replacing: boolean, check: KeyCheck) {
+function showUnsavedKeyError(context: ConnectionPage, form: AccountForm, result: HTMLElement, error: Failure, replacing: boolean, check: SaveCheck) {
   if (!UNSAVED_CODES.includes(error?.code)) return false;
   if (form.molisCheck !== check || !form.isConnected) return true;
   const name =
@@ -170,8 +171,8 @@ function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTM
 
 // Wait for the fresh page before replacing anything. The person can still type while
 // either the save or the read is in flight. Keep edits only in the original controls.
-async function showSavedKey(
-  context: ConnectionPage, form: KeyForm, check: KeyCheck, service: string, result: HTMLElement, notice: Notice,
+async function showSavedChange(
+  context: ConnectionPage, form: AccountForm, check: SaveCheck, service: string, result: HTMLElement, notice: Notice,
 ) {
   const keepForm = () => {
     if (form.molisCheck !== check || !form.isConnected) return true;
@@ -197,7 +198,7 @@ async function showSavedKey(
   }
 }
 
-function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
+function bindKeySubmitForm(context: ConnectionPage, form: AccountForm) {
   const { box, api, resultFor, perform, connectionPath, output, detailOf, nameFor, step, settled } = context;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -262,7 +263,7 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
           submit.textContent = globalThis.t.text("workbench.connectors-settings.update-saved-connection");
         }
         step(form, "key", 2, "done");
-        await showSavedKey(context, form, check, service, result, {
+        await showSavedChange(context, form, check, service, result, {
           id: saved.connection.connection_id,
           message: globalThis.t.text(
             saved.verification
@@ -329,7 +330,7 @@ function bindConnectionManage(context: ConnectionPage) {
 }
 
 export function bindAccounts(context: ConnectionPage) {
-  const { box, click, api, busy, resultFor, perform, completed, fail, connectionPath, output, reach, reload } = context;
+  const { box, click, api, busy, resultFor, perform, completed, fail, connectionPath, output, reach } = context;
   box.querySelector<HTMLFormElement>("[data-connector-local]")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
@@ -381,15 +382,17 @@ export function bindAccounts(context: ConnectionPage) {
       busy(button, false);
     }
   });
-  box.querySelectorAll<KeyForm>("[data-connector-auth]").forEach((form) => bindKeySubmitForm(context, form));
-  box.querySelectorAll<KeyForm>("[data-connection-replace], [data-connection-rename]").forEach((form) =>
+  box.querySelectorAll<AccountForm>("[data-connector-auth]").forEach((form) => bindKeySubmitForm(context, form));
+  box.querySelectorAll<AccountForm>("[data-connection-replace], [data-connection-rename]").forEach((form) =>
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const scope = form.closest<HTMLElement>("[data-connection-scope]")!;
       const replacing = form.hasAttribute("data-connection-replace");
       const result = scope.querySelector<HTMLElement>("[data-connection-result]")!;
-      const check = replacing ? beginCheck(context, form) : undefined;
-      return perform(form.querySelector("button")!, result, async () => {
+      const submit = form.querySelector("button")!;
+      if (submit.disabled) return;
+      const check = beginCheck(context, form);
+      return perform(submit, result, async () => {
         let saved;
         try {
           saved = await api<Saved>(
@@ -399,15 +402,14 @@ export function bindAccounts(context: ConnectionPage) {
           );
         } catch (failure) {
           const error = failure as Failure;
-          if (check && showUnsavedKeyError(context, form, result, error, true, check)) return;
+          if (replacing && showUnsavedKeyError(context, form, result, error, true, check)) return;
           throw error;
         }
         const service = scope.dataset.connectionService!;
-        if (!check) {
-          await reload(service, { message: globalThis.t.text("workbench.connectors-settings.connection-name-updated") });
-          return;
+        if (!replacing) {
+          return showSavedChange(context, form, check, service, result, { message: globalThis.t.text("workbench.connectors-settings.connection-name-updated") });
         }
-        await showSavedKey(context, form, check, service, result, {
+        await showSavedChange(context, form, check, service, result, {
           id: scope.dataset.connectionScope!,
           message: globalThis.t.text(
             saved.verification

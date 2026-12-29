@@ -282,11 +282,6 @@ export function modelIdleMsOf(idleMinutes: number | undefined): number | undefin
   return idleMinutes * MILLISECONDS_PER_MINUTE;
 }
 
-/** Extracts the provider/capability identity tuple from an action view. */
-export function actionRefOf(view: { readonly capability_id: string; readonly provider: { readonly provider_id: string } }) {
-  return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-}
-
 /** Appends a receipt event unless an entry with the same `receiptRef` is already recorded. */
 export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly kind: string; readonly id: string; readonly revision: number } }>(
   events: T[],

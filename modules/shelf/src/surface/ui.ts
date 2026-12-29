@@ -98,16 +98,11 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <button class="plugin-stage-back" type="button" data-shelf-collapse aria-label="${uiText("shelf.ui.back-to-material-list")}" title="${uiText("shelf.ui.back-to-material-list")}">${icon("chevron-right")}</button>
         <span class="shelf-chrome-title" data-shelf-chrome-title></span>
         <span class="shelf-chrome-tag" data-shelf-chrome-tag></span>
-        ${renderButton({ label: uiText.text("shelf.put.where"), variant: "ghost", size: "sm", attrs: { "data-shelf-put": "", hidden: true } })}
-        ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", size: "sm", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
-        <a class="mw-btn mw-btn--ghost" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
-        <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
         <button type="button" class="shelf-paper" data-shelf-edit hidden>${uiText("shelf.preview.edit-copy")}</button>
       </header>
       <div class="shelf-stage" data-shelf-stage>
       <div class="shelf-tools">
         <button type="button" class="shelf-paper" data-shelf-compare aria-pressed="false">${SHELF_GLYPH.compare}${uiText("shelf.ui.compare-original")}</button>
-        <span style="flex:1"></span>
         <button type="button" class="shelf-paper" data-shelf-open-file hidden>${uiText("shelf.preview.open-copy")}</button>
         <button type="button" class="shelf-paper" data-shelf-copy-file>${SHELF_GLYPH.copy}${uiText("shelf.preview.copy-file")}</button>
         <button type="button" class="shelf-paper" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</button>
@@ -143,6 +138,15 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
       <div class="shelf-bar-wrap">
         <p class="shelf-bar-hint" data-shelf-bar-hint hidden></p>
         <div class="shelf-bar" data-shelf-bar></div>
+        <div class="mw-popover shelf-more-menu" id="shelf-file-actions" data-shelf-more-menu popover="auto" role="group" aria-label="${uiText("shelf.ui.more")}">
+          <button type="button" class="shelf-more-item" data-shelf-put="" hidden>${uiText("shelf.put.where")}</button>
+          <button type="button" class="shelf-more-item" data-shelf-project-material hidden title="${uiText("shelf.ui.save-an-unchanging-copy-to")}">${uiText("shelf.ui.save-to-project-knowledge")}</button>
+          <a class="shelf-more-item" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
+          <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
+          <a class="shelf-more-item" href="/settings/models" data-shelf-choose-model hidden title="${uiText("shelf.bar.actions-need-model")}">${uiText("shelf.bar.choose-model")}</a>
+          <button type="button" class="shelf-more-item" data-shelf-arrange></button>
+          <a class="shelf-more-item" href="/settings/system.shelf">${uiText("shelf.bar.edit-recipes")}</a>
+        </div>
       </div>
       ${renderDropOverlay()}
       </div>

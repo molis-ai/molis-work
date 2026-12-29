@@ -1,12 +1,13 @@
+import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { Dispatches, eachRound, namesRole, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_PLUGIN_ID, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "../notifications/person-notices.js";
 import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
@@ -14,7 +15,8 @@ import { assistantErrors, delegationError, handoffBlocked, savedFailure, whenThe
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
 import { acceptanceSubjectOf, eventBehind } from "./assistant-line-actions.js";
 import { carriedIn } from "./assistant-executor.js";
-import { answersPlugin, asHanded, upTo } from "./assistant-hosted.js";
+import { afterItsRound, isExternalSessionMaterial, type ReadMaterial } from "./assistant-external-sessions.js";
+import { answersPlugin, asHanded, roundsBehind, upTo } from "./assistant-hosted.js";
 import { PART_ENDED } from "./handed-conversation.js";
 import { identity } from "./assistant-relations.js";
 import { conversationOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
@@ -52,9 +54,10 @@ export interface DelegationPorts {
   /** Requirements and acceptance for a work's own object, called as that work. Absent (or undefined for this work): sub-tasks carry no item-by-item requirements. */
   acceptance?(work: StoredWork, signal?: AbortSignal): Promise<WorkAcceptancePort | undefined>;
   prepare(work: StoredWork, current: () => void): Promise<StoredWork>;
-  /** Start (or add to) a round of a part this work hands out. `request` makes the start happen once. */
-  dispatch(work: StoredWork, event: Extract<DelegationEvent, { source: "delegation" }>, materials: AssistantMaterial[], request: string, stillCurrent: () => boolean): Promise<unknown>;
+  /** Start a round of a part this work hands out, or add the person's words to `run`, the one it is at work in. `request` makes it happen once. */
+  dispatch(work: StoredWork, event: Extract<DelegationEvent, { source: "delegation" | "correction" }>, materials: AssistantMaterial[], request: string, stillCurrent: () => boolean, run?: string): Promise<unknown>;
   answer: import("./assistant-outcomes.js").AssistantOutcomes["answer"];
+  givenText: import("./assistant-round-materials.js").AssistantRoundMaterials["givenText"];
   /** Tell the person, once per key. */
   notify(work: StoredWork, text: NoticeContent["text"], key: string): void;
   subtaskReports?: { read: import("./assistant-work-subtasks.js").AssistantSubtaskReports["read"]; kick(workId: string): void; attach(): void };
@@ -64,6 +67,13 @@ export interface DelegationPorts {
 function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hear(part: DispatchConversation): void; readonly stopping: Set<string>; ended(part: DispatchConversation): Promise<void> }): DispatchScene {
   const { store, actorId, takers } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
   const work = (of: Pick<DispatchConversation, "id">) => store.get(actorId, of.id);
+  /** A round is recorded a moment after the runtime took it. */
+  const recorded = (id: string, run: string) => new Promise<void>(resolve => {
+    const done = () => { off(); clearTimeout(timer); resolve(); }, look = () => { if (store.round(id, run)) done(); };
+    const off = store.onChange(changed => { if (changed === id) look(); }), timer = setTimeout(done, 10_000);
+    look();
+  });
+  const above = ({ handed_on }: Pick<DispatchConversation, "handed_on">) => handed_on ? store.list(actorId, { archived: "any", root_taskboard_id: handed_on, limit: 1 })[0] : undefined;
   // What a part in another plugin has done is in the runtime's own record, whoever started it: read in the tick a check asks it in.
   let boards: AgentConversationBoardPort | undefined;
   const host = async () => { const now = await ports.host(); boards = now.adapter(RUNTIME).collaboration?.boards; return now; };
@@ -72,7 +82,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     slots: store.dispatchSlots(actorId), host,
     failures: { worked: id => failures.worked(id), failed: (id, error) => { failures.failed(id, error); if (workOf(id)) store.workChanged(id); } },
     conversation: id => { const found = workOf(id); return found ? conversationOf(found) : undefined; },
-    parentOf: part => { const parent = part.handed_on && store.list(actorId, { archived: "any", root_taskboard_id: part.handed_on, limit: 1 })[0]; return parent ? conversationOf(parent) : undefined; },
+    parentOf: part => { const parent = above(part); return parent && conversationOf(parent); },
     async permission(of, accepting) {
       const owner = (await ports.host()).workDelegations?.(RUNTIME), subject = assistantWorkPermission(work(of))?.subject;
       if (!owner || !subject) throw assistantErrors.stale("Delegated assignment changed", { key: "workbench.assistant-board.stale" });
@@ -133,12 +143,53 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       current();
       return opened;
     },
-    start: async (part, { brief, acceptance, materials, scene }, request, check) => {
-      const child = work(part);
+    async original(parent) {
+      if (!parent.session_id) return undefined;
+      const ref = { runtime_id: RUNTIME, session_id: parent.session_id }, adapter = (await host()).adapter(RUNTIME), current = (await adapter.readSession(ref)).latest_run?.ref.run_id;
+      // Its first tool can run before the round is recorded: the one before it is not what this is for.
+      if (current !== undefined) await recorded(parent.id, current);
+      const kept = store.rounds(parent.id), rounds = current === undefined || kept.at(-1)?.run_id === current ? kept : [];
+      type Given = Required<AgentHandoutOriginal>;
+      const said: Array<Given["said"][number]> = [], materials: Array<Given["materials"][number]> = [], skills = new Map<string, Given["skills"][number]>(), left_out: string[] = [];
+      const brought = async (input_id: string, text: string, run_id: string, given: readonly ReadMaterial[], key?: string) => {
+        said.push({ input_id, text });
+        for (const material of given) {
+          const { title, method } = material;
+          if (method?.kind === "skill") skills.set(JSON.stringify(method.ref), { input_id, title: method.name ?? title, ref: method.ref });
+          if (!material.explicit || method) continue;
+          // What the Host read of their terminal, and an external session, are the Assistant's alone (S-assistant-terminal); what was lent to an earlier round is over with it.
+          const goes = material.kind !== "image" && !material.terminal && !isExternalSessionMaterial(material) && (run_id === current || !afterItsRound(material, () => ({})).this_round_only);
+          const words = goes ? await ports.givenText(work(parent), material) : undefined;
+          if (words) materials.push({ input_id, title, text: words, at: JSON.stringify([run_id, key ?? null, material.material_id]) });
+          else if (!material.terminal) left_out.push(title);
+        }
+      };
+      for (const round of roundsBehind(rounds)) {
+        const view = await adapter.read({ session_id: parent.session_id, run_id: round.run_id }).catch(() => null), opened = view?.original_input?.written_by === "person" ? view.original_input.text : round.text;
+        if (!round.written_by && opened.trim()) await brought(view?.original_input?.ref.input_id ?? round.run_id, opened, round.run_id, round.materials);
+        for (const { steer, text } of view?.turns ?? []) {
+          const added = steer && steer.state !== "withdrawn" ? personalInputText(text, steer) : undefined;
+          // Words that waited for this round were sent to the one before it.
+          const sent = added && steer!.key ? rounds.flatMap(({ run_id, added: all = [] }) => all.filter(one => one.key === steer!.key).map(one => ({ run_id, ...one })))[0] : undefined;
+          if (added) await brought(steer!.id, added, sent?.run_id ?? round.run_id, sent?.materials ?? [], sent?.key);
+        }
+      }
+      return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.size ? { skills: [...skills.values()] } : {}), ...(left_out.length ? { left_out } : {}) } : undefined;
+    },
+    async stands(parent, { materials = [], left_out = [], ...rest }) {
+      const texts = await Promise.all(materials.map(one => givenText(parent.id, one.at))), here = materials.filter((_, at) => texts[at] !== undefined), gone = materials.flatMap((one, at) => texts[at] === undefined ? [one.title] : []);
+      return { ...rest, ...(here.length ? { materials: here } : {}), ...(left_out.length || gone.length ? { left_out: [...left_out, ...gone] } : {}) };
+    },
+    async tell(part, original, { run_id }, request, check) {
+      await ports.dispatch(work(part), { source: "correction", person_said: original.said.map(({ text }) => text) }, await givenTo(part, original), request, () => { check(); return true; }, run_id);
+    },
+    start: async (part, { original, brief, acceptance, materials, scene }, request, check) => {
+      const child = work(part), given = await givenTo(part, original);
       if (part.taken) hear(part);
       // The texts a part is handed go whole: the part's round splits a long one into parts.
-      return ports.dispatch(child, { source: "delegation", brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },
-        materials.map(({ title, text }, index) => ({ material_id: `delegated-${index + 1}`, kind: "text", title, text, explicit: true, source: { surface: "assistant", title: child.delegated_by!.title } })),
+      return ports.dispatch(child, { source: "delegation", ...(original ? { person_said: original.said.map(({ text }) => text) } : {}), brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },
+        [...given, ...(original?.skills ?? []).map(({ title, ref }, index) => ({ material_id: `named-${index + 1}`, kind: "method" as const, title, explicit: true, method: { kind: "skill" as const, ref, name: title } })),
+          ...materials.map(({ title, text }, index) => ({ material_id: `delegated-${index + 1}`, kind: "text" as const, title, text, explicit: false, source: { surface: "assistant", title: child.delegated_by!.title } }))],
         request, () => { check(); return true; });
     },
     startOf(part, request, run) {
@@ -187,6 +238,22 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     helpers: { returned: (parent, returns) => ports.sdkSubtasks.returnGuard(work(parent), returns), questions: parent => ports.sdkSubtasks.questions(work(parent)),
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
+  /** One thing the person attached in that conversation, as it is now; none once they took it back, or keep it from the AI. */
+  async function givenText(from: string, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> {
+    const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = store.round(from, run_id);
+    const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
+    const text = kept && await ports.givenText(work({ id: from }), kept);
+    return text ? { ...kept, text } : undefined;
+  }
+  /** What the person gave goes as it was given, with what it is of, so that it can be taken back there too. Taken back while the part waited, it is not sent. */
+  async function givenTo(part: DispatchConversation, original: AgentHandoutOriginal | undefined): Promise<AssistantMaterial[]> {
+    const from = above(part);
+    return Promise.all((original?.materials ?? []).map(async ({ at }, index): Promise<AssistantMaterial> => {
+      const given = from && await givenText(from.work_id, at);
+      if (!given) throw assistantErrors.not_found("What the person attached is no longer there", { key: "workbench.assistant-source.unavailable" });
+      return { ...given, material_id: `given-${index + 1}` };
+    }));
+  }
   /** The part's conversation in the plugin that takes it: a session of that plugin's this work is carried by. */
   async function handedThere(child: StoredWork, from: DispatchConversation, given: AgentHandoutInput, as: DispatchRole, there: DispatchPlace, assertCurrent: () => void): Promise<StoredWork> {
     const standing = await takers!.standing(from.space, there.plugin_id), { session_id, runtime_session_id } = await openPart({ host, takers: takers! }, from, given, as, there, assertCurrent);
@@ -295,6 +362,17 @@ export class AssistantDelegations {
   /** What `work` handed out, each as it stands now. `works_for`: the round it is at work for, if not for the person. */
   async handedOut(work: StoredWork) {
     return Promise.all((await this.dispatches.parts(conversationOf(work))).map(async one => ({ ...one, works_for: (await this.#worksFor(one))?.run_id })));
+  }
+
+  /** Whom the person named with their last words and nothing was given to since: neither handed out nor called back in the round those opened, or in one the Host went on with. */
+  async notHanded(work: StoredWork): Promise<AssistantNamed[]> {
+    const rounds = this.ports.store.rounds(work.work_id), last = rounds.filter(round => !round.written_by).at(-1);
+    if (!last) return [];
+    const after = rounds.slice(rounds.indexOf(last)), named = [...new Map([last.hand_to ?? [], ...after.flatMap(({ added = [] }) => added.map(one => one.hand_to ?? []))].flat().map(one => [one.id, one])).values()];
+    if (!named.length) return [];
+    const since = new Set(after.map(round => round.run_id)), given = (await this.dispatches.parts(conversationOf(work))).flatMap(({ handout: { role, instruction_run, called_by, calls = [] } }) =>
+      [instruction_run, called_by?.run_id, ...calls.map(call => call.run_id)].some(run => run !== undefined && since.has(run)) ? [role] : []);
+    return named.filter(({ id }) => !given.some(role => namesRole(id, role)));
   }
 
   /** What this part waits for the person on: their yes, by the session that asks for it, or their answer, by the round that asks. */

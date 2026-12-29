@@ -114,6 +114,10 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   const parent = declared && "under" in declared ? platformSettingsPage(declared.under) : undefined;
   const content = parent && "row" in parent ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
     { label: settingsRowLabel(parent.id), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
+  const panel = `<div class="settings-content">${withSettingsHelp(platformSettingsHelp(view.section), content)}</div>`;
+  if (view.panel_only) {
+    return `<!doctype html><html lang="${escapeHtml(htmlLang())}"><head><meta charset="utf-8"></head><body data-settings-section="${escapeHtml(view.section)}"><main>${panel}</main></body></html>`;
+  }
   return `<!doctype html>
 <html lang="${escapeHtml(htmlLang())}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}</head>
@@ -122,11 +126,11 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
   <main class="settings-shell${projectManager ? " settings-shell--standalone" : ""}">
     ${projectManager ? "" : renderSettingsNavigation(navRow, contextProject, view.projects, view.shown_plugins, view.dynamic_plugin_settings)}
-    <div class="settings-content">${withSettingsHelp(platformSettingsHelp(view.section), content)}</div>
+    ${panel}
   </main>
   ${renderRuntimePlanDialog({ readText, icon })}
   ${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(primitives.environmentName?.())}
-  ${renderLanguageHead(htmlLang())}${view.settings_frame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "sync" ? ACCOUNT_CLIENT_SCRIPT : ""}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
+  ${renderLanguageHead(htmlLang())}${view.settings_frame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "sync" || view.section === "subscription" ? ACCOUNT_CLIENT_SCRIPT : ""}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
   <script>${SETTINGS_ATTENTION}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }

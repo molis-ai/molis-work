@@ -372,7 +372,7 @@ interface SpaceView {
   seatUnconfirmed: boolean;
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
   node.className = cls;
   if (text) node.textContent = text;
@@ -418,7 +418,16 @@ export async function openTeamSpaceSwitcher(select: (target: SpaceTarget) => Pro
     const current = currentTeam ? "team:" + currentTeam : view.current.kind === "local" ? "local" : "personal";
     if (currentTeam && !view.teams.some(team => team.space.teamId === currentTeam)) choices.add(new Option(currentTeam, current));
     choices.value = current;
-    body.prepend(label);
+    const scope = element("p", "mw-muted");
+    scope.id = "space-switcher-scope";
+    scope.setAttribute("aria-live", "polite");
+    choices.setAttribute("aria-describedby", scope.id);
+    const showScope = () => {
+      scope.textContent = choices.value === "local" ? t("workbench.spaces.local-scope")
+        : choices.value === "personal" ? t("workbench.spaces.personal-scope") : t("workbench.spaces.team-scope");
+    };
+    showScope();
+    body.prepend(label, scope);
     if (view.seatUnconfirmed) body.append(element("p", "mw-muted", t("workbench.spaces.read-only")));
     if (view.status) {
       const status = view.status;
@@ -449,7 +458,7 @@ export async function openTeamSpaceSwitcher(select: (target: SpaceTarget) => Pro
     }
     const apply = element("button", "mw-btn mw-btn--primary", t("workbench.spaces.switch"));
     apply.disabled = true;
-    choices.addEventListener("change", () => { apply.disabled = choices.value === current; });
+    choices.addEventListener("change", () => { showScope(); apply.disabled = choices.value === current; });
     apply.addEventListener("click", () => { dialog.close(); void select(choices.value === "local" || choices.value === "personal" ? { kind: choices.value } : { kind: "team", teamId: choices.value.slice(5) }); });
     footer.append(apply);
   } catch (error) {

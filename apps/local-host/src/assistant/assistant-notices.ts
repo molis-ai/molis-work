@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
@@ -285,7 +286,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
       const matched: ActionSubjectContext[] = [];
       for (const reader of candidates) {
         try {
-          const item = await actions!.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: subject.id }) as ActionSubjectContext;
+          const item = await actions!.invoke(actionReferenceOf(reader), { subject_id: subject.id }) as ActionSubjectContext;
           if (item.subject.kind === subject.kind && item.subject.id === subject.id) matched.push(item);
         } catch {
           // Try remaining candidate readers when multiple plugins share a subject kind.
@@ -313,7 +314,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     const window = { from: from.toISOString(), to: new Date(now.getTime() + 1).toISOString(), now: now.toISOString() };
     for (const provider of providers) {
       let collection: WorkEventCollection;
-      try { collection = await actions.invoke({ capability_id: provider.capability_id, provider_id: provider.provider.provider_id }, window) as WorkEventCollection; }
+      try { collection = await actions.invoke(actionReferenceOf(provider), window) as WorkEventCollection; }
       catch (error) { materialSourceFailures.failed(`${projectId}:${provider.capability_id}`, error, { project_id: projectId, capability_id: provider.capability_id }); continue; }
       materialSourceFailures.worked(`${projectId}:${provider.capability_id}`);
       // New items (occurred) and newly open attention items (active); standing status lines (today) are not material.

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   ActionError,
   type SearchEntriesInput,
@@ -24,7 +23,7 @@ import {
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { pageCaller, pageCursor, searchEntriesPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, pageCursor, searchEntriesPage, redactSecrets, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter, hasSessionAdapter } from "./adapters/index.js";
 import { isDirectoryInLinkedProjectsScope, sessionKeyForIdentity, toRowSummary } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
@@ -135,9 +134,8 @@ export async function runHistoryAuthorize(
       expected.attribution_revisions.length !== input.session_keys.length)) {
       throw errors.scope_changed("Session selection changed before authorization", { key: "workbench.sessions.error.scope-changed" });
     }
-    const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
     const { dirDigest, dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
-    const scope_revision = digest([caller.project_id, permit.revision, scope, dirDigest]);
+    const scope_revision = sha256Json([caller.project_id, permit.revision, scope, dirDigest]);
     if (!input.session_keys.length) return { scope_revision, revision: scope_revision };
 
     const scopes = scopeMapOf(store.decisions.readScopes());
@@ -157,7 +155,7 @@ export async function runHistoryAuthorize(
     });
     // Compare against the picker's row order first. The authorization itself is independent of selection order.
     sessions.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-    return { scope_revision, revision: digest([scope_revision, sessions]) };
+    return { scope_revision, revision: sha256Json([scope_revision, sessions]) };
   });
 }
 

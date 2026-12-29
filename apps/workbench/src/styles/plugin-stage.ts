@@ -235,10 +235,10 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLE
   body.immersive-workbench {
     .plugin-stage-list {
       > .mw-empty, > div > .mw-empty:only-child {
-        display: grid; justify-items: center; align-content: center; gap: 0;
-        width: 100%; max-width: 440px; margin: 0 auto; text-align: center;
+        justify-items: center; align-content: center; gap: 0;
+        max-width: 440px; margin: 0 auto; text-align: center;
         > :is(strong, h1, h2) { margin: 0 0 8px; letter-spacing: -.02em; }
-        > p { margin: 0; max-width: min(34em, 100%); color: var(--muted); line-height: 1.75; }
+        > p { max-width: min(34em, 100%); color: var(--muted); line-height: 1.75; }
         > :is(.mw-btn, .mw-empty__actions) { margin: 24px 0 0; justify-content: center; }
       }
       > .mw-empty, > div:only-child > .mw-empty:only-child { min-height: calc(100% - 24px); padding: 48px 24px 64px; }
@@ -247,7 +247,11 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLE
       > .mw-page-head { flex: none; margin-block-end: 16px; }
       .mw-stage-entry { height: auto; grid-template-rows: auto; }
       /* A comparison keeps its working width even when the frame switches to compact rows. */
-      &[data-stage-measure="wide"] { padding-inline: var(--mw-wide-insets, max(20px, 50% - 576px)); }
+      &[data-stage-measure="wide"] {
+        padding-inline: var(--mw-wide-insets, max(20px, 50% - 576px));
+        /* Keep the static position below the header, but measure the invitation from the pane edges. */
+        > div > .mw-empty:only-child { position: absolute; inset-inline: var(--mw-empty-insets, 20px); }
+      }
       @media (min-width: 761px) {
         padding-block: 32px 56px;
         padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
@@ -260,7 +264,7 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLE
           .mw-stage-entry { padding-left: 32px; }
         }
         > .mw-empty, > div:only-child > .mw-empty:only-child { min-height: calc(100% - 84px); }
-        > div:not(:only-child) > .mw-empty:only-child { width: auto; padding: 12vh 24px 64px; }
+        > div:not(:only-child) > .mw-empty:only-child { padding: 12vh 24px 64px; }
       }
       @media (max-width: 760px) {
         padding-top: 16px;
@@ -271,7 +275,7 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLE
   }
   .mw-empty__mark {
     position: relative; isolation: isolate; display: grid; place-items: center; flex: none;
-    width: 56px; height: 56px; margin: 0 0 16px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-soft);
+    width: 56px; height: 56px; margin: 0 0 16px; color: var(--ink-soft);
     &::before, &::after { content: ""; position: absolute; left: 9px; top: 4px; width: 36px; height: 46px; border-radius: 6px; }
     &::after { z-index: 0; background: var(--surface-soft); box-shadow: 0 0 0 1px var(--line); transform: translate(8px, 2px) rotate(9deg); }
     &::before { z-index: 1; transform: rotate(-4deg); box-shadow: 0 0 0 1px var(--line), var(--lift-1); background: linear-gradient(var(--line) 0 0) 8px 30px/18px 2px no-repeat, linear-gradient(var(--line) 0 0) 8px 36px/12px 2px no-repeat, var(--popover); }
@@ -280,7 +284,7 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLE
   .mw-empty--error {
     padding: 32px 16px; gap: 0; justify-items: center; text-align: center;
     .mw-empty__mark > svg { color: var(--red); }
-    > strong { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
+    > strong { margin: 0 0 4px; }
     > p { margin: 0 0 16px; max-width: 34em; color: var(--muted); overflow-wrap: anywhere; }
   }
 `)();
@@ -434,7 +438,7 @@ export const DETAIL_READING_STYLES = `
   body[data-desktop-shell="true"] .mw-detail-header > p { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.68; }
   body[data-desktop-shell="true"] .mw-detail-kicker { margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   body[data-desktop-shell="true"] .mw-detail-kicker span { padding: 4px 8px; border-radius: 6px; color: var(--faint); background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: 11px; font-weight: 400; }
-  body[data-desktop-shell="true"] .mw-detail-kicker span:first-child { color: var(--blue-dark); background: color-mix(in srgb, var(--blue) 9%, transparent); }
+  body[data-desktop-shell="true"] .mw-detail-kicker span:first-child { color: var(--accent-strong); background: var(--accent-soft); }
   body[data-desktop-shell="true"] .mw-detail-actions { margin-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   body[data-desktop-shell="true"] .mw-detail-actions button:not(.mw-btn),
   body[data-desktop-shell="true"] .mw-detail-link { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; color: var(--ink-soft); background: color-mix(in srgb, var(--rail) 62%, var(--paper)); display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 400; text-decoration: none; cursor: pointer; }
@@ -451,7 +455,7 @@ export const DETAIL_READING_STYLES = `
   body[data-desktop-shell="true"] .mw-detail-empty svg { width: 20px; height: 20px; stroke-width: 1.6; }
   body[data-desktop-shell="true"] .mw-detail-empty h1 { margin: 0; color: var(--ink-soft); font-size: 17px; }
   body[data-desktop-shell="true"] .mw-detail-empty p { max-width: 46ch; margin: 0; font-size: 11px; line-height: 1.55; }
-  body[data-desktop-shell="true"] .mw-detail--attention .mw-detail-kicker span:first-child { color: var(--amber); background: color-mix(in srgb, var(--amber) 9%, transparent); }
+  body[data-desktop-shell="true"] .mw-detail--attention .mw-detail-kicker span:first-child { color: var(--amber); background: var(--amber-soft); }
   body[data-desktop-shell="true"] .mw-detail--attention .mw-detail-actions { padding-bottom: 24px; border-bottom: 1px solid color-mix(in srgb, var(--line) 68%, transparent); }
   body[data-desktop-shell="true"] .mw-detail-context { max-width: 76ch; margin-top: 24px; }
   body[data-desktop-shell="true"] .mw-detail-context dl { margin: 0; display: flex; flex-direction: column; }

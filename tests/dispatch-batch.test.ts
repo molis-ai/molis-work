@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sessionSubagentExecution } from "@molis-ai/molis-work-service-agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 import { MAKER } from "./fixtures/work-taker.js";
@@ -573,6 +574,61 @@ for (const [who, hand] of [["roles", toRole], ["helpers", toHelper]] as const)
     await until(async () => (await w.rounds())[2]?.ended_at, "the round with May");
     assert.match(said(w.seen.parent[before]!), /May is right/u);
     assert.equal((await w.rounds()).length, 3);
+  });
+
+for (const how of ["one helper", "two helpers in turn", "two helpers together"])
+  test(`the original conversation recovers after the person answers ${how} after a restart`, { timeout: 60_000 }, async t => {
+    const names = how === "one helper" ? ["May"] : ["May", "June"];
+    const reached = Promise.withResolvers<void>(), end = Promise.withResolvers<void>();
+    t.after(() => end.resolve());
+    let down = true;
+    const w = await world(t, { parent: [() => step, ...names.map(name => () => toHelper(name)), ...Array.from({ length: 16 }, () => async (body: Body) => {
+      if (down) { reached.resolve(); await end.promise; throw new Error("model gone"); }
+      return finishSteps(body.messages as never) ?? "Ready.";
+    })], part: [...names.map(() => () => ({ name: "ask-user", input: { purpose: "person", why: "Which project?" } })), ...names.map(() => () => "Figures checked.")] });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await reached.promise;
+    const helpers = await w.adapter.subagents!.list(ref);
+    assert.equal(helpers.length, names.length);
+    const questions = await Promise.all(helpers.map(async child => {
+      const question = await until(async () => (await w.adapter.subagents!.conversation!(ref, child.subagent_id))?.questions?.[0], "the helper's question");
+      return { id: child.subagent_id, original: { child_run: child.child_run!, pending_id: question.pending_id, pending_revision: question.pending_revision! } };
+    }));
+    end.resolve();
+    await w.ended(ref);
+    down = false;
+    await until(async () => (await wait(w))?.wait?.state === "waiting", "the person's turn to decide");
+    await w.restart();
+    const blocked = async (left: number) => {
+      assert.equal((await w.adapter.recovery!.inspect(w.session)).runs.length, left);
+      assert.equal(Boolean((await w.adapter.readSession(w.session)).recovery), left > 0);
+      assert.equal((await w.adapter.readSessionStatus!(w.session)).status.recovery, left > 0);
+    };
+    const port = w.adapter.subagents!, by = { actor_id: OWNER.actor_id, by_person: true };
+    await blocked(names.length);
+    const answer = async ({ id, original }: typeof questions[number], i: number) => {
+      const send = () => port.command!(ref, id, { kind: "answer", request_id: `answer-${i}`, ...original, text: "Reports" }, { ...by, original_text: "Reports", execution: {} });
+      const saved = await send();
+      assert.equal(saved.state, "applied");
+      assert.equal(saved.answer_delivery, "queued");
+      if (how !== "two helpers together") await blocked(names.length - i - 1);
+      assert.deepEqual(await port.checkRequest!(ref, id, `answer-${i}`, by.actor_id), saved);
+      assert.deepEqual(await send(), saved);
+    };
+    if (how === "two helpers together") await Promise.all(questions.map(answer));
+    else for (const [i, question] of questions.entries()) await answer(question, i);
+    await blocked(0);
+    assert.deepEqual([w.answers, (await w.rounds()).length], [[], 1]);
+    for (const [i, { id, original }] of questions.entries()) {
+      const execution = sessionSubagentExecution(w.host, await w.authority(), await w.adapter.readSession(w.session), await w.adapter.read(ref));
+      const resumed = await port.command!(ref, id, { kind: "resume-answer", request_id: `continue-${i}`, ...original }, { ...by, execution });
+      assert.equal(resumed.state, "applied");
+    }
+    const next = await until(() => w.answers[0], "the answer reached the parent");
+    assert.ok("run" in next, JSON.stringify(next));
+    await w.ended(next.run);
+    assert.match(said(w.seen.parent.at(-1)!), /Figures checked/u);
+    assert.deepEqual([(await w.rounds()).map(one => one.phase), w.answers.length, w.failures], [["failed", "completed"], 1, []]);
   });
 
 for (const purpose of ["information", "person"] as const) for (const ends of ["is stopped", "fails"] as const)

@@ -294,7 +294,7 @@ async function freezeStartCapabilities(
   const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale, starter: authority.turn_context });
   const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context, pieces_of_work } };
   const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
-  let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut)) : undefined;
+  let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut), role) : undefined;
   if (gateway && handing?.delegate) gateway = { ...gateway, client: { ...gateway.client, delegate: handing.delegate } };
   // What a plugin's round may use, told by the platform: the caller declares nothing and lists nothing (decision 118).
   const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate, roles: async () => handing?.roles?.(),

@@ -245,10 +245,14 @@ function paletteSection(say: CatalogSay): string {
   const type = MW_TYPE_TONES.map((item) => colorSample(item.token, say(TYPE_TONE_ROLE_KEY[item.token]))).join("");
   const action = MW_ACTION_TONES.map((item) => colorSample(item.token, say(ACTION_TONE_ROLE_KEY[item.token]))).join("");
   const hues = MW_HUES.map((hue) => colorSample(`--hue-${hue.id}`, hue.label, say(HUE_ROLE_KEY[hue.id]), `--hue-${hue.id}-fill`)).join("");
+  const statuses = ([
+    ["idle", "ready"], ["progress", "doing"], ["attention", "answer"], ["hold", "waiting"],
+    ["blocked", "blocked"], ["done", "done"], ["quiet", "archived"],
+  ] as const).map(([tone, state]) => renderStatusMark({ tone, state, label: say(STATUS_TONE_ROLE_KEY[`--tone-${tone}`]) })).join("");
   const status = MW_STATUS_TONES.map((item) => colorSample(item.token, say(STATUS_TONE_ROLE_KEY[item.token]))).join("");
   const content = MW_CONTENT_SURFACES.map((item) => colorSample(item.token, say(CONTENT_SURFACE_ROLE_KEY[item.token]))).join("");
   const marks = MW_CONTENT_MARKS.map((item) => colorSample(`--mark-${item.id}`, say(CONTENT_MARK_LABEL_KEY[item.id]), say(CONTENT_MARK_ROLE_KEY[item.id]), `--mark-${item.id}-fill`)).join("");
-  return section("palette", say, `${paletteIntro(say)}<div class="mw-catalog__specimens">
+  return section("palette", say, `${paletteIntro(say, statuses)}<div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-surfaces")), `<div class="mw-swatch-row">${surfaces}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-type")), `<div class="mw-swatch-row">${type}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-action")), `<div class="mw-swatch-row">${action}</div>`)}
@@ -277,7 +281,7 @@ function typefaceSection(say: CatalogSay): string {
   </div>`);
 }
 
-/** Pure Studio (`pure-studio@1`) space, depth, corners, motion and the few moments that get one. */
+/** Garden & Pottery (`garden-pottery@1`) space, depth, corners, motion and the few moments that get one. */
 function craftSection(say: CatalogSay): string {
   const lifts = [
     ["--sheet-shadow", say("workbench.catalog-board.ds.craft-lift-sheet")],

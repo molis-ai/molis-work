@@ -45,22 +45,22 @@ const FACT_FIELDS = { work_id: { type: "string" }, pending_id: { type: "string" 
 /** Tool registrations for the Host-governed companion tools (delegation, delivery report, and personal memory). */
 export function companionToolDefinitions(
   timeoutMs: number,
-  { itemized, permit: elsewhere }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit"> = {},
+  { itemized, permit: elsewhere, looks, pass_on }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks" | "pass_on"> = {},
   helpers = false,
 ): RoundTool[] {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
-    registration: { name, description: (helpers && name === DELEGATION_TOOLS.start ? GATEWAY_GUIDES[name].withHelper : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
+    registration: { name, description: (helpers && name === DELEGATION_TOOLS.start ? GATEWAY_GUIDES[name].withHelper : pass_on && name === DELEGATION_TOOLS.follow ? GATEWAY_GUIDES[name].passesOn : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
       ...(effectKind === "read" ? repeatableRead(false) : { effectKind }) },
   });
   return [
     tool(DELEGATION_TOOLS.start,
-      { type: "object", required: ["title", "brief", "acceptance"], properties: {
+      { type: "object", required: ["title", "brief", "acceptance", ...(looks ? ["role"] : [])], properties: {
         title: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].title.body },
         brief: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].brief.body },
         acceptance: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].acceptance.body },
         materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].materials.body },
-        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].role.body }, ...(elsewhere ? { folder: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].folder.body } } : {}), ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
+        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start][looks ? "looks" : "role"].body }, ...(elsewhere ? { folder: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].folder.body } } : {}), ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check,
       { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,
@@ -313,6 +313,10 @@ export function delegationExecutors(given: Gateway["client"]["delegate"], guarde
     [DELEGATION_TOOLS.follow]: tool(async (delegate, args, execution) => {
       if (args.pending_id !== undefined || args.facts !== undefined) return supplyInformation(args, execution, delegate.inform?.bind(delegate), feedback);
       const { signal, dispatchWrite, callId } = execution;
+      if (args.text === undefined && delegate.pass_on) {
+        const told = await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.pass_on!(requireText(feedback, args.work_id, "work_id"), signal, callId));
+        return JSON.stringify({ work: receipt(told), note: feedback("passedOn") });
+      }
       const work = requireText(feedback, args.work_id, "work_id"), text = requireText(feedback, args.text, "text"), permit = await delegate.permit?.({ work_id: work, text }, signal);
       return JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.follow_up(work, text, signal, permit, callId))) });
     }),

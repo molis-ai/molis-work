@@ -1,3 +1,4 @@
+import { sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import path from "node:path";
 import {
   actionMcpToolDefinition,
@@ -117,9 +118,6 @@ export function findAssembledMcpTool(catalog: AssembledMcpCatalog, name: string)
   return catalog.entries.find(entry => entry.definition.name === name);
 }
 
-const sameAction = (left: ActionReference, right: ActionReference) =>
-  left.capability_id === right.capability_id && left.provider_id === right.provider_id;
-
 export function assembleMcpCatalog(input: AssembleMcpCatalogInput): AssembledMcpCatalog {
   const platformTools = input.audience === "management" ? MCP_TOOLS : RUNTIME_MCP_TOOLS;
   const entries: AssembledMcpTool[] = platformTools.map(definition => ({ definition, source: "platform", scope: "platform" }));
@@ -129,8 +127,8 @@ export function assembleMcpCatalog(input: AssembleMcpCatalogInput): AssembledMcp
   for (const [name, { view: action, qualified }] of named) {
     const definition = actionMcpToolDefinition(action, name, { qualified });
     known.add(name);
-    const reference = { capability_id: action.capability_id, provider_id: action.provider.provider_id };
-    if (!(input.authorized_actions ?? []).some(granted => sameAction(granted, reference))) continue;
+    const reference = actionReferenceOf(action);
+    if (!(input.authorized_actions ?? []).some(granted => sameActionReference(granted, reference))) continue;
     entries.push({ definition, source: "action", scope: action.action.scope, action });
   }
   const homeScoped = new Set<string>(entries

@@ -4,80 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import test, { type TestContext } from "node:test";
-import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import test from "node:test";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { agentContinuationStarts, AssistantService, AssistantStore, assistantRoundActions, LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, theirOwn } from "@molis-ai/molis-work-service-agent-host";
-import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { personalSpace } from "./fixtures/assistant-partition.js";
-import { answeringTitles } from "./fixtures/background-calls.js";
-import { sameProjectBoards } from "./fixtures/board-permission.js";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { MAKER, TAKER, workTaker } from "./fixtures/work-taker.js";
-
-installHostUiText();
-
-type Call = { name: string; input: object };
-type Reply = (said: string) => string | Call | Promise<string | Call>;
-const PROJECT = { project_id: "board", storage_key: "memory:project" }, HAND: Call = { name: "delegate-work", input: { title: "按钮", brief: "PAINT_THE_BUTTON 蓝色。", acceptance: "按钮是蓝色的", role: MAKER } };
-
-async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> {
-  for (const end = Date.now() + 40_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 20))) { const value = await read(); if (value) return value as NonNullable<T>; }
-  throw new Error(`Expected ${what} not reached`);
-}
-
-/** One Home with the Assistant and a plugin that takes work, which the person lets it hand work to. `assistant` and `maker` answer the model calls of each. */
-async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[] }) {
-  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-handover-")));
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const endpoint = await loopbackModel(t, answeringTitles(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools?: { name: string }[]; messages: unknown[] };
-    const next = await (script[body.tools?.some(tool => tool.name === "check-delegated-work") ? "assistant" : "maker"].shift() ?? (() => "好的。"))(JSON.stringify(body.messages));
-    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
-  }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), store = new AssistantStore(new DatabaseSync(":memory:")), opened: Array<{ service: AssistantService; adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> }> = [];
-  let host!: AgentHost;
-  const at = () => ({ host, adapter: opened.at(-1)!.adapter }), { takers, client, taker, goOn, parts: kept } = workTaker(at, home, { project_id: PROJECT.project_id, actor_id: "web-user" });
-  const roles = { in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" }, originals: [], plugin_roles: [] } as unknown as CharacterRoleCatalog;
-  const open = async () => {
-    host = new AgentHost({ prompts: declaredPrompts, reviews: queue, parts: kept(error => { throw error; }) });
-    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.assistant-handover", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-      checks: { directoryAuthorized: async (_project, path) => path === home, holdWorkspaceDirectory: async (_project, path) => path === home ? { identity: "folder", beforeEffect: async () => {}, assertCurrent: () => {} } : undefined },
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-    host.register(adapter);
-    agentContinuationStarts(host).servePlugins(goOn, () => {});
-    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host, takers, characters: async () => roles, 
-      // As the platform hands it over: who tells the person what goes with the call that starts the round, not in what is asked of the plugin.
-      personActions: async (_work, _use, handed) => ({ ...client, invoke: (async (action: { capability_id: string }, input: object, ...during: never[]) =>
-        client.invoke(action as never, (action.capability_id.endsWith("run.start") ? { ...input, caller_tells: handed?.tells } : input) as never, ...during)) as typeof client.invoke }), projectTitle: async () => "项目",
-      authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)) }, "web-user");
-    opened.push({ service, adapter });
-    return service;
-  };
-  const close = async () => { const { service, adapter } = opened.at(-1)!; service.close(); await adapter.close(); };
-  let service = await open();
-  t.after(async () => { await close(); await local.close(); await rm(home, { recursive: true, force: true }); });
-  const say = async (text: string, work_id?: string) => (await service.send({ text, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
-  const read = (id: string) => service.read(id), part = async (id: string) => (await read(id)).delegated?.[0];
-  /** The person says it is fine, for good. */
-  const allow = async (id: string) => {
-    const [card] = await until(async () => { const { reviews } = await read(id); return reviews.length ? reviews : undefined; }, "the card");
-    await service.outcomes.decide(id, { review_id: card!.review_id, version: card!.version, decision: "approve", remember: "permanent" });
-  };
-  /** What the part's conversation waits for there. */
-  const waits = async (work_id: string) => { const { executor } = store.get("web-user", work_id); return (await at().adapter.collaboration!.read(PROJECT.project_id)).flatMap(one => executor.kind === "plugin" && one.session_id === executor.runtime_session_id && one.wait ? [one.wait] : []); };
-  return { taker, takers, store, waits, say, read, part, allow, get service() { return service; }, get adapter() { return opened.at(-1)!.adapter; },
-    ended: (id: string, rounds: number) => until(async () => { const view = await read(id); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `round ${rounds} of ${id}`),
-    async restart() { await close(); service = await open(); await service.notices.attachSchedule(); } };
-}
+import { assistantAttachments } from "@molis-ai/molis-work-app-local-host/testing";
+import { theirOwn } from "@molis-ai/molis-work-service-agent-host";
+import { MAKER, TAKER } from "./fixtures/work-taker.js";
+import { bench, until, HAND, PROJECT, theyAsk, there, type Call } from "./fixtures/assistant-bench.js";
 
 test("a part another plugin finishes before the reply that handed it over ends still starts the next round", { timeout: 90_000 }, async t => {
   for (const slow of ["the reply", "the part"] as const) await t.test(`${slow} ends last`, async t => {
@@ -151,6 +83,273 @@ test("what it asks the person is on its step here and answered here, also after 
     await b.ended(id, 2);
     assert.equal(b.taker.started.length, restarted ? 2 : 1);
   });
+});
+
+test("what the person wrote and attached goes along with a part as it is, on the card as in what is sent, and a call-back brings only what they said since", { timeout: 90_000 }, async t => {
+  const WORDS = "按钮改成蓝色，\n  「别的」都别动\t！", MORE = "再深一点 ——  一点点";
+  // Fenced as JSON inside the JSON of the request.
+  const times = (said: string, words: string) => said.split(JSON.stringify(JSON.stringify({ person_said: [words] }).slice(1, -1)).slice(1, -1)).length - 1;
+  let part = "";
+  const seen: number[][] = [];
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "颜色调深。" } }), () => "转过去了。", () => "都好了。"],
+    maker: [said => { seen.push([times(said, WORDS), times(said, MORE), said.split("圆角 4px").length - 1]); return "蓝色好了。"; }, said => { seen.push([times(said, WORDS), times(said, MORE), said.split("圆角 4px").length - 1]); return "深蓝好了。"; }] });
+  const { work: { work_id: id } } = await b.service.send({ text: WORDS, request_id: randomUUID(), materials: [{ material_id: "spec", kind: "text", title: "规范", text: "圆角 4px", explicit: true }] }, { project_ref: PROJECT });
+  const [card] = await until(async () => { const { reviews } = await b.read(id); return reviews.length ? reviews : undefined; }, "the card");
+  assert.deepEqual(card!.fields!.filter(({ value }) => value === WORDS || value === "圆角 4px").length, 2, JSON.stringify(card!.fields));
+  await b.allow(id);
+  await b.ended(id, 2);
+  part = (await b.part(id))!.work_id;
+  await b.say(MORE, id);
+  await b.ended(id, 4);
+  assert.deepEqual(seen, [[1, 0, 1], [1, 1, 1]], "each once, in the round it is for");
+});
+
+const TEXT = (title: string, text: string, more: object = {}) => ({ material_id: "m", kind: "text", title, text, explicit: true, ...more });
+const LOOK: Call = { name: "delegate-work", input: { subagent: { instruction: "LOOK_AROUND", idempotencyKey: "look", background: true } } };
+
+for (const by of ["a time that came", "a page"] as const) test(`a round opened by ${by} hands out nothing of what the person said and attached before it`, { timeout: 60_000 }, async t => {
+  const b = await bench(t, { assistant: [() => "改好了。", () => HAND, () => "交出去了。"], maker: [() => "好了。"] });
+  const work_id = await b.send("改登录页文案", { materials: [TEXT("工资表", "UNRELATED")] });
+  await b.ended(work_id, 1);
+  if (by === "a page") await b.service.send({ work_id, text: "把这个按钮调好", written_by: "page", request_id: randomUUID() } as never, { project_ref: PROJECT });
+  else await b.service.send({ work_id, text: "每天看一眼按钮", request_id: randomUUID() }, { schedule_label: "每日" } as never, "host");
+  assert.deepEqual((await b.card(work_id)).filter(([label]) => /原话|附上/u.test(label!)), []);
+});
+
+test("what the person said and attached still goes along when the Assistant first waited for something of its own, and so does what they sent meanwhile", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const b = await bench(t, { assistant: [() => LOOK, () => "先看看。", () => HAND, () => "交出去了。"], maker: [() => "看完了。", () => "好了。"] });
+  const id = await b.send("把按钮改一下", { materials: [TEXT("规范", "圆角 4px")] });
+  assert.deepEqual((await b.card(id)).filter(([label]) => /原话|附上/u.test(label!)), [["你的原话", "把按钮改一下"], ["你附上的 · 规范", "圆角 4px"]]);
+  const more = await bench(t, { assistant: [async () => { await held.promise; return { name: "delegate-work", input: { subagent: { instruction: "LOOK_AROUND", idempotencyKey: "look" } } }; }, () => HAND, said => { assert.match(said, /left_out[^\]]*草图/u); return "交出去了。"; }], maker: [() => "看完了。", () => "好了。"] });
+  const work_id = await more.send("把按钮改一下");
+  await until(async () => (await more.read(work_id)).rounds.length === 1, "the round");
+  await more.send("照这个来", { work_id, materials: [TEXT("规范", "圆角 8px"), { material_id: "p", kind: "text", title: "草图", explicit: true }] });
+  held.resolve();
+  assert.deepEqual((await more.card(work_id)).filter(([label]) => /原话|附上/u.test(label!)), [["你的原话", "把按钮改一下\n\n照这个来"], ["你附上的 · 规范", "圆角 8px"]]);
+  await more.allow(work_id);
+  await until(async () => (await more.part(work_id))?.state === "completed", "its end");
+});
+
+for (const when of ["with the first words", "while the round runs"] as const) test(`a file the person sent ${when} goes along with its text, which stays with the file alone`, { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const b = await bench(t, { assistant: [...when === "while the round runs" ? [async () => { await held.promise; return { name: "delegate-work", input: { subagent: { instruction: "LOOK_AROUND", idempotencyKey: "look" } } }; }] : [], () => HAND, said => { assert.doesNotMatch(said, /left_out/u); return "交出去了。"; }], maker: when === "while the round runs" ? [() => "看完了。", said => { assert.match(said, /按钮要圆角/u); return "好了。"; }] : [said => { assert.match(said, /按钮要圆角/u); return "好了。"; }] });
+  const { attachment } = await assistantAttachments(b.home).attach({ file_name: "需求.md", data_base64: Buffer.from("按钮要圆角").toString("base64") } as never), materials = [{ material_id: "d", kind: "file", title: "需求.md", explicit: true, file_attachment: attachment.ref }];
+  const work_id = await b.send("照这份改按钮", when === "with the first words" ? { materials } : {});
+  if (when === "while the round runs") { await until(() => b.store.rounds(work_id).length === 1, "the round"); await b.send("还有这份", { work_id, materials }); held.resolve(); }
+  assert.deepEqual((await b.card(work_id)).filter(([label]) => /附上/u.test(label!)), [["你附上的 · 需求.md", "按钮要圆角"]]);
+  await b.allow(work_id);
+  await until(async () => (await b.part(work_id))?.state === "completed", "its end");
+  assert.doesNotMatch(JSON.stringify(b.store.rounds(work_id)), /按钮要圆角/u);
+});
+
+test("what is handed out before the round itself is recorded is for that round's words, not for those before it", { timeout: 60_000 }, async t => {
+  let handed = false, before = false;
+  const b = await bench(t, { assistant: [() => "改好了。", () => { handed = true; return HAND; }, () => "交出去了。"], maker: [() => "好了。"] });
+  const work_id = await b.send("改登录页文案", { materials: [TEXT("工资表", "UNRELATED")] });
+  await b.ended(work_id, 1);
+  // The last look before the round is written down is slower than the model.
+  const sent = b.send("改按钮", { work_id }, { beforeStart: async () => {
+    // Each look waits a little for the model, so that the one after the round began is over only once it has handed the work out.
+    for (const end = Date.now() + 400; !handed && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 10));
+    if (handed) { await new Promise(resolve => setTimeout(resolve, 100)); before ||= b.store.rounds(work_id).length === 1; }
+  } });
+  assert.deepEqual((await b.card(work_id)).filter(([label]) => /原话|附上/u.test(label!)), [["你的原话", "改按钮"]]);
+  await sent;
+  assert.ok(before, "it was handed out before that");
+});
+
+test("what was taken back, or lent to an earlier round alone, does not go along, and the Assistant is told; what waits for its turn is looked at once more", { timeout: 90_000 }, async t => {
+  const page = TEXT("工资表", "KEPT_FROM_AI", { kind: "object", object: { kind: "page", id: "p1" } });
+  for (const [what, material, taken] of [["kept from AI since", page, true], ["never saved", TEXT("草稿", "UNSAVED", { draft: true }), false]] as const) await t.test(what, async t => {
+    const b = await bench(t, { assistant: [() => LOOK, () => "先看看。", () => HAND, said => { assert.ok(/left_out/u.test(said)); return "交出去了。"; }], maker: [() => { b.kept_from_ai.on = taken; return "看完了。"; }, said => { assert.doesNotMatch(said, /KEPT_FROM_AI|UNSAVED/u); return "好了。"; }] });
+    const id = await b.send("照这份改按钮", { materials: [material] });
+    assert.deepEqual((await b.card(id)).filter(([label]) => /附上/u.test(label!)), []);
+    await b.allow(id);
+    await until(async () => (await b.part(id))?.state === "completed", "its end");
+  });
+  await t.test("a draft goes with the round it came with", async t => {
+    const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [() => "好了。"] });
+    assert.deepEqual((await b.card(await b.send("照这份改按钮", { materials: [TEXT("草稿", "UNSAVED", { draft: true })] }))).filter(([label]) => /附上/u.test(label!)), [["你附上的 · 草稿", "UNSAVED"]]);
+  });
+  await t.test("while it waits for its turn", async t => {
+    const held = Promise.withResolvers<void>(), told: string[] = [];
+    let back = "";
+    const b = await bench(t, { assistant: [() => ({ ...HAND, input: { ...HAND.input, title: "按钮" } }), () => ({ ...HAND, input: { ...HAND.input, title: "标题" } }), () => "交出去了。", said => { back = said; return "知道了。"; }], maker: [async said => { told.push(said); await held.promise; return "好了。"; }, said => { told.push(said); return "好了。"; }] });
+    b.taker.changes = true;
+    const id = await b.send("照这份改", { materials: [page] });
+    await b.allow(id);
+    await until(async () => (await b.read(id)).delegated?.map(one => one.state).join() === "running,queued", "one at work, one in line");
+    b.kept_from_ai.on = true;
+    held.resolve();
+    await b.ended(id, 2);
+    assert.equal(told.length, 1, "it never begins");
+    assert.match(back.replaceAll("\\", ""), /"title":"标题","state":"not-started"/u, "and the Assistant hears of it");
+  });
+});
+
+test("a Skill the person named is read for a part the Assistant does itself, too", { timeout: 60_000 }, async t => {
+  const ref = { install_id: "pack-1", skill_id: "weekly", source: { kind: "plugin", plugin_id: "c2b0f5d8-1a57-4c39-9a41-6f5f0e9b7d11" }, version: "1" };
+  const told = Promise.withResolvers<string>();
+  const b = await bench(t, { assistant: [() => ({ name: "delegate-work", input: { title: "标题", brief: "WRITE_TITLE", acceptance: "有标题" } }), () => "交出去了。"], maker: [said => { told.resolve(said); return "写好了。"; }] }, { skill: ref });
+  await b.send("用周报的写法写个标题", { materials: [{ material_id: "s", kind: "method", title: "周报", explicit: true, method: { kind: "skill", ref } }] });
+  assert.match(await told.promise, /SKILL_BODY/u);
+});
+
+test("whom the person named is told by id, with what each already has here and whether it can take work now; naming alone hands nothing out", { timeout: 90_000 }, async t => {
+  const named: unknown[] = [], read = (said: string) => {
+    // Quoted several times over in the request; nothing in it holds a backslash of its own.
+    const found = [...said.replaceAll("\\", "").matchAll(/"source":"named","named":(\[.*?\])\}"/gu)].at(-1);
+    named.push(found && JSON.parse(found[1]!));
+  };
+  const b = await bench(t, { assistant: [said => { read(said); return HAND; }, () => "交出去了。", () => "蓝色好了。", said => { read(said); return "它现在接不了，你看要不要我来做。"; }], maker: [() => "蓝色好了。"] });
+  const send = async (text: string, hand_to: unknown, work_id?: string) => (await b.service.send({ text, hand_to: hand_to as never, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
+  const whom = [{ id: `plugin:${TAKER}`, title: "Workshop" }];
+  // Which of its ways is meant their words say: each is listed, with whether it changes files.
+  b.taker.changes = b.taker.looks = true;
+  for (const wrong of [[{ id: whom[0]!.id }], [...whom, ...whom], "Maker"]) await assert.rejects(send("按钮改成蓝色", wrong), { code: "assistant.invalid" });
+  const id = await send("@Workshop 按钮改成蓝色", whom);
+  await b.allow(id);
+  await b.ended(id, 2);
+  b.taker.on = false;
+  await send("@Workshop 再深一点", whom, id);
+  const view = await b.ended(id, 3), part = (await b.part(id))!;
+  assert.deepEqual(named, [[{ title: "Workshop", roles: [{ id: MAKER, title: "Maker", changes_files: true }, { id: MAKER.replace("maker", "looker"), title: "Looker", read_only: true }], parts: [] }], [{ title: "Workshop", roles: [], problem: "还没有模型", parts: [{ work_id: part.work_id, title: part.title, role: MAKER, state: "completed" }] }]]);
+  assert.deepEqual(b.store.rounds(id).map(round => round.hand_to), [whom, undefined, whom]);
+  assert.equal(b.taker.started.length, 1);
+  assert.deepEqual(view.not_handed, whom, "nothing went to the one they named, and that is said");
+});
+
+const LOOKER = MAKER.replace("maker", "looker"), LOOK_AT = (role?: string): Call => ({ ...HAND, input: { ...HAND.input, title: "看按钮", brief: "LOOK_AT_THE_BUTTON", role } });
+/** Whether the last call was refused as one of a round that changes nothing. */
+const kept = (said: string) => /changes nothing, so a part goes only to a role marked `read_only`/u.test(said.slice(said.lastIndexOf('[{"content":'))) ? "refused" : "went";
+const setTo = (b: Awaited<ReturnType<typeof bench>>, part: string, mode: "make" | "look") => { const { executor } = b.store.get("web-user", part); assert.ok(executor.kind === "plugin"); b.taker.modes.set(executor.session_id!, mode); };
+
+test("a round whose role changes nothing hands on only to a role another plugin declares to read only, and tells a part more only while it works as one there", { timeout: 90_000 }, async t => {
+  const role = { looks: false }, refused: string[] = [], parts: string[] = [], held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const more = (work_id: string, text: string): Call => ({ name: "follow-up-delegated-work", input: { work_id, text } }), last = (said: string) => { refused.push(kept(said)); };
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。",
+    () => LOOK_AT(MAKER), said => { last(said); return LOOK_AT("personal:editor"); }, said => { last(said); return more(parts[0]!, "再深一点"); }, said => { last(said); return { name: "follow-up-delegated-work", input: { work_id: parts[0]!, pending_id: "asked", facts: ["蓝色"] } }; },
+    said => { last(said); return { name: "stop-delegated-work", input: { work_id: parts[0]! } }; }, said => { last(said); return LOOK_AT(LOOKER); }, said => { last(said); return "让它看看。"; }, () => "看过了。",
+    () => more(parts[1]!, "再看看别处"), said => { last(said); return "再看看。"; }, () => "都看过了。",
+    () => more(parts[1]!, "顺手改了"), said => { last(said); return "这要你换个角色。"; }],
+    maker: Array.from({ length: 3 }, () => async (said: string) => { if (said.includes("LOOK_AT_THE_BUTTON")) return "按钮是蓝的。"; await held.promise; return "蓝色好了。"; }) }, { role });
+  b.taker.looks = true;
+  const id = await b.say("按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 1);
+  const part = async (title: string) => (await b.read(id)).delegated!.find(one => one.title === title)!;
+  parts.push((await part("按钮")).work_id);
+  await until(() => b.taker.started.length === 1, "the first at work");
+  role.looks = true;
+  await b.send("看看按钮什么颜色", { work_id: id });
+  await b.ended(id, 3);
+  parts.push((await part("看按钮")).work_id);
+  assert.deepEqual([refused.splice(0), b.taker.opened.map(({ place }) => place.role_id), b.taker.started.length, (await part("按钮")).state], [["refused", "refused", "refused", "refused", "refused", "went"], ["maker", "looker"], 2, "running"]);
+  await b.send("别处呢", { work_id: id });
+  await b.ended(id, 5);
+  assert.deepEqual([refused.splice(0), b.taker.started.length], [["went"], 3]);
+  // The person had it make things there since.
+  setTo(b, parts[1]!, "make");
+  await b.send("顺手改掉", { work_id: id });
+  await b.ended(id, 6);
+  assert.deepEqual([refused, b.taker.started.length], [["refused"], 3]);
+});
+
+for (const [again, able] of [[false, true], [true, true], [false, false]]) test(`what a round that changes nothing handed out and that waits for its turn${again ? ", called back," : ""} does not start once ${able ? "the person has it change things there" : "its plugin can take no work, and that is the reason given"}`, { timeout: 60_000 }, async t => {
+  let part = "";
+  const told: string[] = [], b = await bench(t, { assistant: [() => LOOK_AT(LOOKER), () => "让它看看。", ...(again ? [() => "看过了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再看看" } }), () => "再看看。"] : []), said => { told.push(said); return "没开始。"; }],
+    maker: [() => "按钮是蓝的。", () => "别处也是。"] }, { role: { looks: true } });
+  b.taker.looks = true;
+  const { notices } = b.store, raise = notices.raise.bind(notices), stuck: string[] = [];
+  t.mock.method(notices, "raise", (...args: Parameters<typeof raise>) => { if (args[0] === "stuck") stuck.push(JSON.stringify(args[2])); return raise(...args); });
+  const slots = b.store.dispatchSlots("web-user"), full: string[] = [], fill = () => { full.push(...Array.from({ length: 1000 }, (_, at) => `other-${at}`).filter(one => slots.reserve(one))); };
+  if (!again) fill();
+  const id = await b.say("看看按钮");
+  await b.allow(id);
+  if (again) {
+    await b.ended(id, 2);
+    part = (await b.part(id))!.work_id;
+    fill();
+    await b.send("再看看别处", { work_id: id });
+  }
+  const waiting = await until(async () => { const one = await b.part(id); return one?.state === "queued" ? one : undefined; }, "its place in line");
+  await b.ended(id, again ? 3 : 1);
+  if (able) setTo(b, waiting.work_id, "make"); else { const { list } = b.takers; t.mock.method(b.takers, "list", async (...given: Parameters<typeof list>) => (await list(...given)).map(one => ({ ...one, roles: [] }))); }
+  for (const one of full) slots.forget(one);
+  await b.ended(id, again ? 4 : 2);
+  assert.equal(b.taker.started.length, again ? 1 : 0);
+  assert.match(told[0]!, /not-started/u, "whoever handed it out is told");
+  assert.match(stuck.join(), able ? /handout-looks/u : /handout-role.*Workshop/u, "and so is the person, with why");
+});
+
+test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {
+  let part = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "颜色调深。" } }), () => "转过去了。", () => "都好了。"], maker: [() => "蓝色好了。", () => "深蓝好了。"] });
+  const hand_to = [{ id: `plugin:${TAKER}`, title: "Workshop" }], send = async (text: string, work_id?: string) => (await b.service.send({ text, hand_to, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
+  const id = await send("@Workshop 按钮改成蓝色");
+  await b.allow(id);
+  assert.equal((await b.ended(id, 2)).not_handed, undefined);
+  part = (await b.part(id))!.work_id;
+  await send("@Workshop 再深一点", id);
+  assert.equal((await b.ended(id, 4)).not_handed, undefined);
+});
+
+test("who can be named is each plugin that takes work once, whatever its ways, and each role; one that can take none now says why", { timeout: 60_000 }, async t => {
+  const b = await bench(t, { assistant: [], maker: [] }), names = () => b.service.nameable(undefined, PROJECT as never), workshop = { id: `plugin:${TAKER}`, title: "Workshop", plugin: true }, own = { id: "personal:editor", title: "编辑" };
+  b.taker.looks = true;
+  assert.deepEqual(await names(), [workshop, own]);
+  b.taker.on = false;
+  assert.deepEqual(await names(), [{ ...workshop, problem: "还没有模型" }, own]);
+});
+
+for (const restarted of [false, true]) test(`two parts that change the same folder in another plugin are done one after the other: the later one waits while the first waits for the person and goes on${restarted ? ", also when the app was started again meanwhile" : ""}`, { timeout: 90_000 }, async t => {
+  const seen: string[] = [], held = Promise.withResolvers<void>();
+  const maker = async (said: string): Promise<string | Call> => {
+    if (said.includes("SECOND")) { seen.push("second"); return "标题好了。"; }
+    if (said.includes("天蓝")) { seen.push("first goes on"); await held.promise; seen.push("first ends"); return "按钮好了。"; }
+    seen.push("first asks");
+    return { name: "ask-user", input: { purpose: "person", why: "哪种蓝？" } };
+  };
+  const b = await bench(t, { assistant: [() => ({ ...HAND, input: { ...HAND.input, title: "按钮", brief: "FIRST" } }), () => ({ ...HAND, input: { ...HAND.input, title: "标题", brief: "SECOND" } })], maker: Array.from({ length: 6 }, () => maker) });
+  b.taker.changes = true;
+  const id = await b.say("按钮和标题都改");
+  await b.allow(id);
+  const states = async () => (await b.read(id)).delegated?.map(part => part.state).join();
+  await until(async () => await states() === "waiting-input,queued", "the first one's question");
+  await b.ended(id, 1);
+  if (restarted) await b.restart();
+  const first = (await b.read(id)).delegated![0]!.work_id, asked = await until(async () => { const last = (await b.read(first)).rounds.at(-1); return last?.awaiting_input[0] && { run_id: last.run_id, ...last.awaiting_input[0] }; }, "its question");
+  await b.service.outcomes.answer(first, { run_id: asked.run_id, pending_id: asked.pending_id, ...(asked.pending_revision ? { pending_revision: asked.pending_revision } : {}), text: "天蓝" } as never, { project_ref: PROJECT });
+  await until(() => seen.includes("first goes on"), "the first going on");
+  assert.ok(!seen.includes("second"));
+  held.resolve();
+  await until(async () => await states() === "completed,completed", "both ends");
+  assert.deepEqual(seen, ["first asks", "first goes on", "first ends", "second"]);
+});
+
+test("a part keeps the folder it changes while it waits for something of its own between two rounds, and gives it up when the person stops it", { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>(), seen: string[] = [];
+  t.after(() => held.resolve());
+  const maker = async (said: string): Promise<string | Call> => {
+    if (said.includes("SECOND")) { seen.push("second"); return "标题好了。"; }
+    if (said.includes("MIX_THE_PAINT") && !said.includes("FIRST")) { await held.promise; return "调好了。"; }
+    if (!said.includes("MIX_THE_PAINT")) return { name: "delegate-work", input: { subagent: { instruction: "MIX_THE_PAINT", idempotencyKey: "paint", background: true } } };
+    seen.push("first waits");
+    return "先等颜料。";
+  };
+  const b = await bench(t, { assistant: [() => ({ ...HAND, input: { ...HAND.input, title: "按钮", brief: "FIRST" } }), () => ({ ...HAND, input: { ...HAND.input, title: "标题", brief: "SECOND" } })], maker: Array.from({ length: 8 }, () => maker) });
+  b.taker.changes = true;
+  const id = await b.say("按钮和标题都改");
+  await b.allow(id);
+  await until(() => seen.includes("first waits"), "the first one's wait");
+  await b.ended(id, 1).catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual([seen, (await b.read(id)).delegated!.map(part => part.state)[1]], [["first waits"], "queued"]);
+  const { work_id } = (await b.read(id)).delegated![0]!;
+  await b.service.control(work_id, { kind: "stop", request_id: randomUUID(), subtask: await binding(b, work_id) });
+  await until(() => seen.includes("second"), "the second beginning");
 });
 
 test("two parts that wait for the person at once are both asked in the conversation that handed them out, and an answer reaches only the one that asked", { timeout: 90_000 }, async t => {
@@ -395,10 +594,6 @@ test("a part that is over is taken back also while its plugin is off", { timeout
 });
 
 /** The person's own words in the part's conversation, sent on that plugin's page; and the rounds there. */
-const theyAsk = async (b: Awaited<ReturnType<typeof bench>>, work_id: string, task: string) => { const { executor } = b.store.get("web-user", work_id); assert.ok(executor.kind === "plugin");
-  await b.takers.start(PROJECT.project_id, { plugin_id: TAKER, session_id: executor.session_id! }, { task, caller_tells: [], pieces_of_work: [], original_input: { input_id: randomUUID(), text: task, written_by: "person", occurred_at: new Date().toISOString() } }, () => {}); };
-const there = async (b: Awaited<ReturnType<typeof bench>>, work_id: string) => { const { executor } = b.store.get("web-user", work_id); assert.ok(executor.kind === "plugin");
-  const { runs } = await b.adapter.readSession({ runtime_id: "prologue", session_id: executor.runtime_session_id! }); return Promise.all(runs.map(run => b.adapter.read(run))); };
 
 for (const how of ["the whole work is stopped", "the part is taken back", "the work goes on"] as const) test(`what the person has going on in the part's conversation on that plugin's page is theirs while ${how}: the part stands as it ended, and their round runs on`, { timeout: 90_000 }, async t => {
   const mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>(), replying = Promise.withResolvers<void>();

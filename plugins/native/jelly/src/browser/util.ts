@@ -1,5 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { seriesRule } from "../series-rule.js";
+import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { activeUiIntlLocale, addLocalDays, dateArg, firstDayOfWeek, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -25,6 +27,7 @@ export interface Draft {
   rule: RecurrenceRule | null; zone: string | null;
   /** The repeat editor stands in for the form while it is open. */
   editingRepeat: boolean;
+  repeatSave?: { written: string; request_id: string };
   category_id: string; notes: string;
   /** Set when the save met a newer version of this entry: the page says so and offers the latest. */
   conflict: boolean; error: unknown; busy: boolean;
@@ -32,6 +35,20 @@ export interface Draft {
   invalid?: string;
   /** What the form held when it opened, to tell whether leaving it loses anything. */
   opened: string;
+}
+
+export function ruleChanged({ series, rule, zone }: Draft): boolean {
+  return !!series && !!rule && (!sameRecurrenceDays(rule, series.rule) || rule.until !== series.rule.until
+    || rule.count !== series.rule.count || zone !== series.time_zone);
+}
+
+/** Changing a rule always applies to this occurrence and the ones after it. */
+export function repeatPreview(draft: Draft, proposed: RecurrenceRule) {
+  const { series, occurrence } = draft;
+  if (!series || !occurrence?.original_date) return;
+  const moved = (Date.parse(draft.start_date) - Date.parse(occurrence.start_date)) / 86_400_000;
+  const { rule, dateOf } = seriesRule(series, occurrence.original_date, "thisAndFuture", proposed, day => addLocalDays(day, moved));
+  return { rule, start: dateOf(occurrence.original_date) ?? draft.start_date };
 }
 
 /**
@@ -70,6 +87,9 @@ const JELLY_ACTIONS = [
   "jelly.item.create",
   "jelly.item.update",
   "jelly.item.delete",
+  "jelly.item.repeat",
+  "jelly.series.stop",
+  "jelly.series.resume",
   "jelly.series.create",
   "jelly.series.update",
   "jelly.series.delete",
@@ -145,21 +165,6 @@ export const clockLabel = (minutes: number | null): string =>
 export const parseClock = (value: string): number | null =>
   /^\d{2}:\d{2}$/.test(value) ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : null;
 export const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-export const TONES = ["blue", "green", "amber", "red", "purple", "teal", "gray"] as const;
-export type Tone = (typeof TONES)[number];
-// Stored category colours: these hex values identify a saved choice and must match existing data; the swatches draw from tokens.
-export const TONE_COLORS: Record<Tone, string> = {
-  blue: "#5E6AD2",
-  green: "#2D7A5A",
-  amber: "#8A5C18",
-  red: "#B03D45",
-  purple: "#8B5CF6",
-  teal: "#3D6F78",
-  gray: "#8E8E93",
-};
-export const toneOf = (color: unknown): Tone =>
-  TONES.find((tone) => TONE_COLORS[tone].toLowerCase() === String(color).toLowerCase()) ?? "blue";
 
 /** A note editor with nothing open: for the chosen day's note, or the notes tab. */
 export const blankNote = (day: string | null = null): NoteEditor => ({

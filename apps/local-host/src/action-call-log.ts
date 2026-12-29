@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome, type CallWords } from "@molis-ai/molis-work-kernel";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveHomeDirectory, withFileLock } from "@molis-ai/molis-work-storage";
 
 /** A Home reached through a link still has the same transport identity. */
@@ -68,7 +68,7 @@ const OPERATIONS: readonly string[] = ["command", "query", "unknown"];
 const unknownId = (row: ActionCallRecord) => row.refused === true && row.code === "actions.missing";
 const sameCall = (a: ActionCallRecord, b: ActionCallRecord) => a.actor_id === b.actor_id && a.audience === b.audience && a.project_id === b.project_id
   && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by
-  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.provider_id === b.provider_id && a.operation === b.operation);
+  && (unknownId(a) && unknownId(b) || sameActionReference(a, b) && a.operation === b.operation);
 /**
  * What the log keeps of the text a failed command gave (the only row that keeps one; a refused call and a failed read keep their code alone).
  * A contract failure lists the fields that did not fit (`/客户 type`), and for a record keyed by what a person typed those names are the input's

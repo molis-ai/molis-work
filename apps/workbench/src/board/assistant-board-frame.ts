@@ -13,7 +13,7 @@ import {
   DEFAULT_WEB_LOCALE, WEB_LOCALES, WORKBENCH_LANGUAGES, appearanceHead, renderInlinePageText,
   renderLanguageHead, renderWorkbenchBar, type WebLocale, type WorkbenchAppearance,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
-import { CATALOG_FRAME_SCROLL, boardSampleText, catalogInlinePageText, type BoardSampleText, type SampleWord } from "./board-text.js";
+import { CATALOG_FRAME_SCROLL, studio, boardSampleText, catalogInlinePageText, type BoardSampleText, type SampleWord } from "./board-text.js";
 import { boardFrameParam, type BoardFrameParam } from "./condition-frame.js";
 
 /**
@@ -358,9 +358,10 @@ export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions,
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-workbench.css">
   ${appearanceHead(appearance)}
-  <style>${FRAME_STYLES}${CATALOG_FRAME_SCROLL}</style>
+  <style>${FRAME_STYLES}${studio.css}${CATALOG_FRAME_SCROLL}</style>
 </head>
-<body class="immersive-workbench mw-asst-page">
+<body class="immersive-workbench mw-asst-page" data-ui-skin="${studio.scope}">
+  <script>${studio.script}</script>
   ${renderIconSprite()}
   <main class="mw-asst" data-asst-frame-page data-work="${options.work}" data-text="${options.text}" data-answer="${options.answer}">
     <p data-asst-note>${escapeHtml(uiText.text("workbench.assistant-board-frame.simulated-works-turns-host-s-answers-fixed-samples"))}</p>

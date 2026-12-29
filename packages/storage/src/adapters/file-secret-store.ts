@@ -663,18 +663,3 @@ export function peekSealedEntry(authRef: string): string | null {
   // Only the file's own entries: a reference named like an object's member (`toString`) is not one.
   return Object.hasOwn(file.entries, authRef) ? file.entries[authRef]! : null;
 }
-
-export function readSecretsFileMeta(): {
-  version: number;
-  backend: string;
-  entryCount: number;
-  path: string;
-} {
-  const file = loadFile();
-  return {
-    version: file.version,
-    backend: file.backend,
-    entryCount: Object.keys(file.entries).length,
-    path: secretsPath(),
-  };
-}

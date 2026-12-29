@@ -28,7 +28,7 @@ export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermis
 export { callerTells, helpersAtWork } from "./dispatch/news.js";
 export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
-export { catalogueRoles, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
+export { catalogueRoles, nameableRoles, namesRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
 export { DispatchSlots } from "./dispatch/slots.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
@@ -100,7 +100,7 @@ export { goOn, mayGoOnAlone, withDefaults, type AgentConversationRules, type Age
 export type { SuppliedWords } from "./agent-actions.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
-export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
+export { ASSIGNMENT, PERSON_SAID, PERSON_SINCE, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
 export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";

@@ -42,13 +42,13 @@ export const finish = (script: Step[], text: string): Step => said => { const ne
 /** What a request holds, wherever it stands and however deep it is quoted. */
 export const holds = (request: CodingProviderRequest, text: string) => JSON.stringify(request).includes(text);
 
-/** One conversation of one AI, its model answering from `script`. `say` runs a round to its end. `part`: what it hands to a role, told by its brief, answers from a script of its own. */
-export async function conversation(t: TestContext, who: Who, script: Step[], { part, ...options }: { chatCompletions?: true; thinking?: true; plugins?: string[]; part?: { brief: string; asked: string; script: Step[] } } = {}) {
+/** One conversation of one AI, its model answering from `script`. `say` runs a round to its end. `part`: what it hands to a role answers from a script of its own: told by its brief, which the conversation has too once it handed it out, and in its snapshot once that is summed up. */
+export async function conversation(t: TestContext, who: Who, script: Step[], { part, ...options }: { chatCompletions?: true; thinking?: true; plugins?: string[]; part?: { brief: string; script: Step[] } } = {}) {
   // The rounds' own requests: choosing among memories is a call beside them.
   const requests: CodingProviderRequest[] = [], parts: CodingProviderRequest[] = [], summaries: CodingProviderRequest[] = [];
   const f = await codingProductHost(t, async request => {
     const all = JSON.stringify(request.messages);
-    if (part && request.tools?.length && all.includes(part.brief) && !all.includes(part.asked)) {
+    if (part && request.tools?.length && all.includes(part.brief) && !all.includes('"name":"delegate-work"') && !all.includes("THE_SNAPSHOT")) {
       parts.push(request);
       const next = await part.script.shift()?.(all) ?? "Not in the script.";
       return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);

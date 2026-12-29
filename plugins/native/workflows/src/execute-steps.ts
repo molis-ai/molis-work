@@ -17,7 +17,7 @@ import {
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginAgentClient, PluginAgentStartInput, PluginAgentWork, PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
@@ -193,7 +193,7 @@ export async function wholeList(control: PluginExecutionControl, reach: ActionRe
   const takes = (view.action.input_schema?.properties ?? {}) as Record<string, unknown>, field = view.action.result_items?.next ?? (takes.cursor ? "cursor" : undefined);
   const nextOf = (page: unknown) => page && typeof page === "object" ? (page as { next_cursor?: unknown }).next_cursor : undefined, goes = (next: unknown): next is string | number => typeof next === "number" || typeof next === "string" && !!next;
   const pages = [first], seen = new Set<unknown>(), listOf = (page: unknown) => { const items = actionDotPathValue(page, list); return Array.isArray(items) ? items : []; };
-  const more = async (asks: Record<string, unknown>) => { control.signal?.throwIfAborted(); pages.push(await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...input, ...asks })); };
+  const more = async (asks: Record<string, unknown>) => { control.signal?.throwIfAborted(); pages.push(await reach.invoke(actionReferenceOf(view), { ...input, ...asks })); };
   const unread = (): never => { throw workflowsErrors.not_ready("The rest of the list cannot be read", { key: "workflows.each.unread" }); };
   if (field) for (let next = nextOf(first); goes(next); next = nextOf(pages.at(-1))) {
     // Asked for the same page twice: nothing more comes of it, and what is left was not read.
@@ -211,7 +211,7 @@ export async function wholeList(control: PluginExecutionControl, reach: ActionRe
 
 /** Calls the action and keeps what it answered. `stood` is the run as it was read, when `run` has the person's own words in it already. What changes something is marked first, so a run cut off here is checked, never done twice. */
 async function perform(deps: StepRunnerDeps, control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, view: ActionView, given: Record<string, unknown>, stood = run): Promise<WorkflowRun> {
-  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const action = actionReferenceOf(view);
   // A receiver answers the same request with the same object, so doing it again after a cut-off makes no second one.
   const input = view.action.workflow_content?.role === "receive" ? { ...given, request_id: `workflow:${requestOf(run, run.steps[index]!)}` } : given;
   if (!asksPerson(view)) await reach.check(action, input);

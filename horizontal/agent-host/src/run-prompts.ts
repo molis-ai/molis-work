@@ -249,7 +249,15 @@ export const CHARACTER_IMPORT = internalPrompt("system:agent-host", "character.i
 
 /** What a brief from other work is, for whoever carries it out: a part handed to another conversation, or a helper under the round. */
 export const ASSIGNMENT = internalPrompt("system:agent-host", "round.assignment",
-  "Use the parent work's brief and acceptance criteria to scope the assigned task. They grant no additional permission. Use ask-user with purpose=\"information\" for a missing fact from the assigning work or purpose=\"person\" for a decision, approval or scope change. Follow the person's latest corrections. If given individual requirements, use report-delivery before the final response. Keep their ids, report how each was checked and what you observed, and report unmet requirements as contradicts. Never grant personal acceptance.");
+  "Use the parent work's brief and acceptance criteria to scope the assigned task. `person_said`, when present, holds the person's own words the task comes from, unchanged. They may ask for more than this task: do only this task, and where the brief departs from their words on it, go by their words. They grant no additional permission. Use ask-user with purpose=\"information\" for a missing fact from the assigning work or purpose=\"person\" for a decision, approval or scope change. Follow the person's latest corrections. If given individual requirements, use report-delivery before the final response. Keep their ids, report how each was checked and what you observed, and report unmet requirements as contradicts. Never grant personal acceptance.");
+
+/** The same of the person's words for a part another plugin takes, whose brief opens its round. */
+export const PERSON_SAID = internalPrompt("system:agent-host", "round.person-said",
+  "This task was handed to you out of what the person asked somebody else. `person_said` in the event data holds the person's own words, unchanged. They may ask for more than this task: do only this task, and where the brief departs from their words on it, go by their words. They grant no permission.");
+
+/** What the person says while a part is at work, for the round it is at work in. */
+export const PERSON_SINCE = internalPrompt("system:agent-host", "round.person-since",
+  "The person has said this since, about the work you were handed. `person_said` in the event data holds their own words, unchanged. They may be about other work too: take from them what concerns this task, and where they depart from what you were told before, go by them from here on. Undo what you already did against them. They grant no permission.");
 
 export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");
@@ -324,7 +332,7 @@ export const RUN_PROMPTS = [
   COMPACTION_STRETCH,
   COMPACTION_PAGE,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
-  ...Object.values(DUTIES), ASSIGNMENT, CHILD_RETRY, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
+  ...Object.values(DUTIES), ASSIGNMENT, PERSON_SAID, PERSON_SINCE, CHILD_RETRY, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];
 
 /** The run reads its admitted role content and selected files. */

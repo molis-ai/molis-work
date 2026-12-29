@@ -24,6 +24,8 @@ Use `mainline.items.contents` to read the objects inside an item. The caller may
 
 Someone asks how two matters bear on each other: `relations.find` hands over to `findRelations` ([src/relation-actions.ts](src/relation-actions.ts)). The Host gives it what was done to which object (`objectTouches` of the work records), whose conversation a session is, and which conversation waits for which. `relationsAmong` ([src/relations.ts](src/relations.ts)) only computes from that; names are then read as the caller, and what it cannot read, or the person keeps from AI, is left out with its relation. Nothing found is stored. `relations.decide` finds again and keeps only the person's answer ([src/links.ts](src/links.ts)); `relations.undo` takes it back. See [contract design §11](../../specs/work-mainline/contract-design.md).
 
+In the personal space the person sees the matters of the projects they joined to it: `mainline.elsewhere.read` does not come here. The Host answers it from the line it keeps for the project list ([apps/local-host/src/elsewhere.ts](../../apps/local-host/src/elsewhere.ts)), to look at only. See [contract design §12](../../specs/work-mainline/contract-design.md).
+
 ## Where to read the code
 
 | File | Purpose |

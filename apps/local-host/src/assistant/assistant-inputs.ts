@@ -1,12 +1,12 @@
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
-import { ASSIGNMENT, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantContextSnapshot, AssistantMaterial, AssistantNamed, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
@@ -33,13 +33,23 @@ export function checkDelivery(input: AssistantSendInput) {
   }
 }
 
+/** Whom the person named: each once, by exact id. Naming is for work the Assistant itself hands on, so nothing else takes it. */
+export function checkNamed({ hand_to, executor, subtask }: Pick<AssistantSendInput, "hand_to" | "executor" | "subtask">): AssistantSendInput["hand_to"] {
+  if (hand_to === undefined) return undefined;
+  if (!Array.isArray(hand_to) || executor?.kind === "plugin" || subtask || hand_to.some(one => !one || typeof one.id !== "string" || !one.id || typeof one.title !== "string" || !one.title)
+    || new Set(hand_to.map(({ id }) => id)).size !== hand_to.length) throw assistantErrors.invalid("Invalid named roles", { key: "common.error.invalid" });
+  return hand_to.length ? hand_to.map(({ id, title }) => ({ id, title })) : undefined;
+}
+
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
 type RoundInputOutcome = "steered" | "queued";
 
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
-  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
-  | HandBackEvent;
+  | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
+  | CorrectionEvent | HandBackEvent;
+/** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
+export interface CorrectionEvent { source: "correction"; person_said: readonly string[] }
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
 export interface HandBackEvent { source: "handback"; results: string[]; pending: number }
 
@@ -50,10 +60,13 @@ export function pageEventOf(intent?: SendIntent): PageEvent | undefined {
   return event?.source === "browser-returned" || event?.source === "refresh-offer" ? event : undefined;
 }
 
+/** The text of this event is somebody's words, to be shown as they were written: a page's for the person, or the person's own to a part. */
+export const relaysWords = (intent?: SendIntent): boolean => pageEventOf(intent) !== undefined || intent?.event?.source === "correction";
+
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
-  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
+  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
   if (event.source === "report") return { prompt, event: { source: event.source,
     tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
   return { prompt, event };
@@ -69,6 +82,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   no_folder?: StoredRound["no_folder"];
   /** The round this one goes on with, when its words are not the person's: it works in the folder that one had. */
   goes_on_run?: string;
+  /** Whom the person named for it. */
+  hand_to?: readonly AssistantNamed[];
   /** The rounds that waited for what the Host goes on with here. */
   goes_on_from?: readonly string[];
   folderAnswerRun?: string;
@@ -229,18 +244,18 @@ export async function deliverAssistantInput(round: AgentRunView, text: string, m
   const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
   const original = !intent.byHost && intent.original_input?.written_by === "person" ? { text: intent.original_input.text, source: "person" as const } : undefined;
   const event = inputEvent(intent, text);
-  const attached = Boolean(materials.length || context?.selection || intent.bindings);
+  const attached = Boolean(materials.length || context?.selection || intent.bindings || intent.hand_to?.length);
   const derived = intent.byHost || !original || attached || !!event;
-  // Words a page wrote for the person are shown as written; the instructions and materials that go with them, or an event's, never are.
-  const relayed = derived && !original && (!event || pageEventOf(intent)) && text.trim() ? text : undefined;
+  // Words a page wrote for the person, or theirs passed on, are shown as written; the instructions and materials that go with them, or an event's, never are.
+  const relayed = derived && !original && (!event || relaysWords(intent)) && text.trim() ? text : undefined;
   const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
   const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
-  const payload = composeAssistantInput(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
+  const payload = composeAssistantInput(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key, named: intent.hand_to });
   const [first, ...rest] = instructions;
   const message = first ? joinMaterialText(composePrompt(first.body, ...rest.map(item => item.body)), "\n\n", payload) : payload;
   const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
     ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
-    ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
+    ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" || intent.event?.source === "correction" ? { require_running: true as const } : {}) },
     attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use), relayed));
   // A round that ended as the words arrived does not take them; they wait in its session for the next round.
   if (!receipt) throw assistantErrors.pending_request("The executor accepted the input without its delivery receipt.",
@@ -255,10 +270,10 @@ export async function deliverAssistantInput(round: AgentRunView, text: string, m
  * runtime keeps a supplement as it is, it does not cut it to a material's size.
  */
 export function composeAssistantInput(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null,
-  { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"]; key?: string;
+  { bindings, event, key, roles, named }: { bindings?: string; named?: SendIntent["hand_to"]; event?: NonNullable<ReturnType<typeof inputEvent>>["event"] | Pick<Extract<DelegationEvent, { source: "delegation" }>, "source" | "person_said">; key?: string;
     roles?: readonly PromptMaterial[] } = {}): MaterialText & { delivery?: TaskPromptDelivery } {
-  if (!context?.selection && !materials.length && !bindings && !event) return { text };
-  const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
+  if (!context?.selection && !materials.length && !bindings && !event && !named?.length) return { text };
+  const data = { source: "supplement", event, ...(named?.length ? { named } : {}), bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
   const evidence = supplementMaterial(data, key);
   const task = text ? joinMaterialText(text, "\n\n", evidence) : evidence;
   if (!roles?.length) return task;

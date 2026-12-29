@@ -28,6 +28,7 @@ import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "@molis-ai/molis-work-host-base";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */
 const PARTITION_LIBRARY_IDLE_MS = 30_000;
@@ -347,7 +348,7 @@ function libraryServices(options: {
     const contextLedger = manifest && options.partitionId !== undefined ? { reader: ledgerDatabaseAdapter(reader), writer: ledgerDatabaseAdapter(writer) } : undefined;
     const projectDb = options.projectDb;
     const partitionId = options.partitionId;
-    const hasApprovalTables = Boolean(manifest && partitionId && projectDb && projectDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_approval_rules'").get());
+    const hasApprovalTables = Boolean(manifest && partitionId && projectDb && sqliteTableExists(projectDb, "project_approval_rules"));
     const rules = hasApprovalTables ? projectApprovalRules(projectDb!, partitionId!) : undefined;
     const decisions = hasApprovalTables ? projectReviewDecisions(projectDb!, partitionId!) : undefined;
     const ruleOwner = manifest ? ({ kind: "plugin", plugin_id: manifest.plugin_uuid } as const) : undefined;

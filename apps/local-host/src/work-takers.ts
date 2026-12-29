@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { bindActionClient, requireSynchronous, type ActionCallContext, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -41,23 +42,23 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
   return {
     async list(space, why) {
       const executors = await knownExecutors((await person(space)).client(), { homeDirectory, projectId: space }, why);
-      // Each way in the plugin's own words for it; what its role is for, and whether it changes files, as the plugin's Manifest declares it.
+      // Each way in the plugin's own words for it; what its role is for, and whether it changes files or anything at all, as the plugin's Manifest declares it.
       const declared = homeAgentDefinitions(homeDirectory).roles().filter(role => !role.subagent);
       const wayOf = (plugin_id: string, role_id: string, title?: string) => {
         const role = declared.find(one => one.owner_id === plugin_id && one.role_id === role_id);
-        return { role_id, title: title ?? role?.name ?? role_id, ...(role ? { purpose: role.purpose } : {}), ...(role?.changes_files ? { changes_files: true as const } : {}) };
+        return { role_id, title: title ?? role?.name ?? role_id, ...(role ? { purpose: role.purpose } : {}), ...(role?.changes_files ? { changes_files: true as const } : {}), ...(role?.execution === "read-only" ? { read_only: true as const } : {}) };
       };
       return executors.map(({ provider: { plugin_id, title }, state, problem }) => {
         const folders = state?.workspaces?.map(({ workspace_id, name }) => ({ workspace_id, name })) ?? [];
         // One that works in folders and has none now takes no work.
-        const roles = state && (folders.length || !state.workspaces) ? state.modes.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) : [];
+        const roles = state && (folders.length || !state.workspaces) ? state.modes.map(mode => ({ ...wayOf(plugin_id, mode.role_id, mode.title), mode: mode.id })) : [];
         const idle = why && !roles.length ? { roles: state?.modes.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) ?? declared.filter(role => role.owner_id === plugin_id).map(role => wayOf(plugin_id, role.role_id)),
           problem: state ? readWorkbenchText("workbench.plugin-agent.error.workspace-required") : assistantFailureWords(problem) } : undefined;
         return { plugin_id, title, roles, folders, folder: state?.workspace_id ?? null, ...(idle ? { idle } : {}) };
       });
     },
     standing: (space, plugin_id) => there(space, plugin_id, async ({ provider: { roles, title, session_kind } }, { caller }) => {
-      const start = roles["run.start"], reference = { capability_id: start.capability_id, provider_id: start.provider.provider_id };
+      const start = roles["run.start"], reference = actionReferenceOf(start);
       return { title, session_kind, version: JSON.stringify([plugin_id, start.provider.plugin_install_id ?? null]), stoppedByPerson: () => false,
         assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.(reference, start.action.permissions), "The taker's check must be synchronous"); } };
     }),

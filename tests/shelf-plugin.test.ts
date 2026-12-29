@@ -587,9 +587,9 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   const tokens = renderSkinScope(BASELINE_SKIN, true);
   assert.match(tokens, /--content-accent: var\(--action\)/);
   assert.match(tokens, /--content-side: var\(--surface-soft\)/);
-  assert.match(tokens, /--mark-clay: #B27460;/);
-  assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--hue-slate: #a6afd5;/);
-  assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--mark-clay: #D29C87;/);
+  assert.match(tokens, /--mark-clay: #7B4F3C;/);
+  assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--hue-slate: #86AFC7;/);
+  assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--mark-clay: #CDA899;/);
 });
 
 test("C-04 D-19 Shelf requests only the material capabilities it uses and surfaces a proxy refusal", async () => {

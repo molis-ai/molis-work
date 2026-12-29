@@ -19,7 +19,7 @@ import { goingOnFrom, heldByStop, stillThere } from "./prologue-collaboration.js
 import { roundTextReader, stopSdkRun } from "./prologue-common.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import { earlierStepReader } from "./prologue-earlier-steps.js";
-import { remindersOn, withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { remindersOn, queuedForLater } from "./prologue-execution-reminders.js";
 import { roundMcp } from "./prologue-mcp-dispatch.js";
 import { rolePromptReader, roundReferenceKinds } from "./prologue-model-switch.js";
 import type { ChildDispatches, ChildMaterials, ChildRole, RunDeps, Session, Started } from "./prologue-node-port.js";
@@ -369,11 +369,11 @@ async function stageRoundOpenings(
   const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
   // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
   const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
-  // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round. Taken
+  // What was for an earlier round alone and never got its answer may wait in the session's queue: it is not carried into this round. Taken
   // out under the start's own check, before its intent is recorded, so a failure here leaves no attempt behind.
-  if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder)) {
+  if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder || item.this_round)) {
     await surfaceControl.beforeEffect();
-    await withoutQueuedReminders(index, session);
+    await queuedForLater(index, session);
   }
   // For what a plugin's job starts: the Assistant has its own word on a stop, and a part it handed out still comes back after one.
   if (fences.goingOn && input.started_by === "job" && await heldByStop(runtime, fences.goingOn)) throw agentErrors.queue_given_up("The person stopped the session while this round was prepared", { key: "workbench.agent-host.error.wait-given-up" });

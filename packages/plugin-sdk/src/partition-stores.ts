@@ -115,6 +115,11 @@ export function sqlPlaceholders(count: number): string {
   return count === 0 ? "" : `${"?, ".repeat(count - 1)}?`;
 }
 
+/** Whether an open database has this table. */
+export function sqliteTableExists(db: { prepare(sql: string): { get(name: string): unknown } }, table: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== undefined;
+}
+
 const SQL_IDENTIFIER = /^[a-z_][a-z0-9_]*$/u;
 
 function assertSqlIdentifier(name: string, role: string): string {

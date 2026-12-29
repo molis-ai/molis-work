@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, actionErrorFromAvailability, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectClient, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
@@ -90,7 +91,7 @@ export class HostActionAccess<Runtime> {
     const rows = this.ports.host().refusedActionViews(caller, project, match);
     const target = rows.length === 1 ? rows[0] : undefined;
     if (target) {
-      const reference = { capability_id: target.capability_id, provider_id: target.provider.provider_id };
+      const reference = actionReferenceOf(target);
       await refuseCall(this.ports.reports, caller, reference, actionErrorFromAvailability(target.availability));
     }
   }

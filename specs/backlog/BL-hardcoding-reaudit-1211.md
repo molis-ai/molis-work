@@ -12,13 +12,11 @@
 | --- | --- | --- |
 | L13 | `packages/storage/src/adapters/file-secret-store.ts`（`preferKeychain`） | 正式版里设了 `CI=true` 也会改用文件密钥。改它会影响已存密钥从哪里读，要单独做 |
 | L21 | `packages/plugin-sdk/src/skill-folder.ts` 等 | 扩展名对应 MIME、图片类型清单各写一份 |
-| L22 | `context-onboarding-documents.ts`、`packages/contracts/src/services/materials.ts`、桌面端 `sensitive_path.rs` | 密钥文件名清单有三份，彼此不完全一致 |
-| L23 | 桌面端 `host_port.rs`、`apps/local-host/src/host-endpoint.ts` | 端口段 TS 和 Rust 各写一份，没有对账测试 |
 | L48 | `horizontal/agent-host/src/adapters/prologue-conversation-board-project.ts`（`CONVERSATION_KEEP_FINISHED`） | 对话板只留 64 个已完成单元，不说明还有多少 |
 | L54 | `modules/shelf/src/admissions.ts`（`SAMPLE_NAME`） | 示例文件按名字认身份 |
 | L55 | `horizontal/knowledge/src/text.ts`（`NUMBERED`） | 没有 Markdown 标题的文本只认中文编号标题 |
 | L61 | `server/src/team-ai/invocation.mjs`（`attribution`） | 团队 AI 的署名写死中文，存进使用记录；页面上不显示 |
-| L73 | `packages/plugin-sdk/src/page-drafts.ts` 等 4 处 | `form-draft:` 前缀写了四份 |
+| L73 | `packages/plugin-sdk/src/page-drafts.ts`、`plugins/native/pages/src/comment-side-notes.ts` | `form-draft:` 前缀写了两份 |
 
 确认保留：L5（情境推荐的规则权重有注释说明用途）、L38（故障页读不到插件名时按序号显示）、L39（Goals 只认 Feed 的这一个推进动作，注释写明原因）、L68（两处 15 秒只用于短的状态与取消请求）、L69（同一字段里存的是 JSON）。
 

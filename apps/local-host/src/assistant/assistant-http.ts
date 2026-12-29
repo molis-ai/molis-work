@@ -639,17 +639,19 @@ export const assistantPanelActions = {
   arrangeWorkCard: panel("works.work-cards.arrange", "local_write", "Change what a card holds", ofItem, (entry, input) => of(entry).service.offers.arrangeWorkCard(input.work_id, input.item, { revision: Number(input.body.revision), items: input.body.items })),
   /** Onto the home of the space the work is in, as the person: the same references, and each action by what it would do. */
   keepWorkCard: panel("works.work-cards.keep", "local_write", "Keep a card on the home page", ofItem, async (entry, input, caller) => {
-    const control = assistantPermissionCaller(caller, entry.page), card = of(entry).service.offers.homeCard(input.work_id, input.item);
+    const control = assistantPermissionCaller(caller, entry.page), { service, store } = of(entry), card = service.offers.homeCard(input.work_id, input.item);
+    const target = workReference(store.get(WEB_ACTOR, input.work_id));
     await control.beforeEffect();
     let kept: string | undefined;
-    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "keep", block_id: input.item, name: card.title, content: card.content }, "", caller.signal ?? new AbortController().signal, block => { kept = (block as { block_id: string }).block_id; });
+    await entry.ports.localHost.surfaceHome(target, { kind: "keep", block_id: input.item, name: card.title, content: card.content }, "", caller.signal ?? new AbortController().signal, block => { kept = (block as { block_id: string }).block_id; });
     if (!kept) throw assistantErrors.state("Project not open", { key: "workbench.local.error.open-project" });
     return card.kept(kept);
   }),
   findWorkCard: panel("works.work-cards.find", "local_write", "Check whether a kept card is still on the home page", ofItem, async (entry, input, caller) => {
-    let blocks: readonly { id: string }[] = [];
-    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "layout", change: "read" }, "", caller.signal ?? new AbortController().signal, state => { blocks = (state as HomeLayoutState).layout?.blocks ?? []; });
-    return of(entry).service.offers.findWorkCard(input.work_id, input.item, block => blocks.some(one => one.id === block));
+    const { service, store } = of(entry), target = workReference(store.get(WEB_ACTOR, input.work_id));
+    let blocks: readonly { id: string }[] = [], open = false;
+    await entry.ports.localHost.surfaceHome(target, { kind: "layout", change: "read" }, "", caller.signal ?? new AbortController().signal, state => { open = true; blocks = (state as HomeLayoutState).layout?.blocks ?? []; });
+    return service.offers.findWorkCard(input.work_id, input.item, block => !open || blocks.some(one => one.id === block));
   }),
   redoCard: panel("works.cards.redo", "local_write", "Prepare an action card again", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.

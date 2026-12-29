@@ -118,6 +118,7 @@ test("122-3 once the other one has ended, the question is over and nothing stand
   f.underWay.delete(f.one);
   const { also, free } = await f.find({ also: [relation_id] });
   assert.deepEqual([also, free!.map(({ by, ...one }) => [one.relation_id, by.kind])], [[], [[relation_id, "assistant_work"]]]);
+  assert.deepEqual((await f.find({ also: [relation_id] }, { ...f.person, for_model: true } as never)).free, [], "for_model: true does not receive human-only free resume list");
   await f.edit(f.agent(f.two), "guide", "入场指引三");
   assert.deepEqual((await f.find({ also: [relation_id] })).free, [], "it went on");
 });

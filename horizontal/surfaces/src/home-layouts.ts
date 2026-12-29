@@ -257,6 +257,7 @@ export function homeLayoutOwner(db: ReplicaDatabase, projectId: string, actor: s
  * removal arrives stays and goes out again: another device let it go without knowing this one shows it.
  */
 export const HOME_PIECES_JOURNAL = "home_pieces";
+export const HOME_PIECE_MAX_BYTES = 1024 * 1024;
 export const homePiecesJournal = (project: { id: string; exists: string }) =>
   ({ table: HOME_PIECES_JOURNAL, key: (row: string) => `json_array(${project.id},'${HOME_PIECES_JOURNAL}',${row}.piece_id)`, eligible: () => project.exists });
 
@@ -278,6 +279,7 @@ export function homePiecesOwner(db: ReplicaDatabase, projectId: string, actor: s
     return { content: data.content as HomePieceContent, created_at: data.created_at };
   };
   return {
+    maximumBytes: HOME_PIECE_MAX_BYTES,
     kind: "authored" as const,
     key(key: string) { pieceId(key); },
     belongsToProject: (key: string, project: string) => project === projectId && Boolean(pieceId(key)),

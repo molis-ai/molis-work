@@ -692,6 +692,12 @@ export function mountHome(host: HomeHost) {
     if (editing) redraw();
   }
   const life = new AbortController();
+  let lastTrustedAt = 0;
+  if (typeof navigator === "undefined" || !navigator.userActivation) {
+    const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };
+    document.addEventListener("pointerdown", noteTrusted, { capture: true, signal: life.signal });
+    document.addEventListener("keydown", noteTrusted, { capture: true, signal: life.signal });
+  }
   document.addEventListener("molis-work:attention", heard, { signal: life.signal });
   const arranging = bindArranging(groups, {
     blocks: shownBlocks, customizing: () => editing && !asking.proposal(),
@@ -806,7 +812,7 @@ export function mountHome(host: HomeHost) {
     returned: (request, blockId) => box.giveBack(blockId ? "draw:" + blockId : "arrange", request),
     asks: id => groups.querySelector(`[data-home-asked="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }),
     // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
-    pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); return frame !== null && document.activeElement === frame && navigator.userActivation?.isActive !== false; },
+    pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); const activation = typeof navigator !== "undefined" ? navigator.userActivation : undefined; return frame !== null && document.activeElement === frame && (activation ? activation.isActive : lastTrustedAt > 0 && Date.now() - lastTrustedAt <= 5_000); },
   });
   function besideDrawn(block: { id: string; piece_id: string }, piece: { kind: string }): string {
     if (piece.kind !== "page") return "";

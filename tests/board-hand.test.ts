@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { AgentBoardChange, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 installTextForTest({ locale: "zh", packs: [JSON.parse(readFileSync("apps/workbench/resources/locales/zh.json", "utf8"))] });
 
@@ -30,10 +30,10 @@ test("only a step nobody has begun opens its changes, right under its own line, 
   // A heading whose steps were all taken off opens its own changes instead of folding.
   const bare = conversationTaskLines({ session_id: "s", version: 1, tasks: [task("stage", "queued", { changeable: true }), task("gone", "skipped", { parent: "stage" })] }, { words: { states, elapsed: String }, worker: () => undefined, now: 0, hand: {} })[0]!;
   assert.deepEqual([bare.phase, bare.attrs?.["data-step-change"]], [undefined, ""]);
-  assert.match(closed, /加一步/);
+  assert.match(closed, /添加步骤/);
   // A board kept through a cut, or one of another's, is only read: there is nothing to press on what has not started.
   assert.match(lineOf(board(), "write"), /^<div/);
-  assert.doesNotMatch(board(), /加一步/);
+  assert.doesNotMatch(board(), /添加步骤/);
 
   const open = board({ at: "write" });
   assert.match(open, /data-task="write"[^>]*>(?:(?!<\/button>).)*<\/button><div class="mw-step-change" data-task="write\/change" data-step="write"/);
@@ -41,21 +41,21 @@ test("only a step nobody has begun opens its changes, right under its own line, 
   assert.match(open, /<textarea[^>]*>写 &lt;说明&gt;<\/textarea>/, "its own words, ready to be changed");
   // What comes first is chosen among what is still to be done; what it waits for now is what is chosen.
   assert.deepEqual([...open.matchAll(/<option value="([^"]*)"( selected)?[^>]*>([^<]*)</g)].map(([, value, chosen, label]) => [value, Boolean(chosen), label]), [
-    ["", false, "不用等别的"], ["read", true, "做完「read」再做"], ["ship", false, "做完「ship」再做"], ["sign", false, "做完「sign」再做"], ["asked", false, "做完「asked」再做"],
-    ["session", true, "AI 来做"], ["me", false, "我自己来"]]);
-  assert.doesNotMatch(open, /我做好了/, "only who does a step says how it went");
+    ["", false, "无需等待其他步骤"], ["read", true, "完成「read」后执行"], ["ship", false, "完成「ship」后执行"], ["sign", false, "完成「sign」后执行"], ["asked", false, "完成「asked」后执行"],
+    ["session", true, "由 AI 执行"], ["me", false, "由我执行"]]);
+  assert.doesNotMatch(open, /已完成/, "only who does a step says how it went");
   // Two it waits for are said as they are; a step of the person's own can be finished by them.
-  assert.match(board({ at: "ship" }), /selected disabled>等read[和与、]写 &lt;说明&gt;都做完</);
+  assert.match(board({ at: "ship" }), /selected disabled>完成read[和与、]写 &lt;说明&gt;后执行</);
   const mine = board({ at: "sign" });
-  assert.match(mine, /data-step-result="succeeded"[^>]*>[^]*我做好了/);
+  assert.match(mine, /data-step-result="succeeded"[^>]*>[^]*已完成/);
   assert.match(mine, /<option value="me" selected>/);
-  assert.match(mine, /<input[^>]*data-step-note[^>]*placeholder="怎么做的，或为什么没做成（可以不写）"/);
+  assert.match(mine, /<input[^>]*data-step-note[^>]*placeholder="处理经过或未完成原因（可选）"/);
   assert.doesNotMatch(open, /data-step-note/);
 });
 
 test("the end of the list says what became of a change, and offers to go on only when nothing runs and something is the AI's to do", () => {
   const foot = (hand: BoardHand, on: readonly AgentBoardTask[]) => renderBoardFoot(hand, on);
-  assert.match(foot({ said: { text: "改好了。" }, over: "" }, tasks.slice(1)), /改好了。 AI 现在停着[^]*data-board-go-on/);
+  assert.match(foot({ said: { text: "改好了。" }, over: "" }, tasks.slice(1)), /改好了。 AI 已暂停，选择「继续执行」即可恢复。[^]*data-board-go-on/);
   assert.doesNotMatch(foot({ over: "" }, tasks), /data-board-go-on/, "one is running");
   assert.doesNotMatch(foot({ over: "" }, [tasks[3]!]), /data-board-go-on/, "all that is left is the person's");
   assert.doesNotMatch(foot({ over: "" }, [tasks[3]!, task("next", "queued", { after: ["sign"] })]), /data-board-go-on/, "what is the AI's waits for the person first");
@@ -78,7 +78,7 @@ test("a step the AI was at when it stopped offers to go on right under it, with 
   const rests: BoardHand = {}, place = { querySelector: () => null } as never;
   keepHand(place, rests, left, { goesOn: "here" });
   assert.deepEqual(places(draw(rests)), ["doing"]);
-  assert.match(draw(rests), /AI 现在停着，点「接着做」/);
+  assert.match(draw(rests), /AI 已暂停，选择「继续执行」即可恢复。/);
   // A round runs, or what is on show has its own press: nothing here.
   keepHand(place, rests, left, { round: "r-2" });
   assert.deepEqual(places(draw(rests)), []);
@@ -89,7 +89,7 @@ test("a step the AI was at when it stopped offers to go on right under it, with 
   // The conversation beside it has its own press: what became of the change is said, and that press is the one.
   const beside = draw({ now: { goesOn: "there" }, over: "", on: "next", said: { text: "改好了。" } });
   assert.deepEqual(places(beside), []);
-  assert.match(beside, /data-task="next"[^]*mw-step-said[^]*改好了。</); assert.doesNotMatch(beside, /现在停着/);
+  assert.match(beside, /data-task="next"[^]*mw-step-said[^]*改好了。</); assert.doesNotMatch(beside, /AI 已暂停/);
   // Only what the AI itself was at: steps it never began, a sub-task's, and one that waits for the person first say nothing by themselves.
   for (const [state, more] of [["queued", { holder: its }], ["held", { holder: { kind: "session", relation: "subtask", session_id: "p", subagent_id: "p", title: "一部分" } }], ["waiting", { holder: me }]] as const) assert.deepEqual(places(draw({ now: { goesOn: "here" } }, [task("one", state, more)])), [], state);
   // A heading it was at, with all that it held over, says that it stands.
@@ -230,7 +230,7 @@ test("words being written are kept when their step begins or the connection is c
   // It began: the words are ready as a new step, and why is said.
   keepHand(place, hand, begun, { round: "r" });
   assert.deepEqual([hand.at, hand.words, hand.said?.problem], ["+", "写给客户看的", true]);
-  assert.match(renderBoardFoot(hand, begun), /data-step-new=""[^>]*><textarea[^>]*>写给客户看的<\/textarea>[^]*这一步已经开始、做完或撤下了/);
+  assert.match(renderBoardFoot(hand, begun), /data-step-new=""[^>]*><textarea[^>]*>写给客户看的<\/textarea>[^]*此步骤已开始、完成或被移除，无法编辑/);
   // Nothing written, nothing to keep; and while the person's own change is on its way, its answer says what happened.
   const idle: BoardHand = { at: "write" }, sending: BoardHand = { at: "write", busy: true };
   keepHand({ querySelector: () => ({ value: "write", defaultValue: "write" }) } as never, idle, begun, { round: "r" });
@@ -250,19 +250,21 @@ test("words for a step that had begun meanwhile are kept, ready to be added as a
 test("the head of a step's record says who did it, what changed with its lines, and how each command ended", () => {
   const work = { files: [{ path: "src/<a>.ts", added_lines: 12, removed_lines: 3 }], commands: [{ command: "npm test", end: 1 }, { command: "npm run build", end: 0 }, { command: "npm start" }], unreadable: 2 };
   const html = renderStepWork({ who: "评审者", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
-  assert.match(html, /谁做的：评审者/);
-  assert.match(html, /改了 1 个文件[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12[^]*−3/);
-  assert.match(html, /跑了 3 条命令[^]*npm test[^]*data-tone="error">没成功（1）[^]*npm run build[^]*>成功<[^]*npm start[^]*>还在跑</);
-  assert.match(html, /还有 2 条记录读不到了/);
+  assert.match(html, /执行方：评审者/);
+  assert.match(html, /修改了 1 个文件[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12[^]*−3/);
+  assert.ok(html.includes(t.text("common.board.work.commands", { count: 3 })));
+  assert.match(html, /npm test[^]*data-tone="error">[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中</);
+  assert.ok(html.includes('data-tone="error">' + t.text("common.board.work.exit", { code: 1 }) + '<'));
+  assert.match(html, /另有 2 条记录无法读取。/);
   assert.doesNotMatch(renderStepWork({ who: "AI", work }), /<button/, "no way in where the page has no comparison");
-  assert.match(renderStepWork({ who: "AI", work: { files: [], commands: [] } }), /没有改文件，也没有跑命令/);
+  assert.match(renderStepWork({ who: "AI", work: { files: [], commands: [] } }), /未修改文件，也未运行命令。/);
   // What another plugin did is that plugin's to tell: here it is said where to look, never that nothing was done.
   const elsewhere = { files: [], commands: [], elsewhere: true } as const;
   const there = renderStepWork({ who: "画<图>", work: elsewhere, there: { plugin: "画<图>" } });
-  assert.match(there, /谁做的：画&lt;图&gt;[^]*这一步是在 画&lt;图&gt; 里做的，点「在画&lt;图&gt;里打开」去看。/);
-  assert.doesNotMatch(there, /没有改文件|<button/);
+  assert.match(there, /执行方：画&lt;图&gt;[^]*这一步在 画&lt;图&gt; 中完成，详情请到 画&lt;图&gt; 查看。/);
+  assert.doesNotMatch(there, /未修改文件|<button/);
   assert.match(renderStepWork({ who: "AI", work: elsewhere, there: { plugin: "Coding", open: { label: "在Coding里打开", attrs: { "data-step-work-there": "" } } } }), /<button[^>]*data-step-work-there[^]*在Coding里打开/);
   const mixed = renderStepWork({ who: "AI", work: { ...work, elsewhere: true } });
-  assert.match(mixed, /改了 1 个文件[^]*还有一部分是在别的插件里做的，这里看不到/);
-  assert.match(renderStepWork({ who: "AI", failure: "读不到这一步做了什么。" }), /读不到这一步做了什么。[^]*data-step-work-again[^]*再读一次/);
+  assert.match(mixed, /修改了 1 个文件[^]*此步骤的部分操作在其他插件中完成，此处无法显示。/);
+  assert.match(renderStepWork({ who: "AI", failure: "读不到这一步做了什么。" }), /读不到这一步做了什么。[^]*data-step-work-again[^]*重试/);
 });

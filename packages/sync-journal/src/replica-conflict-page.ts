@@ -1,8 +1,9 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createHash } from 'node:crypto';
 import type { SyncLocalProtection, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ReplicaDatabase } from './replica.js';
-import { rollbackPreservingError } from '@molis-ai/molis-work-storage';
+import { rollbackPreservingError, runImmediateTransaction } from '@molis-ai/molis-work-storage';
 
 export interface ReplicaConflictCursor {
   key: string;
@@ -39,7 +40,7 @@ export function readReplicaConflictPage(adapter: SyncReplicaAdapter, after?: Rep
 
 // The public multi-owner cursor predates SQLite paging and compares JavaScript UTF-16 code units.
 function compare(a: { key: string; waiting?: boolean }, b: { key: string; waiting?: boolean }): number {
-  return Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key));
+  return Number(!!a.waiting) - Number(!!b.waiting) || compareCodeUnits(a.key, b.key);
 }
 
 export function forwardConflictPages<T extends SyncReplicaAdapter>(source: SyncReplicaAdapter, wrapper: T): T {
@@ -199,16 +200,11 @@ export function registerReplicaConflictPage(adapter: SyncReplicaAdapter, db: Rep
     if (!pageStateExists(db)) {
       // Acquire the writer slot before inspecting again: another connection may be creating
       // the projection. The source journal and its version are untouched.
-      db.exec('BEGIN IMMEDIATE');
-      try {
+      runImmediateTransaction(db, () => {
         authorize();
         if (!pageStateExists(db)) db.exec(schema);
         authorize();
-        db.exec('COMMIT');
-      } catch (error) {
-        rollbackPreservingError(error, () => db.exec('ROLLBACK'));
-        throw error;
-      }
+      });
     }
     if (wireOrder && !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='replica_conflict_wire_keys' AND type='index'").get()) {
       db.exec(`CREATE INDEX IF NOT EXISTS replica_conflict_wire_keys ON replica_conflict_page(waiting,${wireKey('key')})`);

@@ -45,7 +45,7 @@ export class ProjectRecycle {
   inspect(projectId: string): ProjectRecycleObservation {
     assertOrdinaryPartition(projectId, "recycle");
     const project = this.db.prepare("SELECT * FROM projects WHERE project_id=?").get(projectId) as Record<string, unknown> | undefined;
-    if (!project || project.data_class !== "user") throw errors.recycle_missing("No recyclable project found", { key: "workbench.projects.error.recycle-missing" });
+    if (!project) throw errors.recycle_missing("No recyclable project found", { key: "workbench.projects.error.recycle-missing" });
     const lifecycle = this.db.prepare("SELECT recycled,generation FROM project_recycle WHERE project_id=?").get(projectId) as { recycled: number; generation: number } | undefined;
     const facts = [
       project,

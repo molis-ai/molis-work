@@ -9,16 +9,15 @@ import type { createSideKit } from "./side-kit.js";
 import type { AssistantTaskPage } from "./subtask-entry.js";
 import { el, moveFocusByArrow, workApiPath } from "./stage.js";
 import { answeredSince, goOnAfterAnswer } from "./work-objects.js";
-import type { Api, Host, ReadText, Session, Store, Subject, View } from "./types.js";
-
-/** What pressing a name does in this project's conversations: `mix` looks at what was given and opens what was made (decision 120). */
-export type OpeningChoice = "mix" | "peek" | "open";
-export const OPENING_CHOICES: readonly OpeningChoice[] = ["mix", "peek", "open"];
+import type { Api, Host, ReadText, Session, Subject, View } from "./types.js";
 
 interface Options {
-  thread: HTMLElement; panel: HTMLElement; session: Session; api: Api; host: Host; readText: ReadText; store: Store;
+  thread: HTMLElement; panel: HTMLElement; session: Session; api: Api; host: Host; readText: ReadText;
   kit: Pick<ReturnType<typeof createSideKit>, "surfaceName" | "objectGlyph">;
   showObject(object: Pick<AssistantWorkObject, "subject" | "title" | "open">): void;
+  fold(): void;
+  /** What the conversation's objects say may no longer be so. */
+  objectsChanged(): void;
   /** A plugin's own conversation, in front. */
   openThere: AssistantTaskPage["openSession"];
   adoptView(id: string, view: View): boolean; reload(): Promise<void>; render(): void;
@@ -36,7 +35,7 @@ const SIDE = { workspace_id: "", workspace_name: "", path: "", source_plugin_id:
  * handing it over go through the position's own guarded list (`/surfaces`); opening it is the page's ordinary way there.
  */
 export function createTurnActs(options: Options) {
-  const { thread, panel, session, api, host, readText, store, kit, showObject, openThere, adoptView, reload, render, release } = options;
+  const { thread, panel, session, api, host, readText, kit, showObject, openThere, adoptView, reload, render, release } = options;
   const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
@@ -47,16 +46,14 @@ export function createTurnActs(options: Options) {
     const id = here() ? session.curId : null;
     if (id !== listedWork) {
       listed?.destroy(); listed = undefined; listedWork = id; signature = "";
-      if (id) { const path = "/api/assistant" + workApiPath(id, "/surfaces"); listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), () => ({})); }
+      if (id) {
+        const path = "/api/assistant" + workApiPath(id, "/surfaces");
+        listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), { source: () => ({}), onNavigate: options.fold, onChange: options.objectsChanged });
+      }
     }
     const next = listed ? JSON.stringify((session.view!.objects ?? []).map(object => [object.subject, object.relation, object.current_revision, object.state])) : "";
     if (next !== signature) { signature = next; listed?.invalidate(); }
   };
-
-  /** For all of the project's conversations: the ones beside a work item too. */
-  const choiceKey = () => "molis.assistant.opening" + (session.project ? ":" + session.project.id : "");
-  const choice = (): OpeningChoice => { const kept = store.get(choiceKey()) as OpeningChoice | null; return kept && OPENING_CHOICES.includes(kept) ? kept : "mix"; };
-  const choose = (next: OpeningChoice) => { store.set(choiceKey(), next === "mix" ? null : next); };
 
   /** An object by the round's own record of it: its owner says now what it is called and where it opens. */
   const objectOf = (subject: Subject) => session.view?.objects.find(object => sameSubject(object.subject, subject) && object.open) ?? session.view?.objects.find(object => sameSubject(object.subject, subject));
@@ -67,9 +64,10 @@ export function createTurnActs(options: Options) {
     const object = objectOf(subject);
     if (object?.open) showObject(object); else host.showToast?.(readText("workbench.assistant-reading.no-look"), true);
   };
+  /** Pressing a name looks at what was given and opens what was made (decision 120). */
   const open = (subject: Subject, trigger: HTMLElement, from: "given" | "made") => {
-    const object = objectOf(subject), way = choice();
-    if (way === "peek" || way === "mix" && from === "given" || !object?.open) return peek(subject, trigger);
+    const object = objectOf(subject);
+    if (from === "given" || !object?.open) return peek(subject, trigger);
     showObject(object);
   };
 
@@ -95,14 +93,13 @@ export function createTurnActs(options: Options) {
   };
   const openMenu = async (button: HTMLElement, subject: Subject, run: string) => {
     if (from === button) { menu.hidePopover(); return; }
-    const turn = ++menuTurn, object = objectOf(subject);
+    const turn = ++menuTurn;
     button.setAttribute("aria-busy", "true");
     const offers = await listed?.offers(subject).catch(() => []) ?? [];
     button.removeAttribute("aria-busy");
     if (turn !== menuTurn || !button.isConnected) return;
-    const rows: [label: string, glyph: PluginIconName, run: () => unknown][] = [], direct = choice() !== "peek";
-    if (object?.open && !direct) rows.push([readText("workbench.assistant-reading.open-now"), "external", () => showObject(object)]);
-    if (offers.includes("peek") && direct) rows.push([readText("workbench.assistant-reading.look"), "eye", () => peek(subject, button)]);
+    const rows: [label: string, glyph: PluginIconName, run: () => unknown][] = [];
+    if (offers.includes("peek")) rows.push([readText("workbench.assistant-reading.look"), "eye", () => peek(subject, button)]);
     for (const kind of ["place", "hand_off"] as const) if (offers.includes(kind)) rows.push([presentationWord(kind), kind === "place" ? "folder" : "arrow", () => listed?.act(kind, subject, button).catch(error => host.showToast?.(error, true))]);
     // The latest is taken back first: the words are of that one, not of how the round came to the object.
     const undo = undoOf(run, subject);
@@ -178,7 +175,10 @@ export function createTurnActs(options: Options) {
   bindDiffFolds(thread, { signal: session.signal });
   session.signal.addEventListener("abort", () => { changes.dispose(); listed?.destroy(); menu.remove(); }, { once: true });
 
-  return { sync, peek, open, choice, choose, canPeek: here,
+  /** An object in one line, for a card that holds it among other things. */
+  const row = async (subject: Subject) => { sync(); return await listed?.row(subject) ?? null; };
+
+  return { sync, peek, open, row, canPeek: here,
     clear: () => { listed?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
     reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, askedByCard: run => session.view?.unsettled_writes?.filter(one => one.run_id === run).length ?? 0, goesOn: run => session.view?.rounds.at(-1)?.run_id === run && answeredSince(session)?.run_id === run, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
 }

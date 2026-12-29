@@ -1,10 +1,12 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { HOST_FRAMED_SURFACES, pluginMarketCards, railEntries, renderPlatformFrameSurface, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { pluginMarketCards, railEntries, renderPlatformFrameSurface } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { uiHelpDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -14,7 +16,7 @@ installHostUiText();
 
 // W5-06 PG-060，RAC-80～84：底栏样张用 Host 提供的发行目录画插件格。样例项目只启用声明为骨干的插件，
 // 其余可添加的插件显示灰格。
-// PG-077 / BL-177: the platform Artifact and Sessions tiles are always available to open and have no Plugin membership toggle.
+// PG-077 / BL-177: platform pages open from the account or project menu without a plugin membership toggle.
 
 // The backbone is what the Manifests declare (`rail: "core"`, W5-02 PG-074), the plugins a new project starts with, before any
 // personal plugin is added.
@@ -50,15 +52,13 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
     "the grey cells are exactly the directory's plugins the sample project has not added");
   assert.ok(bright.length > 0 && grey.length > 0, "both states are visible");
   assert.match(html, /class="plugin-rail-tile is-available[^"]*" data-plugin-tile="/, "a grey tile carries the not-added class");
-  const surfaces = ["artifacts", "sessions", "memory"];
-  for (const surface of surfaces) {
-    assert.deepEqual(tiles(html).filter(id => id === surface), [surface], `the platform ${surface} surface is present once`);
+  for (const surface of ["artifacts", "sessions", "memory"]) {
+    assert.ok(!tiles(html).includes(surface), `${surface} stays out of the plugin picker`);
     assert.equal(directory.includes(surface), false, `the platform ${surface} surface is not in the Plugin market`);
-    assert.doesNotMatch(html, new RegExp(`data-plugin-toggle="${surface}"`), `the platform ${surface} surface cannot be added or removed as a Plugin`);
-    assert.match(html, new RegExp(`class="plugin-rail-tile" data-plugin-tile="${surface}"`), `the platform ${surface} surface is available to open, not a grey unavailable Plugin`);
-    assert.match(html, new RegExp(`data-plugin-id="${surface}"[^>]*data-work-surface-open="${surface}"`), `the ${surface} tile opens the existing platform work surface`);
+    assert.ok(!states.some(toggle => toggle.id === surface), `${surface} has no plugin membership control`);
+    assert.equal(html.split(`data-work-surface-open="${surface}"`).length - 1, 1, `one menu entry opens ${surface}`);
   }
-  for (const id of tiles(html).filter(id => !surfaces.includes(id))) assert.ok(bright.includes(id) || grey.includes(id), `${id} is drawn as bright or grey`);
+  for (const id of tiles(html)) assert.ok(bright.includes(id) || grey.includes(id), `${id} is drawn as bright or grey`);
 });
 
 test("VUX-55 VUX-56: the component board renders the 4 Batch 03 on-demand help specimens in zh and en", () => {

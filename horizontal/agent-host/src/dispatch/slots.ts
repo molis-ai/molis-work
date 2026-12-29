@@ -14,6 +14,8 @@ export interface DispatchSlotsPorts {
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };
 }
 
+/** In one of these a round gave its turn up and waits, for the person or whoever paused it. */
+const PARKED: ReadonlySet<AgentRunPhase> = new Set(["paused", "awaiting-input", "awaiting-review"]);
 type Wake = { grant(): void; withdraw?(): void; sealedByRuntime?: boolean; owner?: object; accepted?: number };
 const stopped = () => agentErrors.handout_withdrawn("Hand-out withdrawn", { key: "workbench.agent-host.error.handout-ended" });
 
@@ -27,6 +29,9 @@ export class DispatchSlots {
   readonly #runs = new Map<string, { id: string; phase: AgentRunPhase }>();
   readonly #waiting = new Map<string, Wake>();
   readonly #resuming = new Map<string, Promise<void>>();
+  /** Where each has to be alone (`AgentHandout.alone_in`), and who is there now: from its place in line until its step is over (`leave`), also between its rounds and while it waits for the person, as what it changed so far stands half done. */
+  readonly #alone = new Map<string, string>();
+  readonly #there = new Map<string, string>();
   readonly #off: () => void;
   #closed = false;
 
@@ -34,11 +39,38 @@ export class DispatchSlots {
     this.#off = ports.onLimit(() => this.#fill());
   }
 
+  /** `there`: its step was begun before the Host started. */
+  alone(id: string, place: string, there = false): void {
+    this.#alone.set(id, place);
+    if (there && !this.#there.has(place)) this.#there.set(place, id);
+  }
+
+  leave(id: string): void {
+    const place = this.#alone.get(id);
+    this.#alone.delete(id);
+    if (place === undefined || this.#there.get(place) !== id) return;
+    this.#there.delete(place);
+    this.#fill();
+  }
+
+  /** Another is at work where this one has to be alone. */
+  #taken(id: string): boolean {
+    const place = this.#alone.get(id), other = place === undefined ? undefined : this.#there.get(place);
+    return other !== undefined && other !== id;
+  }
+
+  #begins(id: string): void {
+    this.#active.add(id);
+    const place = this.#alone.get(id);
+    if (place !== undefined) this.#there.set(place, id);
+  }
+
   reserve(id: string): boolean {
     if (this.#closed) throw stopped();
     if (this.#active.has(id)) return true;
-    if (this.#waiting.size || this.#active.size >= this.ports.limit()) return false;
-    this.#active.add(id);
+    // Those in line go first, except one that waits only for its place to be free.
+    if (this.#taken(id) || [...this.#waiting.keys()].some(other => !this.#taken(other)) || this.#active.size >= this.ports.limit()) return false;
+    this.#begins(id);
     return true;
   }
 
@@ -66,9 +98,9 @@ export class DispatchSlots {
       const ready = [...this.#waiting].sort(([, a], [, b]) => a.accepted! - b.accepted!);
       for (const [id, wake] of ready) {
         if (this.#active.size >= limit) break;
-        if (this.#waiting.get(id) !== wake) continue;
+        if (this.#waiting.get(id) !== wake || this.#taken(id)) continue;
         this.#waiting.delete(id);
-        this.#active.add(id);
+        this.#begins(id);
         this.ports.apart(() => wake.grant());
       }
     } catch (error) { this.ports.failures.failed("home", error); }
@@ -132,13 +164,11 @@ export class DispatchSlots {
     if (old && (old.id !== run || old.phase === phase)) return;
     // It waits for its turn, and this round never had one: the person's own there, in a conversation another plugin took. That neither takes the turn nor ends it.
     if (!old && this.#waiting.has(id)) return;
-    if (isTerminalOrReconcilingAgentPhase(phase)) { this.forget(id); return; }
-    this.#runs.set(id, { id: run, phase });
-    if (phase === "paused" || phase === "awaiting-input" || phase === "awaiting-review") {
-      this.suspend(id);
-      // A parked run keeps its board step open. Wake status readers on the actual phase transition.
-      this.ports.changed(id);
-    }
+    if (isTerminalOrReconcilingAgentPhase(phase)) this.forget(id);
+    else this.#runs.set(id, { id: run, phase });
+    if (PARKED.has(phase)) this.suspend(id);
+    // A parked run keeps its board step open. Wake status readers on the actual phase transition: as it comes to wait, and as it waits no more, wherever it was answered.
+    if (PARKED.has(phase) || old && PARKED.has(old.phase)) this.ports.changed(id);
   }
 
   forget(id: string) {
@@ -155,6 +185,8 @@ export class DispatchSlots {
     // The SDK seals its held child on shutdown. Rejecting its permit would explicitly cancel it.
     for (const wake of this.#waiting.values()) if (!wake.sealedByRuntime) wake.withdraw?.();
     this.#waiting.clear();
+    this.#alone.clear();
+    this.#there.clear();
     this.#active.clear();
     this.#runs.clear();
   }

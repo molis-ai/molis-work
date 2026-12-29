@@ -1,6 +1,6 @@
 import { watch } from "node:fs";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type PieceOfWork, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTINUE_JOB, type PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { PluginDefinition, PluginDueContext, PluginDueDelivery, PluginDueOutcome, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginRuntimeRepository, PluginStartContext, PluginStartControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -529,7 +529,7 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
       return false;
     },
     get: installId => project(base.get(installId)),
-    list: () => base.list().map(stored => project(stored)!),
+    list: pluginId => base.list(pluginId).map(stored => project(stored)!),
     save(record: PluginInstanceRecord, manifest?: PluginManifest) {
       if (record.state === "uninstalled") {
         local.delete(record.install_id);
@@ -669,7 +669,7 @@ async function shutdownStop(platform: ClosingPlatform, installId: string, failur
 /** Whether a close stops this installation: one that is running, holds a live instance in this process, or whose record is gone (the stop lets its instance go). */
 function shutdownStops(platform: ClosingPlatform, installId: string): boolean {
   try { return platform.runtime.get(installId).state === "running" || platform.runtime.contribution(installId) !== null; } catch (error) {
-    if ((error as { code?: unknown }).code === "plugin.definition_missing") return true;
+    if (errorCode(error) === "plugin.definition_missing") return true;
     throw error;
   }
 }

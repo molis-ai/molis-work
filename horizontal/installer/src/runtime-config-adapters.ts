@@ -2,7 +2,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS, type SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, externalToolPath } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors } from "./errors.js";
@@ -139,7 +139,7 @@ export function replaceTopLevelJsonProperty(
   const location = findTopLevelJsonProperty(original, key, options.jsonc ?? true);
   if (location?.kind === "replace") return original.slice(0, location.start) + JSON.stringify(value) + original.slice(location.end);
   if (location?.kind === "insert") return insertTopLevelJsonProperty(original, location, key, value);
-  return `${JSON.stringify({ ...root, [key]: value }, null, detectJsonIndent(original))}${original.endsWith("\n") ? "\n" : ""}`;
+  throw installerErrors["installer.config_invalid"]("Cannot safely edit this JSON object", { key: "workbench.installer.error.config-invalid" });
 }
 
 function insertTopLevelJsonProperty(
@@ -196,9 +196,10 @@ function findTopLevelJsonProperty(contents: string, requestedKey: string, allowC
   const openBrace = index;
   index += 1;
   let lastValueEnd = -1, hasTrailingComma = false, previousComma = -1;
+  let found: TopLevelJsonLocation | undefined;
   while (index < contents.length) {
     index = skipTrivia(contents, index, allowComments);
-    if (contents[index] === "}") return { kind: "insert", openBrace, closingBrace: index, lastValueEnd, hasTrailingComma };
+    if (contents[index] === "}") return found ?? { kind: "insert", openBrace, closingBrace: index, lastValueEnd, hasTrailingComma };
     if (contents[index] !== '"') return null;
     const keyStart = index;
     const keyEnd = scanJsonString(contents, index);
@@ -208,12 +209,15 @@ function findTopLevelJsonProperty(contents: string, requestedKey: string, allowC
     const valueStart = skipTrivia(contents, index + 1, allowComments);
     if (valueStart >= contents.length) return null;
     const valueEnd = scanJsonValue(contents, valueStart, allowComments);
-    if (key === requestedKey) return { kind: "replace", start: valueStart, end: valueEnd, keyStart, previousComma };
+    if (key === requestedKey) {
+      if (found) throw installerErrors["installer.config_invalid"]("Duplicate MCP configuration key", { key: "workbench.installer.error.config-invalid" });
+      found = { kind: "replace", start: valueStart, end: valueEnd, keyStart, previousComma };
+    }
     lastValueEnd = valueEnd;
     hasTrailingComma = false;
     index = skipTrivia(contents, valueEnd, allowComments);
     if (contents[index] === ",") { hasTrailingComma = true; previousComma = index; index += 1; continue; }
-    if (contents[index] === "}") return { kind: "insert", openBrace, closingBrace: index, lastValueEnd, hasTrailingComma };
+    if (contents[index] === "}") return found ?? { kind: "insert", openBrace, closingBrace: index, lastValueEnd, hasTrailingComma };
     return null;
   }
   return null;
@@ -271,7 +275,7 @@ function scanJsonValue(contents: string, start: number, allowComments: boolean):
 export function parseJsonObject(contents: string, label: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(contents) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    if (!isRecord(parsed)) throw new Error("not an object");
     return parsed as Record<string, unknown>;
   } catch {
     throw installerErrors["installer.config_invalid"](`Invalid ${label} configuration object`, { key: "workbench.installer.error.tool-config-invalid", args: { tool: label } });
@@ -316,7 +320,7 @@ function stripJsonc(contents: string): string {
 }
 
 export function objectOrEmpty(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return isRecord(value) ? value : {};
 }
 
 export function canonicalJson(value: unknown): string {
@@ -369,7 +373,6 @@ function runtimeEnv(desired: DesiredConnection): Record<string, string> {
     MOLIS_WORK_HOME: desired.molisWorkHome,
     MOLIS_WORK_MCP_AUDIENCE: "runtime",
     MOLIS_WORK_RUNTIME_ID: desired.runtimeId,
-    MOLIS_WORK_CLIENT_AUTH: "independent",
   };
 }
 
@@ -396,7 +399,6 @@ function desiredTomlFamily(desired: DesiredConnection): string {
     `MOLIS_WORK_HOME = ${tomlString(desired.molisWorkHome)}`,
     `MOLIS_WORK_MCP_AUDIENCE = ${tomlString("runtime")}`,
     `MOLIS_WORK_RUNTIME_ID = ${tomlString(desired.runtimeId)}`,
-    `MOLIS_WORK_CLIENT_AUTH = ${tomlString("independent")}`,
   ].join("\n");
 }
 
@@ -431,8 +433,17 @@ function inspectJsonConfig(
   parse: (raw: string, tool: string) => Record<string, unknown>,
 ): ConfigInspection {
   if (contents == null) return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
-  const entry = objectOrEmpty(parse(contents, label)[sectionKey])["molis-work"];
-  if (entry == null) return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
+  const section = parse(contents, label)[sectionKey];
+  if (section !== undefined && !isRecord(section)) {
+    throw installerErrors["installer.config_invalid"]("Expected an object for the MCP server list", { key: "workbench.installer.error.config-invalid" });
+  }
+  // JSON.parse selects the last duplicate. Require a unique location before offering to edit the source text.
+  const group = findTopLevelJsonProperty(contents, sectionKey, true);
+  if (!group || (group.kind === "replace" && !findTopLevelJsonProperty(contents.slice(group.start, group.end), "molis-work", true))) {
+    throw installerErrors["installer.config_invalid"]("Ambiguous MCP configuration", { key: "workbench.installer.error.config-invalid" });
+  }
+  const entry = section?.["molis-work"];
+  if (entry === undefined) return { state: "absent", summary: inspectSummary("absent"), entryFingerprint: null };
   const actualCanonical = canonicalJson(entry);
   const expectedCanonical = canonicalJson(expected);
   if (actualCanonical === expectedCanonical) {
@@ -446,15 +457,12 @@ function inspectJsonConfig(
 
 function connectJsonMcpServers(contents: string | null, label: string, entry: Record<string, unknown>): string {
   const root = contents == null ? {} : parseJsonObject(contents, label);
-  return replaceTopLevelJsonProperty(contents, root, "mcpServers", { ...objectOrEmpty(root.mcpServers), "molis-work": entry });
+  return editJsoncEntry(contents, root, "mcpServers", "molis-work", entry);
 }
 
 function removeJsonMcpServers(contents: string | null, label: string): string | null {
   if (contents == null) return null;
-  const root = parseJsonObject(contents, label);
-  const servers = { ...objectOrEmpty(root.mcpServers) };
-  delete servers["molis-work"];
-  return replaceTopLevelJsonProperty(contents, root, "mcpServers", servers);
+  return editJsoncEntry(contents, parseJsonObject(contents, label), "mcpServers", "molis-work");
 }
 
 const desiredClaudeEntry = (desired: DesiredConnection): Record<string, unknown> => ({

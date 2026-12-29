@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -108,7 +108,12 @@ test("Host sync dispatch cannot bypass policy, cancellation or project lifetime"
     policy = Promise.resolve({ available: true });
     assert.throws(() => client.invokeSync(caller, definition, 1), errorCode("actions.async_required"));
     policy = { available: true };
-    assert.throws(() => client.invokeSync({ ...caller, signal: AbortSignal.abort() }, definition, 1), { name: "AbortError" });
+    const signal = AbortSignal.abort(), cancelled = { ...caller, signal };
+    const reason = (error: unknown) => error === signal.reason;
+    for (const action of [definition, { ...definition, capability_id: "fixture.missing" }]) {
+      await assert.rejects(host.actionClient(reference).invoke(cancelled, action, 1), reason);
+      assert.throws(() => client.invokeSync(cancelled, action, 1), reason);
+    }
     assert.throws(() => client.invokeSync({ ...caller, project_id: "other" }, definition, 1), errorCode("actions.scope_mismatch"));
     assert.throws(() => client.invokeSync({ ...caller, audience: "mcp" }, definition, 1), errorCode("actions.forbidden"));
     assert.equal(writes, 1);

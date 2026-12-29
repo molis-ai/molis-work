@@ -1,7 +1,7 @@
 // V2U-04/06/07: actual installation Host + actual Auth/D1 + Chrome. Only delivery is an explicit mock.
 import assert from 'node:assert/strict';
 import {channel} from 'node:diagnostics_channel';
-const pageEvents=[];channel('molis-work.account-pages').subscribe(event=>pageEvents.push({event:event.event,reason:event.reason}));
+const pageEvents=[];channel('molis-work.account-pages').subscribe(event=>pageEvents.push({event:event.event,reason:event.reason,page:event.pageId}));
 import http from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {readFileSync,mkdtempSync,mkdirSync,existsSync,rmSync} from 'node:fs';
@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 import {reserveLoopbackPort} from './account-test-port.mjs';
 const source=process.env.MOLIS_AUTH_SOURCE;assert.ok(source&&isAbsolute(source));
@@ -78,7 +78,7 @@ async function login(phone,direct=false,other){await proxy.env.DB.prepare('UPDAT
  }
  server.off('request',countStarts);
  await page.evaluate(`{const call=window.molisWorkRequest;window.molisWorkRequest=Object.assign(async(...args)=>{const result=await call(...args);if(result?.loginAttempt)window.startedId=result.loginAttempt;return result;},call);}`);
-}else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));const click=async text=>{await page.evaluate(`{const b=[...document.querySelectorAll('.account-dialog button')].find(b=>b.textContent===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error('Missing '+${JSON.stringify(text)});document.querySelectorAll('[data-qa]').forEach(b=>b.removeAttribute('data-qa'));b.dataset.qa='';}`);await page.click('[data-qa]');};await page.wait("!document.querySelector('.account-form').hasAttribute('aria-busy')");await click('手机验证');await page.fill('input[name=address]',phone.slice(3));await page.click('.account-form input[type=checkbox]');await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");if(direct){
+}else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));const click=async text=>{await page.evaluate(`{const b=[...document.querySelectorAll('.account-dialog button')].find(b=>b.textContent===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error('Missing '+${JSON.stringify(text)});document.querySelectorAll('[data-qa]').forEach(b=>b.removeAttribute('data-qa'));b.dataset.qa='';}`);await page.click('[data-qa]');};await page.wait("!document.querySelector('.account-form').hasAttribute('aria-busy')");await click('短信验证码');await page.fill('input[name=address]',phone.slice(3));await page.click('.account-form input[type=checkbox]');await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");if(direct){
  await browserCookie();
  started=await json('/api/personal/login',{});
  assert.equal(started.loginAttempt,await page.evaluate('window.startedId'));
@@ -155,6 +155,11 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await openEntry(other);
  await page.command('Page.bringToFront');
  await login('+8613800000611',true,other);
+ // It leaves while its tab is still there, so that its word of leaving always arrives: late, it would call off a preparation begun before it.
+ const otherPage=await other.evaluate("performance.getEntriesByType('resource').map(item=>new URL(item.name)).filter(url=>url.pathname==='/api/personal/status').map(url=>url.searchParams.get('page')).find(Boolean)");
+ assert.ok(otherPage,'the page that followed the sign-in is known by its own id');
+ await other.command('Page.navigate',{url:'about:blank'});
+ const leftDeadline=Date.now()+10000;while(!pageEvents.some(item=>item.event==='left'&&item.page===otherPage)){assert.ok(Date.now()<leftDeadline,'a page that is left says so');await new Promise(resolve=>setTimeout(resolve,50));}
  await browser.command('Target.closeTarget',{targetId:other.targetId});
  process.stdout.write('PASS a tab left on the sign-in page follows a sign-in from another tab\n');
  process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin without account menu\n');
@@ -162,7 +167,7 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await json('/api/personal/status?page=html-wait-owner');
  const waiting=await json('/api/personal/prepare?action=start&page=html-wait-owner&intent=logout',{});
  const waitPage=await browser.page();await waitPage.command('Page.enable');await waitPage.command('Page.navigate',{url:origin});
- await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='账号正在切换，请稍候'");
+ await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='正在切换账号，请稍候。'");
  assert.equal(await waitPage.evaluate("Boolean(document.querySelector('.account-dialog'))"),false);
  assert.equal((await json('/api/personal/status')).loginPending,false);
  let recovered=false;const stopRecovery=browser.on('Page.frameNavigated',(params,session)=>{if(session===waitPage.sessionId&&!params.frame.parentId)recovered=true;});

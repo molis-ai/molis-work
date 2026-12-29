@@ -2,17 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from "./workbench-renderer-fixture.js";
+import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
-// The project list (docs/design/whole-product, 项目入口): names set like a film's credits, one line under them, the workbench's bar.
-// Server-rendered, so everything the first paint shows is here; what the line reads arrives from the Host afterwards.
+// The project list (docs/design/whole-product, 项目入口): names set like a film's credits, the line of matters of the one shown at their
+// right, the workbench's bar. Server-rendered with every line it has, so what the first paint and every name after it show is here.
 
 // Local time, so “yesterday” and “3 hours ago” read the same wherever the suite runs.
 const NOW = "2026-10-01T10:00:00";
 const hoursAgo = (n: number) => new Date(Date.parse(NOW) - n * 3_600_000).toISOString();
 const projects = [
-  { project_id: "local-1", display_name: "工作台", data_class: "user" as const },
-  { project_id: "demo-1", display_name: "Molis Work 示例项目", data_class: "user" as const },
-  { project_id: "local-2", display_name: "另一份项目", data_class: "user" as const },
+  { project_id: "local-1", display_name: "工作台" },
+  { project_id: "demo-1", display_name: "Molis Work 示例项目" },
+  { project_id: "local-2", display_name: "另一份项目" },
 ];
 const arrival = (extra: Partial<Parameters<typeof renderMolisWorkProjectIndex>[2] & object> = {}) =>
   ({ now: NOW, last_project_id: null, opened: {}, ...extra });
@@ -31,10 +33,12 @@ test("the project list stands in the workbench's frame: its strip, its stage, an
   assert.match(html, /<header class="arrival-titlebar" data-region="titlebar" data-tauri-drag-region="deep">/);
   assert.match(html, /role="img" aria-label="Molis Work"/, "the wordmark");
   const header = /<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], bar = html.slice(html.indexOf('<div class="workbench-bar arrival-bar" data-bar="chooser"'));
-  assert.match(header, /data-global-search-open[^>]*aria-keyshortcuts="Meta\+K"[^>]*aria-label="找"/, "one place to find anything");
+  assert.match(header, /data-global-search-open[^>]*aria-keyshortcuts="Meta\+K"[^>]*aria-label="搜索"/, "one place to find anything");
   assert.match(header, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
   assert.doesNotMatch(header, /mw-caption|\/settings\/|data-side-tool/, "what is the person's own is behind their circle, what opens beside is by the input");
-  assert.match(bar, /class="mw-bar-circle" aria-label="你和设置"[^>]*data-account-link[^>]*data-bar-you/);
+  assert.match(bar, /class="mw-bar-circle" aria-label="个人与设置"[^>]*data-account-link[^>]*data-bar-you/);
+  const personalMenu = html.split("<template data-account-menu-rows>")[1]!.split("</template>")[0]!;
+  assert.ok(personalMenu.includes('href="/projects/personal/?openPlugin=sessions"'), "the chooser opens session history in personal space");
   assert.match(html, /<template data-account-menu-rows>[\s\S]*?href="\/settings\/memory"[\s\S]*?href="\/settings\/kit"[\s\S]*?href="\/settings\/appearance"[\s\S]*?<\/template>/);
   const tool = bar.split("<button ").find(part => part.split(">")[0]!.includes('data-side-tool="tasks"'));
   const block = html.split("<section ").find(part => part.split(">")[0]!.includes('data-side-block="tasks"'));
@@ -44,7 +48,7 @@ test("the project list stands in the workbench's frame: its strip, its stage, an
   assert.ok(block?.split("</section>")[0]!.includes('data-side-body="tasks"'));
   assert.match(bar, /data-assistant-island|mw-composer__input/, "the bar's centre is the assistant");
   assert.match(html, /<main class="arrival-stage" id="stage"><div class="chooser" data-view="chooser"/);
-  assert.match(html, /<div class="credits-line" id="chooser-line" aria-live="polite">/);
+  assert.match(html, /<section class="credits-line" id="chooser-line" aria-label="事项">/);
 });
 
 test("the space last opened comes first, the personal space right after it, then projects by when they were last opened, then the rest in catalogue order", () => {
@@ -71,8 +75,26 @@ test("each name says how long ago it was opened", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2) } }));
   assert.match(rowOf(html, "local-2"), /data-opened-at="/);
   assert.match(html, /2 小时前/);
-  assert.match(html, /还没打开过/);
-  assert.match(html, /只有你能看到/, "the personal space, before it was ever opened");
+  assert.match(html, /还未打开过/);
+  assert.match(html, /仅自己可见/, "the personal space, before it was ever opened");
+});
+
+test("every name brings its line with it: what was kept, what is being read, and what to do where nothing was", () => {
+  const line = { read_at: hoursAgo(1), waiting: 2, yours: 2, past: null, now: { title: "确认入场指引", subjects: [], reason: { code: "asked" as const, who: "编辑", since: hoursAgo(3) }, open: null },
+    rows: [{ title: "跑用例", subjects: [], way: { code: "running" as const, who: "开发者" }, open: null }] };
+  const html = renderMolisWorkProjectIndex(projects, "", arrival({ last_project_id: "local-1", live: new Set(["demo-1", "local-2"]),
+    lines: { "local-1": { line, description: null }, "demo-1": { line: { ...line, waiting: 0, now: null }, description: null } } }));
+  const lineOf = (id: string) => html.split(`<template data-line-of="${id}">`)[1]!.split("</template>")[0]!;
+  assert.match(html, /id="chooser-line"[^>]*><div class="mt-line">[\s\S]*?确认入场指引/, "the first name's is there before any script");
+  assert.match(lineOf("local-1"), /确认入场指引/);
+  assert.match(html.slice(html.indexOf('id="row-local-1"')), /^[\s\S]*?data-waiting>2</);
+  assert.doesNotMatch(lineOf("local-1"), /data-stop="running"/, "a project that is not open runs nothing, whatever was going when it was kept");
+  assert.match(lineOf("demo-1"), /data-stop="running"/);
+  assert.match(html.slice(html.indexOf('id="row-demo-1"')), /^[\s\S]*?data-waiting hidden><\/span><i class="credit-running" data-running aria-hidden/);
+  assert.match(lineOf("local-2"), /aria-busy="true"/, "open and never read: it is on its way");
+  const never = renderMolisWorkProjectIndex(projects, "", arrival());
+  assert.ok(never.split('<template data-line-of="demo-1">')[1]!.startsWith(`<p class="credits-say"><span>${pageText("zh")("workbench.project-line.not-kept")}</span>`));
+  assert.match(never.split('<template data-line-of="personal">')[1]!, /^<p class="credits-say"><span>存放不属于任何项目的资料/);
 });
 
 test("a Home with no project has making one as its first name, and the personal space after it", () => {
@@ -80,13 +102,13 @@ test("a Home with no project has making one as its first name, and the personal 
   assert.deepEqual(rowIds(html), ["new", "personal"]);
   assert.match(html, /data-selected="personal"[^>]*data-projects="0"/, "what is written here goes to the personal space");
   assert.match(rowOf(html, "new"), /href="\/onboarding\?mode=new-project"/);
-  assert.match(html, /id="chooser-line"[^>]*><p class="credits-say"><span>一件事建一个项目/);
+  assert.match(html, /id="chooser-line"[^>]*><p class="credits-say"><span>为每项工作创建一个项目/);
   assert.doesNotMatch(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/, "it is not offered twice");
 });
 
 test("a project list that could not be read says so in the line, with the way to read it again, and the personal space still opens", () => {
   const html = renderMolisWorkProjectIndex([], "", arrival({ load_error: true }));
-  assert.match(html, /<p class="credits-say" role="alert"><span>项目列表没读到，个人空间照常能用。<\/span>[\s\S]*?data-act="reload-list"/);
+  assert.match(html, /<p class="credits-say" role="alert"><span>未能读取项目列表，个人空间仍可正常使用。<\/span>[\s\S]*?data-act="reload-list"/);
   // It must not claim there are no projects: that is not known. The page is told, so the line stays.
   assert.deepEqual(rowIds(html), ["personal"]);
   assert.match(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/);
@@ -95,7 +117,7 @@ test("a project list that could not be read says so in the line, with the way to
 });
 
 test("what a person named a project is text, never markup", () => {
-  const hostile = [{ project_id: "x1", display_name: `<img src=x onerror="alert(1)"> & "引号"`, data_class: "user" as const }];
+  const hostile = [{ project_id: "x1", display_name: `<img src=x onerror="alert(1)"> & "引号"` }];
   const html = renderMolisWorkProjectIndex(hostile, "", arrival());
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; &quot;引号&quot;/);
@@ -124,13 +146,44 @@ test("in English the page says nothing in Chinese except what a person named", (
   const text = visibleText(html).replace(/工作台|Molis Work 示例项目|另一份项目/g, "");
   assert.deepEqual(text.match(/\p{Script=Han}+/gu), null);
   assert.match(text, /New project/);
-  assert.match(text, /Personal space/);
+  assert.match(text, /Personal Space/);
 });
 
-test("the page never scrolls: the names scroll in their own place, under a line that stays put", () => {
+test("the page never scrolls: the names scroll in their own place, beside a line that stays put", () => {
   const css = renderMolisWorkArrivalStylesheet();
   assert.match(css, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
-  assert.match(css, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
-  assert.match(css, /\.credits-line \{ flex: none;/);
+  assert.match(css, /\.credits, \.credits-line \{ min-width: 0; overflow: auto;/);
+  assert.match(css, /\.credits \{ min-height: 0;/);
+  assert.match(css, /\.credits-line \{ align-self: center;[^}]*height: 326px; max-height: 100%;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
+// P2-14: chooserAssistantHost wires showToast so Assistant notices on the chooser page never silently drop.
+test("P2-14: chooserAssistantHost wires showToast for default, error, and failure-object notices", () => {
+  const toasts: Array<{ text: string; options?: Record<string, unknown> }> = [];
+  const { chooserAssistantHost } = browserModule("arrival/chooser", {
+    t: { text: pageText("en") },
+    window: { molisToast: (text: string, options?: Record<string, unknown>) => toasts.push({ text, options }) },
+    molisWorkControlHeaders: () => ({}),
+    molisWorkRequest: Object.assign(async () => ({}), {
+      text: (error: unknown) => error instanceof Error ? `formatted:${error.message}` : "fallback",
+    }),
+  }) as {
+    chooserAssistantHost(
+      ui: { interaction(): unknown; receipts(): unknown },
+      route: (path: string) => string,
+    ): { showToast?: (message: unknown, failed?: boolean) => void };
+  };
+
+  const host = chooserAssistantHost({ interaction: () => ({}), receipts: () => ({}) }, path => path);
+  assert.equal(typeof host.showToast, "function", "chooserAssistantHost must define showToast");
+
+  host.showToast!("Draft kept");
+  host.showToast!("Could not read draft", true);
+  host.showToast!(new Error("offline"));
+  assert.deepEqual(structuredClone(toasts), [
+    { text: "Draft kept", options: { tone: "default" } },
+    { text: "Could not read draft", options: { tone: "error" } },
+    { text: "formatted:offline", options: { tone: "error" } },
+  ]);
 });

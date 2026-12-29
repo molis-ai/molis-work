@@ -11,13 +11,13 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { hostInstaller, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  hostInstaller, runningHost,
+  runningHost,
   runV1Cli,
   createHomeSnapshot,
   createMolisWorkLocalHost,
-  type MolisWorkLocalHost,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -414,7 +414,7 @@ test("RAC-105-S-11 S-07: successful purge leaves exactly the original empty lock
   assert.equal(plan.status, "ready");
   const result = await service.confirm({ plan_id: plan.plan_id, decision: "confirmed",
     purge_confirmation: { home_directory: f.home, user_project_count: plan.user_project_count } });
-  assert.equal(result.status, "purged"); assert.match(result.message, /锁骨架.*未删除/u);
+  assert.equal(result.status, "purged"); assert.match(result.message, /Home 目录仍在，仅保留锁定所需的文件和目录/u);
   assert.deepEqual(await fs.readdir(f.home), ["agent-runtime"]);
   assert.deepEqual(await fs.readdir(runtime), [".molis-runtime-owner.db"]);
   assert.equal((await fs.lstat(lock)).ino, identity.ino); assert.equal((await fs.lstat(runtime)).ino, directory.ino);

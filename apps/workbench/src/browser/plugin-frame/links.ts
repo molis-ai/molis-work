@@ -1,9 +1,11 @@
 import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
-import type { FrameScope, FrameUp } from "./types.js";
+import { createPortRpc } from "./port-rpc.js";
+import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 /** The most characters a file name saved from a plugin page may have. */
 const FILE_NAME_LIMIT = 200;
@@ -72,16 +74,24 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
     for (const element of [...media.keys()]) release(element);
     stopWatchingIfEmpty();
   });
+  const output = createPortRpc<boolean>(port, scope, raw => {
+    const message = raw as FrameDown;
+    if (!message || message.type !== "output-done") return null;
+    return { id: message.id, ...(message.error ? { error: new Error(message.error) } : { resolveValue: message.done }) };
+  });
+  const downloadAll: UiPageFiles["downloadAll"] = async wanted => {
+    const credential = takeCredential?.();
+    const files = await Promise.all(wanted.map(async ({ blob, filename }) => ({ bytes: await blob.arrayBuffer(), filename, mime: blob.type })));
+    scope.assertCurrent();
+    return output(id => port.postMessage({ type: "download", id, files, ...(credential ? { credential } : {}) } satisfies FrameUp, files.map(file => file.bytes)));
+  };
   return {
     copyText,
-    async download(blob, filename) {
+    download: (blob, filename) => downloadAll([{ blob, filename }]),
+    downloadAll,
+    async printDocument(html) {
       const credential = takeCredential?.();
-      const bytes = await blob.arrayBuffer(); scope.assertCurrent();
-      port.postMessage({ type: "download", bytes, filename, mime: blob.type, ...(credential ? { credential } : {}) } satisfies FrameUp, [bytes]);
-    },
-    printDocument: html => {
-      const credential = takeCredential?.();
-      port.postMessage({ type: "print", html, ...(credential ? { credential } : {}) } satisfies FrameUp);
+      return output(id => port.postMessage({ type: "print", id, html, ...(credential ? { credential } : {}) } satisfies FrameUp));
     },
     loadMedia(element, path) {
       release(element); const entry = { controller: new AbortController(), address: undefined as string | undefined }; media.set(element, entry);
@@ -101,7 +111,7 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
         if (media.get(element) !== entry || !element.isConnected) return;
         entry.address = URL.createObjectURL(blob); element.src = entry.address;
       })().catch(error => {
-        if (!entry.controller.signal.aborted && media.get(element) === entry && element.isConnected && (error as { name?: string } | null)?.name !== "AbortError") {
+        if (!entry.controller.signal.aborted && media.get(element) === entry && element.isConnected && !isAbortError(error)) {
           element.setAttribute("title", request.text(error));
           element.dispatchEvent(new Event("error"));
         }

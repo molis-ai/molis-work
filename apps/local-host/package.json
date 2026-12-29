@@ -10,8 +10,7 @@
   },
   "sideEffects": [
     "./dist/agent-definitions/agent-definitions.js",
-    "./dist/assistant/assistant-executor.js",
-    "./dist/attention-reader.js",
+    "./dist/attention-owners.js",
     "./dist/connector-host.js",
     "./dist/extension-host/host-adapters.js",
     "./dist/home-stores.js",
@@ -27,6 +26,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "files": [
@@ -68,7 +71,6 @@
     "@molis-ai/molis-work-module-context-ledger": "workspace:*",
     "@molis-ai/molis-work-module-judgment-rules": "workspace:*",
     "@molis-ai/molis-work-module-local-collab": "workspace:*",
-    "@molis-ai/molis-work-module-private-work-context": "workspace:*",
     "@molis-ai/molis-work-module-projects": "workspace:*",
     "@molis-ai/molis-work-module-shelf": "workspace:*",
     "@molis-ai/molis-work-module-sync-replication": "workspace:*",
@@ -78,6 +80,8 @@
     "@molis-ai/molis-work-service-account": "workspace:*",
     "@molis-ai/molis-work-service-agent-host": "workspace:*",
     "@molis-ai/molis-work-service-appearance": "workspace:*",
+    "@molis-ai/molis-work-service-assistant": "workspace:*",
+    "@molis-ai/molis-work-service-attention": "workspace:*",
     "@molis-ai/molis-work-service-blueprints": "workspace:*",
     "@molis-ai/molis-work-service-code-intelligence": "workspace:*",
     "@molis-ai/molis-work-service-evaluation": "workspace:*",
@@ -96,7 +100,6 @@
     "@molis-ai/molis-work-storage": "workspace:*",
     "@molis-ai/molis-work-sync-journal": "workspace:*",
     "@molis-ai/molis-work-ui-host": "workspace:*",
-    "@xterm/xterm": "^6.0.0",
     "esbuild": "^0.28.2",
     "ws": "^8.23.1"
   },

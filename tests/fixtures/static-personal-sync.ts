@@ -1,4 +1,4 @@
-import {createPersonalSync,createWebCatalogAccess} from '@molis-ai/molis-work-app-local-host';
+import {createPersonalSync,createWebCatalogAccess} from '@molis-ai/molis-work-app-local-host/testing';
 import {openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 
 /** A native-only coordinator still gets the live catalog owner; it never discovers or starts Runtime plugins. */

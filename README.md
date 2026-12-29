@@ -14,45 +14,11 @@ It does not ship a model: you configure models and keys in Settings, and the Ass
 
 The longer derivation (WeChat article, link forthcoming): *[placeholder — article link forthcoming]*. Draft: [From conversational facts to ledger facts](https://github.com/adeptify/article/blob/main/AI%E9%95%BF%E7%A8%8B%E4%BB%BB%E5%8A%A1-%E4%BB%8E%E5%AF%B9%E8%AF%9D%E6%80%81%E4%BA%8B%E5%AE%9E%E5%88%B0%E8%B4%A6%E6%9C%AC%E6%80%81%E4%BA%8B%E5%AE%9E.md).
 
-## Three ways to use it
+## Where you use it
 
-Same project, three surfaces.
+**In the app or a browser.** The macOS app and a browser on this machine open the same workbench on the same data (`~/.molis-work`). It needs an account: the first start signs in, and that needs the network.
 
-### Desktop
-
-A native macOS window: focus one Goal, then open a terminal that stays bound to it.
-
-<p align="center">
-  <img src="docs/screenshots/showcase/desktop-focus-en-dark.jpg" width="32%" alt="Molis Work Desktop: focus one Goal beside the Goal Navigator">
-  <img src="docs/screenshots/showcase/harness-runtime-en-dark.jpg" width="32%" alt="Molis Work: a terminal bound to the selected Goal">
-</p>
-
-<p align="center">
-  <sub><b>Goal workspace</b> · historical Goal-around-the-tree surface, not the current event document &nbsp;·&nbsp; <b>Goal-bound TUI</b> · the terminal belongs to this Goal</sub>
-</p>
-
-### Inside a Harness
-
-Open Molis Work in the Harness side browser and keep working in the same window. Narrow: the Goal list. Wider: the current Goal and its TUI.
-
-<p align="center">
-  <a href="docs/screenshots/showcase/harness-narrow-en-dark.jpg"><img src="docs/screenshots/showcase/harness-narrow-en-dark.jpg" width="32%" alt="Harness side panel: Goal list"></a>
-  <a href="docs/screenshots/showcase/harness-runtime-en-dark.jpg"><img src="docs/screenshots/showcase/harness-runtime-en-dark.jpg" width="65%" alt="Harness side panel: current Goal and bound TUI"></a>
-</p>
-
-<p align="center">
-  <sub><b>Narrow</b> · Goal list beside the conversation &nbsp;·&nbsp; <b>Wide</b> · current Goal and a TUI bound to it</sub>
-</p>
-
-### Web
-
-The same local project in a browser. Desktop and Web share data under `~/.molis-work`.
-
-![Molis Work Web: Goal Tree (historical workspace surface)](docs/screenshots/showcase/web-workspace-en-dark.jpg)
-
-These images show the workspace, Goal list, historical Goal-bound terminal, and macOS status item. They are historical product surfaces, not the current Goal event document. The current Goal opens as a document: title, outcome, the current status callout, requirements and the timeline, whose events expand in place. The Goal-bound terminal shown in these historical captures has been retired (Decision 77); working terminals are now a platform capability owned by the Assistant and `services.terminal`.
-
-Built-in Runtime recipes cover Codex, Claude Code, OpenCode, Pi Agent, and Grok Build. Other Harnesses can use the same project through Molis Work's MCP server and authorized action tools.
+**From an external AI tool.** Codex, Claude Code, OpenCode, Pi Agent and Grok Build can be connected under Settings › External AI tools. Each reads and changes only the spaces you turn on for it there. Other tools have no connection entry yet.
 
 ### The workbench today
 
@@ -90,7 +56,7 @@ The Graph is for when the list is no longer enough. Parent/child describes struc
 
 ### You confirm material changes
 
-A Runtime can propose new work or a new dependency as a structure proposal and can record a concern that blocks completion. It cannot quietly replace an agreed outcome or weaken its requirements, and it cannot fill in a user identity. Trusted user decisions are recorded in Host Web or the management entry. Each decision card shows the question, why a decision is needed, the evidence behind the recommendation, and what each choice would change.
+A Runtime can propose new work or a new dependency as a structure proposal and can record a concern that blocks completion. It cannot quietly replace an agreed outcome or weaken its requirements, and it cannot fill in a user identity. Trusted user decisions are recorded in the workbench only. Each decision card shows the question, why a decision is needed, the evidence behind the recommendation, and what each choice would change.
 
 ### A parent Goal is not done because its children exist
 
@@ -125,7 +91,7 @@ Once a public installer is released, choose a DMG for your Mac from the actual a
 - Apple Silicon (M1/M2/M3/M4…): `macos-arm64`
 - Intel Mac: `macos-x64`
 
-Open the DMG, drag Molis Work into Applications, and launch it. Desktop includes Node and the Molis Work Runtime. On first launch it installs Core into `~/.molis-work` and starts the same local workbench, without requiring Node, pnpm, or a repository checkout. App upgrades do not rewrite existing projects or history.
+Open the DMG, drag Molis Work into Applications, and launch it. Desktop includes Node and the Molis Work Runtime. On first launch it installs Core into `~/.molis-work` and starts the same local workbench, without requiring Node, pnpm, or a repository checkout, and asks you to sign in (the network is needed that once). App upgrades do not rewrite existing projects or history.
 
 Development builds that are not signed with Developer ID and notarized by Apple still trigger Gatekeeper and require explicit approval in System Settings → Privacy & Security. The release workflow produces signed and notarized artifacts once the repository has the Apple credentials.
 
@@ -146,7 +112,7 @@ pnpm build
 
 The workbench needs a sign-in, so running from source needs an account environment: `dev` uses a local Auth (`http://127.0.0.1:8787`) and `test` the test Auth. Before the first start, fill in the configuration described in [Account environment startup](docs/cli-and-development.md#account-environment-startup). `pnpm install:local` installs only the commands and pages; it carries no account configuration, so a workbench installed that way stops at the sign-in page.
 
-Open `http://127.0.0.1:4207`, sign in, and create or open a project. In “Settings → AI & execution tools,” preview and confirm an integration, then **open a new Runtime Session**:
+Open `http://127.0.0.1:4207`, sign in, and create or open a project. In “Settings → External AI tools,” preview and confirm an integration, turn on the spaces that tool may use on the same page, then **open a new Runtime Session**:
 
 > Use Molis Work to connect to this project and tell me what is in progress, what is already done, and what comes next.
 

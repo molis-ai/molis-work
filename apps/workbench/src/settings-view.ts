@@ -48,8 +48,6 @@ export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
   prompts: Record<string, { hash: string; title: string; purpose: string; used_by?: string[] }> }>;
 export interface WebSettingsProject extends WebProjectNavigation {
   database_path: string;
-  source: "created";
-  data_class: "user";
   created_at: string;
 }
 
@@ -149,11 +147,11 @@ export interface JudgmentSettingsView {
 }
 
 export interface MolisWorkSettingsView {
+  /** The workbench owns navigation and scripts when it fetches a settings panel. */
+  panel_only?: boolean;
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;
-  /** Which model judges, and the rules that share a name; the connections page says it in one sentence. */
-  judgment?: JudgmentSettingsView;
   characters?: Omit<import("./characters/ui.js").CharactersUiModel, "primitives">;
   settings_frame?: SettingsFrame;
   settings_notice?: SettingsNotice;
@@ -181,6 +179,7 @@ export interface MolisWorkSettingsView {
   mcp_access?: import("./settings-runtimes.js").McpAccessModel;
   connectors?: readonly ConnectorSettingsCardView[];
   connector_connections?: readonly ConnectorSettingsConnection[];
+  local_connections?: boolean;
   connector_setup?: import("./settings-connector-guide.js").ConnectorSetupView | null;
   /** 设置 › 网页搜索: the sources and the one default (§13.7 ②B); absent when the Home's connections cannot be read. */
   web_search?: import("@molis-ai/molis-work-contracts/services/web-search").WebSearchSettingsView;
@@ -191,7 +190,7 @@ export interface MolisWorkSettingsView {
   plugin_slots?: ReadonlyArray<{ install_id: string; plugin_id: string; plugin_name: string; slot_id: string; service_id: string; reason: string; connection_id: string | null; tenant: boolean }>;
   can_create_project?: boolean;
   projects: WebSettingsProject[];
-  web_service: MolisWorkWebServiceDetection;
+  web_service?: MolisWorkWebServiceDetection;
   diagnostics: WebInstallationDiagnostics;
   /** 设置 › 更新: whether there is a version to go back to, and the hold after going back (U3 §5). */
   /** 设置 › 诊断: what this server does on a timer, from its one registry of periodic tasks. */

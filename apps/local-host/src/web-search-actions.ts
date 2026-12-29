@@ -3,10 +3,10 @@ import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandl
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { SourcePullMaterial, SourcePullRequest, SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { WebSearchQueryResponse, WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { evidenceContentRef, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
-import { defaultWebSearchService, runWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
+import { prepareWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
 import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./local-provider-permissions.js";
 import { readMaterialSource } from "@molis-ai/molis-work-service-materials";
 import { homeSiteReaders } from "./material-site-readers.js";
@@ -31,7 +31,7 @@ export const webSearchActions = {
   sources: { capability_id: "connectors.web_search.sources", operation: "query", action: {
     title: "列出网页搜索来源", description: "List built-in AnySearch and connected accounts declaring web search. Report default, current availability and last source used. quota_exhausted means the source refused its last search because its free quota is used up; it is still asked, and may answer again later. Never return secrets.",
     // The person's sources, accounts and default are their connection settings, not narrowed to a space: a plugin is refused them (统筹 12-05 ruling c).
-    kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], space: "home", permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
+    kind: "query", effect: "read", scope: "home", audiences: ["user", "agent", "mcp"], space: "home", permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
     input_schema: sourcesInput, output_schema: settings,
   } } as ActionDefinition<InferActionInput<typeof sourcesInput>, WebSearchSettingsView>,
   set_default: { capability_id: "connectors.web_search.default.set", operation: "command", action: {
@@ -51,9 +51,9 @@ export const webSearchActions = {
 };
 
 /** One search through the person's default source, with the plugin that source is from up. */
-const search: typeof runWebSearch = (home, input, call) => {
-  const service = defaultWebSearchService(home);
-  return withDeclaringPlugins(home, call.partitionId ?? PERSONAL_SPACE_PROJECT_ID, one => one.kind === "web_search" && one.service_id === service, () => runWebSearch(home, input, call));
+const search = (...[home, input, call]: Parameters<typeof prepareWebSearch>) => {
+  const { service, run } = prepareWebSearch(home, input, call);
+  return withDeclaringPlugins(home, call.partitionId ?? PERSONAL_SPACE_PROJECT_ID, one => one.kind === "web_search" && one.service_id === service, run);
 };
 
 export function webSearchHandlers(home: string): ActionHandlerBinding[] {
@@ -67,7 +67,7 @@ export function webSearchHandlers(home: string): ActionHandlerBinding[] {
 }
 
 // A plugin's web query (`services.sourcePull`, kind `web_query`; 113-5 ⑥, B-15): one search through the person's default web search
-// source (`runWebSearch`, the same entry as `web_search.query@1`), then the page of each of the first `read_pages` results read by the Host's
+// source (`search`, the same entry as `web_search.query@1`), then the page of each of the first `read_pages` results read by the Host's
 // public link reader (`readMaterialSource`, C-04: public addresses only, every redirect checked again). How many pages is the plugin's
 // own declaration. Each body is told to the plugin (`run.hold`) before it is written. No search record is kept: the pull is not replayed.
 
@@ -99,7 +99,7 @@ const searchRefusal = (error: unknown): error is ActionError => error instanceof
 
 /** A page the reader would not or could not read is left out; a stopped call, a proxy that cannot be used or anything else stops the pull. */
 const pageRefusal = (error: unknown): error is ActionError => error instanceof ActionError && error.code.startsWith("material.")
-  && !isMaterialProxyConfigurationError(error) && error.kind !== "forbidden" && error.kind !== "cancelled";
+  && !isProxyConfigurationError(error) && error.kind !== "forbidden" && error.kind !== "cancelled";
 
 export async function pullWebQuery(home: string, request: WebQueryRequest, run: WebQueryRun, ports: {
   readonly content: EvidenceContentStore;

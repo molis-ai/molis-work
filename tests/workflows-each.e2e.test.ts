@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -53,7 +54,7 @@ test("on its page a step is done for each thing: the old ones are asked about, e
   await waitFor(`${row("2")}?.querySelector('[data-mark=done]')`, 20_000);
   // Not sent: that one is left out, and the next that waits opens by itself.
   await browser.waitFor("!document.querySelector('[data-send-area] [data-framed-control=\"send\"]')?.disabled && !document.querySelector('[data-send-area]').hasAttribute('data-unready')", 30_000);
-  assert.equal(await browser.evaluate("document.querySelector('[data-send-area] [data-framed-control=\"later\"]').textContent"), "不发了", "leaving it here is for good, and the button says so");
+  assert.equal(await browser.evaluate("document.querySelector('[data-send-area] [data-framed-control=\"later\"]').textContent"), "放弃发送", "leaving it here is for good, and the button says so");
   await browser.click("[data-send-area] [data-framed-control=\"later\"]");
   await waitFor(`${row("3")}?.querySelector('[data-wf-read]')`, 20_000);
   // Opened again it is no card any more: it says that nothing went out, and what had been written.

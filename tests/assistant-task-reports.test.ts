@@ -1,6 +1,6 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { runBackgroundWork, runWithLocale } from "@molis-ai/molis-work-host-base";
-import { attentionChanged, onAttentionChangeOf } from "../apps/local-host/dist/attention-reader.js";
+import { attentionChanged, onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { currentPluginTextCall, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,7 +20,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStart
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
-import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -191,7 +192,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
   const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   const intents: unknown[] = [];
-  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[9]); roundIn(store, args[0], args[1]); return {} as never; };
+  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[8]); roundIn(store, args[0], args[1]); return {} as never; };
   try {
     await assert.rejects(service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, Q), { code: "assistant.scope" });
     assert.deepEqual([store.list("user").length, intents.length], [0, 0]);
@@ -384,6 +385,7 @@ for (const [race, name] of [
     let view = await service.read(work.work_id);
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
+    assert.equal(await adapter.collaboration!.lastStarted(store.get("user", work.work_id).session_id!), undefined, "RRC-01 the runtime keeps it as one nobody started, so it neither counts as going on by itself nor begins that count again");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
     assert.deepEqual(systems.map(system => system.split(instruction).length - 1), [1]);
     assert.ok(systems.every(system => !system.includes("整理周报")));
@@ -878,7 +880,7 @@ test("WRB-06 transient failures retry via pending, each project read stays toget
       executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: null },
     });
     await assert.rejects(
-      service.dispatcher.executorDispatch(pluginWork, "report", [], null, undefined, "host", undefined, { byHost: true, report_only: true }),
+      service.dispatcher.executorDispatch(pluginWork, "report", [], null, "host", undefined, { byHost: true, report_only: true }),
       { code: "assistant.unsupported" },
     );
     service.continuations.close();
@@ -1011,7 +1013,7 @@ test("WRB-08 a report that cannot start leaves its conversation as it was and th
 test("WRB-08 a report's round starts only in a conversation opened for it with no round yet: one someone has spoken in since is refused before anything is asked", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("asked the Host"); }, authority: async () => { throw new Error("asked the Host"); } }, "user");
-  const report = (work: StoredWork) => service.dispatcher.dispatch(work, "report", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true });
+  const report = (work: StoredWork) => service.dispatcher.dispatch(work, "report", [], null, "host", undefined, undefined, undefined, { byHost: true, report_only: true });
   try {
     const spoken = store.update("user", (await opener(store)(P, "整理周报")).work_id, null, { session_id: "s-person" });
     store.addRound(spoken.work_id, { run_id: "r-person", text: "我先问一句", materials: [], context: null, started_at: new Date().toISOString() });

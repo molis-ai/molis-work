@@ -38,8 +38,8 @@ function namedSkillRefusedReason(reason: SkillReadRefusal): string {
     case "native_only": return skillText("common.skill-refused.native-only", "it can only run in the desktop app");
     case "not_current": return skillText("common.skill-refused.not-current", "it was updated or removed; choose it again");
     case "off": return skillText("common.skill-refused.off", "it is turned off; turn it on under Skills in Settings");
-    case "not_named": return skillText("common.skill-refused.not-named", "it was not selected for this round");
-    case "over_limit": return skillText("common.skill-refused.over-limit", "automatically chosen skills already filled this round's skill allowance");
+    case "not_named": return skillText("common.skill-refused.not-named", "it wasn’t selected for this turn");
+    case "over_limit": return skillText("common.skill-refused.over-limit", "automatically selected Skills have used all the space available for Skills in this turn");
   }
 }
 
@@ -58,7 +58,7 @@ export const namedSkillsRefused = (refused: ReadonlyArray<{ name: string; reason
   }).join(separator);
   return skillText(
     "common.skill-refused.summary",
-    `This round didn't start, and no other skill was substituted. ${items}. Fix the issue and send again, choose another skill, or remove the skill and send directly.`,
+    `This turn didn’t start. No other Skill was substituted. ${items}. Resolve the issue and resend, choose a different Skill or send without the Skill.`,
     { items },
   );
 };

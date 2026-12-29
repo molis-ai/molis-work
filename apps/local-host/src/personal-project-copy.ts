@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 import { createProjectCopyJournal, executeProjectCopy, previewProjectCopy, type ProjectCopyPreviewView, type ProjectCopyReceipt, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { createAtomicFileDocument, readStorageSpace } from "@molis-ai/molis-work-storage";
@@ -30,7 +30,7 @@ export function openProjectCopyJournal(home: string, targetSpaceId: string, auth
     const stat = lstatSync(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw copyJournalErrors.copy_space_refused("Invalid copy receipt directory", { key: "common.error.forbidden" });
   } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") { check(); mkdirSync(directory, { mode: 0o700 }); }
+    if (errorCode(error) === "ENOENT") { check(); mkdirSync(directory, { mode: 0o700 }); }
     else throw error;
   }
   if (realpathSync(directory) !== join(realpathSync(root), "placement")) throw copyJournalErrors.copy_space_refused("Copy receipts are outside the target space", { key: "common.error.forbidden" });
@@ -55,7 +55,7 @@ function readExistingProjectCopyJournal(home: string, targetSpaceId: string, aut
   let dirStat;
   try { dirStat = lstatSync(directory); }
   catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
   if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || realpathSync(directory) !== join(realpathSync(root), "placement")) {
@@ -63,7 +63,7 @@ function readExistingProjectCopyJournal(home: string, targetSpaceId: string, aut
   }
   try { lstatSync(file); }
   catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
   return createProjectCopyJournal(createAtomicFileDocument(file, check), targetSpaceId, check);
@@ -93,6 +93,7 @@ export interface CopyableLocalProject {
   readonly project_id: string;
   readonly display_name: string;
   readonly plugins: readonly string[];
+  readonly switched_off?: readonly string[];
 }
 
 export interface LocalProjectsCopyContext {
@@ -143,11 +144,16 @@ export async function listCopyableLocalProjects(
     return catalog
       .listProjects()
       .filter(project => !catalog.recycle.isRecycled(project.project_id))
-      .map(project => ({
-        project_id: project.project_id,
-        display_name: project.display_name,
-        plugins: catalog.listProjectPlugins(project.project_id),
-      }))
+      .map(project => {
+        // Read both lists in one snapshot. A switch changes the copy even when membership is unchanged.
+        const { plugins, switched_off } = catalog.projectPluginMembershipWithRevision(project.project_id);
+        return {
+          project_id: project.project_id,
+          display_name: project.display_name,
+          plugins,
+          ...(switched_off?.length ? { switched_off } : {}),
+        };
+      })
       .sort((a, b) => a.project_id.localeCompare(b.project_id));
   });
 }
@@ -183,7 +189,12 @@ function createProjectMetadataCopyOwner(
         key: JSON.stringify([identity.targetProjectId, "project"]),
         value: {
           spaceId: targetSpaceId,
-          project: { project_id: identity.targetProjectId, display_name: identity.targetTitle, plugins: [...raw.project.plugins] },
+          project: {
+            project_id: identity.targetProjectId,
+            display_name: identity.targetTitle,
+            plugins: [...raw.project.plugins],
+            ...(raw.project.switched_off ? { switched_off: [...raw.project.switched_off] } : {}),
+          },
         },
       };
     },
@@ -204,7 +215,7 @@ export async function previewLocalProjectsCopy(
   projectIds: readonly string[],
 ): Promise<LocalProjectsCopyPreviewResult> {
   const { source } = assertSpaces(context.sourceHome, context.targetHome, context.targetSpaceId, context.authorize);
-  if (!Array.isArray(projectIds) || projectIds.length === 0 || projectIds.length > 100) {
+  if (!Array.isArray(projectIds) || projectIds.length === 0) {
     throw errors.copy_project_invalid("No local project selected", { key: "workbench.personal.error.select-project" });
   }
   const all = await listCopyableLocalProjects(context.sourceHome, context.sourceWithCatalog, context.authorize);
@@ -298,6 +309,7 @@ export async function executeLocalProjectsCopy(
       async prepareProject(project, check) {
         check();
         const sourceProject = byId.get(project.sourceId);
+        if (!sourceProject) throw errors.copy_project_invalid("Local project missing or recycled", { key: "workbench.personal.error.copy-missing" });
         await context.targetWithCatalog({ homeDirectory: context.targetHome }, async catalog => {
           check();
           // Atomically create in hidden (recycled) state and reconcile exact plugin membership
@@ -306,7 +318,8 @@ export async function executeLocalProjectsCopy(
             project_id: project.targetId,
             display_name: project.title,
             actor_id: context.actorId,
-            plugins: sourceProject?.plugins ?? [],
+            plugins: sourceProject.plugins,
+            switched_off: sourceProject.switched_off ?? [],
           }, check);
         });
         check();

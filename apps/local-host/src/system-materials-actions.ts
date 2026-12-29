@@ -1,12 +1,14 @@
+import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { isSkippedFolder, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
-  type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionSubject, type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_SUBJECT_KIND, PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi, isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { knowledgeErrors } from "@molis-ai/molis-work-service-knowledge";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
@@ -17,6 +19,7 @@ import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsAct
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
 import { credentialPathForbidden } from "./workspace-path-permission.js";
 import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
+import { isDocumentFile } from "./workspace-words.js";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -27,7 +30,7 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 /**
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3, materials-ui-contract §1, §5): the reading, fixing and
  * reading-back the Files plugin used to do, as a system provider every plugin and page calls the same way. It is the one producer of the
- * process items it writes: every version carries `SYSTEM_MATERIALS_SOURCE`'s id and signature, stamped here and never taken from input,
+ * process items it writes: every version carries `SYSTEM_MATERIALS_SOURCE`'s id, stamped here and never taken from input,
  * and what a port hands on is committed with its version in one transaction (BSH-05). Project, person and calling plugin come from the call.
  */
 export interface SystemMaterialsPorts {
@@ -70,8 +73,8 @@ const POSITION_KEY = "reading-position";
 /** The folder ports last carried, project-wide: reading another folder withdraws what they hand on (as Files did). */
 const LAST_FOLDER_KEY = "last-workspace";
 const POSITION_MAX = 16_384;
-const producer = { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature };
-const SNAPSHOT_TYPES = new Set([`${FILE_SNAPSHOT_TYPE}@${FILE_SNAPSHOT_SCHEMA_VERSION}`, `${FILE_TEXT_SELECTION_TYPE}@${FILE_TEXT_SELECTION_SCHEMA_VERSION}`]);
+const producer = { plugin_id: MATERIALS_PROVIDER_ID };
+const SNAPSHOT_TYPES = new Set([portTypeKey(FILE_SNAPSHOT_TYPE, FILE_SNAPSHOT_SCHEMA_VERSION), portTypeKey(FILE_TEXT_SELECTION_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION)]);
 
 const shown = (folder: ProjectDirectory): MaterialsWorkspace => ({ workspace_id: folder.workspace_id, name: folder.display_name, handle: folder.workspace_id });
 const positionKey = (actorId: string) => `${POSITION_KEY}:${actorId}`;
@@ -136,15 +139,18 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     if (!folder) throw new ActionError("actions.subject_unavailable", "Workspace folder no longer in project", { text_key: "workbench.materials-stage.error.folder-missing" });
     return folder;
   }
-  const read = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], kind: "directory" | "text", maxBytes?: number) =>
+  const read = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], kind: "directory" | "text" | "words", maxBytes?: number) =>
     ports.client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path, kind, ...(maxBytes === undefined ? {} : { max_bytes: maxBytes }) }) as Promise<WorkspaceFileResult>;
+  /** A file as its own text, for a page that shows the file itself: what a document says stands in for no page of it. */
+  const readWindow = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], maxBytes?: number) =>
+    read(caller, workspaceId, path, isDocumentFile(path.at(-1) ?? "") ? "text" : "words", maxBytes);
 
   /** Records the next version of one port's line and hands it on; inside the caller's transaction. */
   function handOn(graph: PluginInputGraph, port: string, type: { artifact_type_id: string; schema_version: number }, payload: ArtifactJsonValue, actorId: string, metadata?: ArtifactMetadata) {
     const artifact_id = `${MATERIALS_PROVIDER_ID}:${port}`;
     const previous = ports.processItems.query.latestArtifactVersion(projectId, artifact_id)?.version ?? 0;
     const saved = ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: actorId, artifact_id, version: previous + 1, ...type,
-      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
+      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer });
     graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port, reference: { version_uuid: saved.artifact.version_uuid }, scope_key: projectId });
     return saved.artifact;
   }
@@ -158,7 +164,7 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
   function commit<T>(caller: ActionExecutionContext, write: () => T): T {
     return ports.db.transaction(() => { caller.assert_authority_current?.(); return write(); }).immediate();
   }
-  return { projectId, ports, values, cursors, nested, folders, folderOf, read, handOn, switchFolder, commit };
+  return { projectId, ports, values, cursors, nested, folders, folderOf, read, readWindow, handOn, switchFolder, commit };
 }
 type MaterialsCore = ReturnType<typeof materialsCore>;
 
@@ -173,7 +179,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
       if (window.outcome !== "window") throw notText(window);
       return { text: window.text, start: window.start, whole: false };
     }
-    const result = await read(caller, folder.workspace_id, path, "text", WORKSPACE_WINDOW_BYTES);
+    const result = await read(caller, folder.workspace_id, path, "words", WORKSPACE_WINDOW_BYTES);
     if (result.outcome !== "text") throw notText(result);
     if (input.fingerprint !== result.fingerprint) throw new ActionError("actions.subject_changed", "File changed before snapshot", { text_key: "workbench.materials-stage.error.snapshot-changed" });
     return { text: result.text, start: 0, whole: true };
@@ -207,7 +213,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
       if (!graph || !port) {
         const artifact_id = `${MATERIALS_PROVIDER_ID}:capture:${randomUUID()}`;
         return ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: caller.actor_id, artifact_id, version: 1, ...type,
-          content: { kind: "inline", payload }, metadata, supersedes_version: null, producer, scope: "personal" }).artifact;
+          content: { kind: "inline", payload }, metadata, supersedes_version: null, producer }).artifact;
       }
       switchFolder(graph, folder.workspace_id, caller.locale);
       return handOn(graph, port, type, payload, caller.actor_id, metadata);
@@ -221,23 +227,35 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
 }
 
 /**
- * A pinned version read back exactly. A snapshot must be one this service wrote under its current signature; a fixed version is the
+ * A pinned version read back exactly. A snapshot must be one this service wrote; a fixed version is the
  * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference. What a credential file
  * held is read back by the person acting directly and by no one else, as the file itself is (C-03, `workspacePathAuthorizer`).
  */
 export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & PermissionCaller, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
-  if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
-  const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
-  if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || record.producer_binding_signature !== SYSTEM_MATERIALS_SOURCE.signature || !file)) {
+  if (!record || !isUsableVersion(record)) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
+  const file = SNAPSHOT_TYPES.has(portTypeKey(record.artifact_type_id, record.schema_version));
+  if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || !file)) {
     throw new ActionError("actions.subject_incompatible", "Not a platform material snapshot", { text_key: "common.error.invalid" });
   }
-  if (record.scope === "personal" && record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "Cannot read another person's snapshot", { text_key: "workbench.materials-stage.error.private" });
+  if (record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "Cannot read another person's snapshot", { text_key: "workbench.materials-stage.error.private" });
   if (!file) return { record, content: null, selection: undefined };
   const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
   const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
   if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "Snapshot does not match the referenced file", { text_key: "common.error.invalid" });
   if ((record.metadata[PERSON_ONLY_ITEM] === true || isCredentialPath(content.path.join("/"))) && !isDirectHuman(caller)) throw credentialPathForbidden();
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
+}
+
+/** Direct AI-exclusion check on the referenced subject and pinned version; never cascades to origin documents (§2D #2). */
+function assertMaterialNotKeptFromAi(caller: Pick<ActionExecutionContext, "kept_from_ai">, ref: MaterialRef): void {
+  if (!caller.kept_from_ai) return;
+  const subjects: ActionSubject[] = [ref.subject];
+  if (ref.pin.mode === "fixed" || ref.pin.mode === "snapshot") {
+    subjects.push({ kind: ARTIFACT_SUBJECT_KIND, id: ref.pin.version.version_uuid });
+  }
+  if (caller.kept_from_ai(subjects).length > 0) {
+    throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+  }
 }
 
 /**
@@ -287,9 +305,11 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     // Whole lines of a file are cut from it read whole: every later read of the same reference gives the same lines of the same revision.
     const line = ref.range?.line;
     if (line !== undefined && cursor !== undefined) throw new ActionError("actions.input_invalid", "A line range is read whole, without a cursor", { text_key: "common.error.invalid" });
-    const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
+    // Only its revision asked for, a document is not read for its words: the same bytes have the same fingerprint.
+    const document = isDocumentFile(named.path.at(-1) ?? "");
+    const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, !withText && document ? "text" : "words", document ? undefined : WORKSPACE_WINDOW_BYTES);
     if (result && result.outcome === "text") {
-      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text } : {});
+      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text, ...(result.truncated ? { truncated: true as const } : {}), ...(result.issues ? { issues: result.issues } : {}) } : {});
       const lines = wholeLines(result.text, line, ref.range?.length ?? 1);
       if (!lines) {
         // The lines are gone because the file changed since the reference was read: said as that change, so a caller that keeps what was
@@ -325,6 +345,9 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
         const { record, content } = pinnedFile(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
         if (!content) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
         const subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(content.workspace.workspace_id, content.path) };
+        if (caller.kept_from_ai?.([subject, { kind: ARTIFACT_SUBJECT_KIND, id: version.version_uuid }]).length) {
+          throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+        }
         return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", caller.locale), read_revision: record.content_digest };
       } catch (error) {
         if (!(error instanceof ActionError)) throw error;
@@ -342,8 +365,39 @@ const LIST_L5_MAX_DEPTH = 64;
  * The project's folders as a side panel file source (materials-ui-contract §6): every folder listed under its own name, and a file
  * previewed in place, read under the caller's authority. Pictures and PDFs come whole, read by the Host from the folder the caller may read.
  */
-function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
+function materialsFiles({ ports, nested, folders, read, readWindow }: MaterialsCore) {
+  // A root is identified by the project's own workspace id and an empty relative path.
+  // Keep the file and pinned material parsers strict. Only an explicit folder can name a root.
+  const directory = async (caller: ActionExecutionContext, id: string) => {
+    const linked = await folders(caller);
+    const root = linked.directories.find(one => workspaceFileSubjectId(one.workspace_id, []) === id);
+    const named = root ? { workspace_id: root.workspace_id, path: [] } : resolveWorkspaceFileSubject({ id }, linked);
+    if (!named || named.path.some(name => isSkippedFolder(name, "workspace"))) {
+      throw new ActionError("actions.subject_unavailable", "Folder outside project", { text_key: "workbench.materials-stage.error.folder-missing" });
+    }
+    const listing = await read(caller, named.workspace_id, named.path, "directory");
+    if (listing.outcome !== "directory") throw notFolder(listing);
+    return { listing, title: root?.display_name ?? named.path.at(-1)!, workspace: named.workspace_id };
+  };
   return [
+    bindActionHandler(materialsActions.roots, async (_input, caller) => {
+      const { directories } = await folders(nested(caller, materialsActions.roots));
+      const entries = directories.map(folder => ({
+        title: folder.display_name, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, []) },
+      }));
+      return { entries, truncated: false };
+    }),
+    bindActionHandler(materialsActions.browse, async (input, caller) => {
+      const { listing, workspace } = await directory(nested(caller, materialsActions.browse), input.folder_id);
+      const entries = listing.entries.filter(entry => entry.kind === "file" || entry.kind === "directory" && !isSkippedFolder(entry.name, "workspace"))
+        .map(entry => ({ title: entry.name, subject: { kind: entry.kind === "directory" ? WORKSPACE_FOLDER_SUBJECT_KIND : WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace, entry.path) } }));
+      return { entries, truncated: listing.truncated };
+    }),
+    bindActionHandler(materialsFileSource.folder, async (input, caller) => {
+      const { listing, title } = await directory(nested(caller, materialsFileSource.folder), input.subject_id);
+      const subject = { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: input.subject_id };
+      return subjectContextPage({ subject, revision: await workspaceFolderRevision(listing.entries), title, content: "" }, input, caller);
+    }),
     bindActionHandler(materialsFileSource.entries, async (input, caller) => {
       const call = nested(caller, materialsFileSource.entries), files: FileEntry[] = [];
       let omitted = 0;
@@ -380,7 +434,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
         if (!ports.bytes) throw new ActionError("actions.service_unavailable", "Whole-file preview unavailable", { text_key: "workbench.materials-stage.error.no-full-preview" });
         await read(call, named.workspace_id, named.path.slice(0, -1), "directory");
         result = await ports.bytes(call, { workspace_id: named.workspace_id, path: named.path });
-      } else result = await read(call, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
+      } else result = await readWindow(call, named.workspace_id, named.path, WORKSPACE_WINDOW_BYTES);
       if (result.outcome === "bytes") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, bytes: Buffer.from(result.data, "base64") });
       if (result.outcome === "text") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, text: result.text });
       if (result.outcome === "missing") throw new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
@@ -405,8 +459,8 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       const named = resolveWorkspaceFileSubject(subject, await folders(call));
       if (!named) throw new ActionError("actions.subject_unavailable", "File outside project folders", { text_key: "workbench.materials-stage.outside" });
       const title = named.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-file-title", caller.locale), open = { surface: MATERIALS_SURFACE, id: subject.id };
-      const result = await read(call, named.workspace_id, named.path, "text");
-      if (result.outcome === "text") return subjectContextPage({ subject, revision: result.fingerprint, title, content: result.text, open }, input, caller);
+      const result = await read(call, named.workspace_id, named.path, "words");
+      if (result.outcome === "text") return subjectContextPage({ subject, revision: result.fingerprint, title, content: result.text, ...(result.truncated ? { truncated: true } : {}), open }, input, caller);
       if (result.outcome === "too-large") return subjectContextPage({ subject, revision: `size:${result.bytes}`, title, content: "", truncated: true, open }, input, caller);
       if (result.outcome === "missing") throw new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
       throw notText(result);
@@ -419,7 +473,7 @@ export const SYSTEM_MATERIALS_DEFINITIONS: readonly ActionDefinition[] = [...Obj
 
 export function systemMaterialsActionProvider(projectId: string, ports: SystemMaterialsPorts): ActionProviderRegistration {
   const core = materialsCore(projectId, ports), capture = materialsCapture(core), { readRef, pinned } = materialsReader(core);
-  const { values, nested, folders, folderOf, read, handOn, switchFolder, commit } = core;
+  const { values, nested, folders, folderOf, read, readWindow, handOn, switchFolder, commit } = core;
   // The latest open each person asked for: an earlier open that finishes later does not move their reading position back.
   const opens = new Map<string, number>();
   let openSequence = 0;
@@ -430,7 +484,7 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
         const sequence = ++openSequence;
         opens.set(caller.actor_id, sequence);
         const folder = await folderOf(call, input.workspace_id);
-        const result = await read(call, folder.workspace_id, path, "text");
+        const result = await readWindow(call, folder.workspace_id, path);
         const answer = { workspace: shown(folder), result, path };
         if (result.outcome !== "text") return answer;
         const root = await read(call, folder.workspace_id, [], "directory");
@@ -453,9 +507,12 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
       }),
       bindActionHandler(materialsActions.capture, (input, caller) => capture(nested(caller, materialsActions.capture), input)),
       bindActionHandler(materialsActions.pinned, (input, caller) => pinned(nested(caller, materialsActions.pinned), input.versions)),
-      bindActionHandler(materialsActions.read, (input, caller) => {
+      bindActionHandler(materialsActions.read, async (input, caller) => {
         assertMaterialRef(input.ref);
-        return readRef(nested(caller, materialsActions.read), input.ref, input.mode === "text", input.cursor);
+        assertMaterialNotKeptFromAi(caller, input.ref);
+        const result = await readRef(nested(caller, materialsActions.read), input.ref, input.mode === "text", input.cursor);
+        assertMaterialNotKeptFromAi(caller, input.ref);
+        return result;
       }),
       bindActionHandler(materialsActions.position, async (_input, caller) => {
         const position = parsePosition(values.get(positionKey(caller.actor_id)));

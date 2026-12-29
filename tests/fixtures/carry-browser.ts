@@ -39,7 +39,7 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
   })()`);
   await navigate(() => command("Page.navigate", { url: origin + home }, sessionId));
   await right.waitFor("document.querySelectorAll('.ProseMirror p').length === 2");
-  await left.waitFor("document.querySelector('[data-assistant-context] h1')?.getClientRects().length");
+  await left.waitFor("document.querySelector('[data-assistant-context] [id^=goal-title-]')?.getClientRects().length");
 
   const frameAt = (plugin: string) => evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect(); return { left, top }; })()`);
   const mouse = (type: string, x: number, y: number) => command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
@@ -56,8 +56,10 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
     catch (cause) { throw new Error("The drag says: " + await evaluate("document.querySelector('.mw-carry')?.outerHTML ?? 'nothing, there is no drag'"), { cause }); }
   };
   const undo = async () => {
-    await waitFor("document.querySelector('.placement-toast button')");
-    await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
+    // A previous refusal still has its close button while the composer settles and its receipt is on the way.
+    const action = '.placement-toast[data-clear-of="[data-assistant-island]"] .mw-toast__action:not(.placement-toast-close)';
+    await waitFor(`document.querySelector('${action}')?.textContent === '撤销'`);
+    await browser.click(action);
     await waitFor(`${taken} === 0`);
   };
   // Where 「说给助理」 stands while something is dragged: the first of the places the message box makes way for.
@@ -76,14 +78,14 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
   };
   const take = async (words: string) => {
     await left.evaluate(`(() => {
-      const heading = document.querySelector('[data-assistant-context] h1'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
+      const heading = document.querySelector('[data-assistant-context] [id^=goal-title-]'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
       const from = text.data.search(/\\S/), selection = getSelection();
       selection.removeAllRanges(); selection.setBaseAndExtent(text, from, text, from + ${words.length});
     })()`);
     await waitFor(handy);
     return press();
   };
-  const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] h1').textContent.trim()");
+  const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] [id^=goal-title-]').textContent.trim()");
   return { ...browser, left, right, goals, pages, id, title, frameAt, mouse, pressWords, carry, chip, undo, box, place, press, take };
 }
 

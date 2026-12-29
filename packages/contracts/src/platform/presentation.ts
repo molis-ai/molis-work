@@ -1,15 +1,11 @@
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { ACTION_SUBJECT_SCHEMA, bindActionHandler, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
+import type { PresentationBlockGives } from "./plugin-role-state-specs.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
-export { type AttentionState, type FieldRole, type FormKind, HOME_PLATFORM_BLOCKS, type HomePlatformBlock, type OwnedPresentationObject, PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, type PresentationDeclaration, type PresentationField, type PresentationItemSource, type PresentationObject, type PresentationObjectAction, type PresentationOverviewDeclaration, type PresentationStartForm, type PresentationStatusMapping, SURFACE_SLOT_KINDS, type SurfaceSlotKind } from "./plugin-role-state-specs.js";
+export { type AttentionState, type FieldRole, type FormKind, HOME_PLATFORM_BLOCKS, type HomePlatformBlock, type OwnedPresentationObject, PRESENTATION_ATTENTION_STATES, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, type PresentationDeclaration, type PresentationField, type PresentationItemSource, type PresentationObject, type PresentationObjectAction, type PresentationOverviewDeclaration, type PresentationStartForm, type PresentationStatusMapping, SURFACE_SLOT_KINDS, type SurfaceSlotKind } from "./plugin-role-state-specs.js";
 
-/** A `judgment` value: the owner's call on the thing. `reason` may be a `literal`: a sentence the owner writes (a-section §2.4). */
-export interface PresentationJudgment {
-  readonly label: TextRef;
-  readonly reason?: TextRef;
-}
 /** A `held_in` value: whether the thing is the project's or the person's own, given by the owner from its real relation. Not `scope`. */
 export type PresentationHeldIn = "project" | "personal";
 
@@ -86,6 +82,8 @@ export interface PresentationOverview {
   revision?: string;
   summary: TextRef;
   subjects: ActionSubject[];
+  /** How many there are in all, where fewer were read than the owner has. `bindPresentationOverviewHandler` counts them. */
+  total?: number;
   start: Array<{ capability_id: string }>;
   /** How far the plugin's own work has come, as a short tree of its objects (the project's first page shows it under `title`). Optional. */
   outline?: PresentationOutline;
@@ -148,9 +146,9 @@ const PRESENTATION_LEDE_SCHEMA = { type: "object", required: ["label", "sentence
 /** Fixed by the platform: the action a declaration's `overview` names carries exactly these two schemas (SSC-18). */
 export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: PAGE_REQUEST_PROPERTIES } as const;
 export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "items", "next_cursor", "start"], properties: {
-  revision: { type: "string" },
+  revision: { type: "string", minLength: 1 },
   summary: TEXT_REF_SCHEMA,
-  items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA,
+  items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA, total: { type: "integer", minimum: 0 },
   start: { type: "array", items: ACTION_TARGET },
   outline: PRESENTATION_OUTLINE_SCHEMA, lede: PRESENTATION_LEDE_SCHEMA } } as const;
 
@@ -169,3 +167,108 @@ export function definePresentationOverviewAction(capabilityId: string, title: st
 
 /** A page of the owner’s ordered home subjects. The first page carries its outline, opening text and start actions. */
 export type PresentationOverviewPage = Omit<PresentationOverview, "subjects"> & Page<ActionSubject>;
+
+// ---- blocks: figures, charts and pictures ----------------------------------------------------------------------------------------
+
+/** One of a block's own variants (a table's columns): the person picks it, the owner reads by it. */
+export interface PresentationBlockChoice { readonly id: string; readonly label: TextRef }
+
+interface PresentationBlockAnswerBase {
+  /** When the owner read this. A page that keeps an answer says so with it. */
+  readonly as_of: string;
+  /** The variants this block has for what was asked, in the owner's order; left out when there is only one. */
+  readonly choices?: readonly PresentationBlockChoice[];
+  /** Which of `choices` this answer is. */
+  readonly choice?: string;
+}
+
+/** `null` is a figure the owner does not have. It is never written as 0. */
+export interface PresentationBlockValue extends PresentationBlockAnswerBase {
+  /** A plain decimal preserves every digit in a standalone figure. Only numeric values can have a max or a previous value. */
+  readonly value: number | { readonly decimal: string } | null;
+  readonly unit?: TextRef;
+  /** What the figure is out of: with it the figure can be drawn as progress. */
+  readonly max?: number;
+  /** The same figure at an earlier moment, named by the owner ("last week"), and which way is better, if one is. */
+  readonly previous?: { readonly value: number; readonly label: TextRef; readonly better?: "up" | "down" };
+}
+
+export interface PresentationBlockPoint {
+  /** The owner's word, or a `literal` the person wrote. */
+  readonly name: TextRef;
+  /** `null`: nothing was recorded here. It is said so and never drawn as 0. */
+  readonly value: number | null;
+  /** The day this figure is of (`YYYY-MM-DD`). Every point has one or none does; with it the points are a line in time. */
+  readonly at?: string;
+  readonly subject?: ActionSubject;
+}
+export interface PresentationBlockSeries extends PresentationBlockAnswerBase {
+  /** In reading order; for a series in time, earliest first. */
+  readonly points: readonly PresentationBlockPoint[];
+  readonly unit?: TextRef;
+  /** What the points are parts of. Given only when they do not overlap: with it the series can be drawn as shares. */
+  readonly total?: number;
+  /** A value the points are read against. */
+  readonly reference?: { readonly value: number; readonly label: TextRef };
+  /** How many more points there are than were given. Their part is still in `total`. */
+  readonly rest?: number;
+}
+
+export interface PresentationBlockPicture {
+  /** A path under this plugin's own GET routes (`/jobs/1/images/2`), read with the viewer's own permissions. Never an address elsewhere. */
+  readonly path: string;
+  /** What is in the picture, for someone who cannot see it. */
+  readonly alt: TextRef;
+  readonly subject?: ActionSubject;
+}
+export interface PresentationBlockMedia extends PresentationBlockAnswerBase {
+  readonly items: readonly PresentationBlockPicture[];
+  readonly rest?: number;
+}
+
+export interface PresentationBlockAnswers { value: PresentationBlockValue; series: PresentationBlockSeries; media: PresentationBlockMedia }
+export type PresentationBlockAnswer = PresentationBlockAnswers[PresentationBlockGives];
+
+/** `subject` is given exactly when the declaration has `of`, and the action's own schema then requires it. An object that is gone, or that the caller may not read, is an error of the action. */
+export interface PresentationBlockInput { subject?: ActionSubject; choice?: string }
+export const PRESENTATION_BLOCK_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, choice: { type: "string", minLength: 1 } } } as const;
+
+/** Asked by a page for a block it holds; not a button of its own. */
+export const PRESENTATION_BLOCK_INPUT_TYPE = "molis.presentation.block.request.v1";
+export const PRESENTATION_BLOCK_OUTPUT_TYPES = {
+  value: "molis.presentation.block.value.v1", series: "molis.presentation.block.series.v1", media: "molis.presentation.block.media.v1",
+} as const satisfies Record<PresentationBlockGives, string>;
+
+const NAMED_FIGURE = { type: "object", required: ["value", "label"], properties: { value: { type: "number" }, label: TEXT_REF_SCHEMA } } as const;
+export const PRESENTATION_DECIMAL = /^-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/u;
+const STANDALONE_FIGURE = { type: ["number", "null", "object"], required: ["decimal"], additionalProperties: false, properties: { decimal: { type: "string", pattern: PRESENTATION_DECIMAL.source } } } as const;
+const FIGURE_OR_NONE = { type: ["number", "null"] } as const;
+const REST = { type: "integer", minimum: 1 } as const;
+const BLOCK_BASE = {
+  as_of: { type: "string", format: "date-time" }, choice: { type: "string", minLength: 1 },
+  choices: { type: "array", minItems: 2, items: { type: "object", required: ["id", "label"], properties: { id: { type: "string", minLength: 1 }, label: TEXT_REF_SCHEMA } } },
+} as const;
+/** Fixed by the platform: a block's action carries exactly these schemas, by what it gives. */
+export const PRESENTATION_BLOCK_OUTPUT_SCHEMAS = {
+  value: { type: "object", required: ["as_of", "value"], properties: { ...BLOCK_BASE, value: STANDALONE_FIGURE, unit: TEXT_REF_SCHEMA, max: { type: "number", exclusiveMinimum: 0 },
+    previous: { ...NAMED_FIGURE, properties: { ...NAMED_FIGURE.properties, better: { enum: ["up", "down"] } } } } },
+  series: { type: "object", required: ["as_of", "points"], properties: { ...BLOCK_BASE, unit: TEXT_REF_SCHEMA, total: { type: "number", minimum: 0 }, reference: NAMED_FIGURE, rest: REST,
+    points: { type: "array", items: { type: "object", required: ["name", "value"], properties: { name: TEXT_REF_SCHEMA, value: FIGURE_OR_NONE, at: { type: "string", format: "date" }, subject: ACTION_SUBJECT_SCHEMA } } } } },
+  media: { type: "object", required: ["as_of", "items"], properties: { ...BLOCK_BASE, rest: REST,
+    items: { type: "array", items: { type: "object", required: ["path", "alt"], properties: { path: { type: "string", pattern: "^/[^\\s?#\\\\]+$" }, alt: TEXT_REF_SCHEMA, subject: ACTION_SUBJECT_SCHEMA } } } } },
+} as const;
+
+/** A block about no object takes none, and one that is about an object cannot be asked without it. */
+const blockInput = (about: boolean): ActionDefinition<PresentationBlockInput>["action"]["input_schema"] => {
+  const { subject, choice } = PRESENTATION_BLOCK_INPUT_SCHEMA.properties;
+  return about ? { type: "object", properties: { subject, choice }, required: ["subject"] } : { type: "object", properties: { choice } };
+};
+
+/** The read behind one block: free, local and without a model, because a page asks for it each time it opens. */
+export function definePresentationBlockAction<const G extends PresentationBlockGives>(capabilityId: string, gives: G, title: string, permissions: readonly string[],
+  options: { readonly of?: string } = {}): ActionDefinition<PresentationBlockInput, PresentationBlockAnswers[G]> {
+  return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin", "agent"],
+    description: "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.", permissions: [...permissions],
+    subject_kinds: options.of ? [options.of] : [], execution: { cost: "none" }, input_type: PRESENTATION_BLOCK_INPUT_TYPE, output_type: PRESENTATION_BLOCK_OUTPUT_TYPES[gives],
+    input_schema: blockInput(options.of !== undefined), output_schema: PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives] } };
+}

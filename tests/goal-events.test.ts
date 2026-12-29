@@ -10,7 +10,7 @@ import {
   GoalsModule,
 } from "./fixtures/goals-modules.js";
 import { createGoalsApplication, goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { ownedPartitionAttention } from "./fixtures/goal-application.js";
 

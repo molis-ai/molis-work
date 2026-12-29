@@ -1,3 +1,6 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
+import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type {
   ArtifactReference,
   FixedVersionRecord,
@@ -19,7 +22,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertPluginActionCurrent, insideOpenPluginCall, type PluginInstance } from "./action-scope.js";
 import { platformRefusal, pluginRefusalDoor } from "./lifecycle.js";
-import { usableVersion } from "./wiring-repository.js";
+import { portUnknown } from "./wiring-repository.js";
 import type { PluginInputGraph } from "./wiring.js";
 
 /**
@@ -65,7 +68,7 @@ export function createPluginInputsClient(input: PluginWiringServicesInput): Plug
     },
     read(port: string): FixedVersionRecord | null {
       if (!declared.includes(port)) {
-        throw pluginWiringErrors.port_unknown(`Unknown input ${port} on ${pluginId}`, { key: "common.error.invalid" });
+        throw portUnknown("input", port, pluginId);
       }
       input.requireGrant("artifact:read");
       const status = graph.status(pluginId);
@@ -75,7 +78,7 @@ export function createPluginInputsClient(input: PluginWiringServicesInput): Plug
     },
     reference(port: string): ArtifactReference | null {
       if (!declared.includes(port)) {
-        throw pluginWiringErrors.port_unknown(`Unknown input ${port} on ${pluginId}`, { key: "common.error.invalid" });
+        throw portUnknown("input", port, pluginId);
       }
       input.requireGrant("artifact:read");
       return graph.reference(pluginId, port);
@@ -94,10 +97,9 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
     publish(request: PluginOutputPublishInput) {
       const declared = outputs.find((port) => port.port === request.port);
       if (!declared) {
-        throw pluginWiringErrors.port_unknown(`Unknown output ${request.port} on ${pluginId}`, { key: "common.error.invalid" });
+        throw portUnknown("output", request.port, pluginId);
       }
-      if (!(manifest.process_items?.produces ?? []).some(type => type.artifact_type_id === declared.artifact_type_id
-        && type.schema_version === declared.schema_version)) {
+      if (!(manifest.process_items?.produces ?? []).some(type => sameArtifactType(type, declared))) {
         // A 成果 reaches a port only after it is pinned: select it instead of copying content into the port.
         throw platformRefusal(pluginWiringErrors.port_binding_invalid(`Output ${request.port} requires a fixed version`, { key: "workbench.plugin-runtime.error.fix-version" }));
       }
@@ -123,19 +125,19 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       return result;
     },
     reference(port: string) {
-      if (!outputs.some(item => item.port === port)) throw pluginWiringErrors.port_unknown(`Unknown output ${port} on ${pluginId}`, { key: "common.error.invalid" });
+      if (!outputs.some(item => item.port === port)) throw portUnknown("output", port, pluginId);
       return graph.outputReference(pluginId, port);
     },
     select(request) {
       const declared = outputs.find(item => item.port === request.port);
-      if (!declared) throw pluginWiringErrors.port_unknown(`Unknown output ${request.port} on ${pluginId}`, { key: "common.error.invalid" });
+      if (!declared) throw portUnknown("output", request.port, pluginId);
       input.requireGrant("artifact:write");
       const artifact = artifacts.read(request.reference);
-      if (!artifact || artifact.version_uuid !== request.reference.version_uuid || !usableVersion(artifact)
-        || artifact.producer_plugin_id !== pluginId || artifact.producer_binding_signature !== manifest.plugin_uuid) {
+      if (!artifact || artifact.version_uuid !== request.reference.version_uuid || !isUsableVersion(artifact)
+        || artifact.producer_plugin_id !== manifest.plugin_uuid) {
         throw platformRefusal(pluginWiringErrors.port_binding_invalid("Output requires an available version owned by this plugin", { key: "workbench.plugin-runtime.error.own-version" }));
       }
-      if (artifact.artifact_type_id !== declared.artifact_type_id || artifact.schema_version !== declared.schema_version) {
+      if (!sameArtifactType(artifact, declared)) {
         throw platformRefusal(pluginWiringErrors.port_type_mismatch("Fixed version does not match the output type", { key: "common.error.output-type-mismatch" }));
       }
       const current = graph.outputReference(pluginId, request.port);
@@ -148,7 +150,7 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
     },
     invalidate(port: string, safeReason: string) {
       if (!outputs.some((declared) => declared.port === port)) {
-        throw pluginWiringErrors.port_unknown(`Unknown output ${port} on ${pluginId}`, { key: "common.error.invalid" });
+        throw portUnknown("output", port, pluginId);
       }
       assertPluginActionCurrent(input);
       assertActive();
@@ -259,9 +261,6 @@ function members(target: object): Map<string, PropertyDescriptor> {
 
 const isClient = (value: unknown): value is object =>
   isRecord(value) && !ArrayBuffer.isView(value) && !isThenable(value);
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  (typeof value === "object" || typeof value === "function") && value !== null && typeof Reflect.get(value, "then") === "function";
 
 // ── In-process executor (formerly native-executor.ts) ──────────────────────
 

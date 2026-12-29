@@ -1,31 +1,37 @@
 import {
   ActionError, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient,
+  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
+import { automaticActions, MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
+import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import { activeLocale, runWithRegisteredText, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import {
-  completeItem, completeObject, convertItem, createItem, decideBackgroundTask, detachItem, editGroups,
+  completeItem, completeObject, convertItem, createItem, decideBackgroundTask, decideRelation, detachItem, editGroups, findRelations,
   holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
-  readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
-  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, switchItem, workLineContains,
-  type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts, type WorkEventSliceReader,
+  readAutomatic, readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
+  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, undoRelation, workLineContains,
+  type ItemDeclaration, type MainlineItemPorts, type RelationPorts, type TaskReviewPorts, type WorkEventSliceReader,
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
+import { elsewhereAvailability, readElsewhere, type ElsewherePorts } from "./elsewhere.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
+import { withPersonNotices } from "./notifications/person-notices.js";
+import { holdPartition, partitionHeldUntil } from "./partition-platform-services.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
+import { relationPorts } from "./relation-ports.js";
 import { kitPluginWords, scopeInstallations, scopeInstallationsFor } from "./scope-installations.js";
 
 // ---- Mainline host & action provider ----
@@ -33,10 +39,15 @@ import { kitPluginWords, scopeInstallations, scopeInstallationsFor } from "./sco
 export interface MainlineHostPorts {
   homeDirectory: string;
   declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
+  /** Without it the Host has no conversations and keeps no records: matters are arranged, and nothing relates them. */
+  relations?: RelationPorts;
+  /** The lines kept of the person's other projects, for their personal space. */
+  elsewhere?: ElsewherePorts;
 }
 
-export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost): MainlineHostPorts {
-  return { homeDirectory, declarations: async caller => {
+export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests">, elsewhere?: ElsewherePorts): MainlineHostPorts {
+  const manifests = async (caller: ActionCallContext) => (await scopeInstallations(plugins, caller)).installations.flatMap(({ record, manifest }) => manifest && !["disabled", "quarantined", "uninstalled"].includes(record.state) ? [manifest] : []);
+  return { homeDirectory, ...(elsewhere ? { elsewhere } : {}), ...(relations ? { relations: relationPorts({ ...relations, manifests }) } : {}), declarations: async caller => {
     const { installations } = await scopeInstallations(plugins, caller);
     return installations.filter(({ record }) => !["disabled", "quarantined", "uninstalled"].includes(record.state))
       .flatMap(({ record, manifest }) => !manifest?.presentation ? [] : manifest.presentation.objects.map(object => ({ ...object, owner: record.plugin_id,
@@ -90,19 +101,38 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.holdsCandidates, (input, caller) => holdsCandidates(caller, items, input)),
     bindActionHandler(mainlineItemActions.holdsCreate, (input, caller) => holdsCreate(caller, clientFor(caller), items, input)),
   ] : [];
+  const relations = host?.relations, relationHandlers = items && relations ? [
+    bindActionHandler(relationActions.find, (input, caller) => findRelations(caller, clientFor(caller), items, relations, input)),
+    bindActionHandler(relationActions.decide, (input, caller) => decideRelation(caller, clientFor(caller), items, relations, input, tasks(caller))),
+    bindActionHandler(relationActions.undo, (input, caller) => undoRelation(caller, items, input)),
+  ] : [];
+  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability }] : [];
+  const automaticHandlers = host ? [
+    bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),
+      views => resolveActionLibraryWords(views, { homeDirectory: host.homeDirectory }).providers)),
+    bindActionHandler(automaticActions.stop, (input, caller) => stopAutomatic(caller, clientFor(caller), input)),
+    bindActionHandler(automaticActions.hold, async (input, caller) => {
+      // What the person paused, nobody else lets go: an Agent, a workflow or a plugin by itself is refused, also when a plugin hands the call on (C-11).
+      if (caller.principal?.kind !== "human") throw new ActionError("actions.person_required", "Only the person pauses what runs by itself", { text_key: "common.error.forbidden" });
+      await caller.beforeEffect?.();
+      requireSynchronous(caller.assert_authority_current?.());
+      return { held_until: holdPartition(host.homeDirectory, caller.project_id!, input.until) };
+    }),
+  ] : [];
   return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", title_text: { owner: "workbench", key: "workbench.provider.mainline" }, kind: "system" },
     definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, mainlineActions.place, mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
-      ...(items ? Object.values(mainlineItemActions) : [])],
+      ...(items ? Object.values(mainlineItemActions) : []), ...(relationHandlers.length ? Object.values(relationActions) : []), ...(elsewhere ? Object.values(elsewhereActions) : []), ...(host ? Object.values(automaticActions) : [])],
     handlers: [
       bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews, slicesFor(caller))),
       bindActionHandler(mainlineActions.contains, (input, caller) => workLineContains(caller, clientFor(caller), input)),
-      bindActionHandler(mainlineActions.waiting, (input, caller) => readWaiting(caller, clientFor(caller), input)),
+      bindActionHandler(mainlineActions.waiting, (input, caller) => readWaiting(caller, clientFor(caller), input,
+        host && withPersonNotices(host.homeDirectory, false, ({ all }) => all.putOffs().filter(one => one.partition_id === caller.project_id)) || undefined, reviews)),
       bindActionHandler(mainlineActions.place, (input, caller) => placeTask(caller, clientFor(caller), input, items)),
       bindActionHandler(mainlineActions.tasks, (_input, caller) => readBackgroundTasks(caller, clientFor(caller), undefined, reviews)),
       bindActionHandler(mainlineActions.command, (input, caller) => runBackgroundTaskCommand(caller, clientFor(caller), input)),
       bindActionHandler(mainlineActions.decide, (input, caller) => decideBackgroundTask(caller, clientFor(caller), input, reviews)),
       bindActionHandler(mainlineActions.open, (input, caller) => openObject(caller, clientFor(caller), input)),
-      ...itemHandlers,
+      ...itemHandlers, ...relationHandlers, ...elsewhereHandlers, ...automaticHandlers,
     ] };
 }
 
@@ -121,15 +151,22 @@ function reviewMatches(request: AgentReviewRequest | null | undefined, owner: No
 
 /** The same queue, review document and self-approval guard used in a session's review surface. */
 export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | undefined>, _computerHolder?: () => ComputerRoundHolder | null): TaskReviewPorts {
+  const openOf = (queue: AgentReviewQueue, owner: NonNullable<ReturnType<typeof reviewOwnerOf>>, tasks: Parameters<TaskReviewPorts["open"]>[2]) => {
+    const hints = tasks.flatMap(task => task.held_reviews ? [{ task: task.id, ...task.held_reviews }] : []);
+    const pending = new Map(queue.pendingIds(owner, hints.map(hint => hint.session_id)).map(row => [row.session_id, new Set(row.ids)]));
+    return hints.map(hint => ({ ...hint, ids: hint.ids.filter(id => pending.get(hint.session_id)?.has(id)) }));
+  };
   return {
+    async open(caller, provider, tasks) {
+      const owner = reviewOwnerOf(caller, provider), queue = owner && await queueFor();
+      return new Map(owner && queue ? openOf(queue, owner, tasks).map(({ task, ids }) => [task, ids]) : []);
+    },
     async read(caller, provider, tasks) {
       const result = new Map<string, BackgroundTaskHeldReview[]>(), owner = reviewOwnerOf(caller, provider);
       if (!owner || !hasProtectedWebAction(caller.user_action)) return result;
       const queue = await queueFor();
       if (!queue) return result;
-      const hints = tasks.flatMap(task => task.held_reviews ? [{ task: task.id, ...task.held_reviews }] : []);
-      const pending = new Map(queue.pendingIds(owner, hints.map(hint => hint.session_id)).map(row => [row.session_id, new Set(row.ids)]));
-      const owned = new Set(hints.flatMap(hint => hint.ids.filter(id => pending.get(hint.session_id)?.has(id))));
+      const hints = openOf(queue, owner, tasks), owned = new Set(hints.flatMap(hint => hint.ids));
       const rows = new Map((await queue.readMany([...owned])).map(row => [row.request.review_id, row]));
       caller.signal?.throwIfAborted();
       for (const hint of hints) {
@@ -152,8 +189,7 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
       if (!owner || !queue) throw changed();
       const assertCurrent = (request: AgentReviewRequest | null) => {
         assertPerson();
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
+        assertCallerCurrent(caller);
         source.authority.assertCurrent();
         if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version || picksFolder(request)) throw changed();
       };

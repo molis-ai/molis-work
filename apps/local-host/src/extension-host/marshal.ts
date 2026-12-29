@@ -8,6 +8,7 @@
  *
  * This file is bundled into the ExtensionHost entry and the worker: it imports nothing but Node's built-ins.
  */
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { receiveMessageOnPort, type MessagePort } from "node:worker_threads";
 
 // ---------------------------------------------------------------------------
@@ -49,8 +50,8 @@ export type ToWorker = CallMessage;
 
 /** Host → ExtensionHost process. */
 export type ToExtensionHost =
-  /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root. */
-  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly textProvider?: unknown; readonly proxy?: string }
+  /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root, `zone` the time zone it tells local time in. */
+  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly zone: string; readonly textProvider?: unknown; readonly proxy?: string }
   | { readonly t: "unload"; readonly plugin: string }
   | { readonly t: "to_worker"; readonly plugin: string; readonly message: ToWorker };
 
@@ -94,6 +95,8 @@ export interface ExtensionHostTransaction {
   readonly run: (sql: string, parameters?: readonly unknown[]) => { changes: number | bigint };
   readonly journal?: unknown;
   readonly decision: () => unknown;
+  /** `once` calls the plugin's `make` back for what is kept, where nothing was kept yet. */
+  readonly requests: { readonly done: (operation: string, key: string) => { value: unknown } | null; readonly once: (request: unknown, make: () => unknown) => { value: unknown; again: boolean } };
   /** A savepoint around `body`, which the Host calls back: it says whether to keep its writes. */
   readonly savepoint: (body: () => boolean) => void;
 }
@@ -458,7 +461,7 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
     for (const item of value) out.add(encode(item, table, binding, seen));
     return out;
   }
-  if (typeof (value as { then?: unknown }).then === "function") {
+  if (isThenable(value)) {
     if (!table.sendPromise) throw new TypeError("A promise cannot be sent as a value");
     const out = { [PROMISE]: table.sendPromise(value as PromiseLike<unknown>, binding) };
     seen.set(value, out);

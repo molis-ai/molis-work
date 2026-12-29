@@ -4,20 +4,19 @@ import type { AuthorizedRoot, ModelRequestObserved, ExactRef, ResolveCheck, Runt
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
+import { resultReaders, STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
 import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
-import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, WRITES_SETTLED, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
+import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, WHOLE_GOAL, WRITES_SETTLED, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
-import { goalOf, keepToSteps } from "./prologue-goal.js";
-import { isWorkPart } from "./prologue-work-graphs.js";
+import { boardGoal, goalOf, keepToSteps, wholeGoalNote } from "./prologue-goal.js";
+import { isWorkPart } from "./prologue-board-nodes.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
-import { OPENING, materialOpening, recordOpening } from "../rounds/openings.js";
+import { OPENING, materialOpening, recordOpening } from "../rounds/going-on.js";
 import { wholeOf, type OpeningText, type RoundOpenings } from "./prologue-openings.js";
-import { isSkillSource } from "../start-materials.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -183,12 +182,12 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   const given: OpeningText[] = (input.text_materials ?? []).map(item => {
     const text = agentTextMaterialContent(item, deps.options.budgets?.untrustedChars);
     return { text, label: "agent-material", ...(item.this_round_only ? {} : item.told_once ? { name: recordOpening(text), once: true as const } : { name: materialOpening(item.material_id) }), ...(item.stands ? { stands: true as const } : {}),
-      ...(item.read_by_range && (item.stands || item.told_once || item.quotes?.some(isSkillSource)) && item.material_id !== input.provenance.paged_task?.id ? { whole: wholeOf(item) } : {}), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
+      ...(item.read_by_range && item.material_id !== input.provenance.paged_task?.id ? { whole: wholeOf(item) } : {}), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.during_round ? { during_round: item.during_round } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
   });
   const before = goes_on && continued_from ? index.attempts.find(({ run_id }) => run_id === continued_from.run_id) : undefined;
   const titles = new Map(before?.frozen.text_materials.flatMap(item => item.must_hold ? [[materialOpening(item.material_id), item.title ?? ""] as const] : []));
   await openings.withdraw(given, input.goneSources, before && { run: before.run_id!, names: [...titles.keys()],
-    lost: name => agentErrors.material_unreadable("What the round is for can no longer be read", { key: "workbench.agent-host.error.material-unreadable", args: { title: titles.get(name)! } }) });
+    lost: name => agentErrors.material_unreadable("What the round is for can no longer be read", { key: "workbench.agent-host.error.material-unreadable", args: { title: titles.get(name)! } }) }, input.keptFromAi);
   const textResources = await openings.stage(given);
   // What the round it goes on from was given of how things are, and any other text it was given to read by range, stand for one the platform starts, and are on its record too: whoever reads what it went by finds them there.
   const still = before ? await openings.again([before.run_id!], ({ stands, once, whole }) => stands || once && Boolean(whole)) : { mounts: [], wholes: [] };
@@ -225,13 +224,19 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     input.selectPrompt?.(BOARD_IDS);
     blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation, project: ids.project }), name: OPENING.boards, label: "agent-boards" });
   }
-  let goal: ReturnType<typeof goalOf>;
+  let goal: ReturnType<typeof goalOf>, whole: Awaited<ReturnType<typeof boardGoal>>;
   // Every round of the conversation's own is held to the goal it has; one that can report on steps is kept to those as well.
   if (!index.parent_run) {
     await keepToSteps(session, stepBoard?.prefix, reports, input.stuck_after);
-    goal = goalOf(await session.objective());
+    const objective = await session.objective();
+    goal = goalOf(objective);
+    whole = goal?.with_open_steps && await boardGoal(objective, await conversationBoards.read(session.ref.id), session.ref.id, deps.index);
   }
-  if (goal?.state === "open") {
+  if (whole) {
+    input.selectPrompt?.(WHOLE_GOAL);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    blocks.push({ text: wholeGoalNote(whole), name: OPENING.goal, label: "agent-goal" });
+  } else if (goal?.state === "open") {
     input.selectPrompt?.(GOAL_OPEN);
     input.selectPrompt?.(MATERIALS_NOTICE);
     blocks.push({ text: hostNote(GOAL_OPEN, { source: "goal", goal: goal.description }), name: OPENING.goal, label: "agent-goal" });
@@ -319,7 +324,7 @@ export async function roundSurface(deps: RunDeps, input: PrologueStartInput, ind
   const surfaceHost = deps.surfaces();
   if (!surfaceHost || !allowed) return emptySurfaceAttachment();
   return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution !== "operate",
-    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
+    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, vision: input.model.vision === true, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
       if (error instanceof AggregateError) throw error;
@@ -371,12 +376,12 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
     mcpTools.push(adopted[at]!);
   }
   mcpTools.sort(compareCodeUnits);
-  const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
+  const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...resultReaders(hostSystemTools(input), mcpTools.length > 0), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
     ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
     ...(parts.hasTextReader ? [ROUND_TEXT_READER] : []),
     ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   prepareToolClauses(tools, input.selectPrompt, parts.actionTools?.effects);
-  const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
+  const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools)])])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
     ref: { kind: "memory" as const, id: item.memory_id, revision: 1 as const }, ...(item.version === undefined ? {} : { version: item.version }) })) ?? [];
@@ -522,11 +527,11 @@ export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "
  * When a child shares the parent's authority only the exact run may release its pending pages.
  */
 export function modelReceipts(state: Pick<RoundState, "modelRequests">, session: string, parent?: Sent,
-  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void, cleanupSignal?: AbortSignal) {
+  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, cleanupSignal?: AbortSignal) {
   const lastTools = new WeakMap<Sent, string>();
-  return (callId: string, idle: () => boolean) => {
+  return (callId: string) => {
     const branched = Boolean(children?.size);
-    if (!parent && !branched && !onIdle) return;
+    if (!parent && !branched) return;
     if (cleanupSignal?.aborted) return;
     let written = false, deliver: (() => void) | undefined;
     const drop = () => {
@@ -536,8 +541,6 @@ export function modelReceipts(state: Pick<RoundState, "modelRequests">, session:
     const match = (request: ModelRequestObserved) => {
       if (request.callId !== callId) return;
       drop();
-      // Host 5 serializes only SDK error fields. Attribute a watchdog cancellation by the exact settled call.
-      if (request.sessionId === session && idle()) onIdle?.(request.runId);
       if (request.status === "not-dispatched") return;
       const sent = request.sessionId === session ? parent : children?.get(request.runId);
       if (!sent) return;

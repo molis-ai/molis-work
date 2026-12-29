@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import {
-  islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
-  renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
-} from "@molis-ai/molis-work-app-workbench";
-import { pagePluginDirectory, installHostUiText, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pluginTabTitles, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchSettingsNavigation } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { islandEntries, pluginDirectoryFor, pluginMarketCards, railEntries, renderPickerExtend, renderPluginDirectoryData, renderPluginMarket } from "@molis-ai/molis-work-app-workbench/testing";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
@@ -116,14 +116,15 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
     const directory = pagePluginDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.plugin_id);
     const rail = renderPluginRail(primitives, enabled, directory), market = renderPluginMarket(primitives, directory);
     const extend = renderPickerExtend(primitives, [], true);
+    const projectPanel = createWorkbenchSettingsNavigation(primitives).renderProjectPanel({ project_id: "probe", display_name: "Project" }, []);
     for (const [id, name] of Object.entries(names)) {
       const key = id === "artifacts" ? id : id === "plugin-builder" ? BUILDER_PLUGIN_ID : builtinPluginUuid(id);
       assert.equal(titles[key], name);
-      assert.match(id === "plugin-builder" ? extend : rail, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
+      const menu = id === "artifacts" ? projectPanel : id === "plugin-builder" ? extend : rail;
+      assert.match(menu, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
       if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h3>${name}</h3>`), id);
     }
-    assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
-      ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");
+    assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, pagePack("todo", locale).messages["todo.directory.summary"]);
     assert.equal(t.text("workbench.settings-navigation.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
   });
 });

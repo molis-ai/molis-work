@@ -1,3 +1,4 @@
+import { PLACEMENT_LINE_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PAGES_TONES } from "./schema-attrs.js";
 
 const CALLOUT_TONE_RULES = PAGES_TONES.map((tone) => `
@@ -12,38 +13,24 @@ const TONE_RULES = PAGES_TONES.map((tone) => `
 `).join("");
 
 const PAGES_BAR_STYLES = `
-  .pages-stage-chrome { gap: 8px; pointer-events: auto; }
   .pages-create {
     display: inline-flex; align-items: stretch; position: relative;
     border-radius: 8px;
   }
-  .pages-create .tree-create { border-radius: 8px 0 0 8px; padding-right: 8px; }
+  .pages-create > .mw-btn--primary:first-child { border-radius: 8px 0 0 8px; padding-right: 8px; }
   .pages-create-more {
     width: 26px; min-width: 26px; height: auto; padding: 0;
-    border-radius: 0 8px 8px 0; color: var(--muted);
+    border-radius: 0 8px 8px 0; border-inline-start: 1px solid color-mix(in srgb, var(--action-ink) 24%, transparent);
   }
   .pages-create-more svg { width: 14px; height: 14px; }
-  .pages-create-more:hover, .pages-create-more[aria-expanded="true"] { color: var(--ink); background: var(--nav-hover); }
   .pages-create-menu {
-    position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
     min-width: 196px; max-height: calc(100dvh - 80px); overflow-y: auto;
-  }
-  @container plugin-stage (max-width: 448px) {
-    .pages-stage-chrome .pages-import-trigger { width: var(--control-h); padding: 0; > span { display: none; } }
-  }
-  @container plugin-stage (max-width: 360px) {
-    .pages-stage-chrome [data-mw-help-auto] {
-      width: var(--control-h); padding: 0;
-      > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    }
-  }
-  @container plugin-stage (max-width: 340px) {
-    .pages-stage-chrome .pages-create .tree-create { width: var(--control-h); padding: 0; > span { display: none; } }
   }
   /* Use the input device for target size and the pane for how much fits beside the document. */
   @media (pointer: coarse) {
-    .pages-stage-chrome { --control-h: 44px; }
-    .pages-stage-chrome button,
+    .pages-head { --control-h: 44px; }
+    .pages-head button,
     [data-pages-stage-workspace] .plugin-stage-detail-bar :is(button, select) {
       min-width: 44px; min-height: 44px;
     }
@@ -93,7 +80,7 @@ const PAGES_BAR_STYLES = `
       .plugin-stage-about > h1 { display: none; }
       [data-placement-slot] { order: 2; flex: 0 0 100%; gap: 4px 8px; flex-wrap: wrap; overflow: visible; }
       .placement-bar { flex: none; }
-      .placement-bar-retry { color: var(--accent); }
+      .placement-bar-retry { color: var(--accent-strong); }
       .placement-read-error { flex: 1 1 16em; margin: 0; line-height: 1.45; color: var(--red); overflow-wrap: anywhere; }
       @container plugin-stage (max-width: 560px) {
         [data-pages-editor-status][data-mw-state="failed"] { order: 1; flex-basis: 100%; }
@@ -124,7 +111,7 @@ const PAGES_BAR_STYLES = `
 
 /** The outer block already supplies a title, close button and sheet. The plugin owns the inset and scroll area. */
 
-const PAGES_BASE_STYLES = `
+const PAGES_BASE_STYLES = `${PLACEMENT_LINE_STYLES}
   .pages-peer-selection { background: var(--hue-cyan-soft); }
   .pages-peer-caret { position: relative; display: inline-block; width: 0; height: 1em; border-inline-start: 2px solid var(--hue-cyan); vertical-align: baseline; pointer-events: none; }
   .pages-peer-caret::before { content: attr(aria-label); position: absolute; inset-block-end: 100%; inset-inline-start: -2px; white-space: nowrap; background: var(--hue-cyan-soft); color: var(--ink); font-size: 11px; padding-inline: .3em; }
@@ -136,22 +123,22 @@ const PAGES_BASE_STYLES = `
   [data-pages="workbench"] .pages-block-menu,
   [data-pages="workbench"] .pages-block-ghost { position: fixed; }
   .pages-workspace {
-    /* The room beside the text for a block's handle. It follows the pane, not the window. */
-    --pages-gutter: clamp(24px, 6cqi, 64px);
+    /* Reserve the block handle's room on both sides of the text. */
+    --pages-gutter: clamp(24px, 6cqi, 48px);
+    --pages-start: var(--mw-document-start, max(24px, 50% - 23rem));
     display: flex; flex-direction: column; gap: 0;
     flex: 1; min-height: 0; overflow: auto;
     background: var(--content-paper, var(--paper));
     color: var(--content-ink, var(--ink));
   }
   [data-pages-stage-workspace] { background: var(--content-paper, var(--paper)); }
-  [data-pages="directory"] .pages-search { width: 100%; margin: 0 0 16px; box-sizing: border-box; }
   /* Name, fixed version, date: the date keeps one column down the list whether or not a version is named. */
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) max-content minmax(5rem, max-content); column-gap: 16px; }
   [data-pages="directory"] .mw-entry-status { grid-column: 2; }
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry .plugin-stage-meta { display: block; grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
   .pages-title {
-    flex: none; display: block; box-sizing: border-box; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px;
-    padding: 0 24px 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
+    flex: none; display: block; box-sizing: border-box; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px var(--pages-start);
+    padding: 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
     color: var(--content-ink, var(--ink)); font-size: 40px; line-height: 1.2; font-weight: 600;
     letter-spacing: -0.03em;
     /* Says it is cut while not being edited. */
@@ -169,11 +156,11 @@ const PAGES_BASE_STYLES = `
   }
   .pages-editor-host {
     position: relative;
-    width: min(46rem, calc(100% - 48px)); margin: 0 auto 64px;
+    width: min(46rem, calc(100% - 48px)); margin: 0 auto 64px var(--pages-start);
     min-height: 12rem;
   }
   .pages-editor-host .ProseMirror {
-    min-height: 12rem; padding: 4px 24px 120px var(--pages-gutter);
+    min-height: 12rem; padding: 4px var(--pages-gutter) 120px;
     color: var(--content-ink, var(--ink)); font-size: 15px; line-height: 1.75;
     caret-color: var(--content-ink, var(--ink));
     white-space: pre-wrap; overflow-wrap: break-word;
@@ -393,8 +380,6 @@ const PAGES_BASE_STYLES = `
   :is([data-pages-star-editor], .pages-star).is-on { color: var(--ink); svg { fill: currentColor; } }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
   .pages-search-empty { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
-  .pages-placement-line { margin: 2px 0 10px; }
-  [data-pages-empty]:not([hidden]) ~ .pages-placement-line { display: none; }
   .pages-doc-row {
     display: flex; align-items: center; border-radius: 8px;
     transition: background-color 130ms var(--ease-quint),
@@ -565,12 +550,12 @@ const PAGES_BASE_STYLES = `
   .pages-block-handle:not([hidden]) {
     animation: craft-fade-in var(--dur-hover) var(--ease-quint);
   }
-  .pages-block-handle.is-caret { opacity: 0.55; }
+  .pages-block-handle.is-caret { opacity: 0.85; }
   .pages-block-handle.is-caret:hover,
   .pages-block-handle.is-caret:focus-within { opacity: 1; }
   .pages-block-handle button {
     width: 22px; height: 24px; padding: 0; border: 0; border-radius: 4px;
-    background: transparent; color: var(--faint); cursor: grab; display: grid; place-items: center;
+    background: transparent; color: var(--ink-soft); cursor: grab; display: grid; place-items: center;
   }
   .pages-block-handle [data-pages-plus] { cursor: pointer; }
   .pages-block-handle [data-pages-grip] { touch-action: none; }
@@ -881,7 +866,7 @@ const PAGES_BASE_STYLES = `
   .pages-card-body strong.is-placeholder, .pages-card-body .is-placeholder { color: var(--faint); font-weight: 500; }
   .pages-card-body span { font-size: 12px; color: var(--muted); }
   .pages-card-body p { margin: 0; font-size: 13px; color: var(--ink-soft, var(--ink)); }
-  .pages-card--task.is-done { opacity: 0.72; }
+  .pages-card--task.is-done { color: var(--ink-soft); }
   .pages-calendar { margin: 0.9em 0; padding: 4px 0 8px; }
   .pages-calendar header { font-size: 13px; font-weight: 600; margin-bottom: 12px; letter-spacing: -0.01em; }
   .pages-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
@@ -901,7 +886,7 @@ const PAGES_BASE_STYLES = `
   }
   /* A phone: the text takes the pane, and the gutter holds the grip alone. "/" still inserts a block. */
   @container plugin-stage (max-width: 560px) {
-    .pages-title, .pages-editor-host { width: calc(100% - 16px); }
+    .pages-title, .pages-editor-host { width: calc(100% - 16px); margin-inline: 8px; }
     .pages-block-handle { width: 22px; [data-pages-plus] { display: none; } }
   }
   @media (max-height: 280px) {
@@ -1016,9 +1001,9 @@ const PAGES_COMMENT_STYLES = `
       }
       footer { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
       [data-comment-ai] {
-        flex: none; padding: 0 7px; color: var(--ink-soft); white-space: nowrap;
+        flex: none; gap: 0; padding: 0 7px; color: var(--ink-soft); white-space: nowrap;
         &:hover { background: var(--nav-hover); text-decoration: none; }
-        &[aria-pressed=true] { color: var(--accent); background: var(--nav-active); }
+        &[aria-pressed=true] { color: var(--accent-strong); background: var(--nav-active); }
       }
       [data-comment-shortcut] { flex: 1; color: var(--muted); text-align: end; font-size: 11px; }
       [data-comment-send] { margin-inline-start: auto; border-radius: 50%; width: 32px; height: 32px; min-height: 32px; min-width: 32px; padding: 0; }
@@ -1049,8 +1034,9 @@ const PAGES_COMMENT_STYLES = `
   @container page-comments (height < 360px) {
     .pages-comments:has(:is([data-comment-failure], [data-comment-scope]):not([hidden])):has([data-comment-form]:not([hidden])) {
       .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
-      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: max(44px, 28cqh); overflow: auto; }
-      [data-comment-error] { display: flex; align-items: center; gap: 6px; }
+      /* Leave the mode switch, reply and editor three touch rows plus the form's insets. */
+      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: clamp(44px, 28cqh, 100cqh - 138px); overflow: auto; }
+      [data-comment-error] { display: flex; align-items: start; gap: 6px; }
       .mw-failure-actions { flex: none; max-width: 50%; margin-top: 0; }
     }
   }
@@ -1068,8 +1054,51 @@ const PAGES_COMMENT_STYLES = `
         [data-comment-replying] { grid-column: 1 / -1; }
         [data-comment-draft] { max-height: 2lh; }
         footer { margin-top: 0; gap: 3px; }
-        [data-comment-shortcut]:not([data-waiting=true]) { display: none; }
+        [data-comment-shortcut] { display: none; }
+        /* The disabled button already names the reason. Show it in the same slot
+           as the send icon rather than consuming a third row of the panel. */
+        [data-comment-shortcut][data-waiting=true] + [data-comment-send]:disabled {
+          width: 70px; height: 44px; border-radius: var(--r-control); white-space: normal;
+          font-size: 11px; line-height: 1.2; color: var(--muted); background: var(--surface-soft);
+          svg { display: none; }
+          &::before { content: attr(aria-label); }
+        }
       }
+    }
+  }
+  /* A narrow tool column has room for two controls across. Put the actions beside
+     the reply and draft instead of squeezing the field between both actions. */
+  @container page-comments (width < 260px) {
+    .pages-comments {
+      form[data-comment-form] { padding-inline: 4px; }
+      [data-molis-failure-step] { padding-inline: 2px; }
+      .pages-comment-composer {
+        padding-inline: 3px;
+        [data-comment-replying] { min-width: 0; gap: 2px; padding-inline-start: 4px; }
+        [data-comment-ai] { padding-inline: 2px; min-width: 44px; }
+        [data-comment-ai] span { display: none; }
+      }
+    }
+  }
+  @container page-comments (width < 260px) and (height < 300px) {
+    .pages-comments .pages-comment-composer {
+      grid-template-columns: minmax(0, 1fr) 24px 44px; column-gap: 2px;
+      [data-comment-replying] { grid-column: 1 / 3; }
+      [data-comment-draft] { grid-area: 2 / 1 / 3 / 3; }
+      [data-comment-replying][hidden] + [data-comment-draft] { grid-row: 1 / 3; }
+      footer { display: contents; }
+      [data-comment-ai] { grid-area: 1 / 3; }
+      [data-comment-send] { grid-area: 2 / 3; margin-inline: 0; justify-self: center; }
+      &:has([data-comment-shortcut][data-waiting=true]) {
+        [data-comment-draft] { grid-column-end: 2; }
+        [data-comment-send] { grid-column: 2 / 4; }
+      }
+    }
+  }
+  @container page-comments (width < 185px) and (height < 300px) {
+    .pages-comments .pages-comment-composer [data-comment-replying] {
+      strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      span { white-space: pre-wrap; max-height: 2lh; overflow: auto; text-overflow: clip; }
     }
   }
   @media (pointer: coarse) {
@@ -1079,7 +1108,7 @@ const PAGES_COMMENT_STYLES = `
     /* Four touch rows fit in the shortest stack: mode, recovery, reply and send.
        Spend the remaining height on the thread, keeping each target at 44px. */
     @container page-comments (height < 230px) {
-      .pages-comments:has([data-comment-replying]:not([hidden])) {
+      .pages-comments:has([data-comment-form]:not([hidden])) {
         .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
         .mw-toggle-group, .pages-comment-composer { padding-block: 0; }
         [data-comment-form] { padding-block: 2px 4px; }
@@ -1092,7 +1121,6 @@ const PAGES_COMMENT_STYLES = `
 
 /** The import dialog's styles; composed into the Pages stylesheet by the package entry. */
 const PAGES_IMPORT_STYLES = `
-  .pages-import-trigger { margin-left: auto; flex-shrink: 0; }
   .mw-dialog.pages-import-dialog { container: pages-import / inline-size; width: min(660px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px); }
   .mw-dialog.pages-import-dialog > .mw-form { max-height: inherit; }
   .pages-import-fields { gap: 16px; }

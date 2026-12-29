@@ -6,7 +6,8 @@ import {
   conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
   renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readEventStream } from "../browser-utils.js";
+import { readEventStream, REST_AFTER_MS } from "../browser-utils.js";
+import { boardDoneWhenHtml } from "./board-done-when.js";
 import { withoutCardRoom } from "./card-room.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
 
@@ -43,13 +44,9 @@ export function applyRound(round: Round, changes: readonly AssistantRoundChange[
  * subscription. A new session or a reconnect reads its own pages. */
 export function replaceWindow(previous: View | null, view: View) {
   if (!previous || previous.work.work_id !== view.work.work_id || !view.earlier_rounds) return view;
-  // Only assistant rounds page. The executor window is already complete and can
-  // contain older sessions on either side of the assistant cursor.
-  const start = previous.rounds.findIndex(round => round.executor !== "plugin" && round.run_id === view.earlier_rounds);
-  if (start <= 0) return view;
-  const earlier = previous.rounds.slice(0, start).filter(round => round.executor !== "plugin");
+  const earlier = previous.rounds.slice(0, Math.max(0, previous.rounds.findIndex(round => round.run_id === view.earlier_rounds)));
   if (!earlier.length) return view;
-  const rounds = [...earlier, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at));
+  const rounds = [...earlier, ...view.rounds];
   // The new view has the objects of its own rounds. What the earlier ones were given and made stays with them, as it was last read.
   const nameOf = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), related = (object: View["objects"][number]) => object.relation + nameOf(object.subject), known = new Set(view.objects.map(related));
   const theirs = new Set(earlier.flatMap(round => [...(round.made ?? []).map(item => nameOf(item.subject)), ...round.materials.flatMap(item => item.object ? [nameOf(item.object)] : [])]));
@@ -65,8 +62,9 @@ interface Reader {
   board(state?: ConversationBoardState): void;
   subtasks(): void;
   offline(lost: boolean): void;
+  reconnected(id: string): void;
   removed(id: string): void;
-  handedOver(): void;
+  ended(): void;
 }
 
 /** The chooser can show personal work while a different project is selected. Its
@@ -83,10 +81,13 @@ export function workUrl(work: AssistantWork, session: Session, route: Host["rout
 export function followPersonalWork(work: AssistantWork, reader: Reader) {
   const { session } = reader, id = work.work_id, conversation = work.session_id!, project = work.scope.project_id;
   const url = workUrl(work, session, reader.route, "/stream");
-  let stopped = false, frame = 0, textOnly = true, version = -1;
+  let stopped = false, frame = 0, textOnly = true, version = -1, interrupted = false;
   let stable: StableReply;
   const current = () => !stopped && id === session.curId;
   let first: Promise<void>;
+  // A tab nobody has looked at for a while gives its connection back (the browser has six for all of them) and reads the conversation
+  // whole again when it is looked at.
+  let rest: ReturnType<typeof setTimeout> | undefined, resting = false, release: (() => void) | undefined;
   const cancelPaint = () => { cancelAnimationFrame(frame); frame = 0; textOnly = true; stable = undefined; };
   const paint = () => {
     frame = 0;
@@ -99,6 +100,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
   // one transport and lifetime, including after the parent round has finished.
   const subscription = followConversationBoard({
     follow(_session, receive, unreadable, done) {
+      if (resting) { first = Promise.resolve(); return () => {}; }
       const controller = new AbortController(), { signal } = controller;
       let sequence = 0, ready = false;
       let received!: () => void;
@@ -117,7 +119,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
         if (event.type === "clear") return removed();
         if (event.type === "end") {
           stop();
-          reader.handedOver();
+          reader.ended();
           return;
         }
         if (event.type === "snapshot") {
@@ -127,6 +129,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
           session.view = replaceWindow(ready ? session.view : null, next);
           reader.offline(false);
           reader.snapshot(!ready);
+          if (interrupted) { interrupted = false; reader.reconnected(id); }
           ready = true;
           received();
           return;
@@ -165,6 +168,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
       const disconnected = () => {
         received();
         if (!live()) return;
+        interrupted = true;
         reader.offline(true);
         done?.();
       };
@@ -176,12 +180,21 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
         }
         disconnected();
       });
-      return () => { controller.abort(); cancelPaint(); received(); };
+      return release = () => { controller.abort(); cancelPaint(); received(); };
     },
   }, { session_id: conversation, runtime_id: "prologue" }, state => { if (current()) reader.board(state); });
+  const onVisibility = () => {
+    clearTimeout(rest);
+    if (document.hidden) rest = setTimeout(() => { resting = true; release?.(); }, REST_AFTER_MS);
+    else if (resting) { resting = false; subscription.readAgain(); }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  onVisibility();
   function stop() {
     if (stopped) return;
     stopped = true;
+    clearTimeout(rest);
+    document.removeEventListener("visibilitychange", onVisibility);
     subscription.stop();
     reader.offline(false);
     reader.board();
@@ -271,6 +284,8 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
     const task = models.get(line.id)!, who = task.holder, child = childOf(task, view);
     const name = child ? childWho(child, view) ?? say("workbench.common.assistant") : who?.kind === "session" && (who.relation === "self"
       ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id));
+    // The Assistant's own steps, its helpers' too, say nobody: what is not said is its to do.
+    if (name && (child ? !child[2] && childWho(child, view) : who?.kind === "session" && who.relation === "conversation")) line.by = name;
     if (name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;
@@ -309,6 +324,7 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const more = issues.length ? globalThis.format.list.text(issues.map(flag => words.states[flag]))
     : counts.running > 1 ? say("workbench.assistant-board.more", { n: counts.running - 1 }) : undefined;
   return {
+    doneWhen: state.view?.done_when ? boardDoneWhenHtml(state.view.done_when, id => models.get(id), say) : "",
     body, retry, title, mark,
     /** The conversation's own line in what the circle opens: the step it is at, and how many of its leaf steps are done. */
     own: { now: primary?.title || label, count: `${counts.done} / ${leaves.length}` },

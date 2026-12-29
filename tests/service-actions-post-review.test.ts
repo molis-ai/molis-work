@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -139,13 +139,13 @@ test("a refused account query reaches the person through change-capability and s
   const control = host.prepareActionReview(agent, view, input, project.reference);
   const stop = new AbortController();
   let kept = false, reviewed = false;
-  const cancelled = runActionTool({ signal: stop.signal } as Parameters<typeof runActionTool>[0], undefined, async execution => {
+  const cancelled = runActionTool({ signal: stop.signal, lateOutcome() { kept = true; } } as unknown as Parameters<typeof runActionTool>[0], undefined, async execution => {
     await execution.invoke({ discover: async () => [view], async invoke(_ref, _fields, _signal, _memory, approval) {
       reviewed = approval === control;
       stop.abort();
       return {};
     } }, view, input, { control, view, tool: "change-capability", args: JSON.stringify(input),
-      assertChoiceCurrent() {}, automatic: () => undefined, keepLateResult() { kept = true; } });
+      assertChoiceCurrent() {}, automatic: () => undefined });
     return "";
   }, feedbackFor());
   await assert.rejects(cancelled, { code: "CANCELLED" });

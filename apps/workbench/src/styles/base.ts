@@ -1,5 +1,11 @@
+import { PAGE_CONTROL_INSETS } from "./page-column.js";
+
 const BASE_SHELL_STYLES = `
   * { box-sizing: border-box; }
+  /* One row for the window buttons, 48px through 760px and 52px above it.
+     Use the live viewport width because WebKit can keep the old media query
+     value after the standalone settings window is narrowed. */
+  :root { --window-titlebar-height: calc(48px + 4px * max(0, sign(100vw - 760px))); }
   html { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
   body { width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: none; }
   button, input, textarea, select { font: inherit; }
@@ -17,9 +23,6 @@ const BASE_SHELL_STYLES = `
 export const TREE_DOCUMENT_STYLES = `
   .tree-chrome { position: relative; z-index: 4; padding: 12px 12px 8px; background: var(--nav-bg); display: grid; gap: 8px; }
   .tree-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; width: 100%; }
-  .tree-create { flex: 1; min-width: 0; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 12px; font-weight: 400; cursor: pointer; }
-  .tree-create svg { width: 14px; height: 14px; flex: none; color: inherit; }
-  .tree-create:hover { background: var(--nav-hover); }
   [data-tree-filter-trigger] { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
   [data-tree-filter-trigger] > span { display: none; }
   [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
@@ -139,7 +142,8 @@ export const MORE_STYLES = `
 [data-closed-permission-notice]{position:absolute;z-index:30;top:12px;inset-inline:12px;max-width:480px;max-height:calc(100% - 24px);margin-inline:auto;overflow:auto;border-radius:var(--r-card,12px);background:var(--paper);box-shadow:var(--lift-2)}
 /* What of the plugin's waits for the person, at the head of a page that keeps no place for it (plugin-frame/review-permission.ts). It has the height it needs, and the page gives way;
    where next to nothing would be left of that (data-whole), it has the whole place, and what is longer scrolls there, once. */
-[data-host-review-head]{position:absolute;z-index:1;top:0;inset-inline:0;box-sizing:border-box;padding:12px max(12px,50% - 340px)}
+/* The fold button overhangs its column. Keep the card's gutter even on a phone. */
+[data-host-review-head]{position:absolute;z-index:1;top:0;inset-inline:0;box-sizing:border-box;padding-block:12px;padding-inline:${PAGE_CONTROL_INSETS}}
 [data-host-review-head]:has(> [hidden]){display:none}
 :has(> [data-plugin-view-toolbar]) > [data-host-review-head]{top:var(--mw-plugin-toolbar-h,40px)}
 [data-host-review-head][data-whole]{bottom:0;overflow:auto;overscroll-behavior:contain;background:var(--surface)}
@@ -156,7 +160,7 @@ export const MORE_STYLES = `
   [aria-invalid="true"] { border-color: var(--red) !important; outline: 1px solid var(--red); outline-offset: -1px; }
   .fact-row { display: flex; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .fact-row:last-child { border-bottom: 0; }
-  .fact-icon { flex: 0 0 auto; margin-top: 4px; color: var(--blue); }
+  .fact-icon { flex: 0 0 auto; margin-top: 4px; color: var(--accent-strong); }
   .fact-row > span:last-child { min-width: 0; display: grid; }
   .fact-row small { color: var(--muted); overflow-wrap: anywhere; }
   .history-list { list-style: none; margin: 0; padding: 0; }

@@ -11,7 +11,8 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, type PluginOwners } from "@molis-ai/molis-work-plugin-runtime";
-import { createMcpResidentStarter, runRefreshAction } from "@molis-ai/molis-work-app-local-host";
+import { createMcpResidentStarter } from "@molis-ai/molis-work-app-local-host";
+import { runRefreshAction } from "@molis-ai/molis-work-app-local-host/testing";
 
 test("C-09 C-11 S-inflight-dedupe: runRefreshAction isolates revoked and aborted callers and aborts shared invoke only when all waiters abort", async () => {
   const lifetime = new AbortController();

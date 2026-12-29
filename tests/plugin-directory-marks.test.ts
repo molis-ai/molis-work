@@ -1,7 +1,8 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST, pagePluginDirectory, installHostUiText, runningPluginDirectory, type DirectorySource } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST, pagePluginDirectory, runningPluginDirectory, type DirectorySource } from "@molis-ai/molis-work-app-local-host/testing";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 

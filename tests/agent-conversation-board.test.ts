@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentConversationBoardView, AgentRunRef, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -16,6 +16,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { conversationBoardView, goalVerifier } from "../horizontal/agent-host/dist/adapters/prologue-board-view.js";
+import { stoppedByThem, wholeGoal } from "../horizontal/agent-host/dist/adapters/prologue-goal.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -246,4 +247,59 @@ test("a round goes on with a step the person added while it works on its list, a
   const standing = async (...nodes: object[]) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes } } as never)).status;
   assert.equal(await standing(step("draft", "succeeded", { addedIn: { run: "now" } }), added), "continue");
   assert.equal(await standing(step("draft", "succeeded", { addedIn: { run: "before" } }), added), "met");
+});
+
+// 117-2 「完成条件」: a goal of the whole board, written at 1970-01-01T00:00:01Z. What stands for what, on the board alone.
+const PART = "p-0123abcd-012", GOAL = { with_open_steps: true as const, set_at: new Date(1_000).toISOString() };
+const node = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, parent: "work", dependsOn: [], assignee: { kind: "session", id: "talk" }, attempts: [], reports: [],
+  ...(["succeeded", "failed", "cancelled"].includes(state) ? { endedAtMs: 2_000 } : {}), ...more });
+const began = { assignee: { kind: "session", id: "helper" }, attempts: [{ run: { id: "theirs" }, session: { id: "helper" }, generation: 1 }] }, down = { abandoned: { atMs: 2_000, note: "另外办成了" } };
+const root = { ...node("work", "running"), parent: undefined };
+const whole = (...nodes: object[]) => { const { open, cancelled, ...rest } = wholeGoal({ ref: { id: "board" }, nodes: [root, ...nodes] } as never, GOAL, "talk"); return { ...rest, open: open.map(one => one.id), cancelled: cancelled.map(one => one.id) }; };
+
+test("完成条件 a failed part is stood for only by the conversation sending it on: not by what the person asks there, nor by a call that never started", () => {
+  const failed = node(PART, "failed", began);
+  assert.deepEqual(whole(failed), { done: 0, total: 1, open: [PART], cancelled: [] });
+  assert.deepEqual(whole(failed, node(`${PART}.r1`, "succeeded", began)), { done: 0, total: 1, open: [PART], cancelled: [] }, "the person asked why, and was answered");
+  assert.deepEqual(whole(failed, node(`${PART}.f1`, "cancelled")), { done: 0, total: 1, open: [PART], cancelled: [`${PART}.f1`] }, "refused before anything ran");
+  assert.deepEqual(whole(failed, node(`${PART}.f1`, "running", began)), { done: 0, total: 1, open: [`${PART}.f1`], cancelled: [] });
+  assert.deepEqual(whole(failed, node(`${PART}.f1`, "succeeded", began)), { done: 1, total: 1, open: [], cancelled: [] });
+  assert.deepEqual(whole(failed, node(`${PART}.f1`, "failed", began)).open, [`${PART}.f1`]);
+  assert.deepEqual(whole(node(PART, "succeeded", began), node(`${PART}.r1`, "failed", began)), { done: 1, total: 1, open: [], cancelled: [] }, "what they asked there later does not take it back");
+});
+
+test("完成条件 each of the board's own tasks is one thing: nothing under it is achieved, missing or in the way by itself", () => {
+  const inside = [node("x", "failed", { parent: PART }), node("y", "succeeded", { parent: PART }), node("z", "ready", { parent: PART })], stopped = { ...began, reports: [{ human: { id: "person" } }] };
+  assert.deepEqual(whole(node(PART, "running", began), ...inside), { done: 0, total: 1, open: [PART], cancelled: [] });
+  assert.deepEqual(whole(node(PART, "failed", began), ...inside), { done: 0, total: 1, open: [PART], cancelled: [] });
+  assert.deepEqual(whole(node(PART, "failed", { ...began, ...down }), ...inside, node("own", "succeeded")), { done: 1, total: 1, open: [], cancelled: [] });
+  assert.deepEqual(whole(node(PART, "cancelled", stopped), ...inside), { done: 0, total: 0, open: [], cancelled: [PART] }, "stopped half-way, nothing was achieved");
+  assert.deepEqual(whole(node(PART, "succeeded", began), ...inside), { done: 1, total: 1, open: [], cancelled: [] });
+});
+
+test("完成条件 what had ended when it was written does not count, a step that failed only with the one before it counts from then, and one held by a step put down sends the round on", async () => {
+  assert.deepEqual(whole(node("old", "succeeded", { endedAtMs: 1_000 }), node("gone", "failed", { endedAtMs: 500 }), node("with", "failed", { endedAtMs: undefined, dependsOn: ["gone"] })), { done: 0, total: 0, open: [], cancelled: [] });
+  assert.deepEqual(whole(node("a", "failed", down), node("b", "failed", { endedAtMs: undefined, dependsOn: ["a"] }), node("a2", "succeeded")).open, ["b"]);
+  const check = async (nodes: object[], asked = false) => { const board = { ref: { id: "board" }, nodes: [root, ...nodes] }; return (await goalVerifier({ held: () => false, check: () => undefined, asked: () => asked, readBoard: async () => board, stopped: (of: never) => stoppedByThem(of, "talk", records()) } as never)(
+    { session: { id: "talk" }, run: { id: "now" }, params: GOAL, signal: new AbortController().signal, board } as never)).status; };
+  const waits = (more: object = {}) => node("b", "blocked", { dependsOn: ["a"], ...more });
+  assert.equal(await check([node("a", "failed", down), node("a2", "succeeded"), waits()]), "continue");
+  assert.equal(await check([node("a", "cancelled", { ...began, reports: [{ human: { id: "person" } }] }), node("a2", "succeeded"), waits()]), "park", "the person stopped what it waits for: whether it goes on is theirs to say");
+  assert.equal(await check([node("a", "running", began), waits({ state: "not-started" })]), "park", "what it waits for is still being done");
+  assert.equal(await check([node("a", "ready")], true), "park", "the person asked something beside it");
+  assert.equal(await check([node("a", "ready"), node("c", "succeeded", { addedIn: { run: "now" } })], true), "continue", "this round is at it");
+  assert.equal(await check([node("a", "succeeded")]), "met");
+});
+
+/** What the sessions keep: how a round of a part was ended, and which steps the conversation stopped itself. */
+const records = (round: object = {}, stopped: string[] = []) => ({ read: async () => ({ attempts: [{ run_id: "theirs", ...round }] }), handouts: { load: async () => {}, of: () => [{ node_id: PART, part_id: "part", stopped }] } }) as never;
+
+test("完成条件 a part that was stopped is the person's stop by the word kept with its round, unless the conversation stopped it or the platform did", async () => {
+  const theirs = async (at: object, kept: never) => [...await stoppedByThem({ ref: { id: "board" }, nodes: [root, at] } as never, "talk", kept)], cut = node(PART, "cancelled", began), told = { stop_intent: "stopped" };
+  assert.deepEqual(await theirs(cut, records(told)), [PART]);
+  assert.deepEqual(await theirs(cut, records(told, [PART])), [], "the conversation stopped it itself");
+  assert.deepEqual(await theirs(cut, records({ ...told, stop_category: "budget" })), [], "the platform did");
+  assert.deepEqual(await theirs(cut, records()), [], "cut off: nobody stopped it");
+  assert.deepEqual(await theirs(node(`${PART}.f1`, "cancelled"), records(told)), [], "nothing of it ran");
+  assert.deepEqual(await theirs(node("a", "cancelled", { reports: [{ human: { id: "person" } }] }), records()), ["a"], "they said so on the board");
 });

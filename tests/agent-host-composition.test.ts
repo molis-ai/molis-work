@@ -11,13 +11,13 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
   LocalProjectDatabase,
-  MolisWorkLocalHost,
   assistantRoundActions,
   composeAgentHost,
   molisWorkHostProjectReference,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -93,7 +93,7 @@ async function roundStarter(localHost: MolisWorkLocalHost, reference: Parameters
   await startPlugin(localHost, reference, store, plugin, home ? { home } : {});
   const context = plugin.context(reference.project_id);
   const owner: AgentSessionOwner = { project_id: reference.project_id, plugin_id: plugin.id, install_id: context.install_id, actor_id: context.actor_id! };
-  return { actions: plugin.actions(reference.project_id), owner };
+  return { actions: plugin.actions(reference.project_id), owner, context };
 }
 
 async function startReading(item: Awaited<ReturnType<typeof fixture>>, canonical_path: string) {
@@ -108,8 +108,8 @@ async function startReading(item: Awaited<ReturnType<typeof fixture>>, canonical
  * A plugin started in the fixture's project that reads the Agent Host's runtimes and roles as itself (R8 batch 4); `agent` is its
  * own Agent declaration, none when left out.
  */
-async function directoryReader(item: Pick<Awaited<ReturnType<typeof fixture>>, "localHost" | "reference" | "store">, name: string, agent?: NonNullable<ReturnType<typeof callerPlugin>["definition"]["manifest"]["agent"]>) {
-  const plugin = callerPlugin(name, {});
+async function directoryReader(item: Pick<Awaited<ReturnType<typeof fixture>>, "localHost" | "reference" | "store">, name: string, agent?: NonNullable<ReturnType<typeof callerPlugin>["definition"]["manifest"]["agent"]>, permissions: Readonly<Record<string, boolean>> = {}) {
+  const plugin = callerPlugin(name, permissions);
   if (agent) {
     const prompts = [...new Set(agent.roles.flatMap(role => role.prompts ?? [role.role_id]))].map(id => agentPrompt(id, id));
     Object.assign(plugin.definition, { manifest: { ...plugin.definition.manifest, agent, prompts: declarationsOf(prompts) }, prompt_bodies: bodiesOf(prompts) });
@@ -212,7 +212,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
   });
   const ping: ActionDefinition = { capability_id: "fixture.agent.ping", operation: "query", action: { title: "Ping", description: "Answers", kind: "query", effect: "read", scope: "project",
     audiences: ["agent", "mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
-  const handled: Array<string | undefined> = [];
+  const handled: Array<string | undefined> = [], answered: unknown[] = [];
   let execution: AgentStartExecution | undefined, tools: AgentActionClient | undefined, request: AgentStartRequest | undefined, owner: AgentSessionOwner | undefined;
   composition.agentHost.register({
     descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", supports_action_tools: true, capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported" } },
@@ -238,7 +238,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
   const starter = await roundStarter(localHost, reference, starters, "numbers", home), client = starter.actions;
   owner = starter.owner;
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [ping],
-    handlers: [{ ...ping, handle(context) { handled.push(context.call_id); return "pong"; } }] });
+    handlers: [{ ...ping, handle(context) { handled.push(context.call_id); answered.push(context.answers_plugins); return "pong"; } }] });
   await grantGoalsMcp(served, project, "agent:probe", [ping]);
   const action = { capability_id: ping.capability_id, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
   const start: AgentStartInput = { session: { runtime_id: "probe", session_id: "s" }, task: "读取项目", role_id: "reader", directory: { canonical_path: home, realpath_verified: true }, action_tools: [action] };
@@ -254,6 +254,12 @@ test("an Agent round carries the number of the call that started it: its tool ca
   assert.equal(handled.length, 2);
   assert.equal(execution?.call_id, started, "the start the Runtime is given carries the number of the typed call that started it");
   assert.deepEqual(handled, [started, started], "every tool call of the round has the round's number");
+  // Started inside another plugin's call, for a conversation a third is given: each of them stands behind what the round reads (S-observation-records 14).
+  const { install_id, installation_generation } = starter.context, definition = { ...ping, capability_id: "fixture.agent.begin", operation: "command" as const };
+  const inside = { actor_id: owner.actor_id, project_id: project.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "asker" }, answers_plugins: ["reader"], permissions: [], beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  await runInPluginAction({ install_id, installation_generation, definition, caller: inside }, () => client.invoke(agentHostCapabilities.startRun, ["probe", start]));
+  await tools!.invoke(action, {});
+  assert.deepEqual(answered, [undefined, undefined, ["reader", "asker"]]);
 });
 
 test("装配不带任何默认 Runtime：命令行 Runtime 已删除，没给 Prologue 时运行时列表为空", async () => {
@@ -288,6 +294,26 @@ test("装配之后，插件经动作就能拿到运行时列表", async () => {
   }
 });
 
+test("S-15 a plugin whose Manifest does not declare agent:run starts no round of its own (decision 127)", async () => {
+  const real = await realpath(await mkdtemp(join(tmpdir(), "ws-"))), item = await fixture({ workspace_id: "w", canonical_path: real, realpath_verified: true, display_name: "ws" });
+  try {
+    const actions = await directoryReader(item, "undeclared", { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: ["read-file"] }] });
+    const session = await actions.invoke(agentHostCapabilities.createSession, [READ_ONLY, { title: "读取项目" }]);
+    await assert.rejects(actions.invoke(agentHostCapabilities.startRun, [READ_ONLY, { session, role_id: "reader", task: "看看代码" }]), { code: "actions.plugin_permission" });
+  } finally { await close(item); await rm(real, { recursive: true, force: true }); }
+});
+test("S-15 a plugin that declares agent:run and not workspace:read is given no project folder for its rounds (decision 127)", async () => {
+  const real = await realpath(await mkdtemp(join(tmpdir(), "ws-"))), item = await fixture({ workspace_id: "w", canonical_path: real, realpath_verified: true, display_name: "ws" });
+  try {
+    const roles = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: ["read-file"] }] }, start = async (name: string, permissions: Record<string, boolean>) => {
+      const actions = await directoryReader(item, name, roles, permissions), session = await actions.invoke(agentHostCapabilities.createSession, [READ_ONLY, { title: "读取项目" }]);
+      return actions.invoke(agentHostCapabilities.startRun, [READ_ONLY, { session, role_id: "reader", task: "看看代码", directory: { canonical_path: real, realpath_verified: true } }]);
+    };
+    await assert.rejects(start("folderless", { "agent:run": true }), { code: "actions.plugin_permission", message: /workspace:read/u });
+    await assert.rejects(start("ungranted", { "agent:run": true, "workspace:read": false }), { code: "actions.plugin_permission", message: /workspace:read/u });
+    await assert.rejects(start("reading", { "agent:run": true, "workspace:read": true }), /Not used by this fixture/u, "declared, it reaches the Runtime");
+  } finally { await close(item); await rm(real, { recursive: true, force: true }); }
+});
 test("插件的角色从它自己的 Manifest 解析；只读的可用，会写的不可用", async () => {
   const item = await fixture(null);
   try {
@@ -550,7 +576,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
   const probe: Pick<AgentRuntimeAdapter, "read" | "observe" | "control" | "start"> = {
     async read() { throw new Error("Not used by this fixture"); },
     observe(ref, listener) {
-      queueMicrotask(() => listener({ ref, phase: "completed", turns: [{ kind: "assistant", text: "读完了" }] } as AgentRunView));
+      queueMicrotask(() => listener({ ref, phase: "completed", turns: [{ kind: "assistant", text: "读完了" }], awaiting_input: [] as unknown } as AgentRunView));
       return () => {};
     },
     async control() {},
@@ -674,11 +700,11 @@ test("S-surface-round only a plugin's own conversation gets the side panel, and 
   assert.equal(given!(), true);
 });
 
-test("S-surface-round a round is started by the person's own action or a job of the plugin's, and by nobody for a scheduled request, an Agent's call or a start outside both", () => {
+test("S-surface-round a round is started by the person's own action or a job of the plugin's, and by nobody for an Agent's call or a start outside both", () => {
   const by = (audience: "user" | "agent") => ({ definition: roundBrief, caller: { actor_id: "a", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [] } });
-  assert.deepEqual([startedBy(by("user"), false), startedBy(by("user"), true), startedBy(by("agent"), false), startedBy(undefined, false)], ["person", undefined, undefined, undefined]);
+  assert.deepEqual([startedBy(by("user")), startedBy(by("agent")), startedBy(undefined)], ["person", undefined, undefined]);
   // The name says nothing: a plugin may keep a job called `continue` itself. Whether the platform has the session go on is asked where that is known.
-  assert.deepEqual([startedBy({ job: "continue" }, false), startedBy({ job: "due" }, false)], ["job", "job"]);
+  assert.deepEqual([startedBy({ job: "continue" }), startedBy({ job: "due" })], ["job", "job"]);
 });
 
 test("S-15 C-08 C-09 a round that may act is shown a send out and a deletion, and runs one only with the person's approval of that call, still good when it is sent", { timeout: 120_000 }, async t => {

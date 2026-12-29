@@ -1,5 +1,6 @@
 import { openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchUse } from "@molis-ai/molis-work-contracts/services/web-search";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 const WEB_SEARCH_SCHEMA = `
   CREATE TABLE IF NOT EXISTS web_search_default (
@@ -25,9 +26,6 @@ export const WEB_SEARCH_HOME_TABLES: HomeTables = {
   schema: WEB_SEARCH_SCHEMA,
 };
 
-const hasTable = (db: ReturnType<typeof openHomeBlockDatabase>, name: string) =>
-  Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
-
 /** Choosing an account for one search provider does not authorize its replacement. */
 export interface WebSearchDefault {
   source_id: string;
@@ -41,7 +39,7 @@ export function readWebSearchDefault(home: string): WebSearchDefault {
   const db = openExistingHomeBlockDatabase(home, WEB_SEARCH_HOME_TABLES);
   if (!db) return builtin;
   try {
-    if (!hasTable(db, "web_search_default")) return builtin;
+    if (!sqliteTableExists(db, "web_search_default")) return builtin;
     return db.prepare("SELECT source_id, install_id FROM web_search_default WHERE id = 1").get() as WebSearchDefault | undefined ?? builtin;
   } finally { db.close(); }
 }
@@ -59,7 +57,7 @@ export function readWebSearchLastUse(home: string): WebSearchUse | null {
   const db = openExistingHomeBlockDatabase(home, WEB_SEARCH_HOME_TABLES);
   if (!db) return null;
   try {
-    if (!hasTable(db, "web_search_last_use")) return null;
+    if (!sqliteTableExists(db, "web_search_last_use")) return null;
     const row = db.prepare("SELECT source_id, title, account_label, audience, used_at FROM web_search_last_use WHERE id = 1").get() as WebSearchUse | undefined;
     return row ? { source_id: row.source_id, title: row.title, account_label: row.account_label ?? null, audience: row.audience, used_at: row.used_at } : null;
   } finally { db.close(); }
@@ -79,7 +77,7 @@ export function readWebSearchQuotaRefusals(home: string): ReadonlyMap<string, st
   const db = openExistingHomeBlockDatabase(home, WEB_SEARCH_HOME_TABLES);
   if (!db) return new Map();
   try {
-    if (!hasTable(db, "web_search_quota_refusal")) return new Map();
+    if (!sqliteTableExists(db, "web_search_quota_refusal")) return new Map();
     const rows = db.prepare("SELECT source_id, refused_at FROM web_search_quota_refusal").all() as { source_id: string; refused_at: string }[];
     return new Map(rows.map(row => [row.source_id, row.refused_at]));
   } finally { db.close(); }

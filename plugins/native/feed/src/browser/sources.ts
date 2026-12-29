@@ -1,3 +1,5 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isAbortError, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
@@ -5,13 +7,6 @@ import { feedRunFailure, feedRunHttpStatus, type FeedRunFailure } from "../const
 import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;
-
-/**
- * After these the schedule may have been saved: the page lost the answer (`ui_host.*`), or the platform could not confirm
- * the call's outcome (the same `actions.*` codes the SDK's action cards treat as unknown, W2-18-CARD-UNKNOWN-01).
- */
-const SCHEDULE_MAY_HAVE_LANDED: ReadonlySet<string> = new Set(["ui_host.outcome_unknown", "ui_host.invalid_response",
-  "actions.outcome_unknown", "actions.delivery_unknown", "actions.host_replaced"]);
 
 interface SourceAnswer { source: { source_id: string } }
 interface SyncAnswer { created?: number; deduped?: number; run?: FeedSourceRunRecord }
@@ -30,7 +25,7 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
 function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncAnswer): void {
   const kind = run && feedRunFailure({ ...run, http_status: feedRunHttpStatus(run.receipt) }), reason = kind ? uiText.text(RUN_FAILURE[kind]) : null;
   if (reason) host.showToast(uiText.text("feed.sources.pull-failed-reason", { reason }), true);
-  else host.showToast(uiText.text("feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
+  else host.showToast(uiText.text(run?.outcome === "partial" ? "feed.sources.pull-partial" : "feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
 }
 
 const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]";
@@ -139,7 +134,7 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
       await page.reread(check, changed());
       showSyncResult(host, result);
     } catch (error) {
-      if ((error as Error).name === "AbortError") return;
+      if (isAbortError(error)) return;
       page.failed(check, error, () => { if (picker) picker.hidden = false; place.remove(); status(region, error); });
     }
   };
@@ -217,9 +212,8 @@ export function feedSources(page: FeedPage) {
     all("[data-source-settings]").forEach(reflectSettingsEdits);
     if (host.mount?.surface === "source-workbench") { const region = q('[data-source-detail="' + CSS.escape(id) + '"] [data-plugin-record-slot]'); if (region) void loadChoice(region).catch(error => page.error(error, q("[data-feed-connection-status]", region))); }
     const chosen = all("[data-feed-task]").find(node => node.dataset.feedTask === id);
-    const title = q("[data-feed-task-title]"), summary = q("[data-feed-task-summary]");
+    const title = q("[data-feed-task-title]");
     if (title) title.textContent = chosen?.querySelector("strong")?.textContent || uiText.text("feed.sources.all-messages");
-    if (summary) summary.textContent = chosen?.dataset.feedSourceSummary || uiText.text("feed.sources.latest-updates-all-sources");
     all('button[data-feed-view]:not([data-feed-view="messages"]),.feed-source-tabs').forEach(node => node.hidden = id === "all" || id === "other");
     const sync = q<HTMLButtonElement>("[data-feed-current-sync]"); if (sync) { sync.hidden = id === "all" || id === "other"; sync.dataset.feedSourceSync = id; sync.disabled = chosen?.dataset.feedSourceCanSync !== "true" || chosen.dataset.feedSourceState === "syncing"; sync.toggleAttribute("data-source-rebuild", chosen?.hasAttribute("data-feed-source-rebuild") === true); }
     const workbench = q("[data-feed-workbench]") || host.root;
@@ -265,7 +259,10 @@ export function feedSources(page: FeedPage) {
     const service = event.target instanceof HTMLSelectElement && event.target.matches("[data-feed-account-service]") ? event.target : null; if (!service) return;
     const card = service.closest("[data-feed-setup-kind]"), option = service.selectedOptions[0], name = card && q<HTMLInputElement>("[data-feed-account-name]", card), link = card && q<HTMLAnchorElement>("[data-feed-account-settings]", card);
     if (name && !name.dataset.edited) name.value = option?.dataset.feedAccountTitle || service.value;
-    if (link && option?.dataset.serviceId) { const url = new URL(link.href, location.href); url.searchParams.set("connector", option.dataset.serviceId); link.href = url.pathname + url.search; }
+    if (link && option?.dataset.serviceId) {
+      const project = new URL(link.href, location.href).searchParams.get("project");
+      link.href = connectionSettingsPath(option.dataset.serviceId, project);
+    }
   });
   page.listen("submit", event => {
     const form = event.target instanceof HTMLFormElement ? event.target : null; if (!form?.matches("[data-feed-add-account],[data-feed-add-form]")) return;
@@ -289,8 +286,7 @@ export function feedSources(page: FeedPage) {
       if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else if (page.holds(check)) show("setup", kind); }
       if (minutes) try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", { mode: "interval", enabled: true, interval_minutes: minutes }); }
       catch (error) {
-        const code = String(error && typeof error === "object" && "code" in error ? error.code : "");
-        const uncertain = SCHEDULE_MAY_HAVE_LANDED.has(code);
+        const uncertain = stepOf(error) === "check_result";
         const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
         await page.reread(check, changed(id));
         page.failed(check, error, () => status(form, error)?.prepend(lead, " "), lead);

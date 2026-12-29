@@ -7,7 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult, type SkillResourceContent, type SkillSceneChoice, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
-import { PluginPackageStore, homeAgentDefinitions, hostTextProblems } from "@molis-ai/molis-work-app-local-host";
+import { PluginPackageStore, homeAgentDefinitions, hostTextProblems } from "@molis-ai/molis-work-app-local-host/testing";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";

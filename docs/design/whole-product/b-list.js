@@ -47,7 +47,7 @@ document.addEventListener("keydown", e => {
 
 /* 目录：一个窗口一份，默认收起，点左上角打开。灰字是放着的，深字是有动静的，当前这条前面一个点；每组最多列五条，其余点组名去看。只列眼前开着的插件（决定 104），项目里另有一组引用 */
 LIST.dir = () => ({ t: L("目录", "Directory"), g: [] });
-const TINT = { pages: "#cf5a3c", tables: "#2c8a68", slides: "#5a5fd0", feed: "#ab4c8c", coding: "#3976c8", flows: "#7d55c7" }, HEAD = { sets: "gear", packs: "pack", made: "brush", memc: "note", slides: "slides", files: "branch" };
+const TINT = { pages: "#cf5a3c", tables: "#2c8a68", slides: "#5a5fd0", feed: "#ab4c8c", coding: "#3976c8", flows: "#7d55c7" }, HEAD = { sets: "gear", packs: "pack", made: "brush", slides: "slides", files: "branch" };
 const GRP = () => [["pages", "doc"], ["tables", "table"], ["slides", "slides"], ["feed", "mail"], ["coding", "code"], ["flows", "spark"]].filter(([k]) => S.p.some(p => k === (meta(p.cur).list || "") || (k === "slides" && base(p.cur) === "ppt"))).map(([k, i]) => ({ k, i, l: k === "slides" ? { t: L("演示", "Slides"), g: [["", [{ v: "ppt:intro", n: L("放映介绍", "Screening intro") }]]] } : LIST[k]() }));
 function DIR(id, i, full) {
   const k = meta(id).list, row = (r, o) => lrow({ ...r, sum: "" }, o); let n = 0;

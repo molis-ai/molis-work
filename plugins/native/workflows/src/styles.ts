@@ -17,11 +17,14 @@ export const WORKFLOWS_STYLES = `
 
   /* The page: the column of the list and of the message box */
   ${W} .wf-space { overflow: auto; container-type: inline-size; }
-  ${W} .wf-yes { flex: none; width: min(100% - 48px, 680px); margin: 0 auto; }
-  ${W} .wf-list .wf-yes { width: 100%; }
-  ${W} .wf-page { box-sizing: border-box; width: 100%; max-width: 728px; margin: 0 auto; padding: 40px 24px 120px; }
+  ${W} .wf-yes { flex: none; margin-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
+  ${W} .wf-list .wf-yes { margin-inline: 0; }
+  ${W} .wf-page { box-sizing: border-box; padding-block: 40px 120px; padding-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
   ${W} .wf-head { display: flex; align-items: flex-start; gap: 16px; }
   ${W} .wf-title { flex: 1 1 auto; min-width: 0; margin: 0; outline: none; color: var(--ink); font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.35; overflow-wrap: anywhere; }
+  ${W} .wf-title[contenteditable] { border-bottom: 1px solid var(--line); }
+  ${W} .wf-title[contenteditable]:focus { border-color: var(--ink); }
+  ${W} .wf-providers { display: none; }
   ${W} .wf-title:empty::before { content: attr(data-placeholder); color: var(--faint); }
   ${W} .wf-head__go { flex: none; padding-top: 3px; }
   ${W} .wf-lead { margin: 6px 0 0; font-size: 15px; line-height: 1.7; }
@@ -37,9 +40,9 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-node[data-mark="done"] { background: none; color: var(--green); }
   ${W} .wf-node[data-mark="you"] { background: none; }
   ${W} .wf-node[data-mark="you"]::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--tone-attention, var(--amber)); }
-  ${W} .wf-node[data-mark="running"] { position: relative; background: none; color: var(--accent); }
+  ${W} .wf-node[data-mark="running"] { position: relative; background: none; color: var(--accent-strong); }
   ${W} .wf-node[data-mark="running"]::after { content: ""; position: absolute; inset: 0; border: 1.6px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: wf-turning 0.9s linear infinite; }
-  ${W} .wf-step[data-lit] > .wf-node { background: var(--accent-soft); color: var(--accent); }
+  ${W} .wf-step[data-lit] > .wf-node { background: var(--accent-soft); color: var(--accent-strong); }
   ${W} .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 0.7; }
   ${W} .wf-body { min-width: 0; }
   ${W} .wf-say { color: var(--ink); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
@@ -56,7 +59,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-steps[data-locked] .wf-word { border-color: transparent; margin: 0 2px; pointer-events: none; }
   ${W} .wf-steps[data-locked] .wf-more { display: none; }
   ${W} .wf-ask { margin-top: 8px; padding: 10px 14px; border-radius: 12px; outline: none; background: var(--control-fill); color: var(--ink); font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-  ${W} .wf-ask:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  ${W} .wf-ask:focus { box-shadow: inset 0 0 0 1px var(--control-ring); }
   ${W} .wf-ask:empty::before { content: attr(data-placeholder); color: var(--faint); }
   ${W} .wf-steps[data-locked] .wf-ask { margin-top: 2px; padding: 0; background: none; color: var(--muted); font-size: 13px; }
 
@@ -143,7 +146,8 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-go > .wf-low { flex: 1 1 160px; font-size: 12px; line-height: 1.5; }
 
   /* Adding, moving, taking away */
-  ${W} .wf-dots { position: absolute; right: -34px; top: -3px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); opacity: 0; cursor: pointer; transition: opacity var(--wf-turn), background-color var(--wf-turn); }
+  ${W} .wf-step:has(> .wf-dots) { padding-right: 34px; }
+  ${W} .wf-dots { position: absolute; right: 0; top: -3px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); opacity: 0; cursor: pointer; transition: opacity var(--wf-turn), background-color var(--wf-turn); }
   ${W} .wf-dots:hover { background: var(--nav-hover); color: var(--ink); }
   ${W} .wf-step:is(:hover, :focus-within):not(:has(.wf-step:is(:hover, :focus-within))) > .wf-dots, ${W} .wf-dots[data-open] { opacity: 1; }
   ${W} .wf-between { position: absolute; left: 1px; bottom: 0; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1px var(--line); color: var(--muted); opacity: 0; transform: scale(0.8); cursor: pointer; transition: opacity var(--wf-turn), transform var(--wf-turn); }
@@ -194,10 +198,10 @@ export const WORKFLOWS_STYLES = `
   @keyframes wf-come { from { opacity: 0; transform: translateY(4px); } }
   @keyframes wf-turning { to { transform: rotate(1turn); } }
   @keyframes wf-blink { 50% { opacity: 0; } }
-  @container (max-width: 800px) { ${W} .wf-steps:not([data-locked]) .wf-step { padding-right: 34px; } ${W} .wf-dots { right: 0; } }
   @container (max-width: 640px) {
     ${W} .wf-page { padding: 24px 16px 96px; }
     ${W} .wf-title { font-size: 20px; }
+    ${W} .wf-picker[data-inline] .wf-providers { display: inline-flex; min-height: 44px; margin-top: 4px; }
     ${W} .wf-step { column-gap: 11px; }
     ${W} .wf-card { padding: 16px 16px 14px; }
     ${W} .wf-paths { margin-left: -23px; padding-left: 11px; }

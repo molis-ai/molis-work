@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import fs, { createReadStream } from "node:fs";
@@ -11,40 +12,38 @@ import {
   ARTIFACTS_PLUGIN_ID, documentErrors, importArtifactDocument,
   type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type LibraryAssetWriter, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
-import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
-import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { blobFromBytes, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isPathWithin, openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import {
   catalogLabel, listConnectorConnectionViews, resolveApiConnection, withAccount, withConnectorConnections, withConnectorRequest,
 } from "@molis-ai/molis-work-service-connectors";
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
-import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
+import { extractHomeMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /** The import waits for the text (user 2026-10-19: during import, with a time limit); past it the original is kept without text. */
-const LIMIT_MS = { office: 60_000, pdf: 60_000, image: 60_000, scan: 120_000 };
+const LIMIT_MS = { office: 60_000, pdf: 120_000, image: 60_000 };
 
 type OriginalText = { text: string; warnings: ImportedDocumentWarning[] };
 interface OriginalTextOptions { signal?: AbortSignal }
 const nameOnly = (key: string): OriginalText => ({ text: "", warnings: [{ key }] });
 const unreadable = () => nameOnly("workbench.import.warning-unreadable");
 
-/** The bytes as text when they are valid UTF-8 with no NUL (a binary file almost always has one); null otherwise. */
-function utf8Text(bytes: Buffer): string | null {
-  if (!bytes.length || bytes.includes(0)) return null;
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return text.trim() ? text : null;
-  } catch { return null; }
-}
+/** The bytes as text when they are a text file with something in it; null otherwise. */
+const wordsIn = (bytes: Buffer): string | null => {
+  const text = fileText(bytes);
+  return text?.trim() ? text : null;
+};
+
+/** What the import says when the recognizer gave nothing. */
+const NOT_RECOGNIZED = { unavailable: "workbench.import.warning-ocr-unavailable", timeout: "workbench.import.warning-ocr-timeout", failed: "workbench.import.warning-ocr-failed" } as const;
 
 /** Why the macOS helper gave no text, said as the import's warning (a failure the person can act on keeps its own words). */
 function nativeFailure(error: unknown): OriginalText {
   if (!isMaterialFailure(error)) return unreadable();
-  if (error.code === "material.native_unavailable") return nameOnly("workbench.import.warning-ocr-unavailable");
-  if (error.code === "material.timeout") return nameOnly("workbench.import.warning-ocr-timeout");
-  return nameOnly("workbench.import.warning-ocr-failed");
+  return nameOnly(NOT_RECOGNIZED[error.code === "material.native_unavailable" ? "unavailable" : error.code === "material.timeout" ? "timeout" : "failed"]);
 }
 
 /**
@@ -72,15 +71,12 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
     if (type === "image") return await native(within(LIMIT_MS.image), "workbench.import.warning-empty-image");
     if (type !== "pdf") {
       // Any other file that is plain UTF-8 text (a CSV, JSON, YAML, source code) is its own text; anything else keeps only its name.
-      const text = utf8Text(file.bytes);
+      const text = wordsIn(file.bytes);
       return text !== null ? { text, warnings: [] } : unreadable();
     }
-    const layer = await extractMaterial(source, { ...within(LIMIT_MS.pdf), pdfMode: "text", textFormat: "markdown" });
-    if (layer.coverage.status === "sufficient") return { text: layer.text, warnings: [] };
-    // Scanned pages have no text layer: recognize the whole PDF, and keep whichever reading has more text.
-    const scanned = await native({ ...within(LIMIT_MS.scan), pdfMode: "ocr" }, "workbench.import.warning-empty-pdf");
-    if (scanned.text.length > layer.text.trim().length) return { text: scanned.text, warnings: [{ key: "workbench.import.warning-scanned-pdf" }] };
-    return layer.text.trim() ? { text: layer.text, warnings: [{ key: "workbench.import.warning-partial-pdf" }] } : scanned;
+    const { text, coverage: { status, recognition } } = await extractHomeMaterial(source, { ...within(LIMIT_MS.pdf), textFormat: "markdown" });
+    if (!text.trim()) return nameOnly(recognition && recognition !== "used" ? NOT_RECOGNIZED[recognition] : "workbench.import.warning-empty-pdf");
+    return { text, warnings: recognition === "used" ? [{ key: "workbench.import.warning-scanned-pdf" }] : status === "sufficient" ? [] : [{ key: "workbench.import.warning-partial-pdf" }] };
   } catch (error) {
     signal?.throwIfAborted();
     if (isMaterialFailure(error) && error.code === "material.locked_office") return nameOnly("workbench.import.warning-office-locked");
@@ -332,7 +328,7 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
       try {
         const raw = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
         const body: unknown = JSON.parse(raw);
-        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("object required");
+        if (!isRecord(body)) throw new Error("object required");
         resolve(body as Record<string, unknown>);
       } catch { reject(artifactImportErrors.request_invalid("Expected a UTF-8 JSON object for document import", { key: "common.error.invalid" })); }
     });
@@ -343,11 +339,6 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
 
 /** Reading a `project://` reference from the project's workspace: bounded, contained in the root, text only. */
 const MAX_PROJECT_REFERENCE_BYTES = 512 * 1024;
-
-function isWithinDirectory(candidate: string, directory: string): boolean {
-  const relative = path.relative(directory, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-}
 
 function splitProjectLocator(locator: string): { path: string; anchor: string | null } {
   const hashIndex = locator.indexOf("#");
@@ -377,14 +368,14 @@ function resolveProjectReference(projectRoot: string, locator: string, authorize
   try { realRoot = fs.realpathSync(path.resolve(projectRoot)); }
   catch { throw hostErrors.project_reference_not_found("Project reference root is unavailable", { key: "workbench.project.error.root-unavailable" }); }
   const candidate = path.resolve(realRoot, ...projectReferenceSegments(locator));
-  if (!isWithinDirectory(candidate, realRoot)) throw hostErrors.project_reference_invalid("Project reference escapes its root", { key: "workbench.project.error.relative-path" });
+  if (!isPathWithin(realRoot, candidate)) throw hostErrors.project_reference_invalid("Project reference escapes its root", { key: "workbench.project.error.relative-path" });
   let realFile: string;
   try { realFile = fs.realpathSync(candidate); }
   catch {
     authorizePath?.(candidate);
     throw hostErrors.project_reference_not_found("Referenced project file is missing", { key: "workbench.project.error.file-missing" });
   }
-  if (!isWithinDirectory(realFile, realRoot)) throw hostErrors.project_reference_invalid("Project link resolves outside its root", { key: "workbench.project.error.relative-path" });
+  if (!isPathWithin(realRoot, realFile)) throw hostErrors.project_reference_invalid("Project link resolves outside its root", { key: "workbench.project.error.relative-path" });
   authorizePath?.(realFile);
   const statResult = fs.statSync(realFile);
   if (!statResult.isFile()) throw hostErrors.project_reference_invalid("Project reference is not a regular file", { key: "workbench.project.error.text-only" });

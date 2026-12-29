@@ -1,7 +1,7 @@
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { QUESTION_REASK, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { codingMaterialKey, materialSelection, savedMaterials } from "./materials.js";
 import { codingData } from "./model-data.js";
 import { noticeFields, requestWords } from "./words.js";
@@ -20,7 +20,7 @@ const ANSWERED_GO_ON = JSON.stringify({ source: "outcome-answer", written_by: "p
 function continuedOriginal(body: Record<string, unknown>, sessionId: string | null) {
   if (body.continued_from === undefined) return undefined;
   const value = body.continued_from;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+  if (!isRecord(value)) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
   const ref = value as Record<string, unknown>;
   if (Object.keys(ref).some(key => key !== "session_id" && key !== "run_id") || ref.session_id !== sessionId
     || typeof ref.run_id !== "string" || !ref.run_id || ref.run_id.length > 200) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
@@ -58,7 +58,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
   // The Host original on a continuation belongs to its parent. Without our receipt it cannot recreate the operation.
   if (repeat && (stored?.replay?.unavailable || !stored && (source?.frozen.continued_from || source?.frozen.execution_plan
-    || source?.frozen.image_materials?.length || source?.frozen.text_materials.length || source?.frozen.role_id === "writers")))
+    || source?.frozen.image_materials?.length || source?.frozen.text_materials.length)))
     throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
   const previous = stored ? roundTaskText({ round: stored }) : source ? roundTaskText(source) : undefined;
   if (repeat && !previous?.text) throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
@@ -116,7 +116,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(image_materials.length ? { images: image_materials } : {}),
     ...(temporary.length ? { required_materials: temporary } : {}),
     ...(mentions.length ? { mentions } : {}),
-    ...(planned || body.intent === "parallel" || body.executor_material !== undefined || body.resume_answer !== undefined ? { unavailable: true } : {}),
+    ...(planned || body.executor_material !== undefined || body.resume_answer !== undefined ? { unavailable: true } : {}),
   };
   const receipt: CodingRound = { request, origin_task: request,
     ...(origin.material_notice_offsets?.length || origin.text !== request ? { model_origin: origin } : {}),

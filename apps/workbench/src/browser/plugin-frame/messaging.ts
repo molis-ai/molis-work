@@ -1,3 +1,4 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { UiPageMessage, UiPageMessages, UiPageReturns, UiReturnCarry, UiReturnOutcome } from "@molis-ai/molis-work-contracts/platform/ui";
 import { accountTransition } from "../account-transition.js";
 import { placeOf, returnGo } from "../return-trips.js";
@@ -23,7 +24,10 @@ export function childPresentation(port: MessagePort, scope: FrameScope, takeCred
   scope.listen(window, "molis:placement-result", send("placement-result"));
   scope.listen(window, "molis:placement-request", send("placement-request"));
   scope.listen(document, "molis:acceptance-review-requested", send("acceptance-review-requested"));
-  for (const name of ["input", "pointerdown"]) scope.listen(document, name, () => port.postMessage({ type: "interaction" }));
+  for (const name of ["input", "pointerdown"]) scope.listen(document, name, event => {
+    // Use the same clock as the parent even when the frame was created later.
+    port.postMessage({ type: "interaction", at: performance.timeOrigin + event.timeStamp } satisfies FrameUp);
+  });
   scope.listen(document, "click", event => {
     const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-workbench-item-plugin][data-workbench-item-id]") : null;
     if (!row || event.defaultPrevented) return;
@@ -206,7 +210,7 @@ export function pageReturns(port: MessagePort, scope: FrameScope, root: HTMLElem
   return {
     link: (url: URL) => openSettings(url, { from: from() }),
     connection(service_id: string, slot: { slot_id: string; record_key?: string } | null, back: () => void) {
-      trip("/settings/connectors?connector=" + encodeURIComponent(service_id), { kind: "connection", service_id, ...(slot ? { slot } : {}) }, { id: 0, carry: {}, finish: back });
+      trip(connectionSettingsPath(service_id), { kind: "connection", service_id, ...(slot ? { slot } : {}) }, { id: 0, carry: {}, finish: back });
     },
     receive(message: Extract<FrameUp, { type: "return-go" | "return-arrived" | "return-abort" }>) {
       if (message.type === "return-go") {

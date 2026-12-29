@@ -1,7 +1,7 @@
 // The 外部连接 page as the person uses it (124-1, settled 2026-12-21; ASC-73～82): two lines a connection, one box to connect another, a
 // service's own part in its dialog with an account's four rows, 换账号, the steps of a login or a key, and 高级's unsaved changes.
-// Real production settings HTML, styles and client scripts in Chrome; only the HTTP answers are the test's, so what is checked is what
-// the page asks for and what it shows, not the Host's own checks.
+// The embedded page uses an isolated Host. The standalone cases serve the production HTML, styles and client scripts
+// with controlled HTTP answers to exercise failures and in-flight choices.
 import assert from "node:assert/strict";
 import { settingsClientAsset, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -10,10 +10,14 @@ import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import test, { after, type TestContext } from "node:test";
+import test, { type TestContext } from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { ConnectorConnectionStatus } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
+import type { ChromeContext, ChromePage } from "@molis-ai/molis-work-test-kit/browser";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
+import { connectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 
@@ -23,20 +27,7 @@ const ORIGINAL_STAYS = "workbench.connectors-settings.original-account-stays-kee
 const word = (locale: "zh" | "en", key: string): string =>
   (JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages[key]!;
 
-let sharedConnectionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
-async function getConnectionsChrome(executable: string): Promise<ChromeHarness> {
-  sharedConnectionsChrome ??= (async () => {
-    const dir = await mkdtemp(join(tmpdir(), "molis-connections-chrome-"));
-    const harness = await ChromeHarness.start(dir, { executable });
-    return { dir, harness };
-  })();
-  return (await sharedConnectionsChrome).harness;
-}
-after(async () => {
-  const launched = await sharedConnectionsChrome?.catch(() => undefined);
-  if (!launched) return;
-  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
-});
+const chrome = sharedGoalChrome();
 
 const WORK = "11111111-1111-4111-8111-111111111111", HOME = "22222222-2222-4222-8222-222222222222", KEY = "33333333-3333-4333-8333-333333333333";
 const AUTHORIZATION = "44444444-4444-4444-8444-444444444444", ORPHAN = "55555555-5555-4555-8555-555555555555";
@@ -65,18 +56,19 @@ const status = (connectivity: Partial<ConnectorConnectionStatus["connectivity"]>
 interface Held { method: string | undefined; url: string; body: string; response: ServerResponse }
 
 async function openPage(t: TestContext) {
-  const executable = locateTestChrome();
-  if (!executable) { t.skip("Chrome is required for the connections page"); return null; }
+  const harness = await chrome.harness();
+  if (!harness) { t.skip("Chrome is required for the connections page"); return null; }
   const css = renderMolisWorkSettingsStylesheet();
   const directory = await mkdtemp(join(tmpdir(), "molis-connections-page-"));
   const held: Held[] = [], reads: string[] = [];
   const usages = new Map<string, { usages: unknown[]; issues: string[] }>();
-  const rows: Array<ReturnType<typeof account>> = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
+  const rows: NonNullable<MolisWorkSettingsView["connector_connections"]>[number][] = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
   const cards: NonNullable<MolisWorkSettingsView["connectors"]>[number][] = [gitlab, notion, wechat, mcp];
+  const slots: NonNullable<MolisWorkSettingsView["plugin_slots"]>[number][] = [];
   let search: MolisWorkSettingsView["web_search"];
   let locale: "zh" | "en" = "zh", receive: ((request: Held) => void) | undefined, context: ChromeContext | undefined, stopExceptions: (() => void) | undefined;
   const view = (): MolisWorkSettingsView => ({
-    section: "connectors", runtimes: [], projects: [], connectors: cards, connector_connections: rows, context_project: null, ...(search ? { web_search: search } : {}),
+    section: "connectors", runtimes: [], projects: [], connectors: cards, connector_connections: rows, plugin_slots: slots, context_project: null, ...(search ? { web_search: search } : {}),
     web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false, label: "Web", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
     diagnostics: { home_directory: "/tmp", installation_state: "ready", version: "0.2.0", release_directory: "/tmp", project_count: 0, launchers: [] },
   });
@@ -100,7 +92,7 @@ async function openPage(t: TestContext) {
         const input = { method: request.method, url, body: Buffer.concat(chunks).toString(), response };
         if (receive) { const deliver = receive; receive = undefined; deliver(input); } else held.push(input);
       });
-    } else if (url.startsWith("/settings/connectors") || url.startsWith("/settings/connections")) {
+    } else if (url.startsWith("/settings/connections")) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(runWithLocale(locale, () => renderMolisWorkSettings(view(), "connections-page-control-0123456789")));
     } else if (url === "/api/browser/search-engine") {
@@ -125,15 +117,14 @@ async function openPage(t: TestContext) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
-  const harness = await getConnectionsChrome(executable);
   context = await harness.context();
   const page = await context.page(), exceptions: unknown[] = [];
   stopExceptions = harness.on("Runtime.exceptionThrown", (event, sessionId) => { if (!sessionId || sessionId === page.sessionId) exceptions.push(event); });
   await page.command("Runtime.enable");
   await page.viewport(1440, 960);
   const open = async (service: string) => {
-    await page.command("Page.navigate", { url: `${origin}/settings/connectors?connector=${service}` });
-    await page.wait(`document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && ${shown(service)}`);
+    await page.command("Page.navigate", { url: `${origin}/settings/connections?connector=${service}` });
+    await page.wait(`document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && ${service ? shown(service) : "document.querySelector('[data-box-found]')?.checkVisibility()"}`);
   };
   const next = () => new Promise<Held>((resolve, reject) => {
     const ready = held.shift(); if (ready) { resolve(ready); return; }
@@ -141,7 +132,7 @@ async function openPage(t: TestContext) {
     receive = request => { clearTimeout(timer); resolve(request); };
   });
   const answer = (request: Held, body: unknown, status = 200) => { request.response.writeHead(status, { "content-type": "application/json" }); request.response.end(JSON.stringify(body)); };
-  return { page, origin, open, next, answer, reads, usages, rows, cards, exceptions, pending: () => held.length, setLocale: (value: "zh" | "en") => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
+  return { page, origin, open, next, answer, reads, usages, rows, cards, slots, exceptions, pending: () => held.length, setLocale: (value: "zh" | "en") => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
 }
 
 const text = (page: ChromePage, expression: string) => page.evaluate<string>(`((${expression})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
@@ -154,16 +145,16 @@ const words = (id: string) => `document.querySelector('${line(id)} [data-line-wo
 test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the page and an account's four rows read who uses it once; 换账号 moves those uses and keeps the account", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, reads, usages, exceptions } = browser;
-  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
   await open("gitlab");
   // ASC-73: a line for each account, the service's own part in one dialog, and the services with no account waiting under the box.
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME]);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-item]')].map(item => item.dataset.connectorItem + ':' + (item.tagName === 'DIALOG' ? 'dialog' : item.hidden))"), ["notion:true", "wechat:true", "mcp-bearer:true", "gitlab:dialog"]);
   // ASC-74: four rows in plain words; who uses it is read when the service opens, once per account.
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent.includes('等 3 处')`);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${row(WORK)} .connection-facts .mw-setting-row__copy > strong')].map(node => node.textContent)`), ["这个账号", "连得上吗", "能做什么", "谁在用"]);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${row(WORK)} .connection-facts .mw-setting-row__copy > strong')].map(node => node.textContent)`), ["当前账号", "连接状态", "可用功能", "使用位置"]);
   assert.equal(await text(page, `document.querySelector('${row(WORK)} .connection-facts .mw-setting-row__control')`), "yijun-work");
-  assert.equal(await text(page, `document.querySelector('[data-connection-usages="${HOME}"]')`), "还没有地方在用");
+  assert.equal(await text(page, `document.querySelector('[data-connection-usages="${HOME}"]')`), "当前没有使用位置");
   assert.deepEqual([...reads].sort(), [HOME, WORK].sort(), "each account's uses are read once when the service opens");
 
   // ASC-77: 换账号 offers the service's other connected account and one more login; the row waits on the person meanwhile.
@@ -188,19 +179,19 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   const request = await next();
   // What the service now reports: the moved uses are the other account's.
   usages.set(WORK, { usages: [{ usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
-  usages.set(HOME, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(HOME, { usages: [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }], issues: [] });
   assert.equal(request.url, `/api/settings/connectors/connections/${HOME}/switch`);
   assert.deepEqual(JSON.parse(request.body), { from_connection_id: WORK });
   assert.ok(reads.slice(before).includes(WORK), "the uses are read again right before the switch");
   answer(request, { results: [{ provider_id: "system.connectors", switched: ["feed:1", "assistant:1"], refused: [{ usage_id: "slot:1", code: "connector.plugin_slots.project_required" }] }], failed: [] });
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
-  await page.wait(`${result} && !${result}.hidden && ${result}.textContent.includes('换过去 2 处')`);
-  assert.match(await text(page, result), /换过去 2 处，1 处没换：.*Coding 仓库：请到它所在的项目里/);
+  await page.wait(`${result} && !${result}.hidden && ${result}.textContent.includes('已切换 2 处')`);
+  assert.match(await text(page, result), /已切换 2 处，1 处未切换：.*Coding 仓库：请打开对应项目，在插件的连接设置中改选此连接/);
   assert.ok(!(await text(page, result)).includes(word("zh", ORIGINAL_STAYS)), "with uses left over, it does not claim all is well");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(WORK)}'))`), true, "the account switched from stays");
   // After the switch every account of the service reads who uses it again, and focus is back on this account's 换账号, not in the
   // hidden chooser.
-  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === 'Coding 仓库' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent === 'Feed 来源 · molis、助理'`);
+  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === 'Coding 仓库' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent === '订阅来源 · molis、助理'`);
   assert.equal(await page.evaluate(`document.activeElement === document.querySelector('[data-connection-switch="${WORK}"]')`), true);
   assert.equal(await page.evaluate(`document.activeElement.getAttribute('aria-expanded')`), "false");
   // N6: what an action answered is in a box of its own.
@@ -213,7 +204,7 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   assert.equal(second.url, `/api/settings/connectors/connections/${WORK}/switch`);
   answer(second, { results: [], failed: [] });
   const outcome = `document.querySelector('${row(HOME)} [data-connection-result]')`;
-  await page.wait(`${outcome}?.textContent.includes('不用换')`);
+  await page.wait(`${outcome}?.textContent.includes('无需切换')`);
   assert.equal(await page.evaluate(`${outcome}.textContent`), word("zh", NOTHING_TO_SWITCH) + word("zh", ORIGINAL_STAYS));
   assert.deepEqual(exceptions, []);
 });
@@ -229,19 +220,19 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
   answer(await next(), { results: [{ provider_id: "system.connectors", switched: ["slot:1", "assistant:1"], refused: [] }], failed: [{ provider_id: "921e6bc3-a4f0-45fd-b5bf-a3933c62761f", code: "connector.switch.target_unavailable" }] });
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
-  await page.wait(`${result}?.textContent.includes('没能全部查到或换到')`);
+  await page.wait(`${result}?.textContent.includes('另有部分位置未能检查或切换')`);
   const said = await text(page, result);
-  assert.match(said, /换过去 2 处，没能全部查到或换到：.*没能查：Feed 暂时没回答.*1 个用它的插件没换成/);
-  assert.doesNotMatch(said, /不用换|都换过去了/, "with places unchecked or a plugin failed, it never says all is well");
+  assert.match(said, /已切换 2 处，另有部分位置未能检查或切换：.*未能检查：Feed 暂时没回答.*另有 1 项切换失败，可能仍在使用原连接/);
+  assert.doesNotMatch(said, /无需切换|已切换全部/, "with places unchecked or a plugin failed, it never says all is well");
   assert.ok(!said.includes(word("zh", ORIGINAL_STAYS)), "with places unchecked or a plugin failed, it never says the account keeps working");
 
   // A switch that fails (it may have timed out after the service moved some uses) reads the service's uses again.
-  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }], issues: [] });
   await page.click(`[data-connection-switch="${WORK}"]`);
   const before = reads.length;
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
   answer(await next(), { error: { code: "connector.switch.timeout", message: "timed out" } }, 504);
-  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === 'Feed 来源 · molis'`);
+  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '订阅来源 · molis'`);
   const after = reads.slice(before);
   assert.ok(after.filter(id => id === WORK).length >= 2 && after.includes(HOME), `the switch's own read, then both accounts again: ${after}`);
   assert.deepEqual(exceptions, []);
@@ -250,13 +241,13 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
 test("ASC-74 ASC-77: after a new login takes over the old account's uses, both accounts read who uses them again", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, usages, exceptions } = browser;
-  const three = [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }];
+  const three = [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }];
   usages.set(WORK, { usages: three, issues: [] });
   await open("gitlab");
   // Back from the login of one more account, added to take over 工作 GitLab's uses.
   await page.evaluate(`sessionStorage.setItem('molis-connectors-notice', JSON.stringify({ service: 'gitlab', id: '${HOME}', replaces: '${WORK}', message: '已连上「个人 GitLab」。' }))`);
   await open("gitlab");
-  const move = `[...document.querySelectorAll('${row(HOME)} [data-connection-result] .mw-btn')].find(button => button.textContent.includes('换到这条'))`;
+  const move = `[...document.querySelectorAll('${row(HOME)} [data-connection-result] .mw-btn')].find(button => button.textContent.includes('切换到新连接'))`;
   await page.wait(`Boolean(${move})`);
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent.includes('等 3 处')`);
   await page.evaluate(`${move}.click()`);
@@ -265,8 +256,8 @@ test("ASC-74 ASC-77: after a new login takes over the old account's uses, both a
   usages.set(WORK, { usages: [], issues: [] });
   usages.set(HOME, { usages: three, issues: [] });
   answer(request, { results: [{ provider_id: "system.connectors", switched: ["feed:1", "assistant:1", "slot:1"], refused: [] }], failed: [] });
-  await page.wait(`document.querySelector('${row(HOME)} [data-connection-result]')?.textContent.includes('都换过去了')`);
-  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '还没有地方在用' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent.includes('等 3 处')`);
+  await page.wait(`document.querySelector('${row(HOME)} [data-connection-result]')?.textContent.includes('已切换全部 3 处')`);
+  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '当前没有使用位置' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent.includes('等 3 处')`);
   assert.deepEqual(exceptions, []);
 });
 
@@ -274,14 +265,14 @@ test("ASC-74: a connection whose service left the catalog reads who uses it when
   const browser = await openPage(t); if (!browser) return;
   const { page, open, rows, usages, reads, exceptions } = browser;
   rows.push(account(ORPHAN, "retired-service", "旧服务", "yijun-old", "oauth"));
-  usages.set(ORPHAN, { usages: [{ usage_id: "feed:9", title: "Feed 来源 · 旧", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(ORPHAN, { usages: [{ usage_id: "feed:9", title: "订阅来源 · 旧", source: { provider_id: "system.connectors" } }], issues: [] });
   await open("notion");
   assert.equal(await text(page, words(ORPHAN)), word("zh", "workbench.connection-lines.plugin-gone"));
   assert.equal(reads.includes(ORPHAN), false, "not read while closed");
   await page.click(`${line(ORPHAN)} .connection-line__more`);
-  await page.wait(`document.querySelector('${line(ORPHAN)} [data-line-usages]').textContent === 'Feed 来源 · 旧'`);
+  await page.wait(`document.querySelector('${line(ORPHAN)} [data-line-usages]').textContent === '订阅来源 · 旧'`);
   await page.click(`${line(ORPHAN)} [data-line-act="detail"]`);
-  await page.wait(`document.querySelector('[data-connector-orphan="${ORPHAN}"]').open && document.querySelector('[data-connection-usages="${ORPHAN}"]')?.textContent === 'Feed 来源 · 旧'`);
+  await page.wait(`document.querySelector('[data-connector-orphan="${ORPHAN}"]').open && document.querySelector('[data-connection-usages="${ORPHAN}"]')?.textContent === '订阅来源 · 旧'`);
   assert.equal(reads.filter(id => id === ORPHAN).length, 1);
   assert.deepEqual(exceptions, []);
 });
@@ -292,12 +283,12 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   // Just now: a line names the hour only on the same day, and "90 minutes ago" is yesterday early in the morning.
   const at = new Date().toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   rows.splice(0, rows.length, { ...account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth") }, { ...account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), state: "reauth_required",
-    status: status({ state: "failed", observed_at: at }) } as never);
+    status: status({ state: "failed", observed_at: at }) });
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "每周收集来信" }, { usage_id: "feed:2", title: "入场指引" }], issues: [] });
   await open("notion");
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME], "what needs the person comes first");
   await page.wait(`${words(WORK)}.textContent.includes('每周收集来信')`);
-  assert.equal(await text(page, words(WORK)), `${clock} 授权过期，每周收集来信、入场指引停着；重新登录后接着跑，设置都在。`);
+  assert.equal(await text(page, words(WORK)), `${clock} 发现连接需要重新验证。每周收集来信、入场指引已暂停，设置仍保留。`);
   assert.equal(await page.evaluate(`document.querySelectorAll('${line(WORK)} .connection-line__side > .mw-btn--primary').length`), 1);
   assert.equal(await page.evaluate(`document.querySelectorAll('${line(HOME)} .connection-line__mark .mw-status').length`), 0, "a working line has no mark");
 
@@ -321,7 +312,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   await page.click(`${line(WORK)} [data-line-act="remove"]`);
   const confirm = `document.querySelector('${line(WORK)} [data-more-remove]')`;
   assert.equal(await page.evaluate(`!${confirm}.hidden && ${confirm}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
-  assert.match(await text(page, `${confirm}.querySelector('[data-remove-words]')`), /^每周收集来信、入场指引不再更新，已经收进来的都留着。/);
+  assert.match(await text(page, `${confirm}.querySelector('[data-remove-words]')`), /^移除后，每周收集来信、入场指引将停止更新，已导入的内容仍保留。/);
   await page.click(`${line(WORK)} [data-line-act="remove-confirm"]`);
   const removed = await next();
   assert.equal(removed.url, `/api/settings/connectors/connections/${WORK}/manage`);
@@ -334,7 +325,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   // Checking says so on the line, and the page stays as it is.
   usages.set(HOME, { usages: [], issues: ["one plugin did not answer"] });
   await page.click(`${line(HOME)} .connection-line__more`);
-  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '没能全部查到'`);
+  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '未能检查所有位置'`);
   await page.click(`${line(HOME)} [data-line-act="check"]`);
   const check = await next();
   assert.equal(check.url, `/api/settings/connectors/connections/${HOME}/verify`);
@@ -343,7 +334,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   assert.equal(await page.evaluate("document.querySelectorAll('dialog[open]').length"), 0);
 
   // A check made in the dialog changes the line behind it too.
-  rows[0] = { ...rows[0]!, state: "reauth_required" } as never;
+  rows[0] = { ...rows[0]!, state: "reauth_required" };
   await page.click(`${line(HOME)} .connection-line__more`);
   await page.click(`${line(HOME)} [data-line-act="detail"]`);
   await page.click(`[data-connection-check="${HOME}"]`);
@@ -355,16 +346,16 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
 test("a local program's line says how far it reaches; letting it out of the isolation says what that means first, putting it back does not ask", { timeout: 120_000 }, async t => {
   const opened = await openPage(t); if (!opened) return;
   const { page, open, next, answer, rows, exceptions, setLocale } = opened, own = line(KEY), shots = reviewEvidenceUrl("connections-page/");
-  const program = (isolated: boolean) => ({ ...account(KEY, "mcp-bearer", "本机笔记", null, "token"), auth_method: "mcp", local_program: { isolated } }) as never;
+  const program = (isolated: boolean) => ({ ...account(KEY, "mcp-bearer", "本机笔记", null, "token"), auth_method: "mcp" as const, local_program: { isolated } });
   rows.push(program(true));
   await open("mcp-bearer");
   await page.click("[data-connector-item=mcp-bearer] [data-source-dialog-close]");
   await page.click(`${own} .connection-line__more`);
-  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /能联网；只能改工作目录和它自己的文件夹/);
+  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /可联网；仅限修改工作文件夹和程序专用文件夹/);
   await page.click(`${own} [data-line-act="free"]`);
   const asked = `document.querySelector('${own} [data-more-free]')`;
   assert.equal(await page.evaluate(`!${asked}.hidden && ${asked}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
-  assert.match(await text(page, asked), /能读写这台电脑上你的所有文件/);
+  assert.match(await text(page, asked), /关闭隔离后，程序可按你的权限读写这台电脑上的文件/);
   await page.click(`${own} [data-line-act="free-cancel"]`);
   assert.equal(await page.evaluate(`${asked}.hidden`), true);
   await page.click(`${own} [data-line-act="free"]`);
@@ -379,7 +370,7 @@ test("a local program's line says how far it reaches; letting it out of the isol
   answer(freed, {});
   await page.wait(`document.querySelector('${own} [data-line-act="isolate"]')`);
   await page.click(`${own} .connection-line__more`);
-  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /没有隔离/);
+  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /未隔离，可按你的权限读写文件/);
   await page.click(`${own} [data-line-act="isolate"]`);
   const back = await next();
   assert.deepEqual([back.method, JSON.parse(back.body)], ["PATCH", { isolated: true }]);
@@ -400,18 +391,237 @@ test("a local program's line says how far it reaches; letting it out of the isol
   assert.deepEqual(exceptions, []);
 });
 
+test("workbench settings show the Host directory and remember which account the project plugin uses", { timeout: 120_000 }, async t => {
+  const ui = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, projectPlugins: ["git"] });
+  if (!ui) return;
+  const expected = connectorDirectory(await homeIntegrationRegistry(ui.homeDirectory))
+    .filter(card => card.connector_id !== "model-api").map(card => card.connector_id).sort();
+  const visit = async () => {
+    await ui.navigate(() => ui.command("Page.navigate", { url: ui.origin + "/projects/" + ui.projectId + "/" }, ui.sessionId));
+    await ui.click("[data-bar-you]");
+    await ui.click('#mw-account-menu [data-directory-open="settings"]');
+    await ui.click('[data-directory-panel="settings"] [data-settings-section="connections"]');
+    await ui.waitFor("document.querySelector('[data-settings-panel=connections] [data-browser-search-engine]')?.disabled === false");
+  };
+  await ui.setViewport(1513, 946);
+  await visit();
+  assert.deepEqual(await ui.evaluate("[...document.querySelectorAll('[data-box-pick]')].filter(el => el.checkVisibility()).map(el => el.dataset.boxPick).sort()"), expected);
+  await ui.click("[data-plugin-slot] [data-connector-open=github]");
+  await ui.waitFor("document.querySelector('[data-connector-item=github] [data-connector-add]')?.checkVisibility()");
+  await ui.click("[data-box-back]");
+  await ui.setViewport(390, 844);
+  await ui.waitFor("document.querySelector('[data-box-pick=github]')?.checkVisibility()");
+  assert.equal(await ui.evaluate("document.querySelector('[data-connectors-list]').scrollWidth <= document.querySelector('[data-connectors-list]').clientWidth"), true);
+  // Provide an account offline. Connecting it alone must not grant the plugin access.
+  const account = withConnectorConnections(ui.homeDirectory, store => store.createToken({ serviceId: "github", displayName: "Team GitHub", token: "fixture-token-not-real" }));
+  await ui.setViewport(1513, 946);
+  await visit();
+  const picker = "document.querySelector('[data-plugin-slot-account]')";
+  assert.equal(await ui.evaluate(`${picker}.value`), "");
+  await ui.click("[data-plugin-slot] [data-mw-select-trigger]");
+  await ui.click('[data-plugin-slot] [data-mw-select-option="1"]');
+  await ui.waitFor("document.querySelector('[data-plugin-slot-result][data-tone=success]')?.checkVisibility()");
+  // Restore the project while the detail is open. A modal in a hidden settings tab would block the account menu.
+  await ui.click("[data-box-pick=github]");
+  await ui.waitFor("document.querySelector('dialog[data-connector-item=github]')?.checkVisibility()");
+  await visit();
+  assert.equal(await ui.evaluate(`${picker}.value`), account.connection_id);
+});
+
+test("saved model keys stay in personal settings, including when no provider has been configured", { timeout: 120_000 }, async t => {
+  const ui = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome });
+  if (!ui) return;
+  const key = withConnectorConnections(ui.homeDirectory, store => store.createToken({
+    serviceId: "model-api", displayName: "Offline Test Key", token: "fixture-only-never-used-offline",
+  }));
+  const saved = () => withConnectorConnections(ui.homeDirectory, store => store.list("model-api").find(row => row.connection_id === key.connection_id));
+  await ui.navigate(() => ui.command("Page.navigate", { url: ui.origin + "/projects/" + ui.projectId + "/" }, ui.sessionId));
+  await ui.click("[data-bar-you]");
+  await ui.click('#mw-account-menu [data-directory-open="settings"]');
+  const section = (name: string) => ui.click(`[data-directory-panel="settings"] [data-settings-section="${name}"]`);
+  const overlay = await ui.evaluate("document.querySelector('[data-workspace]').dataset.directory === 'over'");
+  await section("connections");
+  await ui.waitFor("document.querySelector('[data-box-input]')?.checkVisibility()");
+  assert.doesNotMatch(String(await ui.evaluate("document.querySelector('[data-connectors-settings]').innerHTML")), /Offline Test Key|model-api/);
+  if (overlay) {
+    await ui.waitFor("document.querySelector('[data-workspace][data-directory=closed]')");
+    await ui.click("[data-directory-toggle]");
+    await ui.waitFor("document.querySelector('[data-directory-panel=settings] [data-settings-section=models]')?.checkVisibility()");
+  }
+  await section("models");
+  const keys = "[data-model-saved-keys]";
+  await ui.waitFor(`document.querySelector('${keys}')?.checkVisibility()`);
+  assert.equal(await ui.evaluate(`document.querySelector('${keys}').open`), true);
+  const row = `[data-model-saved-key="${key.connection_id}"]`;
+  const action = (name: string) => `${row} [data-model-key-action=${name}]`;
+  const shown = (selector: string) => `document.querySelector('${selector}')?.checkVisibility()`;
+  await ui.click(action("disable"));
+  await ui.waitFor(shown(action("enable")));
+  assert.equal(saved()?.enabled, false);
+  await ui.click(action("enable"));
+  await ui.waitFor(shown(action("disable")));
+  assert.equal(saved()?.enabled, true);
+  await ui.click(action("remove"));
+  await ui.click("[data-model-released-keep]");
+  assert.ok(saved());
+  await ui.click(action("remove"));
+  // The confirmation stays open in this window while another client reuses the key.
+  await ui.web.post("/api/settings/models/confirm-guard", {
+    display_name: "Window B", base_url: "http://127.0.0.1:9/v1", api_format: "anthropic-messages", enabled: true,
+    prompt_cache: "off", models: [{ model_id: "local-a", enabled: true }], connection_id: key.connection_id, check_connection: false,
+  });
+  await ui.click("[data-model-released-remove]");
+  await ui.waitFor(`document.querySelector('${row}')?.innerText.includes("Window B") && document.querySelector('[data-model-status]')?.hasAttribute("data-failed")`);
+  assert.ok(saved());
+  assert.equal(await ui.evaluate(shown("[data-model-released]")), false);
+  assert.equal(await ui.evaluate(`!!document.querySelector('${action("remove")}')`), false);
+  await ui.web.delete("/api/settings/models/confirm-guard");
+  await ui.click("[data-model-refresh]");
+  await ui.waitFor(shown(action("remove")));
+  await ui.click(action("remove"));
+  await ui.click("[data-model-released-remove]");
+  await ui.waitFor(`!document.querySelector('${row}')`);
+  assert.equal(saved(), undefined);
+});
+
+test("the service directory includes existing accounts and all setup paths, filters in place and returns to the chosen service", { timeout: 90_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, cards, exceptions } = browser;
+  cards.push({ ...notion, connector_id: "monday", title: "monday.com", summary: "项目看板", capabilities: [{ label: "查询里程碑", fulfillment: "live" }] });
+  await open("");
+  const visible = "[...document.querySelectorAll('[data-box-pick]')].filter(button => button.checkVisibility()).map(button => button.dataset.boxPick).sort()";
+  const expected = cards.map(card => card.connector_id).sort();
+  assert.deepEqual(await page.evaluate(visible), expected);
+  await page.click("[data-box-add]");
+  assert.equal(await page.evaluate("document.activeElement === document.querySelector('[data-box-input]')"), true);
+  await page.click("[data-box-entry=gitlab]");
+  await page.wait(shown("gitlab"));
+  assert.equal(await page.evaluate("document.querySelectorAll('dialog[open] [data-connection-row]').length"), 2);
+  await page.click("[data-connector-item=gitlab] [data-source-dialog-close]");
+  // Dark mode applies a brightness filter while pressing, which can shrink a stretched hit target.
+  await page.evaluate("localStorage.setItem('molis-work:theme', 'dark')");
+  await open("");
+  await page.wait("document.documentElement.dataset.resolvedTheme === 'dark'");
+  const category = "document.querySelector('[data-box-category]')";
+  const docs = await page.evaluate(`[...${category}.options].findIndex(option => option.value === 'docs')`);
+  await page.click("[data-box-filter] [data-mw-select-trigger]");
+  await page.click(`[data-box-filter] [data-mw-select-option="${docs}"]`);
+  assert.deepEqual(await page.evaluate(visible), ["monday", "notion"]);
+  await page.fill("[data-box-input]", "文档");
+  assert.deepEqual(await page.evaluate(visible), ["notion"]);
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-box-group]:not([hidden])').length"), 1);
+  // Click the middle of the row, well outside the action label on the right.
+  await page.click("[data-box-entry=notion]");
+  await page.wait(shown("notion"));
+  assert.deepEqual(await page.evaluate(visible), []);
+  await page.click("[data-box-back]");
+  assert.equal(await page.evaluate(shown("notion")), false);
+  assert.equal(await page.evaluate("document.activeElement.dataset.boxPick"), "notion");
+  assert.equal(await page.evaluate("new URL(location.href).searchParams.has('connector')"), false);
+  assert.equal(await page.evaluate(`${category}.value`), "docs");
+  assert.deepEqual(await page.evaluate(visible), ["notion"]);
+  await page.fill("[data-box-input]", "微信");
+  assert.deepEqual(await page.evaluate(visible), []);
+  await page.click("[data-box-reset]");
+  assert.equal(await page.evaluate(`${category}.value`), "");
+  assert.deepEqual(await page.evaluate(visible), ["wechat"]);
+  await page.fill("[data-box-input]", "里程碑");
+  assert.deepEqual(await page.evaluate(visible), ["monday"]);
+  await page.fill("[data-box-input]", "MONDAY.com");
+  assert.deepEqual(await page.evaluate(visible), ["monday"]);
+  assert.equal(await page.evaluate("document.querySelector('[data-box-mcp]').hidden"), true);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter" });
+  await page.wait(shown("monday"));
+  await page.click("[data-box-clear]");
+  assert.equal(await page.evaluate("document.activeElement === document.querySelector('[data-box-input]') && !document.activeElement.value"), true);
+  assert.deepEqual(await page.evaluate(visible), expected);
+  assert.deepEqual(exceptions, []);
+});
+
+test("plugin accounts can open setup, change, recover from a rejected change and clear the saved choice", { timeout: 90_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, slots, rows, next, answer, usages, reads, exceptions } = browser;
+  const target = { install_id: "install-review", plugin_id: "review", slot_id: "repository", service_id: "gitlab" };
+  slots.push({ ...target, plugin_name: "评审", reason: "读取合并请求", connection_id: WORK, tenant: false },
+    { ...target, slot_id: "notes", service_id: "notion", plugin_name: "评审", reason: "查阅笔记", connection_id: null, tenant: false });
+  await open("");
+  const connect = "[data-plugin-slot] [data-connector-open=notion]";
+  assert.match(await text(page, "document.querySelector('[data-plugin-slots]')"), /查阅笔记/);
+  await page.click(connect);
+  await page.wait("document.activeElement.matches('[data-connector-item=notion] h2')");
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+  await page.wait(`document.activeElement.matches('${connect}')`);
+  assert.equal(await page.evaluate(shown("notion")), false);
+  const used = { usages: [{ usage_id: "slot:repository", title: "评审仓库" }], issues: [] };
+  const details = async (bound: string, unbound: string) => {
+    await page.click("[data-box-pick=gitlab]");
+    await page.wait(`document.querySelector('[data-connection-usages="${bound}"]')?.textContent === '评审仓库'
+      && document.querySelector('[data-connection-usages="${unbound}"]')?.textContent === '当前没有使用位置'`);
+    await page.click("[data-connector-item=gitlab] [data-source-dialog-close]");
+  };
+  usages.set(WORK, used);
+  await details(WORK, HOME);
+  const picker = "document.querySelector('[data-plugin-slot-account]')";
+  const result = "document.querySelector('[data-plugin-slot-result]')";
+  const choose = async (index: number, id: string | null) => {
+    await page.click("[data-plugin-slot] [data-mw-select-trigger]");
+    await page.click(`[data-plugin-slot] [data-mw-select-option="${index}"]`);
+    const request = await next();
+    assert.deepEqual([request.method, request.url, JSON.parse(request.body)], ["POST", "/api/settings/connectors/plugin-slots", { ...target, connection_id: id }]);
+    assert.equal(await page.evaluate(`${picker}.disabled`), true);
+    return request;
+  };
+  assert.equal(await page.evaluate(`${picker}.value`), WORK);
+  answer(await choose(2, HOME), { error: "不能更改账号" }, 409);
+  await page.wait(`${result}.dataset.tone === "error" && !${result}.hidden`);
+  assert.equal(await page.evaluate(`${picker}.value`), WORK);
+  await page.wait("document.querySelector('[data-plugin-slot] [data-mw-select-trigger]').textContent.includes('yijun-work')");
+  const change = await choose(2, HOME);
+  usages.delete(WORK);
+  usages.set(HOME, used);
+  answer(change, {});
+  await page.wait(`${result}.dataset.tone === "success" && !${result}.hidden`);
+  assert.equal(await page.evaluate(`${picker}.value`), HOME);
+  assert.deepEqual([...reads].sort(), [WORK, HOME].sort(), "a change does not query closed details");
+  await details(HOME, WORK);
+  const clear = await choose(0, null);
+  usages.delete(HOME);
+  answer(clear, {});
+  await page.wait(`${result}.dataset.tone === "success" && !${result}.hidden`);
+  assert.equal(await page.evaluate(`${picker}.value`), "");
+  assert.equal(await text(page, result), word("zh", "workbench.connectors-settings.removed-plugin-s-requests-now-carry-no-credentials"));
+  await page.click(`${line(HOME)} .connection-line__more`);
+  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]')?.textContent === ${JSON.stringify(word("zh", "workbench.connection-lines.unused"))}`);
+  assert.doesNotMatch(await text(page, `document.querySelector('${line(HOME)} [data-remove-words]')`), /评审仓库/);
+  // A previous binding can expire. A rejected switch must still show it, but a successful switch retires it.
+  rows[0] = { ...rows[0]!, state: "reauth_required" };
+  await open("");
+  const reconnect = "document.querySelector('[data-plugin-slot] [data-connector-open=gitlab]')";
+  assert.equal(await page.evaluate(`${reconnect}.checkVisibility()`), true);
+  answer(await choose(2, HOME), { error: "不能更改账号" }, 409);
+  await page.wait(`${result}.dataset.tone === "error" && !${picker}.disabled`);
+  assert.equal(await page.evaluate(`${picker}.value`), WORK);
+  assert.equal(await page.evaluate(`${reconnect}.checkVisibility()`), true);
+  answer(await choose(2, HOME), {});
+  await page.wait(`${result}.dataset.tone === "success" && !${picker}.disabled`);
+  assert.equal(await page.evaluate(`${picker}.value`), HOME);
+  assert.equal(await page.evaluate(`${picker}.options[1].disabled`), true);
+  assert.equal(await page.evaluate(`${reconnect}.checkVisibility()`), false);
+  assert.deepEqual(exceptions, []);
+});
+
 test("124-2: the box finds a service by name, asks an address for its header and waits, marks a refused value and keeps what was typed", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, rows, exceptions } = browser;
   await open("notion");
   const box = "[data-connection-box]", below = (name: string) => `document.querySelector('${box} [data-box-${name}]')`;
   await page.fill(`${box} [data-box-input]`, "微信");
-  assert.deepEqual(await page.evaluate(`[...${below("found")}.querySelectorAll('button')].filter(node => !node.hidden).map(node => node.textContent)`), ["微信"]);
+  assert.deepEqual(await page.evaluate(`[...${below("found")}.querySelectorAll('button')].filter(node => node.checkVisibility()).map(node => [node.dataset.boxPick, node.closest('[data-box-entry]').querySelector('.mw-object-row__copy > strong').textContent])`), [["wechat", "微信"]]);
   await page.click(`${box} [data-box-found] [data-box-pick="wechat"]`);
   assert.equal(await page.evaluate(shown("wechat")), true);
   assert.equal(await page.evaluate(shown("notion")), false, "one way to connect at a time");
   await page.fill(`${box} [data-box-input]`, "场地系统");
-  assert.match(await text(page, below("none")), /还没有「场地系统」现成的连接/);
+  assert.match(await text(page, below("none")), /暂未内置「场地系统」的连接方式/);
   assert.equal(await page.evaluate(shown("wechat")), false);
 
   await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");
@@ -424,7 +634,7 @@ test("124-2: the box finds a service by name, asks an address for its header and
   const sent = JSON.parse(first.body) as Record<string, string>;
   assert.deepEqual([sent.endpoint, sent.sign_in_header, sent.token, sent.connect_timeout_ms, sent.idle_timeout_ms, sent.display_name], ["https://mcp.riverside.example/mcp", "X-Venue-Key", "fixture-only-venue-key", "10000", "300000", "mcp.riverside.example"]);
   assert.equal(await page.evaluate(`${below("trying")}.hidden`), false);
-  answer(first, { error: "对方说没有权限（401）。看看 X-Venue-Key 的值对不对，填的都还在。", code: "connector.mcp.authorization" }, 400);
+  answer(first, { error: "服务拒绝了访问（401）。请核对 X-Venue-Key 的值，已填写的内容仍保留。", code: "connector.mcp.authorization" }, 400);
   const value = `document.querySelector('${box} [data-protocol-field="token"]')`;
   await page.wait(`${value}.getAttribute('aria-invalid') === 'true'`);
   assert.equal(await page.evaluate(`${value}.value`), "fixture-only-venue-key", "what was typed is still there");
@@ -450,11 +660,11 @@ test("124-2: the box finds a service by name, asks an address for its header and
 
   await page.click(`${box} [data-protocol-start="mcp"]`);
   const last = await next();
-  rows.push({ ...account(KEY, "mcp-bearer", "mcp.riverside.example", null, "oauth"), auth_method: "mcp", mcp_endpoint: "https://mcp.riverside.example/mcp", mcp_authentication: "bearer", mcp_transport: "http", mcp_sign_in_header: "X-Venue-Key",
-    mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: status({}, ["空档", "订场地"]) } as never);
+  rows.push({ ...account(KEY, "mcp-bearer", "mcp.riverside.example", null, "oauth"), auth_method: "mcp", mcp_endpoint: "https://mcp.riverside.example/mcp", mcp_authentication: "bearer", mcp_sign_in_header: "X-Venue-Key",
+    mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: status({}, ["空档", "订场地"]) });
   answer(last, { connection_id: KEY, tools: [], resources: [] });
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
-  assert.match(await text(page, words(KEY)), /^能做 2 件事/);
+  assert.match(await text(page, words(KEY)), /^可用能力 2 项/);
   assert.equal(await page.evaluate(`document.querySelector('${box} [data-box-input]').value`), "", "the box is ready for the next one");
   assert.equal(await page.evaluate("document.documentElement.outerHTML.includes('fixture-only-venue-key')"), false);
 
@@ -489,16 +699,16 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]", said = "document.querySelector('[data-web-search-said]')", engine = "document.querySelector('[data-browser-search-engine]')";
   const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
   // The chosen source is gone: the sentence says searches wait, until another one is chosen.
-  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /选的来源现在用不了，网页搜索停着/);
-  assert.match(await text(page, "document.querySelector('[data-web-search-settings]')"), /上一次是 AI 搜的，.*，用的自带搜索。/);
-  assert.equal(await text(page, `${pick}.querySelector('option[data-state=needs_attention]')`), "DeepSeek（账号要先处理）");
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /所选来源暂不可用，网页搜索已暂停/);
+  assert.match(await text(page, "document.querySelector('[data-web-search-settings]')"), /上次搜索由 AI 发起，时间 .*，来源 内置搜索。/);
+  assert.equal(await text(page, `${pick}.querySelector('option[data-state=needs_attention]')`), "DeepSeek（需先处理账号）");
   await choose("builtin:anysearch");
   const first = await next();
   assert.equal(await page.evaluate(`${pick}.disabled`), true, "a second choice waits for the first");
   answer(first, { default_source: "builtin:anysearch" });
   await page.wait(`!${pick}.disabled`);
   assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
-  assert.equal(await text(page, said), "网页搜索改用自带搜索了");
+  assert.equal(await text(page, said), "网页搜索已切换为 内置搜索。");
   await choose(HOME);
   answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
   await page.wait("!document.querySelector('[data-web-search-error]').hidden");
@@ -524,7 +734,7 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   setSearch({ default_source: KEY, default_unusable: false, last_use: null, sources: [{ ...builtin, is_default: false }, { source_id: KEY, kind: "connection", service_id: "tavily", title: "Tavily", state: "ready", is_default: true }] });
   answer(chosen, { default_source: KEY });
   await page.wait(`document.querySelector('${line(KEY)}') && ${pick}.value === '${KEY}'`);
-  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索改用Tavily了'))");
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索已切换为 Tavily。'))");
   await page.wait(`!${engine}.disabled`);
   assert.equal(await page.evaluate(`${engine}.selectedOptions[0].textContent`), "DuckDuckGo", "the browser's own search engine is still filled in");
   assert.deepEqual(exceptions, []);
@@ -539,7 +749,7 @@ test("the built-in search that ran out of its free quota stops saying so as soon
   await open("notion");
   const pick = "document.querySelector('[data-web-search-pick]')", builtin = `${pick}.querySelector('option[value="builtin:anysearch"]')`;
   const choose = () => page.evaluate(`(${pick}.value = '${HOME}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
-  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /免费额度用完了/);
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /内置搜索的免费额度已用完/);
   assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search-used-up"));
   await choose();
   answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
@@ -566,12 +776,12 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   answer(start, { authorization_url: `${origin}/official-login`, authorization_id: AUTHORIZATION });
   const progress = "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-connection-progress]\")";
   await page.wait(`${progress}?.dataset.state === 'running'`);
-  assert.match(await text(page, progress), /第 1 步，共 3 步：在浏览器登录/);
+  assert.match(await text(page, progress), /第 1 步，共 3 步：在浏览器中登录/);
   const poll = await next();
   assert.equal(poll.url, `/api/settings/connectors/authorizations/${AUTHORIZATION}`);
   answer(poll, { status: "cancelled" });
   await page.wait(`${progress}?.dataset.state === 'cancelled'`);
-  assert.match(await text(page, "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-protocol-result]\")"), /没有连上：登录页关了，或在服务那边点了取消。这里什么都没改/);
+  assert.match(await text(page, "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-protocol-result]\")"), /未连接。登录页已关闭，或你在服务页面取消了登录。已有连接未更改/);
 
   // Return from the OAuth tab as a person does; background Chrome pages may suspend the click helper's animation frames.
   await page.command("Page.bringToFront");
@@ -590,11 +800,11 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   answer(save, { error: "服务拒绝了这把密钥，没有保存", code: "connector.read.refused", saved: false }, 502);
   const form = "document.querySelector(\"[data-connector-auth='wechat']\")", keyError = `${form}?.querySelector('[data-connector-key-error]')`;
   const result = `${form}.querySelector('[data-protocol-result]')`;
-  await page.wait(`${keyError}?.textContent.includes('拒绝了这把密钥')`);
-  assert.equal(await text(page, keyError), "微信拒绝了这把密钥，可能过期了或少复制了字符。还没保存，换一把再试。");
+  await page.wait(`${keyError}?.textContent.includes('拒绝了此密钥')`);
+  assert.equal(await text(page, keyError), "微信 拒绝了此密钥，可能已过期或复制不完整。密钥还未保存，请更换后重试。");
   assert.equal(await page.evaluate(`${keyError}.getAttribute('role')`), "alert");
   assert.equal(await page.evaluate(`${keyProgress}.dataset.state`), "failed");
-  assert.equal(await text(page, result), "还没保存，填的还在。");
+  assert.equal(await text(page, result), "还未保存，已输入的内容仍保留。");
   assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').value`), "fixture-only-wechat-secret", "what was typed is still there");
   assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').getAttribute('aria-invalid')`), "true");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), false, "nothing was saved");
@@ -607,7 +817,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal(await page.evaluate(`Boolean(${keyError})`), false, "another try clears the last refusal");
   answer(edited, limitedAnswer(), 429);
   await page.wait(`${keyProgress}?.dataset.state === 'hold'`);
-  assert.match(await text(page, result), /^微信说请求太多，这是服务那边的原因，不是你填错了。\d\d:\d\d 自动再查一次。还没保存，填的还在。$/);
+  assert.match(await text(page, result), /^微信 暂时限制了请求。保持表单打开且不修改内容，系统会在 \d\d:\d\d 尝试自动复查。还未保存，已输入的内容仍保留。$/);
   const scheduledTimer = await page.evaluate<number>("document.querySelector(\"[data-connector-auth='wechat']\").molisRetry");
   assert.ok(scheduledTimer, "rate-limited answer schedules an automatic retry timer");
   await page.fill("[data-connector-auth='wechat'] input[type=password]", "fixture-only-wechat-secret");
@@ -624,7 +834,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   rows.push(account(KEY, "wechat", "微信", null, "token"));
   answer(again, { connection: rows.at(-1), verification: { available: true, result: { connection_id: KEY, ok: true, checked_at: new Date().toISOString() } } }, 201);
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
-  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('密钥检查通过，已经存好。'))");
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('密钥验证通过，已保存。'))");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), true);
   assert.deepEqual(exceptions, []);
 });
@@ -656,11 +866,11 @@ test("ASC-81 ASC-82: a new key the service refuses leaves the old one in use, sa
       await page.wait(note);
       const result = `${form}.closest('[data-connection-scope]').querySelector('[data-connection-result]')`;
       if (locale === "zh") {
-        assert.equal(await text(page, note), "微信拒绝了新密钥。旧密钥照常在用；新的没保存，填的还在。");
-        assert.equal(await text(page, result), "新密钥没有换上，旧密钥照常在用。");
+        assert.equal(await text(page, note), word("zh", "workbench.connectors-settings.name-refused-new-key-current-key-keeps-working").replace("{name}", "微信"));
+        assert.equal(await text(page, result), word("zh", "workbench.connectors-settings.new-key-wasn-t-put-current-key-keeps"));
       } else {
-        assert.match(await text(page, note), /refused the new key\. The current key keeps working/);
-        assert.equal(await text(page, result), "The new key wasn’t put in; the current key keeps working.");
+        assert.match(await text(page, note), /rejected the new key\. The original is unchanged/);
+        assert.equal(await text(page, result), word("en", "workbench.connectors-settings.new-key-wasn-t-put-current-key-keeps"));
       }
       assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').value`), "fixture-only-new-wechat-secret");
       assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `${locale}/${theme}/${width}: no horizontal overflow`);
@@ -694,7 +904,7 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   await open("gitlab");
   const draft = "document.querySelector('[data-connector-detail=gitlab] [data-connector-draft]')";
   await page.wait(draft);
-  assert.match(await text(page, draft), /「高级」里有上次没保存的改动.*密钥不会留下，要重新填/);
+  assert.match(await text(page, draft), /「高级」中有未保存的更改.*密钥不会保留，需重新填写/);
   const stored = await page.evaluate<string>("sessionStorage.getItem('molis-connectors-draft:gitlab') || ''");
   assert.match(stored, /https:\/\/gitlab\.example\.test\/group"/);
   assert.doesNotMatch(stored, /fixture-only-app-secret/, "a secret is never kept");
@@ -741,7 +951,7 @@ test("ASC-73 ASC-79: the page in both languages, themes and four widths: names o
     }
   }
   // English titles at 390 (#1862) and the switch words read as English; its sentences are joined with one space (M3).
-  assert.equal(await text(page, `document.querySelector('${row(WORK)} [data-connection-switch-panel] legend')`), "Which account should replace yijun-work where it is used");
+  assert.equal(await text(page, `document.querySelector('${row(WORK)} [data-connection-switch-panel] legend')`), word("en", "workbench.settings-connector-account.which-account-should-replace-account-where-used").replace("{account}", "yijun-work"));
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
   answer(await next(), { results: [], failed: [] });
   const outcome = `document.querySelector('${row(WORK)} [data-connection-result]')`;
@@ -777,6 +987,7 @@ test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 
   await page.command("Page.bringToFront");
   await page.wait(`document.querySelector('${row(KEY)}')?.textContent.includes('third-account')`);
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${line(KEY)}'))`), true);
+  assert.equal(await page.evaluate("location.pathname + location.search"), "/settings/connections", "returning to the list must not reopen the login dialog on refresh");
   await page.click(`${line(KEY)} .connection-line__more`);
   await page.click(`${line(KEY)} [data-line-act="detail"]`);
   await page.click(`[data-connection-disconnect="${KEY}"]`);

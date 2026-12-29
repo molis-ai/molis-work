@@ -1,4 +1,4 @@
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginsBehind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ObservationUse } from "@molis-ai/molis-work-contracts/services/observation";
 import { assertDirectLocalPerson, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,19 +15,38 @@ export function assertPersonCaller(caller: ActionCallContext): void {
   assertDirectLocalPerson(caller, () => observationErrors.forbidden("Observation management requires the direct user", { key: "workbench.observation.error.manage-person-only" }));
 }
 
+/** The plugins a read is made by, came through or answers, whatever the audience: its own call, a round it started, one the Assistant does for it, a call handed on. */
+export const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([...pluginsBehind(caller), ...(caller.answers_plugins ?? [])])];
+
+/**
+ * The plugin whose own reports are all this read sees (S-observation-records ⑭, decision 109): undefined when no plugin is behind it, or
+ * when each one behind it holds `work-records:read` in this project now. Two plugins have no report in common, so theirs is refused.
+ */
+function narrowedTo(env: ObservationEnvironment, caller: ActionCallContext): string | undefined {
+  const plugins = readingPlugins(caller), { project_id } = caller;
+  if (project_id !== null && plugins.every(plugin => env.readsProjectRecords?.(plugin, project_id))) return undefined;
+  if (plugins.length > 1) throw observationErrors.forbidden("Work records are not shared between plugins", { key: "common.error.forbidden" });
+  return plugins[0];
+}
+
+const isPersonReader = (caller: ActionCallContext): boolean => !readingPlugins(caller).length && isPersonCaller(caller);
+
 /**
  * Resolve and check `use` against the person's switches (OCL-11, contract-design §16.3.2).
  * Non-`user` audiences default to `"assistant"` and may never claim `"lookback"` or `"statistics"` (the person's own views); a disabled use
- * is immediately refused.
+ * is immediately refused. A plugin reads for `"assistant"` only: naming another use would step around the person's switch.
  */
 export function authorizeObservationUse(caller: ActionCallContext, requested: ObservationUse | undefined, stored: StoredObservationSettings): ObservationUse {
-  const isPerson = isPersonCaller(caller);
+  const isPerson = isPersonReader(caller);
   const effective: ObservationUse = requested ?? (isPerson ? "lookback" : "assistant");
   if (!isPerson && effective === "lookback") {
     throw observationErrors.forbidden("Local lookback requires the direct user", { key: "workbench.observation.error.lookback-person-only" });
   }
   if (!isPerson && effective === "statistics") {
     throw observationErrors.forbidden("Usage statistics are the direct user's own view", { key: "common.error.forbidden" });
+  }
+  if (effective !== "assistant" && readingPlugins(caller).length) {
+    throw observationErrors.forbidden("Plugins read work records only for the assistant use", { key: "common.error.forbidden" });
   }
   const uses = usesViewOf(stored);
   if (!uses[effective]) {
@@ -45,7 +64,8 @@ export function authorizeObservationUse(caller: ActionCallContext, requested: Ob
 
 type AuthorizedProjectScope =
   | { readonly kind: "home_only" }
-  | { readonly kind: "single"; readonly project_id: string }
+  /** `plugin`: only what this plugin reported itself. */
+  | { readonly kind: "single"; readonly project_id: string; readonly plugin?: string }
   | { readonly kind: "projects_and_home"; readonly project_ids: readonly string[] }
   | { readonly kind: "unrestricted_all" };
 
@@ -68,7 +88,7 @@ export async function resolveLiveReadableProjects(env: ObservationEnvironment, u
 /**
  * Enforce S-observation-records cross-project boundaries on `records.query@1` and `coverage.get@1` (contract-design §16.3.1, §16.3.6):
  * - Non-person callers never get `all_projects`; in a project they read only `caller.project_id`; in Home context (`project_id === null`)
- *   they cannot ask for any project and see Home-only (`project_id IS NULL`) rows at most.
+ *   they cannot ask for any project and see Home-only (`project_id IS NULL`) rows at most. A plugin without `work-records:read` reads only its own reports there.
  * - The local person may read a single live project, Home-only (`project_id: null`), or across live projects (`all_projects: true`).
  */
 export async function authorizeObservationScope(
@@ -76,7 +96,7 @@ export async function authorizeObservationScope(
   caller: ActionCallContext,
   input: { readonly project_id?: string | null; readonly all_projects?: boolean; readonly use?: ObservationUse },
 ): Promise<AuthorizedProjectScope> {
-  const isPerson = isPersonCaller(caller);
+  const isPerson = isPersonReader(caller);
   const readable = await resolveLiveReadableProjects(env, input.use);
 
   if (!isPerson) {
@@ -90,7 +110,8 @@ export async function authorizeObservationScope(
       throw observationErrors.forbidden("Observation read outside caller project", { key: "workbench.observation.error.outside-project" });
     }
     assertProjectReadable(readable, caller.project_id, "Current project closing or unreadable");
-    return { kind: "single", project_id: caller.project_id };
+    const plugin = narrowedTo(env, caller);
+    return { kind: "single", project_id: caller.project_id, ...(plugin === undefined ? {} : { plugin }) };
   }
 
   // Local person:
@@ -108,6 +129,19 @@ export async function authorizeObservationScope(
   return { kind: "single", project_id: caller.project_id };
 }
 
+/** A plugin that may not read the project's records opens the evidence of its own reports only (S-observation-records ⑭). */
+export function assertEvidenceOwner(env: ObservationEnvironment, caller: ActionCallContext, records: readonly { readonly owner_kind: string; readonly owner_id: string | null }[]): void {
+  const plugin = narrowedTo(env, caller);
+  if (plugin !== undefined && records.some(record => record.owner_kind !== "plugin" || record.owner_id !== plugin)) {
+    throw observationErrors.forbidden("Evidence reported by another owner", { key: "common.error.forbidden" });
+  }
+}
+
+/** Before an answer read earlier leaves: what the read may see has not narrowed since (C-09). */
+export function assertReachCurrent(env: ObservationEnvironment, caller: ActionCallContext, scope: AuthorizedProjectScope): void {
+  if (narrowedTo(env, caller) !== pluginOf(scope)) throw observationErrors.forbidden("Work record access changed during the read", { key: "common.error.forbidden" });
+}
+
 /**
  * Enforce S-observation-records on `observation.evidence.get@1` after looking up the target record's `project_id` (reviewer P2 #1 & #2).
  */
@@ -117,7 +151,7 @@ export async function authorizeRecordProject(
   recordProjectId: string | null,
   use?: ObservationUse,
 ): Promise<void> {
-  const isPerson = isPersonCaller(caller);
+  const isPerson = isPersonReader(caller);
   const readable = await resolveLiveReadableProjects(env, use);
   if (!isPerson) {
     if (caller.project_id === null || recordProjectId === null || recordProjectId !== caller.project_id) {
@@ -129,7 +163,9 @@ export async function authorizeRecordProject(
   if (recordProjectId !== null) assertProjectReadable(readable, recordProjectId, "Record project deleted or closing");
 }
 
-function projectScopeSql(scope: AuthorizedProjectScope, homeSql: string, includeHomeInSingle: boolean): { readonly sql: string; readonly params: readonly (string | number)[] } {
+interface ScopeFilter { readonly sql: string; readonly params: readonly (string | number)[] }
+
+function projectScopeSql(scope: AuthorizedProjectScope, homeSql: string, includeHomeInSingle: boolean): ScopeFilter {
   switch (scope.kind) {
     case "home_only":
       return { sql: homeSql, params: [] };
@@ -143,8 +179,28 @@ function projectScopeSql(scope: AuthorizedProjectScope, homeSql: string, include
   }
 }
 
-/** Build SQL predicate over `records.project_id` (nullable) for an authorized scope. */
-export const recordsProjectFilter = (scope: AuthorizedProjectScope) => projectScopeSql(scope, "project_id IS NULL", false);
+const pluginOf = (scope: AuthorizedProjectScope): string | undefined => scope.kind === "single" ? scope.plugin : undefined;
 
-/** Build SQL predicate over `coverage.project_id` / `coverage_gaps.project_id` (where Home-level is stored as `""`). */
-export const coverageProjectFilter = (scope: AuthorizedProjectScope) => projectScopeSql(scope, "project_id = ''", true);
+/** Build SQL predicate over `records` (`project_id` is nullable) for an authorized scope: its projects and, for a plugin, its own reports. */
+export function recordsScopeFilter(scope: AuthorizedProjectScope): ScopeFilter {
+  const projects = expiryScopeFilter(scope), plugin = pluginOf(scope);
+  return plugin === undefined ? projects : { sql: `${projects.sql} AND owner_kind = 'plugin' AND owner_id = ?`, params: [...projects.params, plugin] };
+}
+
+/** The projects alone: until when records were cleared is the same for every reader of a project (`recordingStateOf`). */
+export const expiryScopeFilter = (scope: AuthorizedProjectScope): ScopeFilter => projectScopeSql(scope, "project_id IS NULL", false);
+
+/**
+ * Build SQL predicate over `coverage` / `coverage_gaps` (where Home-level is stored as `""`); `projectOnly` leaves Home-level rows out of
+ * a single project's.
+ */
+export function coverageScopeFilter(scope: AuthorizedProjectScope, projectOnly = false): ScopeFilter {
+  const projects = projectScopeSql(scope, "project_id = ''", !projectOnly), owner = coverageOwner(scope);
+  return owner === undefined ? projects : { sql: `${projects.sql} AND owner = ?`, params: [...projects.params, owner] };
+}
+
+/** The one owner whose coverage a plugin sees; undefined for every other reader. */
+export function coverageOwner(scope: AuthorizedProjectScope): string | undefined {
+  const plugin = pluginOf(scope);
+  return plugin === undefined ? undefined : `plugin:${plugin}`;
+}

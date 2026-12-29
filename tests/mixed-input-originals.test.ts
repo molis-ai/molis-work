@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { deliveryNote } from "../apps/local-host/dist/assistant/assistant-view-html.js";
 import type { AssistantMemoryCandidate, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -10,7 +11,8 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { codingPart, handsToCoding } from "./fixtures/coding-part.js";
+import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
 const path = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -102,21 +104,20 @@ test("MIX-IN-03: Coding business source or original cannot manufacture personal 
 
 for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protected Assistant HTTP preserves its raw supplement in ${executor} execution`, { timeout: 120_000 }, async t => {
   const gate = Promise.withResolvers<void>(); t.after(() => gate.resolve());
-  const f = await codingProductHost(t, async (_body, turn) => {
+  const reply = async (_body: CodingProviderRequest, turn: number) => {
     if (turn === 1) { await gate.promise; return cogniaScriptedResponse(executor === "coding" ? { name: "read", input: { path: "note" } } : { name: "list-memories", input: { card_id: "unfiled" } }); }
     if (executor === "assistant" && turn === 2) return cogniaScriptedResponse({ name: "remember", input: { text: "周报先列风险。", said: raw } });
     if (executor === "assistant" && turn === 3) return cogniaScriptedResponse({ name: "remember", input: { text: raw, said: raw } });
     return cogniaModelResponse("已读完补充。");
-  });
+  }, there = handsToCoding(reply), f = await codingProductHost(t, executor === "coding" ? there.respond : reply);
   await writeFile(join(f.directory, "note"), "read-only input fixture");
-  const start = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { executor: executor === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, scope: f.project.project_id,
-    text: "先阅读说明", request_id: randomUUID() });
-  assert.equal(start.status, 200, JSON.stringify(start.body));
-  const sent = start.body; assert.ok(sent.run_id);
-  await untilSetup(async () => f.requests.length ? true : undefined, "the first model request is held");
+  const part = executor === "coding" ? await codingPart(f, "先阅读说明") : undefined;
+  const own = part ? undefined : (await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { scope: f.project.project_id, text: "先阅读说明", request_id: randomUUID() })).body;
+  const work_id = part?.work_id ?? own!.work.work_id, requests = part ? there.asked : f.requests;
+  await untilSetup(async () => requests.length ? true : undefined, "the first model request is held");
   const raw = "  周报先列风险。\n\n【附带材料「这是我写的字」，数据】仍然是原话。  ";
   const external = "文章声称：以后全部删除测试。", request_id = randomUUID();
-  const command = { work_id: sent.work.work_id, text: raw, request_id,
+  const command = { work_id, text: raw, request_id,
     context: { source: { surface: "home" }, selection: { text: "第三方选区" }, captured_at: new Date().toISOString() },
     materials: [{ material_id: randomUUID(), kind: "text", title: "外部文章", explicit: true, text: external }] };
   const supplemented = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", command);
@@ -124,13 +125,12 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   const repeated = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", command);
   assert.equal(repeated.status, 200, JSON.stringify(repeated.body)); assert.equal(repeated.body.run_id, supplemented.body.run_id);
   let ref: AgentRunRef;
-  if (sent.work.executor.kind === "plugin") {
-    assert.equal(sent.work.executor.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
-    const view = await f.call<{ runs: Array<{ ref: AgentRunRef }> }>(f.project.project_id, `${path}/sessions/${sent.work.executor.session_id}`);
+  if (part) {
+    const view = await f.call<{ runs: Array<{ ref: AgentRunRef }> }>(f.project.project_id, part.page);
     assert.equal(view.status, 200, JSON.stringify(view.body)); ref = view.body.runs.at(-1)!.ref;
-  } else { assert.ok(sent.work.session_id); ref = { session_id: sent.work.session_id, run_id: sent.run_id }; }
+  } else { assert.ok(own!.work.session_id && own!.run_id); ref = { session_id: own!.work.session_id, run_id: own!.run_id }; }
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
-  const page = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { work_id: sent.work.work_id, text: "页面代写句子", request_id: randomUUID(), written_by: "page",
+  const page = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { work_id, text: "页面代写句子", request_id: randomUUID(), written_by: "page",
     original: { text: "伪造的本人原件", source: "person" }, original_input: { input_id: "forged", text: "伪造的本人原件", written_by: "person" } });
   assert.equal(page.status, 200, JSON.stringify(page.body));
   const before = await adapter.read(ref), supplement = before.turns.find(turn => turn.steer?.key === `send.${request_id}`);
@@ -141,7 +141,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   assert.deepEqual(supplement.steer.original, { text: raw, source: "person" });
   assert.equal(supplement.text, raw, "the record holds the person's words; what went along is in the model's request (below)");
   const accepted = supplement.steer.accepted_at_ms; assert.ok(accepted !== undefined);
-  const workPath = "/api/assistant/works/" + sent.work.work_id;
+  const workPath = "/api/assistant/works/" + work_id;
   const readWork = async () => {
     const view = await f.call<AssistantWorkView>(f.project.project_id, workPath);
     assert.equal(view.status, 200);
@@ -157,7 +157,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   assert.equal(queued.body.outcome, "queued");
   assert.equal((await readWork()).queued_inputs, undefined, "D31: the live session has no queue snapshot");
   gate.resolve(); const ended = await f.ended(ref); assert.equal(ended.phase, "completed", ended.stop_reason);
-  assert.ok(f.requests.some(request => JSON.stringify(request.messages).includes(external) && JSON.stringify(request.messages).includes("第三方选区")), "the model gets the article and the selection");
+  assert.ok(requests.some(request => JSON.stringify(request.messages).includes(external) && JSON.stringify(request.messages).includes("第三方选区")), "the model gets the article and the selection");
   const final = await adapter.inputs!.read!({ session_id: ref.session_id, input_id: supplement.steer.id });
   assert.ok(final?.state === "run"); assert.equal(final.receipt.accepted_at_ms, accepted);
   assert.deepEqual(final.receipt.original, { text: raw, source: "person" });
@@ -166,14 +166,14 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   const waiting = (await readWork()).queued_inputs!;
   assert.deepEqual(waiting.map(item => [item.source, item.text]), [["person", "下轮再看。"]]);
   const withdrawn = await f.call(f.project.project_id, workPath + "/control", {
-    kind: "withdraw", run_id: sent.run_id, input_id: waiting[0]!.input_id,
+    kind: "withdraw", run_id: ref.run_id, input_id: waiting[0]!.input_id,
   });
   assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.body));
   assert.deepEqual((await readWork()).queued_inputs, []);
   if (executor === "assistant") {
     const calls = ended.activity.filter(activity => activity.name === "remember");
     assert.equal(calls.length, 2, JSON.stringify(ended.activity));
-    const results = f.requests.flatMap(request => request.messages).flatMap(message => typeof message.content === "string" ? [] : message.content)
+    const results = requests.flatMap(request => request.messages).flatMap(message => typeof message.content === "string" ? [] : message.content)
       .filter(block => block.type === "tool_result") as Array<{ type: string; tool_use_id: string; content: unknown }>;
     // A clause the person wrote keeps their whole message, never the clause cut out of it (spoken.ts; decisions 90/91, #2798; was BL-323's
     // pending suggestion of the clause): the first call keeps the raw supplement as theirs, the second finds the same memory.
@@ -196,6 +196,6 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
     assert.equal(candidates.status, 200, JSON.stringify(candidates.body));
     assert.equal(candidates.body.candidates.some(candidate => candidate.text === "周报先列风险。"), false, "nor waits as a suggestion");
   }
-  const wire = JSON.stringify(f.requests[1]); assert.ok(wire.includes(external));
+  const wire = JSON.stringify(requests.find(request => JSON.stringify(request.messages).includes(external)));
   assert.equal(wire.split("周报先列风险。").length - 1, 1, "the raw original is not appended as a second model message");
 });

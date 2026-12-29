@@ -1,6 +1,6 @@
 import { pluginDirectoryMarks } from "./plugin-directory.js";
 import { projectPluginCatalog } from "./effective-plugin-manifests.js";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -12,11 +12,13 @@ import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { describePluginTablesRefusal } from "./home-stores.js";
 import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
 import { tellPluginEvents } from "./notifications/platform-notices.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-stage-data-http.js";
-import { pageContextReader, pluginRouteControl } from "./plugin-actions-client.js";
+import { isPluginPageUrl, pageContextReader, pluginRouteControl, projectRouteControl } from "./plugin-actions-client.js";
+import { pluginCatalogFor } from "./home-side.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
+import type { PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
@@ -25,7 +27,7 @@ import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } 
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
-import { captureWebSessionAuthority, shellPageRead } from "@molis-ai/molis-work-host-base";
+import { captureWebSessionAuthority, shellPageRead, secretMatches } from "@molis-ai/molis-work-host-base";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
@@ -47,6 +49,10 @@ import { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell,
 export interface ProjectPluginHttpPorts extends ProjectPluginPorts {
   /** Who is calling through the page, for routes that forward to actions; without it a route runs under its plain controls. */
   routeCaller?(): Promise<ActionCallContext>;
+  /** Optional title resolver for same-origin Referer URLs (`system.context` `page.title`). */
+  titleOf?(page: URL): string | null;
+  /** Optional lazy project working-folder reader (`system.context` `workspace`). */
+  workspace?(): PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null>;
 }
 
 export async function handleProjectPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: ProjectPluginHttpPorts): Promise<boolean> {
@@ -106,7 +112,12 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
     abort.signal.throwIfAborted();
     const caller = await ports.routeCaller?.();
     abort.signal.throwIfAborted();
-    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, { ...caller, context_reader: pageContextReader(request, url) }, webEntryMessage(request),
+    const manifest = platform.supervisor.manifest(pluginId);
+    const titleOf = (page: URL) => (manifest && isPluginPageUrl(page, pluginId) ? manifest.name : null) ?? ports.titleOf?.(page) ?? null;
+    const workspace = ports.workspace
+      ?? (ports.homeDirectory ? () => projectWorkspaceContext(pluginCatalogFor(ports.homeDirectory!), ports.homeDirectory!, ports.projectId) : undefined);
+    const context_reader = pageContextReader(request, url, { titleOf, ...(workspace ? { workspace } : {}) });
+    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, { ...caller, ...(context_reader ? { context_reader } : {}) }, webEntryMessage(request),
       pageAuthority);
     return await dispatchRuntimePluginRoute(platform, pluginId, pluginRoute![2]!, request, response, url, ports.actorId, {
       async afterDispatch() { await platform.wiring.drain(); },
@@ -184,8 +195,7 @@ const PAGE_FILES = {
 function installedPageFile(release: InstalledRelease, file: PageFile, address: { version: string | null; key: string | null }): Buffer | null {
   const sha = PAGE_FILES[file].sha(release);
   if (!sha || address.version !== sha || !address.key) return null;
-  const expected = Buffer.from(PAGE_FILES[file].key(release.pluginId, sha)), given = Buffer.from(address.key);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  if (!secretMatches(PAGE_FILES[file].key(release.pluginId, sha), address.key)) return null;
   const bytes = readSnapshotFile(join(release.directory, file), 64 * 1024 * 1024);
   return createHash("sha256").update(bytes).digest("hex") === sha ? bytes : null;
 }
@@ -193,10 +203,6 @@ function installedPageFile(release: InstalledRelease, file: PageFile, address: {
 /** The `client.mjs` a code package was installed with, at the address its Host handed out (`installedPageFile`). */
 export const installedCodeClient = (release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null =>
   installedPageFile(release, PLUGIN_PACKAGE_FILES.client, address);
-/** The `client.css` a code package was installed with, at the address its Host handed out (`installedPageFile`). */
-export const installedCodeStyle = (release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null =>
-  installedPageFile(release, PLUGIN_PACKAGE_FILES.style, address);
-
 /** A kept release's directory words, read from its own package (not the Host's `installedPluginWords`, which finds an installation by UUID). */
 function releaseDirectoryWords(release: InstalledRelease) {
   return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null), release.packaged.iconDataUris);
@@ -401,9 +407,9 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
     const platform = installed.platformFor(pluginId);
     const entry = manifest && { manifest };
-    const side = url.searchParams.get("side"), settings = url.searchParams.get("settings");
-    const viewId = side ?? settings, slot = settings !== null ? "settings" : "side";
-    if (settings !== null && (side !== null || !projection))
+    const settings = url.searchParams.get("settings"), named = (["side", "home", "settings"] as const).filter(name => url.searchParams.has(name));
+    const slot = named[0] ?? "side", viewId = named.length ? url.searchParams.get(slot) : null;
+    if (named.length > 1 || settings !== null && !projection)
       throw new ActionError("actions.input_invalid", "Invalid page surface", { text_key: "common.error.invalid" });
     const panel = entry && viewId !== null ? runtimePanelView(platform, entry, slot, viewId) : undefined;
     const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : panel?.owner;

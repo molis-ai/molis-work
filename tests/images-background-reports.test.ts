@@ -1,15 +1,18 @@
+import { madeRecorder } from "./fixtures/round-made.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionCallContext, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { aiReadingAuthority } from "@molis-ai/molis-work-service-knowledge";
+import { ActionError, actionInputSubject, actionResultSubject, changedObjects, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createIsolatedPluginHarness, fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { OVERVIEW_TABLE, type PluginStartContext, type PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createImagesPlugin, imagesActions, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
+import { readBackgroundTasks, runBackgroundTaskCommand } from "@molis-ai/molis-work-service-mainline";
+import { createImagesActionHandlers, createImagesPlugin, imagesActions, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_JOB_FAILURES, type ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
@@ -34,8 +37,8 @@ test("PWA-155 Images' tasks report to the Assistant: a running generation, and o
   ], NOW);
   assert.deepEqual(tasks.map(task => [task.subject.id, task.state, task.reports_to, task.step?.text, task.details.map(line => line.text), task.commands.map(command => command.role)]), [
     ["running", "generating", "assistant", "正在用 m1 生成", [], ["stop"]],
-    ["done", "done", "assistant", "生成好了 2 张", [], []],
-    ["failed", "failed", "assistant", "没有生成出来", [uiText.text("images.failure.no_image")], []],
+    ["done", "done", "assistant", "已生成 2 张图片", [], []],
+    ["failed", "failed", "assistant", "生成失败", [uiText.text("images.failure.no_image")], []],
   ]);
   assert.equal(tasks[1]!.updated_at, ago(60_000), "an ended row is dated by when it ended: its report key is that end");
   // Decision 91: the row's title is the person's whole prompt; the panel shortens it in display.
@@ -73,8 +76,8 @@ function localGenerations(t: TestContext) {
   t.after(() => database.close());
   const notices: InvalidateTarget[] = [];
   const service = new ImagesService({
-    projectId: "p", installationGeneration: "images-test-generation", database,
-    connections: {} as never, imageGeneration: {} as never, background: {} as never,
+    projectId: "p", database,
+    imageGeneration: {} as never, background: {} as never,
     files: { rootPath: () => "", stat: () => null, read: () => null, open: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
     ui: { invalidate(target) { if (target) notices.push(target); } },
   });
@@ -123,7 +126,7 @@ test("S12 Images publishes the changed job subjects only after recovery commits"
   await service.recover(control);
   await service.recover(control);
   assert.equal(service.getJob("p", "blocked").status, "interrupted");
-  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "blocked" }] }]);
+  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline", "home"], subjects: [{ kind: "image_job", id: "blocked" }] }]);
 });
 
 test("S12 Images reports a committed deletion even if removing its image file fails afterwards", async t => {
@@ -135,7 +138,7 @@ test("S12 Images reports a committed deletion even if removing its image file fa
   await assert.rejects(service.deleteJob("p", "gone", control), { message: "image file cleanup failed" });
   assert.deepEqual(service.historyPage("p", {}), { items: [], next_cursor: null });
   await assert.rejects(service.deleteJob("p", "gone", control), { code: "images.not_found" });
-  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "gone" }] }]);
+  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline", "home"], subjects: [{ kind: "image_job", id: "gone" }] }]);
 });
 
 test("Saved images and prompts never schedule a generation, and only a committed copy enters history", async t => {
@@ -148,7 +151,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const pinned: PluginFixVersionInput[] = [];
   let pause = false, fileWrites = 0;
   const context = { project_id: "p", requireGrant() {}, services: {
-    database, personSettings: { onChange() {}, snapshot: () => ({ records: [], current: () => true }) },
+    database,
     imageGeneration: {}, background: {}, ui: { invalidate: (target: InvalidateTarget) => notices.push(target) },
     ownerFiles: { list: () => [], read: (name: string) => files.get(name),
       write: async (run: (writer: Partial<PluginOwnerFilesWriter>) => unknown) => run({
@@ -220,7 +223,26 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const saved = await copy(recipe);
   const draft = (await call.invoke(imagesActions.get, { id: saved.open.id })).job;
   assert.deepEqual([draft.prompt, draft.aspect_ratio, draft.connection_id, draft.status, draft.images], ["雪山", "3:2", "", "saved", []]);
-  await call.invoke(imagesActions.editCopy, { id: draft.id, prompt: "雪山日出" });
+  const edit = imagesActions.editCopy, input = { id: draft.id, prompt: "雪山日出" };
+  const agent: ActionCallContext = { ...caller, audience: "agent", principal: { kind: "assistant" } };
+  for (const kind of ["image_job", "generated_image"]) {
+    const cards = { get: () => null, excluded: () => [{ kind, id: draft.id }], addReceipt() {} };
+    const authority = aiReadingAuthority(cards, agent, edit, input)!;
+    assert.throws(() => authority.assertCurrent(), { code: "knowledge.excluded" });
+  }
+  const edited = await harness.actions.invoke(agent, { capability_id: edit.capability_id }, input);
+  const { subject, revision } = await call.invoke(imagesActions.subject, { subject_id: draft.id });
+  assert.deepEqual(actionInputSubject(edit.action, input), subject);
+  assert.deepEqual(actionResultSubject(edit.action, input, edited), { subject, revision });
+  assert.deepEqual(changedObjects(edit, input, edited), [{ subject, revision }]);
+  const records = madeRecorder();
+  const [made] = records.round([edit, input, edited]);
+  assert.deepEqual([made?.subject, made?.revision, made?.change], [subject, revision, "updated"]);
+  assert.equal(records.recorded(draft.id), revision);
+  const same = await call.invoke(edit, input);
+  assert.deepEqual(records.round([edit, input, same]), []);
+  assert.equal(actionResultSubject(edit.action, input, same), null);
+  assert.deepEqual(changedObjects(edit, input, same), []);
   assert.equal((await copy(recipe)).open.id, draft.id);
   assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
   // Reusing a settled request_id for a different version (across picture/recipe kinds) must reject with 409 conflict.
@@ -250,11 +272,76 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const currentFile = () => call.invoke(imagesActions.fileContent, { subject: { kind: "generated_image", id: picture.id } });
   const before = await currentFile();
   assert.equal(before.title, "Generation record.png");
-  await call.invoke(imagesActions.editCopy, { id: picture.id, prompt: "封面" });
+  const caption = { id: picture.id, prompt: "封面" }, updated = await call.invoke(edit, caption);
+  const current = await call.invoke(imagesActions.subject, { subject_id: picture.id });
+  assert.deepEqual(actionResultSubject(edit.action, caption, updated), { subject: { kind: "image_job", id: picture.id }, revision: current.revision });
   const after = await currentFile();
   assert.equal(after.title, "封面.png");
   assert.notEqual(after.revision, before.revision);
   assert.equal(after.data, file.data);
   assert.deepEqual(database.all("SELECT * FROM " + OVERVIEW_TABLE), []);
   assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, picture.id]);
+});
+
+// P2-4 (WLN-39): restored from mainline-missed-runs.test.ts — Images background.tasks -> background.tasks.command stop & stale task refusal.
+test("WLN-39 another plugin's long task: an image still generating is a row in the one shape, and its stop is Images' own cancel action run after asking Images again", async t => {
+  const imagePluginId = builtinPluginUuid("images");
+  const sampleJob = (id: string, status: ImageJob["status"]): ImageJob => ({
+    id, project_id: "p1", request_id: `q-${id}`, connection_id: "c1", connection_name: "示例",
+    api_format: "openai-images", model: "img-1", prompt: `一张图 ${id}`, size: "1024x1024",
+    aspect_ratio: "1:1", status, images: [], error: "",
+    created_at: "2026-11-14T02:00:00.000Z", finished_at: status === "running" ? null : "2026-11-14T02:01:00.000Z",
+  });
+  t.after(installTextForTest({ locale: "zh", packs: ["apps/workbench/resources/locales/zh.json", "plugins/native/images/locales/zh.json"].map(packOf) }));
+  const caller: ActionExecutionContext = {
+    actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" },
+    project_id: "p1", permissions: [], beforeEffect: async () => {},
+  };
+  let jobs = [sampleJob("j1", "running"), sampleJob("j2", "succeeded"), sampleJob("j3", "failed")];
+  const asked: string[] = [];
+  const handlers = createImagesActionHandlers({ service: () => ({ listJobs: (projectId: string) => { asked.push(projectId); return jobs; } }) } as never);
+  const tasks = handlers.find(handler => handler.capability_id === imagesActions.backgroundTasks.capability_id)!;
+  const view: ActionView = {
+    ...imagesActions.backgroundTasks,
+    provider: { provider_id: imagePluginId, title: "生图", kind: "plugin" },
+    availability: { available: true },
+  };
+  const calls: Array<[capability: string, input: unknown, queryOnly: boolean]> = [];
+  const client: ActionClient = fakeActionClient({
+    discover: async () => [view],
+    invoke: async (who, action, input) => {
+      calls.push([action.capability_id, input, who.query_only === true]);
+      return action.capability_id === imagesActions.backgroundTasks.capability_id
+        ? tasks.handle(caller as never, input)
+        : { job: sampleJob("j1", "cancelled") };
+    },
+  });
+
+  const read = await readBackgroundTasks(caller, client);
+  assert.deepEqual(
+    [read.issues, read.tasks.map(row => [row.subject.kind, row.subject.id, row.state, row.waiting, row.title])],
+    [[], [["image_job", "j1", "generating", false, "一张图 j1"]]],
+    "only what is still running is a task",
+  );
+  assert.deepEqual(asked, ["p1"], "the caller's project");
+  const row = read.tasks[0]!;
+  assert.deepEqual(
+    row.commands.map(command => [command.role, command.action, command.input]),
+    [["stop", { capability_id: imagesActions.cancel.capability_id, provider_id: imagePluginId }, { id: "j1" }]],
+  );
+  assert.deepEqual([row.open?.kind, row.open?.surface, row.executor.kind], ["surface", imagePluginId, "plugin"]);
+
+  assert.deepEqual(
+    await runBackgroundTaskCommand(caller, client, { source: row.source, subject: row.subject, command: row.commands[0]! }),
+    { role: "stop", output: { job: sampleJob("j1", "cancelled") } },
+  );
+  assert.deepEqual(calls.at(-1), [imagesActions.cancel.capability_id, { id: "j1" }, false]);
+  const cancelCallsBefore = calls.filter(([capability]) => capability === imagesActions.cancel.capability_id).length;
+  jobs = [sampleJob("j1", "cancelled")];
+  await assert.rejects(
+    runBackgroundTaskCommand(caller, client, { source: row.source, subject: row.subject, command: row.commands[0]! }),
+    (error: unknown) => error instanceof ActionError && error.code === "mainline.task_changed",
+    "already stopped: nothing left to stop",
+  );
+  assert.equal(calls.filter(([capability]) => capability === imagesActions.cancel.capability_id).length, cancelCallsBefore, "refused command must not invoke images.jobs.cancel again");
 });

@@ -1,5 +1,5 @@
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, isAbortError, objectSchema, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { goalReplicationDefinition } from "./module/replication.js";
 import { governanceReplicationDefinition } from "./governance/replication.js";
@@ -65,7 +65,7 @@ export function validateGoalSections(facts: Readonly<Record<string, ProjectRepli
   };
   for (const row of context.context_edges!) for (const json of [row.source_json, row.target_json]) {
     const raw = parseJson(json);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw replicaError("Synced reference JSON is invalid");
+    if (!isRecord(raw)) throw replicaError("Synced reference JSON is invalid");
     const ref = raw as Pick<ObjectRef, "module" | "plugin_id" | "object_type" | "id">;
     if (isGoalRef(ref) && !ids.has(ref.id)) throw replicaError("Synced reference points to a missing goal");
   }
@@ -323,8 +323,8 @@ function stepProposal(input: GoalSplitInput, titles: string[]) {
 }
 
 // The caller ended, not the request: a live waiter of the same request carries on under its own authority.
-function interruption(error: unknown): error is Error {
-  return (error instanceof Error && error.name === "AbortError")
+function interruption(error: unknown): boolean {
+  return isAbortError(error)
     || (error instanceof ActionError && (
       error.code === "actions.cancelled"
       || error.code === "actions.forbidden"
@@ -341,7 +341,7 @@ function interruptedCall(error: unknown) {
 
 export function splitStepsHandler(model: PluginModelClient | undefined, window: GoalsProjectWindow, projectId: string, journal: GoalsJournal,
   submit: GoalTreeApplicationApi["submitGoalTreeProposal"], readProposal: (id: string) => Submitted["proposal"]) {
-  const coalescer = createInFlightCoalescer<Submitted | GoalSplitInvalidReply | { interrupted: Error }>();
+  const coalescer = createInFlightCoalescer<Submitted | GoalSplitInvalidReply | { interrupted: unknown }>();
   // A paid answer is not thrown away (decision 70). When the caller that asked ends before the answer is saved, the answer is kept
   // in this activation; the next live caller of the same request saves it once the platform has rechecked it, and nothing is asked again.
   const held = new Map<string, PluginModelResult>();

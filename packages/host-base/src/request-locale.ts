@@ -1,10 +1,51 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
+import { ActionError, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UiLanguageCatalog, UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { currentPluginTextCall, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { defaultPlatformLocale, isPlatformLocale, platformLanguage } from "./platform-text.js";
+
+/**
+ * The platform's own words and languages. The Workbench owns both; the Host provides them once a process loads its text tools (`ui-text-provider.ts`),
+ * so what is below the Host's services (error wording, the request's language) reads them without depending on the Workbench or service contracts.
+ */
+export interface PlatformText {
+  readonly languages: UiLanguageCatalog;
+  readonly words: PluginTextReader;
+  /** Whether the Host's text tools are installed in this process: a sentence is then said through them. */
+  readonly hostTextInstalled: () => boolean;
+  /** Resolves `model_provider.<reason>` to its localized wording, supplied by the Host so `host-base` stays below services. */
+  readonly modelFailureText: (reason: string, localeOverride?: string | null) => string | undefined;
+  /** Maps `model_provider.<reason>` to its typed recovery action, supplied by the Host alongside `modelFailureText`. */
+  readonly modelFailureRecovery: (reason: string) => ActionRecovery | undefined;
+  /** A plugin's words by its UUID alone: the package its installation runs. Null where there is none. */
+  readonly pluginWords: (pluginId: string) => PluginTextReader | null;
+}
+
+let provided: { readonly text: PlatformText; readonly locales: readonly UiLanguageTag[] } | undefined;
+
+export function providePlatformText(text: PlatformText): void {
+  const { languages } = text;
+  // The platform's languages, its default first, worked out once: `activeLocale` checks against them on every read.
+  const locales = Object.freeze([languages.default, ...languages.languages.map(language => language.tag).filter(tag => tag !== languages.default)]);
+  provided = { text, locales };
+}
+
+function currentPlatformText() {
+  if (!provided) throw new Error("Platform text is not provided: the Host provides it when its text tools load (ui-text-provider)");
+  return provided;
+}
+
+export function platformText(): PlatformText {
+  return currentPlatformText().text;
+}
+
+/** The platform's languages, its default first (package-internal for `ui-error-words.ts`). */
+export const platformLocales = (): readonly UiLanguageTag[] => currentPlatformText().locales;
+export const defaultPlatformLocale = (): UiLanguageTag => currentPlatformText().text.languages.default;
+export const platformLanguage = (tag: UiLanguageTag) => currentPlatformText().text.languages.languages.find(language => language.tag === tag);
+const isPlatformLocale = (value: unknown): value is UiLanguageTag => currentPlatformText().locales.some(tag => tag === value);
 
 /** The language a request was read in, and where it came from: the person's choice, the system's, or the platform default. */
 export interface RequestLocale { readonly tag: UiLanguageTag; readonly source: "explicit" | "system" | "default" }
@@ -31,7 +72,7 @@ function inLocaleScope<T>(locale: string | null, fn: () => T, options?: Partial<
   const end = () => { scope.ended = true; };
   let result: T;
   try { result = scopeStore.run(scope, fn); } catch (error) { end(); throw error; }
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(end, end);
+  if (isThenable(result)) void result.then(end, end);
   else end();
   return result;
 }
@@ -70,6 +111,15 @@ export function runWithPluginText<T>(activation: PluginInstance, fn: () => T): T
 export function runWithRegisteredText<T>(registered: PluginTextReader, fn: () => T): T {
   const { locale, noContext } = textScope();
   return inLocaleScope(locale, fn, { registered, noContext });
+}
+
+/**
+ * Draws a card about a plugin's action with that plugin's dictionary in hand, beside the platform's: the page it is drawn in is not that
+ * plugin's, so its words are read from the package its installation runs.
+ */
+export function drawWithPluginWords<T>(pluginId: string | undefined, draw: () => T): T {
+  const reader = pluginId === undefined ? null : platformText().pluginWords(pluginId);
+  return reader ? runWithRegisteredText(reader, draw) : draw();
 }
 
 /** The language of the scope still under way here: `null` once it ended, so a timer started in a request does not keep that page's language. */

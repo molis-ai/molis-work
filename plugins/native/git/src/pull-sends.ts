@@ -1,12 +1,10 @@
-import { createHash } from "node:crypto";
 import { ActionError, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type TrustedReviewOffer, withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { createPartitionStores, type PartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPartitionStores, type PartitionStores, actionReferenceOf, sha256Json, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { gitErrors, gitRefusal, vcsUnavailable } from "./errors.js";
-import type { PullSend, SendAsk } from "./pull-send-schemas.js";
 import { readGitSummary } from "./operations.js";
-import type { PullMessage } from "./pull-schemas.js";
+import type { PullMessage, PullSend, SendAsk } from "./schemas.js";
 import { remotePlace, type gitPulls, type Where } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 
@@ -71,10 +69,10 @@ const settling = (row: Row): boolean => Date.now() - Date.parse(row.lost_at ?? r
 /** The refusals in which GitHub, or the platform before it, says for sure that nothing happened. */
 const surelyNotSent = (error: unknown): boolean => {
   const { code, recovery } = error as { code?: unknown; recovery?: unknown };
-  return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.outcome_unknown", "actions.cancelled", "actions.timeout", "actions.execution_failed"].includes(code) && recovery !== "check_result";
+  return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.cancelled", "actions.execution_failed"].includes(code) && recovery !== "check_result";
 };
 const PROBLEMS: Readonly<Record<string, NonNullable<PullSend["problem"]>>> = { "service.invalid": "refused", "service.not_found": "refused", "service.forbidden": "signed-out", "service.reauth_required": "signed-out", "service.scope_required": "signed-out", "service.account_unavailable": "signed-out", "service.rate_limited": "busy" };
-const problemOf = (error: unknown) => PROBLEMS[String((error as { code?: unknown }).code)] ?? "not-sent";
+const problemOf = (error: unknown) => PROBLEMS[String(errorCode(error))] ?? "not-sent";
 
 export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
   const stores = (): PartitionStores<SendStore> => createPartitionStores(platform.services.database!, db => new SendStore(db), { label: "a send to GitHub" });
@@ -155,7 +153,7 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     async ask(workspaceId: string, what: SendAsk): Promise<PullSend> {
       const { where } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase(), number = "number" in what ? what.number : null;
       const head = what.kind === "create" ? await pushedHead(workspaceId, where, what.base) : null;
-      const { action, target, input: asked } = made(what, where, head), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
+      const { action, target, input: asked } = made(what, where, head), id = sha256Json([repository, number, what.kind, target]).slice(0, 40);
       return shown(await stores().write(store => {
         const now = store.find(id);
         if (now?.state === "sending" || now?.state === "unknown") throw gitRefusal("The last one sent here is not settled", { key: "git.error.sends.unsettled" }, gitErrors.changed);
@@ -177,11 +175,11 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
       if (row.state !== "waiting") throw gitRefusal("Nothing waits to be sent here", { key: "git.error.sends.gone" }, gitErrors.changed);
       const view = await directory().discoverOne({ capability_id: row.action });
       if (!view) throw gitRefusal("The GitHub plugin does not send now", { key: "git.error.sends.unavailable" }, gitErrors.changed);
-      const edited = draft?.input, input = edited && typeof edited === "object" && !Array.isArray(edited) ? edited as Fields : row.input, version = String(row.version);
+      const edited = draft?.input, input = isRecord(edited) ? edited as Fields : row.input, version = String(row.version);
       return {
         request: { summary: view.action.title, requirements: [], approver: { kind: "person" }, expires_at: null, choices: [{ id: "send", label: { key: "git.cap.pulls-send.title" }, availability: { available: true }, accepts: [], returns: [] }] },
         target: { subject: { kind: "git_send", id: row.id }, version }, round_id: version,
-        commands: { send: { id: row.id, version: row.version, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input } },
+        commands: { send: { id: row.id, version: row.version, action: actionReferenceOf(view), input } },
       };
     },
     /** Sends what the person approved, once. The decision is kept with the row before anything goes out. */

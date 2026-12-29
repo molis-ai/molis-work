@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existingPartitionPluginHost, openPartitionPluginDatabase, partitionPluginScope, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, openPartitionPluginDatabase, partitionPluginScope, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -33,7 +33,7 @@ export async function keepCodingReport(home: string, partitionId: string, permis
       context: { ...record, project_id: partitionId, provider_id: CODING, requireGrant }, connections: library.fixedVersions!, database: library.client,
       permissions, assertActive() {}, record: () => ({ ...record, state: "running" }),
       registered: (partition, _reference, version) => { if (partition === partitionId) index?.commands.registerVersion(ownerVersionRegistration({ project_id: partition,
-        owner_plugin_id: CODING, owner_binding_signature: CODING, version })); } })!;
+        owner_plugin_id: CODING, version })); } })!;
     const save = codingManifest.actions!.find(action => action.capability_id === "coding.reports.save")!;
     const caller = { actor_id: owner, project_id: partitionId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
       permissions: [...save.action.permissions], async beforeEffect() {} };

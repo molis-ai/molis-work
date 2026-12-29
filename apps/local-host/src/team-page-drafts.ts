@@ -1,64 +1,11 @@
-import { diff } from "node:util";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeDraftSpan } from "@molis-ai/molis-work-contracts/platform/realtime";
+import { insertedText } from "@molis-ai/molis-work-host-base";
 import { homeTransaction, openExistingHomeBlockDatabase, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 export interface TeamDraft { owner: string; projectId: string | null; key: string; revision: number; text: string }
-
-const words = new Intl.Segmenter(undefined, { granularity: "word" });
-const tokens = (text: string) => Array.from(words.segment(text), part => part.segment);
-
-/** Keep unchanged words between edits as anchors. A character diff across the whole sentence
- * can match "work" to "workshop" on the other side of an unchanged shared word. */
-function additions(next: string, previous: string): Uint8Array {
-  const added = new Uint8Array(next.length);
-  const at = next.indexOf(previous);
-  if (at >= 0 && at === next.lastIndexOf(previous)) {
-    return added.fill(1, 0, at).fill(1, at + previous.length);
-  }
-  let start = 0, end = 0, removed = "";
-  function markRun() {
-    if (!removed) added.fill(1, start, end);
-    else if (end > start) {
-      // Punctuation may simply split a shared word. Only mark genuinely added code points.
-      let offset = start;
-      for (const [operation, point] of diff(Array.from(next.slice(start, end)), Array.from(removed))) {
-        if (operation === -1) continue;
-        if (operation === 1) added.fill(1, offset, offset + point.length);
-        offset += point.length;
-      }
-    }
-    removed = "";
-  }
-  for (const [operation, token] of diff(tokens(next), tokens(previous))) {
-    if (operation === -1) removed += token;
-    else if (operation === 1) end += token.length;
-    else {
-      markRun();
-      end += token.length;
-      start = end;
-    }
-  }
-  markRun();
-  return added;
-}
-
-/** Use complete word boundaries even for one inserted letter. Separators keep only the new characters. */
-export function insertedText(next: string, previous: string): string {
-  if (!previous) return next;
-  if (previous.includes(next)) return "";
-  const added = additions(next, previous);
-  let kept = "";
-  for (const { segment, index, isWordLike } of words.segment(next)) {
-    if (isWordLike) {
-      if (added.subarray(index, index + segment.length).includes(1)) kept += segment;
-    } else {
-      for (let i = 0; i < segment.length; i++) if (added[index + i]) kept += segment[i];
-    }
-  }
-  return kept;
-}
 
 const invalidRoomDraft = () => new ActionError("actions.input_invalid", "Invalid collaborative draft", { text_key: "common.error.invalid" });
 const roomScopeSql = " WHERE actor=? AND plugin=? AND install=? AND project=? AND room=?";
@@ -127,7 +74,7 @@ export const TEAM_PAGE_DRAFT_TABLES: HomeTables = {
   owner: "apps/local-host",
   schema: `CREATE TABLE IF NOT EXISTS team_page_drafts (
   actor TEXT NOT NULL, plugin TEXT NOT NULL, install TEXT NOT NULL, project TEXT NOT NULL,
-  key TEXT NOT NULL, value TEXT NOT NULL, typed_base TEXT, typed_view_base TEXT, typed_fields TEXT, revision INTEGER NOT NULL,
+  key TEXT NOT NULL, value TEXT NOT NULL, typed_base TEXT, typed_view_base TEXT, typed_json INTEGER NOT NULL DEFAULT 0, typed_fields TEXT, revision INTEGER NOT NULL,
   PRIMARY KEY(actor, plugin, install, project, key)
 );
 CREATE TABLE IF NOT EXISTS team_room_drafts (
@@ -151,18 +98,31 @@ export const TEAM_PAGE_DRAFT_BODY_BYTES = 3 * limit * 6 + 4096;
 type Owner = { realtime?: boolean; actor_id: string; plugin_id: string; install_id: string; project_id: string | null };
 type TypedField = { name: string; base: string };
 
-function formFields(key: string, raw: unknown): Record<string, string> {
-  if (!key.startsWith("form-draft:") || typeof raw !== "string") return {};
+function jsonString(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return typeof value === "string" ? value : null;
+  } catch { return null; }
+}
+
+function formFields(raw: unknown): Record<string, string> {
+  if (typeof raw !== "string") return {};
   try {
     const value = JSON.parse(raw);
-    return value?.fields && typeof value.fields === "object" && !Array.isArray(value.fields) ? value.fields : {};
+    if (!isRecord(value) || !isRecord(value.fields)) return {};
+    const fields: Record<string, string> = Object.create(null);
+    for (const [name, entry] of Object.entries(value.fields)) {
+      if (typeof entry === "string") fields[name] = entry;
+    }
+    return fields;
   } catch { return {}; }
 }
 
 // Keep only fields actually seen in a local input event. When a different field
 // changes or a restored form is re-saved, retain prior evidence for unchanged text.
-function fieldEvidence(key: string, next: string, row: { value?: unknown; typed_fields?: unknown } | undefined, edits: TypedField[]) {
-  const current = formFields(key, next), previous = formFields(key, row?.value);
+function fieldEvidence(next: string, row: { value?: unknown; typed_fields?: unknown } | undefined, edits: TypedField[]) {
+  const current = formFields(next), previous = formFields(row?.value);
   const kept: Record<string, { origin: string; view: string }> = Object.create(null);
   const prior: Record<string, { origin: string; view: string }> = typeof row?.typed_fields === "string" ? JSON.parse(row.typed_fields) : {};
   for (const [name, base] of Object.entries(prior)) {
@@ -191,9 +151,10 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
     return withHomeDatabase(home, TEAM_PAGE_DRAFT_TABLES, ({ writer }) =>
       homeTransaction(writer, () => roomDraft(writer, scope, body.value), TEAM_PAGE_DRAFT_TABLES.owner));
   }
-  if (Object.keys(body).some(key => !["key", "value", "expected", "typedBase", "typedFields"].includes(key))
+  if (Object.keys(body).some(key => !["key", "value", "expected", "typedBase", "typedJson", "typedFields"].includes(key))
       || ("expected" in body && (!("value" in body) || !permitted(body.expected)))
-      || ("typedBase" in body && (typeof body.value !== "string" || typeof body.typedBase !== "string" || !permitted(body.typedBase)))) throw invalidPageDraft();
+      || ("typedBase" in body && (typeof body.value !== "string" || typeof body.typedBase !== "string" || !permitted(body.typedBase)))
+      || ("typedJson" in body && (body.typedJson !== true || typeof body.typedBase !== "string" || jsonString(body.value) === null))) throw invalidPageDraft();
   const edits: TypedField[] = [];
   if (body.typedFields !== undefined) {
     if (!Array.isArray(body.typedFields) || typeof body.value !== "string" || body.typedBase !== undefined) throw invalidPageDraft();
@@ -216,17 +177,26 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
     const { value } = body;
     if (!permitted(value)) throw invalidPageDraft();
     return homeTransaction(writer, () => {
-      const row = writer.prepare("SELECT value,typed_base,typed_view_base,typed_fields" + locate).get(...identity);
+      const row = writer.prepare("SELECT value,typed_base,typed_view_base,typed_json,typed_fields" + locate).get(...identity);
       if ("expected" in body && (row?.value ?? null) !== body.expected) return { swapped: false };
       if (value === null) writer.prepare("DELETE" + locate).run(...identity);
       else {
-        // A remounted raw textarea starts with the pending draft and keeps its original shared baseline.
+        // A remounted raw or JSON-string field starts with the pending draft and keeps its original shared baseline.
         const viewBase = typeof body.typedBase === "string" ? body.typedBase : null;
-        const typedBase = row && typeof row.typed_base === "string" && (row.value === value || row.value === viewBase || row.typed_view_base === viewBase)
-          ? row.typed_base : viewBase;
-        writer.prepare(`INSERT INTO team_page_drafts VALUES (?,?,?,?,?,?,?,?,?,1) ON CONFLICT(actor,plugin,install,project,key)
-          DO UPDATE SET value=excluded.value,typed_base=excluded.typed_base,typed_view_base=excluded.typed_view_base,typed_fields=excluded.typed_fields,revision=team_page_drafts.revision+1`)
-          .run(...identity, value, typedBase, viewBase, fieldEvidence(key, value, row, edits));
+        const isJson = body.typedJson === true;
+        const priorJson = Boolean(row?.typed_json);
+        const previousText = typeof row?.value === "string" ? (priorJson ? jsonString(row.value) : row.value) : null;
+        const sameValue = row !== undefined && row.value === value;
+        const continued = row !== undefined && typeof row.typed_base === "string" && (
+          (sameValue && viewBase === null)
+          || (viewBase !== null && priorJson === isJson && (sameValue || previousText === viewBase || row.typed_view_base === viewBase))
+        );
+        const typedBase = continued ? row.typed_base : viewBase;
+        const typedViewBase = viewBase ?? (continued && typeof row.typed_view_base === "string" ? row.typed_view_base : null);
+        const typedJson = continued ? Number(priorJson) : (viewBase !== null && isJson ? 1 : 0);
+        writer.prepare(`INSERT INTO team_page_drafts VALUES (?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(actor,plugin,install,project,key)
+          DO UPDATE SET value=excluded.value,typed_base=excluded.typed_base,typed_view_base=excluded.typed_view_base,typed_json=excluded.typed_json,typed_fields=excluded.typed_fields,revision=team_page_drafts.revision+1`)
+          .run(...identity, value, typedBase, typedViewBase, typedJson, fieldEvidence(value, row, edits));
       }
       return { swapped: true };
     }, TEAM_PAGE_DRAFT_TABLES.owner);
@@ -244,7 +214,7 @@ export function heldDraftTexts(raw: unknown): string[] {
 }
 
 export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_page_drafts'").get()) return [];
+  if (!sqliteTableExists(db, "team_page_drafts")) return [];
   const result = recoverRoomDrafts(db);
   for (const row of db.prepare("SELECT * FROM team_page_drafts WHERE actor=? ORDER BY plugin,install,project,key").iterate(LOCAL_PERSON_ACTOR_ID)) {
     const add = (field: string | null, next: string, base: string) => {
@@ -257,7 +227,12 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
       }
     };
     if (typeof row.value !== "string") throw new Error("TEAM_DRAFT_UNREADABLE");
-    if (typeof row.typed_base === "string") { add(null, row.value, row.typed_base); continue; }
+    if (typeof row.typed_base === "string") {
+      const next = row.typed_json ? jsonString(row.value) : row.value;
+      if (next === null) throw new Error("TEAM_DRAFT_UNREADABLE");
+      add(null, next, row.typed_base);
+      continue;
+    }
     // A new conversation's drafts and held messages, of every window (the workbench's assistant/drafts.ts). Either may have
     // started from text filled from the team's pages, so only what was typed over its `base` is theirs.
     if (row.plugin === "assistant" && /-drafts(:|$)/u.test(String(row.key))) {
@@ -269,7 +244,7 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
       continue;
     }
     if (typeof row.typed_fields !== "string") continue;
-    const fields = formFields(String(row.key), row.value);
+    const fields = formFields(row.value);
     for (const [field, base] of Object.entries(JSON.parse(row.typed_fields))) {
       if (!base || typeof base !== "object" || !("origin" in base) || typeof base.origin !== "string" || typeof fields[field] !== "string") throw new Error("TEAM_DRAFT_UNREADABLE");
       add(field, fields[field]!, base.origin);
@@ -292,8 +267,38 @@ export function pendingPublications(home: string, team: string, publisher: strin
   const db = openExistingHomeBlockDatabase(home, TEAM_PUBLICATION_TABLES);
   if (!db) return [];
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_publications_pending'").get()) return [];
+    if (!sqliteTableExists(db, "team_publications_pending")) return [];
     return db.prepare("SELECT client, text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid").all(team, publisher)
       .map(row => ({ owner: "team-memory", projectId: null, key: String(row.client), revision: 1, text: String(row.text) }));
   } finally { db.close(); }
+}
+
+export interface PendingTeamPublication { clientId: string; text: string }
+
+export function listPendingPublications(home: string, teamId: string, publisher: string): PendingTeamPublication[] {
+  return withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ reader }) =>
+    reader.prepare("SELECT client AS clientId,text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid")
+      .all(teamId, publisher)
+      .map(row => ({ clientId: String(row.clientId), text: String(row.text) })));
+}
+
+/** A retry is lookup-only. It cannot replace the confirmed text or create another intent. */
+export function preparePendingPublication(home: string, teamId: string, publisher: string, clientId: string, text?: string): { teamId: string; clientId: string; confirmed: true; text: string } | null {
+  return withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ writer }) => {
+    if (text !== undefined) {
+      writer.prepare(`INSERT INTO team_publications_pending VALUES(?,?,?,?)
+        ON CONFLICT(team,publisher,client) DO NOTHING`).run(teamId, publisher, clientId, text);
+    }
+    const saved = writer.prepare("SELECT text FROM team_publications_pending WHERE team=? AND publisher=? AND client=?")
+      .get(teamId, publisher, clientId)?.text;
+    if (typeof saved !== "string" || (text !== undefined && text !== saved)) return null;
+    return { teamId, clientId, confirmed: true, text: saved };
+  });
+}
+
+export function settlePendingPublication(home: string, teamId: string, publisher: string, clientId: string, text: string): void {
+  withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ writer }) => {
+    writer.prepare("DELETE FROM team_publications_pending WHERE team=? AND publisher=? AND client=? AND text=?")
+      .run(teamId, publisher, clientId, text);
+  });
 }

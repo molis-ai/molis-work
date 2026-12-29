@@ -6,7 +6,8 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis
 import { memoryStorePlace, type AgentActionClient, type AgentMemoryCaller, type AgentRecalledMemory, type AgentRunRef, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
-import { ensureSystemAgentService, MolisWorkLocalHost, molisWorkHostProjectReference, prologueMemoryBackend, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference, prologueMemoryBackend, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -20,6 +21,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 /** Selection and session naming run alongside the scripted conversation. */
@@ -35,14 +37,15 @@ function canonical(request: Request): Array<{ memory?: { id: string; scope: stri
     return texts.flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"')).map(line => JSON.parse(line)));
   });
 }
-/** What list-memories returned in this request's tool results: each kept item's id, where it is used and text, as tool output (not Run Context). */
+/** What list-memories answered in this request's tool results, each with the words the runtime brought under its id. */
 function listed(request: Request): Array<{ memory_id: string; used_in: string; text: string }> {
   const texts = toolResults(request).flatMap(block => {
     const content = (block as { content?: unknown }).content;
     return typeof content === "string" ? [content] : Array.isArray(content) ? content.map(part => String((part as { text?: unknown }).text ?? "")) : [];
   });
-  return texts.flatMap(text => [...text.matchAll(/\{"memory_id":"([^"]+)","used_in":"([^"]+)","text":"((?:[^"\\]|\\.)*)"(?:,"noted_at":"[^"]+")?\}/g)]
-    .map(([, memory_id, used_in, body]) => ({ memory_id: memory_id!, used_in: used_in!, text: JSON.parse(`"${body}"`) as string })));
+  const brought = new Map(canonical(request).map(entry => [entry.memory?.id, entry.text]));
+  return texts.flatMap(text => [...text.matchAll(/\{"memory_id":"([^"]+)","used_in":"([^"]+)"[^{}]*\}/g)]
+    .map(([, memory_id, used_in]) => ({ memory_id: memory_id!, used_in: used_in!, text: brought.get(memory_id) ?? "" })));
 }
 const recipe: AgentRecalledMemory = { pinned: [], consumer: "agent", current_scene: "coding", spaces: ["*"],
   scopes: [memoryStorePlace(LOCAL_PERSON_ACTOR_ID)], task: false, skip: true, budget_tokens: 800, budget_chars: 3000 };
@@ -85,8 +88,8 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
   await adapter.close();
 });
 
-// 2026-11-13 (user-approved): list-memories returns ids and text as its own output; it no longer admits them into the Run's memory Context.
-test("C1 actual Assistant HTTP list returns ids and text as tool output, without putting them into this Run Context", { timeout: 40_000 }, async t => {
+// 116-4 (user-approved 2026-12-27): the words of what a round looks up are the runtime's to bring and to take back; the tool answers with the rest.
+test("C1 actual Assistant HTTP list answers without the words, which the runtime brings under the same ids and takes back once one is switched off", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
   const f = await codingProductHost(t, async given => {
     const request = given as Request, aside = asideResponse(request);
@@ -99,7 +102,7 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
     if (seen.length === 2) {
       const target = listed(request).find(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT");
       assert.ok(target); assert.equal(target.used_in, "everywhere");
-      assert.ok(!canonical(request).some(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT"), "listing is not admitting into Run Context");
+      assert.doesNotMatch(JSON.stringify(toolResults(request)), /ASSISTANT_BODY_ONLY_CONTEXT/, "a tool's answer stays in the conversation, so it does not have the words");
       return cogniaScriptedResponse({ name: "forget-memory", input: { memory_id: target.memory_id } });
     }
     assert.ok(!canonical(request).some(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT"), "disabled canonical block leaves the next actual payload");
@@ -107,13 +110,13 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
   });
   const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { spaces: ["*"], kind: "fact", text: "ASSISTANT_BODY_ONLY_CONTEXT" });
-  await manager.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { task_recall: false } });
+  await changeMemoryPrefs(manager, { scope: "personal", prefs: { task_recall: false } });
   const sent = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: "查看已经保存的资料", request_id: randomUUID() });
   assert.ok(sent.work.session_id && sent.run_id);
   const view = await f.ended({ session_id: sent.work.session_id, run_id: sent.run_id });
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 3);
   assert.doesNotMatch(JSON.stringify(seen[0]), /ASSISTANT_BODY_ONLY_CONTEXT/);
-  assert.match(JSON.stringify(toolResults(seen[1]!)), /ASSISTANT_BODY_ONLY_CONTEXT/);
+  assert.doesNotMatch(JSON.stringify(seen[2]), /ASSISTANT_BODY_ONLY_CONTEXT/);
   assert.doesNotMatch(JSON.stringify(toolResults(seen[1]!)), /"queued"\s*:|"omitted"\s*:/);
   const after = await manager.invoke(memoryActions.list, { spaces: ["*"] });
   assert.equal(after.items.find(entry => entry.text === "ASSISTANT_BODY_ONLY_CONTEXT")?.state, "disabled");
@@ -132,7 +135,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const service = f.host.actionClient(reference), manager = bindActionClient(service, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { kind: "convention", text: "GATEWAY_BODY_ONLY_CONTEXT" });
-  await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { task_recall: false } });
+  await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });
   const system = ensureSystemAgentService(f.host, f.home); await system.ready; const adapter = system.agentHost.adapter("prologue");
   const ledger = openMemoryLedger({ homeDirectory: f.home });
   try {
@@ -238,7 +241,7 @@ test("C1 what is kept for everywhere and what is kept for the project are listed
     if (seen.length === 2) {
       const entries = listed(request).filter(entry => entry.text.startsWith("KEPT_FOR_"));
       assert.deepEqual(Object.fromEntries(entries.map(entry => [entry.used_in, entry.text])), texts);
-      assert.ok(!canonical(request).some(entry => entry.text.startsWith("KEPT_FOR_")), "listing is not admitting into Run Context");
+      assert.doesNotMatch(JSON.stringify(toolResults(request)), /KEPT_FOR_/);
       return cogniaScriptedResponse({ name: "forget-memory", input: { memory_id: entries.find(entry => entry.used_in === "this_project")!.memory_id } });
     }
     return cogniaScriptedResponse(undefined, "已停用项目那条，个人那条保留。");
@@ -248,7 +251,7 @@ test("C1 what is kept for everywhere and what is kept for the project are listed
     project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   for (const [scope, spaces, text] of [["personal", ["*"], texts.everywhere], ["project", [f.project.project_id], texts.this_project]] as const) {
     await manager.invoke(memoryActions.write, { spaces: [...spaces], kind: "fact", text });
-    await manager.invoke(memoryActions.savePrefs, { scope, prefs: { task_recall: false } });
+    await changeMemoryPrefs(manager, { scope, prefs: { task_recall: false } });
   }
   const sent = await f.web.post<AssistantSendResult>(`/projects/${f.project.project_id}/api/assistant/send`, { scope: f.project.project_id, text: "查看已保存资料，并仅忘掉项目那条", request_id: randomUUID() });
   const view = await f.ended({ session_id: sent.work.session_id!, run_id: sent.run_id! });
@@ -279,7 +282,7 @@ test("A2-M1 C1 Assistant remember proposes replacing the target returned by list
   const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { spaces: ["*"], kind: "preference", text: oldText });
-  await manager.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { task_recall: false } });
+  await changeMemoryPrefs(manager, { scope: "personal", prefs: { task_recall: false } });
   const sent = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: newText, request_id: randomUUID() });
   const view = await f.ended({ session_id: sent.work.session_id!, run_id: sent.run_id! });
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 3); assert.ok(modelTarget);
@@ -290,7 +293,8 @@ test("A2-M1 C1 Assistant remember proposes replacing the target returned by list
   assert.equal(proposal?.text, newText);
   const accepted = await manager.invoke(memoryActions.accept, { candidate_id: proposal!.candidate_id, expected_version: proposal!.version });
   assert.deepEqual([accepted.memory?.memory_id, accepted.memory?.text], [modelTarget, newText]);
-  assert.ok(!canonical(seen[2]!).some(entry => entry.text === oldText));
+  assert.ok(!canonical(seen[0]!).some(entry => entry.text === oldText));
+  assert.ok(canonical(seen[2]!).some(entry => entry.text === oldText), "opened, it stands until the person accepts what replaces it");
 });
 
 type Memory35Business = "coding" | "assistant";
@@ -369,7 +373,7 @@ function memory35Context(actual: Awaited<ReturnType<Awaited<ReturnType<typeof me
 for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business}: a person's correction reaches independent task Context before and after Home/Host reopen`, { timeout: 60_000 }, async t => {
   const f = await memory35Business(t, business, () => cogniaScriptedResponse(undefined, "已核对。"));
   const kind = "fact", topic = `MEM35_${business}_AUDIENCE`;
-  for (const scope of ["personal", "project"] as const) await f.manager().invoke(memoryActions.savePrefs, { scope, prefs: { learn_from_work: false } });
+  for (const scope of ["personal", "project"] as const) await changeMemoryPrefs(f.manager(), { scope, prefs: { learn_from_work: false } });
   const oldText = `${topic}项目服务于独立设计师`, newText = `${topic}项目服务于小型设计工作室`, task = `根据 ${topic} 项目的服务对象写产品介绍。`;
   const saved = await f.manager().invoke(memoryActions.write, { kind, text: oldText,
     classification: { scenes: [business], lifecycle: "long-term" } }); assert.ok(saved.memory);
@@ -410,9 +414,9 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
     if (remember && !remembered) { remembered = true; return cogniaScriptedResponse({ name: "remember", input: { kind, text, said: text } }); }
     return cogniaScriptedResponse(undefined, "已核对。");
   });
-  for (const scope of ["personal", "project"] as const) await f.manager().invoke(memoryActions.savePrefs, { scope,
+  for (const scope of ["personal", "project"] as const) await changeMemoryPrefs(f.manager(), { scope,
     ...(scope === "project" ? { preset: "reviewed" as const } : { prefs: { learn_from_work: false } }) });
-  if (business === "assistant") await f.manager().invoke(memoryActions.savePrefs, { scope: "project", prefs: { learn_from_work: false } });
+  if (business === "assistant") await changeMemoryPrefs(f.manager(), { scope: "project", prefs: { learn_from_work: false } });
   const keep = async (inputId: ReturnType<typeof randomUUID>) => {
     remembered = false; remember = business === "assistant";
     const run = await f.start(text, inputId);
@@ -460,7 +464,7 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
   assert.notEqual(fresh.memory.memory_id, old.memory.memory_id, "new explicit authorization creates a new identity instead of reviving the forgotten one");
   assert.deepEqual(inspectMemoryForgetting(f.home), facts, "new authorization does not rewrite the accepted old forgetting decision");
   remember = false;
-  await f.manager().invoke(memoryActions.savePrefs, { scope: "project", prefs: { learn_from_work: false } });
+  await changeMemoryPrefs(f.manager(), { scope: "project", prefs: { learn_from_work: false } });
   const next = await f.start(`根据 ${topic} 项目的服务对象写产品介绍。`);
   memory35Context(next, fresh.memory);
   assert.ok(!next.requests.flatMap(canonical).some(entry => entry.memory?.id === old.memory.memory_id));

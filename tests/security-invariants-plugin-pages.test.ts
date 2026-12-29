@@ -10,7 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codeClientKey, codeStyleKey, createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { codeClientKey, codeStyleKey, createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { createHash } from "node:crypto";
 import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -787,7 +787,7 @@ import {
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
   SETTINGS_ADDRESS_DEFAULTS,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import vm from "node:vm";
 
 /** The `table` a script injected: `const NAME = {…};` read back out of its source. */
@@ -850,8 +850,8 @@ async function homeModelAddress(href: string): Promise<string> {
 test("RAC-2412 S-47 a settings address keeps only the parameters and fragment its page reads", () => {
   assert.equal(openSettingsAddress("/settings/models?setup=1&template=balanced&provider=second&new=1&x=1#frag"),
     "/settings/models?setup=1&template=balanced&provider=second&new=1", "models keeps setup, template, provider and new; drops x and #frag");
-  assert.equal(openSettingsAddress("/settings/connectors?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1&x=1"),
-    "/settings/connections?connector=image-api&setup=s-1", "connectors (opened as the 能力 connections page) keeps connector and setup; drops connected, connection_error and x");
+  assert.equal(openSettingsAddress("/settings/connections?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1&x=1"),
+    "/settings/connections?connector=image-api&setup=s-1", "connections keeps connector and setup; drops connected, connection_error and x");
   assert.equal(openSettingsAddress("/settings/library?kind=action&action=feed.list@1&version=2&provider=not-read&x=1"),
     "/settings/library?kind=action&action=feed.list%401&version=2", "library keeps kind, action and version; drops provider (only models reads it) and x");
   assert.equal(openSettingsAddress("/settings/diagnostics?call=c-1#agent-diagnostics"),
@@ -898,6 +898,12 @@ test("RAC-2412 S-47 the Home model dialog keeps only the parameters its page rea
   assert.equal(connectors.searchParams.get("setup"), "s-1");
   assert.equal(connectors.searchParams.get("connector"), "notion");
   assert.equal(connectors.searchParams.get("x"), null);
+  const subscription = new URL(await homeModelAddress("/settings/subscription?project=p1&x=1#frag"));
+  assert.equal(subscription.pathname, "/settings/subscription");
+  assert.equal(subscription.searchParams.get("project"), "p1");
+  assert.equal(subscription.searchParams.get("x"), null);
+  assert.equal(subscription.searchParams.get("embed"), "1");
+  assert.equal(subscription.hash, "");
 });
 
 test("RAC-2412 S-47 the access declaration lists exactly what the access page reader reads", async () => {

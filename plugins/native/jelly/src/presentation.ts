@@ -13,7 +13,7 @@ const values = definePresentationValuesAction("jelly.presentation.values", [JELL
 export const jellyWorkEventsAction = defineWorkEventsAction("jelly.events", [JELLY_ITEM_SUBJECT_KIND], "日程", READ);
 /** 「放进日历」: an all-day entry on the day the person names. Without a day there is nothing to put on a calendar. */
 const itemCreate = (() => {
-  const made = defineItemCreateAction("jelly.work-item.create", { kind: JELLY_ITEM_SUBJECT_KIND, title: "放进日历", date: "required", permissions: WRITE,
+  const made = defineItemCreateAction("jelly.work-item.create", { kind: JELLY_ITEM_SUBJECT_KIND, title: "添加到日历", date: "required", permissions: WRITE,
     description: "Creates an all-day calendar entry with this title on the given day and binds it to a work item. Retrying the same request creates no second entry." });
   return { ...made, action: { ...made.action, invalidates: calendarTopics } };
 })();

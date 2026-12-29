@@ -8,7 +8,7 @@ import { openCoding } from "./fixtures/coding-browser.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 
 // specs/conversation-execution-ui CUI-01, CUI-05: the conversation grows over the platform's stream, and a long one is read back without a jump.
 
@@ -126,6 +126,11 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   await page.comeBack();
   await page.waitFor("[...document.querySelectorAll('[data-coding-turns] > [data-run]')].at(-1)?.textContent.includes('第 200 轮')");
   await page.evaluate(`document.querySelector('[data-run="${real.ref.run_id}"]').remove()`);
+  const index = 'nav[aria-label="对话目录"]';
+  const marks = `document.querySelectorAll('${index} button')`;
+  await page.waitFor(`${marks}.length === ${SESSION_WINDOW} && ${marks}[0].checkVisibility()`);
+  assert.equal(await page.evaluate(`${marks}[0].getAttribute('aria-label')`), "第 195 轮", "the first loaded turn keeps its number in the session");
+  await page.evaluate(`${marks}[0].focus({ preventScroll: true })`);
   await page.evaluate(`void (async()=>{
     const turns=document.querySelector('[data-coding-turns]'),frame=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())),shown=()=>[...turns.querySelectorAll(':scope > [data-run]')];
     turns.dispatchEvent(new WheelEvent('wheel',{deltaY:-10}));
@@ -145,6 +150,40 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   const walked = await page.evaluate<{ worst: number; rounds: number }>("walked");
   assert.equal(walked.rounds, 200, "every round was read back");
   assert.ok(walked.worst <= 1, `nothing jumps while scrolling back: ${JSON.stringify(walked)}`);
+  assert.equal(await page.evaluate(`document.activeElement === ${marks}[194]`), true, "prepending earlier turns keeps keyboard focus on the same answer");
+  assert.equal(await page.evaluate("document.activeElement.getAttribute('aria-label')"), "第 195 轮");
+  // In a tall viewport the second answer has already started a short way down the page.
+  await page.setViewport(1440, 1200);
+  const turns = "document.querySelector('[data-coding-turns]')";
+  const current = `document.querySelector('${index} [aria-current="location"]')`;
+  await page.evaluate(`${turns}.scrollTop = 0`);
+  await page.waitFor(`${turns}.scrollTop === 0 && ${current} === ${marks}[0]`);
+  await page.evaluate(`${marks}[3].click()`);
+  await page.waitFor(`document.activeElement === document.querySelector('[data-run="round-3"]') && ${current} === ${marks}[3]`);
+  await page.evaluate(`${turns}.scrollTop = 0`);
+  await page.waitFor(`${current} === ${marks}[0]`);
+  // Hold the next session's first read. Its predecessor may still be painted but cannot be previewed or entered.
+  const sessions = `/projects/${page.projectId}/api/plugins/${codingManifest.plugin_uuid}/sessions`;
+  const next = (await page.web.post<{ session: { session_id: string } }>(sessions, { title: "下一段对话" })).session.session_id;
+  await page.evaluate(`(() => {
+    fakes.length = 0;
+    const original = window.fetch;
+    window.fetch = (input, init) => {
+      if (!String(input?.url || input).includes(${JSON.stringify("/sessions/" + next + "?window=")})) return original(input, init);
+      window.fetch = original;
+      return new Promise(resolve => { window.releaseNextRead = () => resolve(original(input, init)); });
+    };
+  })()`);
+  await page.openItem(next);
+  await page.waitFor("Boolean(window.releaseNextRead)");
+  try {
+    assert.equal(await page.evaluate(`${marks}.length`), 0, "the previous session's marks go away before the new read returns");
+  } finally {
+    await page.evaluate("window.releaseNextRead()");
+  }
+  await until(async () => (await page.current()) === next || undefined);
+  await page.waitFor("!document.querySelector('[data-coding-turns] > [data-run]')");
+  assert.equal(await page.evaluate(`${marks}.length`), 0, "an empty session has no turn index");
 });
 
 const ONE_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -168,10 +207,10 @@ test("the screenshots a round took show under its reply: three, the rest behind 
   await page.waitFor(`${row} && ${thumbs}.length===3 && ${thumbs}.every(img=>img.naturalWidth>0)`, 30_000);
   assert.deepEqual(asked.toSorted(), ["p1", "p2", "p3"], "what is folded away is not read");
   assert.equal(await page.evaluate(`${row}.previousElementSibling.dataset.kind`), "assistant", "right under the reply");
-  assert.deepEqual(await page.evaluate(`${buttons}.map(button=>button.title||button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再看 2 张"]);
+  assert.deepEqual(await page.evaluate(`${buttons}.map(button=>button.title||button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再查看 2 张"]);
   assert.equal(await page.evaluate(`(()=>{const box=${row}.getBoundingClientRect();return ${buttons}.every(button=>{const at=button.getBoundingClientRect();return at.left>=box.left-1&&at.right<=box.right+1;});})()`), true, "inside the reading column");
   await page.evaluate(`${buttons}.at(-1).click()`);
-  await page.waitFor(`${thumbs}.length===4 && ${row}.textContent.includes('第 5 张截图 · shop.example 读不出来了')`, 15_000);
+  await page.waitFor(`${thumbs}.length===4 && ${row}.textContent.includes('无法读取 第 5 张截图 · shop.example')`, 15_000);
   assert.equal(await page.evaluate(`${buttons}.length`), 5, "nothing is left to unfold");
   assert.equal(await page.evaluate(`document.activeElement===${buttons}[3]`), true, "the keyboard goes on at the first one that came");
   // Drawn again, the row stays as it was: unfolded, and nothing read twice.

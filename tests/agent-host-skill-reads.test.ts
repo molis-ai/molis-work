@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, skillSource, type AgentRoundCalls, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix, goneSources, skillMaterials } from "@molis-ai/molis-work-service-agent-host/testing";
-import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
+import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -22,7 +22,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-// specs/capability-pack/contract-design.md §3.2–§3.4 (batch 09, 9-5): a round reads the shared Skill catalog once, whatever it selects;
+// specs/archive/capability-pack/contract-design.md §3.2–§3.4 (batch 09, 9-5): a round reads the shared Skill catalog once, whatever it selects;
 // a catalog Skill's `tools` only describe it and never widen the role, at the Agent Host and at the Prologue registration alike; and the
 // round's record names the language it replies in.
 
@@ -161,7 +161,7 @@ test("SKC-13: a catalog Skill that names a tool the role lacks brings its text t
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "skills", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Skills" });
-  const skill = { ref: ref(1), origin: "catalog" as const, name: "Write a weekly review", tools: ["ask-user", "change-capability"], named: false, body: "Use the review template." };
+  const skill = { ref: ref(1), name: "Write a weekly review", tools: ["ask-user", "change-capability"], named: false, body: "Use the review template." };
   const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"], skills: [skill] };
   const handle = await adapter.start({ ...owner, session, role_id: "helper", role, skills: [skill.ref], task: "写周报" });
   for (const deadline = Date.now() + 20_000; !offered.length;) { assert.ok(Date.now() < deadline, "the model was never called"); await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -208,13 +208,13 @@ test("a long selected Skill survives the catalog, freeze and scoped SDK read wit
   assert.deepEqual(handle.frozen.host_tools, ["read-file"]);
 });
 
-test("a Skill a conversation was told of is gone once it is off, uninstalled or cannot run; the plugin's own goes with the plugin, and one nobody can answer for goes too", async () => {
-  const own: SkillSelection = { source: { kind: "plugin", plugin_id: PLUGIN }, skill_id: "mine", install_id: "install-1" }, { catalog } = countingCatalog();
+test("a Skill a conversation was told of is gone once it is off, uninstalled or cannot run, and one nobody can answer for goes too", async () => {
+  const { catalog } = countingCatalog();
   const now: SkillCatalogEntry[] = [entry(ref(1)), { ...entry(ref(2)), state: "off" }, { ...entry(ref(3)), availability: { available: false, reason: "plugin_disabled" } }];
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, asked: string[] = [];
-  const caller = { manifest: { ...manifest, skills: [{ skill_id: "mine", name: "Mine", summary: "", tools: [] }] }, skill_source: { source: own.source, install_id: own.install_id },
+  const caller = {
     skillCatalog: { ...catalog, list: async () => now }, sourceStands: async (source: typeof page) => { asked.push(source.subject.kind); } };
-  const gone = async (skillCatalog = caller.skillCatalog) => (await goneSources({ ...caller, skillCatalog } as never, [own, ref(1), ref(2), ref(3), ref(4)].map(skillSource).concat(page as never), 1_000, "prologue")).map(({ subject }) => JSON.parse(subject.id)[1]);
+  const gone = async (skillCatalog = caller.skillCatalog) => (await goneSources({ ...caller, skillCatalog } as never, [ref(1), ref(2), ref(3), ref(4)].map(skillSource).concat(page as never), 1_000, "prologue")).map(({ subject }) => JSON.parse(subject.id)[1]);
   assert.deepEqual(await gone(), ["skill-2", "skill-3", "skill-4"]);
   assert.deepEqual(asked, ["page"], "any other source is asked of its own reader");
   assert.deepEqual(await gone({ ...catalog, list: async () => { throw new Error("The catalog is closed"); } }), ["skill-1", "skill-2", "skill-3", "skill-4"]);
@@ -222,7 +222,7 @@ test("a Skill a conversation was told of is gone once it is off, uninstalled or 
 
 test("what an action listed stands while an Agent may call that action, and goes where nobody can say", async () => {
   const list = { capability_id: "pages.list", provider_id: "pages" }, view = (available: boolean) => ({ capability_id: list.capability_id, provider: { provider_id: list.provider_id }, availability: { available } });
-  const stands = async (discover?: () => Promise<unknown[]>) => (await goneSources({ manifest, sourceStands: async () => {}, ...(discover ? { actions: async (runtime: string) => { assert.equal(runtime, "prologue"); return { discover }; } } : {}) } as never, [actionSource(list)], 1_000, "prologue")).length === 0;
+  const stands = async (discover?: () => Promise<unknown[]>) => (await goneSources({ sourceStands: async () => {}, ...(discover ? { actions: async (runtime: string) => { assert.equal(runtime, "prologue"); return { discover }; } } : {}) } as never, [actionSource(list)], 1_000, "prologue")).length === 0;
   assert.deepEqual([await stands(async () => [view(true)]), await stands(async () => [view(false)]), await stands(async () => [{ ...view(true), provider: { provider_id: "others" } }]), await stands(async () => { throw new Error("Closed"); }), await stands()], [true, false, false, false, false]);
 });
 
@@ -230,13 +230,42 @@ test("a source its owner says changed while it was read is asked for again, and 
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, refusal = (kind: "conflict" | "forbidden") => new ActionError("page.refused", "No", { kind, text_key: "common.error.unavailable" });
   for (const [answers, stands, looks] of [[["conflict", null], true, 2], [["conflict", "forbidden"], false, 2], [["conflict", "conflict", "conflict", "conflict", null], true, 5], [["conflict", "conflict", "conflict", "conflict", "conflict", null], false, 5], [["forbidden", null], false, 1]] as const) {
     let look = 0;
-    const gone = await goneSources({ manifest, sourceStands: async () => { const refused = answers[look++]; if (refused) throw refusal(refused); } } as never, [page], 1_000, "prologue");
+    const gone = await goneSources({ sourceStands: async () => { const refused = answers[look++]; if (refused) throw refusal(refused); } } as never, [page], 1_000, "prologue");
     assert.deepEqual([gone.length === 0, look], [stands, looks], answers.join());
   }
 });
 
+test("before a request of a round, nothing is sent until each owner has said: a refusal takes its source at once, and one that never says goes too", async () => {
+  const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } };
+  const refused = (code: string, kind: "conflict" | "forbidden" | "not_found" | "unavailable" | "upstream" | "cancelled", details?: object) => new ActionError(code, "No", { kind, details: { ...details }, text_key: "common.error.unavailable" });
+  const silent = [refused("page.changed", "conflict"), refused("page.failed", "upstream"), refused("actions.service_unavailable", "unavailable"), refused("knowledge.unreadable", "unavailable", { state: "unknown" }), refused("actions.cancelled", "cancelled"),
+    new ActionError("actions.provider_changed", "No", { text_key: "common.error.unavailable" }), new Error("Broken")];
+  const archived = refused("knowledge.unreadable", "unavailable", { state: "archived" });
+  const settled = [refused("knowledge.excluded", "forbidden"), refused("page.missing", "not_found"), refused("knowledge.unreadable", "unavailable", { state: "deleted" })];
+  /** Whether the source goes, and how often it was asked for, when its owner says these one after another and then that it stands. */
+  const ask = async (during: "any" | "archived", answers: readonly unknown[], ms = 1_000, revocationSignal?: AbortSignal) => {
+    let look = 0;
+    const gone = await goneSources({ manifest, sourceStands: async () => { const said = answers[look++]; if (said) throw said; }, revocationSignal } as never, [page], ms, "prologue", during);
+    return [gone.length === 1, look];
+  };
+  for (const during of ["any", "archived"] as const) {
+    for (const error of silent) assert.deepEqual(await ask(during, [error]), [false, 2], String(error));
+    for (const error of settled) assert.deepEqual(await ask(during, [error]), [true, 1], error.code);
+    assert.deepEqual(await ask(during, [archived]), [during === "any", 1]);
+    assert.equal((await goneSources({ manifest, sourceStands: () => new Promise(() => {}) } as never, [page], 50, "prologue", during)).length, 1);
+  }
+  for (const during of ["any", undefined] as const) await assert.rejects(goneSources({ manifest, sourceStands: async () => { throw refused("actions.host_closed", "unavailable"); } } as never, [page], 1_000, "prologue", during), { code: "actions.host_closed" }, "the platform closing is no answer: nothing goes for it");
+  let looks = 0;
+  const never = { manifest, sourceStands: async () => { looks++; throw silent[3]; } };
+  assert.equal((await goneSources(never as never, [page], 300, "prologue", "any")).length, 1, "it says nothing for as long as a request waits");
+  const then = looks;
+  await new Promise(later => setTimeout(later, 500));
+  assert.ok(looks <= then + 1, "nobody asks on");
+  await assert.rejects(ask("any", Array(100).fill(silent[3]), 5_000, AbortSignal.timeout(100)), { name: "TimeoutError" }, "a round revoked meanwhile waits no longer");
+});
+
 test("the Skills chosen for a round are told in full while they fit their share of its window, and else read by range", () => {
-  const skills = [1, 2, 3].map(n => ({ ref: ref(n), origin: "catalog" as const, name: `Skill ${n}`, tools: [], named: false, body: `${n}`.repeat(3_000) }));
+  const skills = [1, 2, 3].map(n => ({ ref: ref(n), name: `Skill ${n}`, tools: [], named: false, body: `${n}`.repeat(3_000) }));
   const ways = (room: number, each?: number) => skillMaterials(skills, room, each).map(one => one.read_by_range ?? false);
   assert.deepEqual([ways(100_000), ways(8_000), ways(100_000, 2_000)], [[false, false, false], [false, false, true], [true, true, true]]);
   for (const one of skillMaterials(skills, 100)) assert.ok(one.text.endsWith(one.title.at(-1)!.repeat(3_000)), "nothing of it is lost");

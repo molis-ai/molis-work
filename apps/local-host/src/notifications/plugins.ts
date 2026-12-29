@@ -1,19 +1,13 @@
-import type { NotificationChannelDeclaration, PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
+import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
+import type { PluginNotificationClient, PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/notifications";
 import { type ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginInstanceRecord, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginInvocation, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InstallationDirectoryClient } from "../installed-stage-identity.js";
 import { NOTIFICATIONS_WRITE_PERMISSION } from "../plugin-callers.js";
 import { withPersonNotices } from "./person-notices.js";
-
-/** The kind a plugin says something under: only one its own Manifest declares (S-notification-source). */
-export function declaredChannel(manifest: Pick<PluginManifest, "notifications" | "name">, channelId: unknown): NotificationChannelDeclaration {
-  const channel = manifest.notifications?.channels.find(one => one.channel_id === channelId);
-  if (!channel) throw pluginErrors.notification_channel_not_declared(`${manifest.name} does not declare notification kind ${String(channelId)} in notifications.channels`, { key: "common.error.invalid" });
-  return channel;
-}
 
 /** What a plugin says itself is kept apart by its key from what the Host says for it. */
 const OWN_KEY = "own:";
@@ -75,12 +69,14 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       check(currentPluginInvocation(), true);
       if (!filled(input.key)) throw invalid("key");
       const channel = declaredChannel(manifest, input.channel_id);
+      // Only what is about an object can be taken down, and what waits stands until it is.
+      if (input.waits !== undefined && (input.waits !== true || input.open === undefined)) throw invalid("waits");
       const content = { text: words(input.title, "title"), ...(input.body === undefined ? {} : { detail: words(input.body, "body") }), ...target(input.open) };
       const one: { readonly about: string | undefined; readonly key: string; over?: true } = { about: input.open?.id, key: input.key }, earlier = [...taking].filter(({ about }) => about === one.about);
       telling.add(one);
       try {
         const { notification_id, outcome } = await write(true, () => withPersonNotices(home, true, notices => {
-          const receipt = notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, OWN_KEY + input.key);
+          const receipt = notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, OWN_KEY + input.key, input.waits);
           if (one.over) notices.all.close({ notification_id: receipt.notification_id }, "over");
           // The same said again is not news: it goes with what was said before.
           if (receipt.outcome !== "same") for (const { keep } of earlier) keep.push(receipt.notification_id);

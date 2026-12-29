@@ -105,9 +105,7 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
     });
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: item.home });
     try {
-      assert.deepEqual(catalog.listProjects().map((project) => [project.display_name, project.data_class]), [
-        ["用户项目", "user"],
-      ]);
+      assert.deepEqual(catalog.listProjects().map((project) => project.display_name), ["用户项目"]);
     } finally {
       catalog.close();
     }
@@ -196,7 +194,7 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
       "agent-runtime/storage.key", "agent-runtime/records/run/one.json", "security/secrets.json", "security/evidence/blobs/one", "browser/sites.json",
       "browser/profile/Cookies", "cache/research-library/one/HEAD", "directory-access/bookmarks.json",
       "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/project-arrival.json", "config/ui-locale.json",
-      "config/desktop.json", "run/presence.json", "run/expired-seen.json",
+      "config/desktop.json", "run/endpoint.json",
       // SSC-23: the files the person left in the default output directories when projects were deleted.
       "outputs/a-deleted-project/report.md"];
     for (const file of registered) {
@@ -315,3 +313,32 @@ test("changed owned files block uninstall and a failed service step leaves a rec
     await rm(failed.directory, { recursive: true, force: true });
   }
 });
+
+for (const missing of ["home", "count"] as const) {
+  test(`public CLI refuses a blank purge ${missing} even for an empty project list in the current directory`, async t => {
+    const directory = await mkdtemp(join(tmpdir(), "molis-work-uninstall-empty-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const home = join(directory, "home");
+    await mkdir(join(home, "logs"), { recursive: true });
+    const file = join(home, "logs", "prior.log");
+    await writeFile(file, "keep");
+    const command = (args: string[]) => spawnSync(process.execPath,
+      [join(ROOT, "dist", "cli", "main.js"), "uninstall", "--home", home, "--json", "--purge-user-data", ...args],
+      { cwd: home, env: { ...process.env, HOME: directory, MOLIS_WORK_HOME: home }, encoding: "utf8" });
+    const preview = command([]);
+    assert.equal(preview.status, 0, preview.stderr);
+    const plan = JSON.parse(preview.stdout);
+    assert.equal(plan.status, "ready");
+    assert.equal(plan.user_project_count, 0);
+    const result = command(["--confirm", "--confirm-home", missing === "home" ? "" : home, "--confirm-project-count", missing === "count" ? "" : "0"]);
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    assert.ok(result.stderr.includes(plan.home_directory), result.stderr);
+    assert.equal(await readFile(file, "utf8"), "keep");
+    if (missing === "count") {
+      const accepted = command(["--confirm", "--confirm-home", home, "--confirm-project-count", "0"]);
+      assert.equal(accepted.status, 0, accepted.stderr);
+      assert.equal(JSON.parse(accepted.stdout).status, "purged");
+      await assert.rejects(stat(file), { code: "ENOENT" });
+    }
+  });
+}

@@ -1,3 +1,4 @@
+import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -10,8 +11,9 @@ import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_AGENT_MCP_PROVIDER_ID, KIT_AGENT
 import { SKILLS_PROVIDER_ID, type SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 
-// The AI kit's gatherer (specs/capability-pack/contract-design.md §4.6, §4.7): it finds the owners' reports in the caller's own
+// The AI kit's gatherer (specs/archive/capability-pack/contract-design.md §4.6, §4.7): it finds the owners' reports in the caller's own
 // directory, calls each once, stamps where each entry comes from and which pack it is in, and reads every pack's state from what it
 // holds. Nothing is stored: every call gathers again.
 
@@ -92,7 +94,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
           return;
         }
         controller.signal.addEventListener("abort", stop, { once: true });
-        client.invoke({ ...caller, signal: controller.signal }, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, {})
+        client.invoke({ ...caller, signal: controller.signal }, actionReferenceOf(view), {})
           .then(answer => resolve(answer as KitReport), reject);
       });
       caller.signal?.throwIfAborted();
@@ -107,7 +109,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
       return { reporter, report };
     } catch (error) {
       caller.signal?.throwIfAborted();
-      if (error instanceof Error && error.name === "AbortError") throw error;
+      if (isAbortError(error)) throw error;
       return { reporter, issue: issue(view, error instanceof ActionError ? error.code : "actions.unavailable") };
     } finally {
       caller.signal?.removeEventListener("abort", onAbort);
@@ -306,7 +308,7 @@ function matchesKitReportSchema(value: unknown, rawSchema: ActionSchema, propert
     const ok = types.some(kind => {
       if (kind === "null") return value === null;
       if (kind === "array") return Array.isArray(value);
-      if (kind === "object") return value !== null && typeof value === "object" && !Array.isArray(value);
+      if (kind === "object") return isRecord(value);
       if (kind === "integer") return typeof value === "number" && Number.isInteger(value);
       return typeof value === kind;
     });
@@ -323,7 +325,7 @@ function matchesKitReportSchema(value: unknown, rawSchema: ActionSchema, propert
   if (Array.isArray(value) && schema.items && typeof schema.items === "object") {
     if (!value.every(item => matchesKitReportSchema(item, schema.items as ActionSchema))) return false;
   }
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+  if (isRecord(value)) {
     const record = value as Record<string, unknown>;
     const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ActionSchema>;
     if (Array.isArray(schema.required)) {

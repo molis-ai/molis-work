@@ -34,8 +34,8 @@ class Node_ extends EventTarget {
 /** The page's part of the notifications on a project page `p`, with the conversation, the plugin page in front and the Host given by the test. */
 type System = NonNullable<typeof globalThis.molisWorkSystemNotices>;
 function openPage(t: { after(run: () => void): void }, options: { front?: string; projectId?: string; location?: URL; openDiscussion?: (place: string) => void; showingPlace?: (place: string) => boolean; answer?: (body: Record<string, unknown>) => unknown; system?: Partial<System> } = {}) {
-  const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), key = new Node_(), lifetime = new AbortController();
-  discussion.dataset = { sideTool: "discussion" }; card.hidden = true; card.dataset = { agentReviewItem: "r1" };
+  const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), plugins = new Node_(), discussion = new Node_(), settings = new Node_(), card = new Node_(), asked = new Node_(), review = new Node_(), key = new Node_(), lifetime = new AbortController();
+  discussion.dataset = { sideTool: "discussion" }; card.hidden = true; card.dataset = { agentReviewItem: "r1" }; asked.hidden = true; asked.dataset = { assistantAskedFrom: "part" }; review.hidden = true; review.dataset = { review: "yes-1" };
   tile.dataset = { pluginId: TODO, workSurfaceOpen: TODO }; panel.hidden = true; count.hidden = true;
   const place = { front: options.front ?? "home", settings: "", object: undefined as string | undefined }, sent: Record<string, unknown>[] = [];
   const root = { dataset: {} as Record<string, string> }, opened: unknown[][] = [];
@@ -44,10 +44,10 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     hidden: false, documentElement: root,
     querySelector: (selector: string) => selector === "[data-bar-you]" ? you : selector === "[data-bar-notices-count]" ? count : selector === "[data-work-keys] [data-dialog-open]" ? key : selector === "[data-bar-menu=plugins]" ? plugins : selector.startsWith(".mw-menu__item") ? settings
       : selector.startsWith("[data-settings-panel") ? { checkVisibility: () => selector.includes(`"${place.settings}"`) } : selector.startsWith(".plugin-rail-items") ? { dataset: { workSurfaceOpen: place.front } } : null,
-    querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : selector === "[data-side-tool]" ? [discussion] : selector.startsWith("[data-agent-review-item]") ? [card] : [],
+    querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : selector === "[data-side-tool]" ? [discussion] : selector.startsWith("[data-agent-review-item]") ? [card, review] : selector === "[data-question] [data-assistant-asked-from]" ? [asked] : [],
   });
   const location = options.location ?? new URL("http://localhost/projects/p/");
-  const session = { signal: lifetime.signal, project: { id: options.projectId ?? "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() }, display = { discussionMode: false };
+  const session = { signal: lifetime.signal, project: { id: options.projectId ?? "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() };
   let refreshes = 0;
   document.addEventListener("molis-work:attention-refresh", () => refreshes++);
   const { createNotifications, settingsPathOf } = browserModule("notifications/state", {
@@ -59,10 +59,10 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     ...(options.system ? { molisWorkSystemNotices: { state: async () => "on", pressed: async () => null, onPressed: async () => () => {}, ...options.system } } : {}),
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { if (body) sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion: options.openDiscussion ?? (() => {}), standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, panel, openWork() {}, openDiscussion: options.openDiscussion ?? (() => {}), standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
-  return { page, read, you, count, tile, plugins, discussion, settings, card, key, display, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
+  return { page, read, you, count, tile, plugins, discussion, settings, card, askedCard: asked, reviewCard: review, key, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
     /** Another app comes in front of the desktop's window, or it is in front again. */
     windowActive(active: boolean) { root.dataset.windowActive = String(active); rootChanged(); }, asked: 0, get refreshes() { return refreshes; } };
 }
@@ -142,16 +142,6 @@ test("what only marks its place lights the discussion's tool, or the settings be
   await settled();
 });
 
-test("the key that opens the conversation tells of the assistant's only while that is what it opens", t => {
-  const home = openPage(t);
-  home.read([notice({ level: "silent", work_id: "w1" })]);
-  assert.equal(home.key.dataset.dot, "news");
-  home.display.discussionMode = true; home.page.look();
-  assert.equal(home.key.dataset.dot, undefined, "the bar is set to the discussion");
-  home.display.discussionMode = false; home.page.look();
-  assert.equal(home.key.dataset.dot, "news", "and back");
-});
-
 test("the conversations' own marks tell what waits from what is only new", t => {
   const home = openPage(t);
   home.read([notice({ channel_id: "confirm", level: "gentle", waits: true, unseen: false, work_id: "asks" }), notice({ work_id: "new" }), notice({ level: "gentle", unseen: false, work_id: "old" })]);
@@ -177,6 +167,22 @@ test("what happens in front of the person is seen there: the open conversation, 
   assert.equal(home.sent.length, 2);
   home.place.object = narrow.open!.id; home.page.look();
   assert.deepEqual(home.sent.slice(2), [{ state: "seen", notification_id: narrow.notification_id }], "opened on its own page, not from the notification");
+});
+
+test("what a part asks is in front of the person while its card stands in the conversation that handed the part over", async t => {
+  const home = openPage(t);
+  home.session.curId = "w1"; home.panel.hidden = false;
+  const question = notice({ level: "strong", work_id: "part", waits: true, banner: true });
+  home.read([question]);
+  assert.deepEqual([home.sent, home.count.textContent], [[], "1"], "no card of the part on the page yet");
+  home.askedCard.hidden = false; home.page.look();
+  assert.deepEqual(home.sent, [{ state: "seen", notification_id: question.notification_id }], "this one alone: what else the part tells is not up");
+  await settled();
+  const approval = notice({ level: "strong", work_id: "part", waits: true, asks: ["yes-1"] }), below = notice({ level: "strong", work_id: "part", waits: true, asks: ["yes-2"] });
+  home.read([notice({ level: "strong", work_id: "another", waits: true }), notice({ work_id: "part" }), below, approval]);
+  assert.equal(home.sent.length, 1, "another part's asking, what the part only tells, and approvals whose cards are not up");
+  home.reviewCard.hidden = false; home.page.look();
+  assert.deepEqual(home.sent.slice(1), [{ state: "seen", notification_id: approval.notification_id }]);
 });
 
 test("what stands in a desktop window behind another app is not seen, and is once the person is back at it", async t => {

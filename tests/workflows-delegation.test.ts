@@ -36,13 +36,13 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   // Installing grants every declared permission (install means grant); individual permissions are enforced lazily by platform services on use (P1-34 / Decision 70 & 87).
   // Decision 87 A2 / U-01: a permission that belongs to one plugin's data is asked for by name; the person's roles and accounts are too.
   const required = workflowsManifest.permissions.map(item => item.permission).sort();
-  assert.deepEqual(required, ["actions:delegate", "agent:run", "artifact:write", "connections:use", "feed:read", "model:invoke", "notifications:write", "storage:private", "workflows:read", "workflows:write"]);
+  assert.deepEqual(required, ["actions:delegate", "agent:run", "artifact:write", "connections:use", "feed:read", "model:invoke", "notifications:write", "sessions:history", "storage:private", "workflows:read", "workflows:write", "workspace:read"]);
   // The write grant belongs to pinning a workflow definition. No step gets to use it.
   assert.deepEqual(workflowsManifest.actions!.filter(d => d.action.permissions.includes("artifact:write")).map(d => d.capability_id),
     ["workflows.definition.pin"]);
   for (const permission of ["projects:settings", "delegate:admin"]) assert.equal(workflowsManifest.permissions.some(item => item.permission === permission), false, permission);
 
-  const database: PluginDatabase = { get: () => null, all: () => [], transaction: () => { throw new Error("no write is made while starting"); } };
+  const database: PluginDatabase = { get: () => null, all: () => [], requests: { done: () => null }, transaction: () => { throw new Error("no write is made while starting"); } };
   const directory: PluginActionDirectory = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw new Error("nothing is reached while starting"); }, check: async () => {} };
   const contextWith = (grants: readonly string[], services: PluginStartContext["services"]): PluginStartContext => ({ install_id: "workflows-test", installation_generation: "1", plugin_id: WORKFLOWS_PLUGIN_ID, provider_id: WORKFLOWS_PLUGIN_ID,
     deployment: "local", grants: [...grants], project_id: "p", services,

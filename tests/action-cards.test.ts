@@ -4,7 +4,7 @@ import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/pla
 import { actionCardStatus, actionCardView, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { offerWords } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
+import { offerCard, offerWords } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { pagePack } from "./fixtures/page-text.js";
 
 /** A stored outcome as the Chinese page reads it. */
@@ -169,7 +169,7 @@ test("D27: a card whose object moved on, whose moment passed, or whose action is
   const late = keeper("2026-10-20T09:00:00Z");
   const due = await late.draft({ todo_item_id: "t1", title: "写周报", due: "2026-10-18" });
   due.created_at = "2026-10-15T09:00:00Z";
-  assert.match(chinese((await runActionCard(due, { revision: 1, values: {} }, late.ports)).outcome!), /已经过去/);
+  assert.match(chinese((await runActionCard(due, { revision: 1, values: {} }, late.ports)).outcome!), /已过/);
   const off = keeper();
   const offered = await off.draft({ todo_item_id: "t1", title: "写周报" });
   off.view = view({ availability: { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled" } } as Partial<ActionView>);
@@ -182,7 +182,8 @@ test("D26: how a run that threw reads — by its code and kind, never its wordin
   const cases = [
     [new ActionError("actions.outcome_unknown", "送达未确认", { text_key: "" }), "unknown"],
     [new ActionError("actions.delivery_unknown", "连接中断", { text_key: "" }), "unknown"],
-    [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用", { text_key: "" }), "unknown", "a conflict-kind code that may have landed is still unknown"],
+    [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用", { text_key: "", recovery: "check_result" }), "unknown", "a conflict that may have landed is still unknown"],
+    [new ActionError("notes.halfway", "写到一半", { text_key: "", kind: "internal", recovery: "check_result" }), "unknown", "an owner says it with a code of its own"],
     [new ActionError("todo.conflict", "版本已变化", { text_key: "", kind: "conflict" }), "stale"],
     [new ActionError("actions.subject_changed", "对象已变化", { text_key: "" }), "stale", "a platform code of kind conflict"],
     [actionErrorFromResponse(409, { error: "已在其他窗口修改", code: "pages.conflict" }), "stale", "an owner's conflict that crossed HTTP keeps its kind"],
@@ -300,4 +301,26 @@ test("runActionCard prefers CardAuthority.discoverOne without listing the full d
   const fallbackRan = await runActionCard(fallbackCard, { revision: 1, values: {} }, fallbackPorts);
   assert.equal(fallbackRan.status, "done");
   assert.equal(discoverCalls, 1);
+});
+
+test("a card of several things takes objects, actions and figures by what each names, and refuses a shape that is none of them whole", () => {
+  const card = { title: "周六还差什么", summary: "人还差两位。" }, object = { subject_kind: "todo_item", subject_id: "t1" }, action = { capability_id: "todo.items.create", provider_id: "p", title: "记下", summary: "加一条" };
+  assert.deepEqual(offerCard({ ...card, items: [object, { ...action, input: { title: "x" } }, { plugin_id: "d", block_id: "tally", ...object }, action] }, key => key), { ...card, items: [
+    { kind: "object", subject: { kind: "todo_item", id: "t1" } },
+    { kind: "action", offer: { title: "记下", summary: "加一条", reference: { capability_id: "todo.items.create", provider_id: "p" }, input: { title: "x" } } },
+    { kind: "figure", plugin_id: "d", block_id: "tally", subject: { kind: "todo_item", id: "t1" } },
+    { kind: "action", offer: { title: "记下", summary: "加一条", reference: { capability_id: "todo.items.create", provider_id: "p" }, input: {} } }] });
+  for (const items of [[object], [object, {}], [object, "t1"], [object, { block_id: "tally" }], [object, { capability_id: "todo.items.create" }], "t1"])
+    assert.throws(() => offerCard({ ...card, items }, key => key), { code: "actions.input_invalid" }, JSON.stringify(items));
+  assert.equal(offerCard({ ...card, items: Array(9).fill(object) }, key => key).items.length, 9, "how many it holds is the person's to say");
+  assert.throws(() => offerCard({ ...card, ...action, items: [object, object] }, key => key), { code: "actions.input_invalid" }, "one suggestion and a card at once says neither");
+});
+
+test("a card says what an action would empty, by name, and what may be edited stays as it is", () => {
+  const schema = { type: "object", properties: { id: { type: "string" }, tags: { type: "array", items: { type: "string" } }, patch: { type: "object", properties: { title: { type: "string" }, notes: { type: "string" }, reminder_minutes: { type: ["number", "null"] } } } } };
+  const card = (input: unknown, editable: string[] = []) => ({ card_id: "c", revision: 1, title: "改日程", summary: "", provider: "日程", capability_title: "改日程", effect: "local_write", reference, input, input_schema: schema, editable, missing: [], status: "ready", created_at: "", updated_at: "" }) as unknown as ActionCard;
+  const rows = (...args: Parameters<typeof card>) => actionCardView(card(...args), key => key === "common.action-field.left-empty" ? "留空" : key).fields.map(field => [field.key, field.value, field.editable]);
+  assert.deepEqual(rows({ id: "j1", tags: [], patch: { title: "复诊", notes: "", reminder_minutes: null, gone: undefined } }),
+    [["id", "j1", false], ["tags", "留空", false], ["patch.title", "复诊", false], ["patch.notes", "留空", false], ["patch.reminder_minutes", "留空", false]]);
+  assert.deepEqual(rows({ patch: { notes: "", reminder_minutes: null } }, ["patch"]), [["patch.notes", "", true], ["patch.reminder_minutes", "留空", false]], "words are never put into a field that runs");
 });

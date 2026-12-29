@@ -19,7 +19,8 @@ import { materialsActions, materialsFileSource, type MaterialsCaptureResult, typ
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionCheckRequest } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_WORKSPACE_CHANGED_EVENT, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, HOST_CODE_OWNERS, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, PluginHostExecutor, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, HOST_CODE_OWNERS, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -201,7 +202,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     const reading = [gitActions.state, gitActions.selectDiff, gitActions.summary, gitActions.conflict, gitActions.directoryList];
     // Its own read (`git.inspect`), checking an uncertain operation and the writer actions (moved in from the Host) read the folder too.
     const alsoReading = [gitActions.inspect, gitActions.reconcileIndex, gitActions.reconcileOperation, gitActions.writersList, gitActions.writersRemove, gitActions.writersPrepare, gitActions.integrationRead,
-      gitActions.integrationPrepare, gitActions.integrationResults,
+      gitActions.integrationPrepare,
       // Which repository a folder's pull requests are in is read from its remotes; they take an account as well.
       gitActions.pullsList, gitActions.pullsHere, gitActions.pullsRead, gitActions.pullsDiscussion, gitActions.pullsFile, gitActions.pullsAsk, gitActions.pullsSends, gitActions.pullsFix, gitActions.pullsFixes,
       // Whether a note on one of those pull requests was not acted on yet asks which repository it is, too.

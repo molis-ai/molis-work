@@ -231,6 +231,16 @@ export function coveredSessions(store: SessionsStore, ports: SessionsPorts): Pro
   });
 }
 
+/** The project a session that may be read is in; none for one out of scope. */
+export function filedProject(session: StoredExternalSessionRow, store: SessionsStore, ports: SessionsPorts): Promise<string | null> {
+  return ports.projects.read(snapshot => {
+    const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
+    if (!isSessionInScopeWithMaps(session, scopeMapOf(store.decisions.readScopes()), dirMap, workspaces, ports)) return null;
+    return materializeFullRow(session, dirMap, store.decisions.allAttributionDecisions(), store.decisions.allSuggestions(), snapshot.bindings, projectMap,
+      store.duplicateLocalNativeKeys()).resolved.effective_project_id;
+  });
+}
+
 export function materializeFullRow(
   session: StoredExternalSessionRow,
   dirMap: ReadonlyMap<string, StoredDirectoryRow>,

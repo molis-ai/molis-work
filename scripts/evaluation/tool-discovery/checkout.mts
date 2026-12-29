@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,7 +18,9 @@ const plugin_id = "91000000-5972-4da7-acd6-9636384c01ff";
 /** Runtime imports always resolve inside the selected checkout. Static package imports above are types only. */
 export async function checkout(root: string) {
   const load = (file: string) => import(pathToFileURL(join(root, file)).href);
-  const app: typeof import("@molis-ai/molis-work-app-local-host") = await load("apps/local-host/dist/index.js");
+  // The parts only tests and benches take have an entry of their own since 2026-12-26; an older checkout has them all in the first.
+  const app: typeof import("@molis-ai/molis-work-app-local-host") & typeof import("@molis-ai/molis-work-app-local-host/testing") = { ...await load("apps/local-host/dist/index.js"),
+    ...(existsSync(join(root, "apps/local-host/dist/testing.js")) ? await load("apps/local-host/dist/testing.js") : {}) };
   const agents: typeof import("@molis-ai/molis-work-service-agent-host") = await load("horizontal/agent-host/dist/index.js");
   const permissions: typeof import("@molis-ai/molis-work-service-permissions") = await load("horizontal/permissions/dist/index.js");
   const { PERSONAL_SPACE_PROJECT_ID, bindActionHandler } = await load("packages/contracts/dist/platform/actions.js");

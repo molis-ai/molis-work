@@ -1,13 +1,13 @@
 import {
   ActionError, actionErrorFromAvailability, platformActionUnavailable as unavailable,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding,
-  type ActionProvider, type ActionProviderRegistration,
+  type ActionProvider, type ActionProviderRegistration, type ActionReference,
   type ActionSchema, type EffectClass,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { callerSees, pluginPrincipalCall, registerActionExecution, visibleAction } from "./action-execution-context.js";
-import { actionKey, outsideDirectoryPass, providerReplaced, rememberInDirectoryPass, resolutionAvailability } from "./action-resolution.js";
+import { outsideDirectoryPass, providerReplaced, rememberInDirectoryPass, resolutionAvailability, type ActionResolution } from "./action-resolution.js";
 import { createActionSchemaCompiler, freezeActionDeclaration, isActionSnapshot, snapshotActionDeclaration, type ActionValidator } from "./action-schema.js";
 import { hasNonBlockingCall, tryNonBlockingCall } from "./call-scope.js";
 import type { CapabilityRegistry } from "./capability-registry.js";
@@ -72,7 +72,7 @@ function validateProviderRegistration(
     definition.action.background_job?.status, definition.action.trusted_decision_request,
   ].flatMap(reference => {
     if (!reference || definitions.some(item => item.capability_id === reference.capability_id)) return [];
-    const target = registry.descriptors(item => actionKey(item) === actionKey(reference) && item.operation === "query"
+    const target = registry.descriptors(item => item.capability_id === reference.capability_id && item.operation === "query"
       && item.action?.scope === definition.action.scope && item.action_provider?.provider_id === registration.provider.provider_id
       && item.action_provider?.project_id === registration.provider.project_id)[0];
     return target?.action ? [{ ...target, action: target.action }] : [];
@@ -83,7 +83,7 @@ function validateProviderRegistration(
   if (!readers.length && isActionSnapshot(definitions)) checkedDefinitions.add(definitions);
   const { adopts, ...provider } = structuredClone(registration.provider);
   if (!provider.provider_id || !provider.title) throw new ActionError("actions.provider_invalid", "Action provider lacks an ID or title", { text_key: "common.error.invalid" });
-  const handlers = exactBindings(registration.definitions, registration.handlers, actionKey, "Action");
+  const handlers = exactBindings(registration.definitions, registration.handlers, item => item.capability_id, "Action");
   return { provider, adopts, handlers };
 }
 
@@ -118,9 +118,9 @@ function registerActionDefinition(
   const { action, ...identity } = original;
   const definition = { ...identity, action: snapshotActionDeclaration(action) };
   if ("owner_only" in handler && !definition.action.owner_only) {
-    throw new ActionError("actions.unredeemed", `Action ${actionKey(definition)} must declare owner_only`, { text_key: "common.error.unavailable" });
+    throw new ActionError("actions.unredeemed", `Action ${definition.capability_id} must declare owner_only`, { text_key: "common.error.unavailable" });
   }
-  if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `Action ${actionKey(definition)} lacks a handler`, { text_key: "common.error.unavailable" });
+  if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `Action ${definition.capability_id} lacks a handler`, { text_key: "common.error.unavailable" });
   const validateInput = compile(original.action.input_schema, definition.action.input_schema);
   const validateOutput = definition.action.output_schema ? compile(original.action.output_schema!, definition.action.output_schema) : undefined;
   const accepts = adopts?.filter(({ adopt }) => adopt.capability_id === definition.capability_id);
@@ -144,7 +144,7 @@ function registerActionDefinition(
       // such a call is refused either way). Where the Host gave the port, every refusal is the port's answer, `actions.plugin_permission`,
       // a Host whose permission service is not there among them.
       if (!state.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "No permission service for the delegated action");
-      return { available: false, code: "actions.plugin_permission", reason: "Plugin lacks an action grant", text_key: "workbench.kernel.error.plugin-permission" };
+      return { available: false, code: "actions.plugin_permission", reason: `Plugin lacks an action grant${definition.action.permissions.length ? `; the action names ${definition.action.permissions.join(", ")}` : ""}`, text_key: "workbench.kernel.error.plugin-permission" };
     }
     const waits = workflowRefusal(context, definition.action.effect);
     // The workflow editor needs the specific manual step, not the generic unavailable message.
@@ -216,7 +216,7 @@ export function registerActionProvider(
     const frozenProvider = freezeActionDeclaration(provider);
     for (const original of registration.definitions) {
       disposers.push(registerActionDefinition(
-        state, registration, provider, adopts, original, handlers.get(actionKey(original))!,
+        state, registration, provider, adopts, original, handlers.get(original.capability_id)!,
         compile, sourceAvailability, providerLifetime.signal, workflowRefusal,
       ));
     }
@@ -232,6 +232,13 @@ export function registerActionProvider(
   return dispose;
 }
 
+/** Why a required action is not there: several providers hold it, its provider changed, or it was never registered. */
+function unresolvedDependency(state: ActionServiceState, context: ActionCallContext, reference: ActionReference, resolution: Exclude<ActionResolution, { kind: "found" }>): ActionAvailability {
+  if (resolution.kind === "ambiguous") return resolutionAvailability(resolution);
+  if (providerReplaced(state.registry, context, reference, resolution)) return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.kernel.error.provider-changed" };
+  return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "Required action not registered") : resolutionAvailability(resolution);
+}
+
 function dependencyAvailability(state: ActionServiceState, context: ActionCallContext, definition: ActionDefinition): ActionAvailability {
   const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id]);
   const checking = state.checkingDependencies.get(context) ?? state.checkingDependencies.set(context, new Set<string>()).get(context)!;
@@ -239,13 +246,8 @@ function dependencyAvailability(state: ActionServiceState, context: ActionCallCo
   try {
     for (const reference of definition.action.required_actions ?? []) {
       const resolution = resolveActionForCaller(state.registry, context, reference);
-      if (resolution.kind !== "found") {
-        if (resolution.kind === "ambiguous") return resolutionAvailability(resolution);
-        if (providerReplaced(state.registry, context, reference, resolution)) return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.kernel.error.provider-changed" };
-        return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "Required action not registered") : resolutionAvailability(resolution);
-      }
-      const dependency = resolution.descriptor;
-      const status = state.registry.availability(context, dependency);
+      if (resolution.kind !== "found") return unresolvedDependency(state, context, reference, resolution);
+      const status = state.registry.availability(context, resolution.descriptor);
       if (!status.available) return status;
     }
     return definition.action.required_roles?.length ? roleDependencyAvailability(state.registry, context, definition.action.required_roles) : { available: true };
@@ -264,13 +266,8 @@ async function dependencyAvailabilityAsync(
   const nextAncestors = new Set(ancestors).add(key);
   for (const reference of definition.action.required_actions ?? []) {
     const resolution = resolveActionForCaller(state.registry, context, reference);
-    if (resolution.kind !== "found") {
-      if (resolution.kind === "ambiguous") return resolutionAvailability(resolution);
-      if (providerReplaced(state.registry, context, reference, resolution)) return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.kernel.error.provider-changed" };
-      return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "Required action not registered") : resolutionAvailability(resolution);
-    }
-    const dependency = resolution.descriptor;
-    const status = await state.registry.availabilityAsync(context, dependency, nextAncestors);
+    if (resolution.kind !== "found") return unresolvedDependency(state, context, reference, resolution);
+    const status = await state.registry.availabilityAsync(context, resolution.descriptor, nextAncestors);
     if (!status.available) return status;
   }
   return definition.action.required_roles?.length

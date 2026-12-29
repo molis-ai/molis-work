@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { CodingSessionStore, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { createFeedPlugin, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";

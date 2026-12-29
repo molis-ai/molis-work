@@ -152,7 +152,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
       const row = el("div", "assistant-subtask"), mark = el("span", "assistant-subtask-mark"); mark.append(kit.spinner(child.queued ? "queued" : child.state === "completed" ? "round-ended" : child.state === "reconcile-required" ? "verify" : child.state));
       const name = el("button", "assistant-subtask-name", child.role_name || child.role_id); name.type = "button"; name.title = child.task; name.id = subtasks.subtaskEntryId(work!.work_id, child.parent_run.run_id, child.subagent_id);
       name.addEventListener("click", event => { event.stopPropagation(); subtasks.openSubtask(work!.work_id, child.parent_run.run_id, child.subagent_id); });
-      row.append(mark, name, el("span", "assistant-subtask-state", child.queued ? globalThis.t.text("workbench.assistant-line.state-queued") : subtaskPhaseLabel(child.state))); return row;
+      row.append(mark, name, el("span", "assistant-subtask-state", child.queued ? subtaskPhaseLabel("queued") : subtaskPhaseLabel(child.state))); return row;
     });
     step("workflow", separate.some(child => child.state === "running") ? "attention" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), ...rows);
   }
@@ -277,7 +277,7 @@ interface Options {
 function recoveryPanel(round: AssistantRecovery["rounds"][number], readText: ReadText): HTMLElement {
   const holder = document.createElement("div");
   holder.innerHTML = renderOutcomes({ items: round.operations.map((op) => ({ outcome: op.outcome, text: op.summary, verbatim: true })), blockers: round.blockers,
-    ...(round.can_close ? { actions: renderButton({ variant: "primary", size: "sm", label: readText("workbench.assistant-island.checked-close-turn"), attrs: { "data-assistant-round-close": round.run_id } }) } : {}) });
+    ...(round.can_close ? { actions: renderButton({ variant: "primary", size: "sm", label: readText("workbench.assistant-island.close-turn"), attrs: { "data-assistant-round-close": round.run_id } }) } : {}) });
   return holder.firstElementChild as HTMLElement;
 }
 
@@ -370,7 +370,7 @@ export function createRender(options: Options) {
     acts.sync();
     if (work) {
       const index = session.works.findIndex((row) => row.work_id === work.work_id);
-      if (index >= 0) session.works[index] = Object.assign({}, session.works[index], work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
+      if (index >= 0) session.works[index] = Object.assign({}, work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
       else session.works.unshift(work);
     }
     const memoryButton = island.querySelector<HTMLElement>("[data-assistant-memory]");
@@ -397,10 +397,11 @@ export function createRender(options: Options) {
     heading.placedRows(work, rounds, -1); heading.waitingRows(work, rounds); heading.waitingRows(work, rounds, -1, put);
     rounds.forEach((round, at) => { putPageCards(round.started_at); put(conversation.renderRound(work!, round)); heading.placedRows(work, rounds, at, put); heading.waitingRows(work, rounds, at, put); });
     putPageCards(null); conversation.refreshSources();
-    if (work) conversation.forgetQuestions(work.work_id, true);
     receipts.after(thread, put, work && session.view);
     if (work) conversation.putReviews(thread, work, null, put);
     else for (const card of [...thread.children] as HTMLElement[]) if (card.dataset.review) conversation.removeReview(card);
+    conversation.putBelow(thread, work, put);
+    if (work) conversation.forgetQuestions(work.work_id, true);
     const withdrawn = work ? (session.view!.withdrawn_reviews ?? []) : [];
     [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.withdrawn && !withdrawn.some((review) => review.review_id === card.dataset.withdrawn)) card.remove(); });
     for (const review of withdrawn) put(keyed(thread, "data-withdrawn", review.review_id, () => withdrawnCard(readText, review.summary)));

@@ -194,7 +194,7 @@ test("Coding srcdoc settings reports a forbidden read without offering an untrus
   assert.equal(actions.length, 2);
   const [step, diagnostic] = actions;
   assert.equal(step?.attrs["data-molis-failure-step"], "reconnect");
-  assert.equal(step?.attrs.href, "/settings/connectors");
+  assert.equal(step?.attrs.href, "/settings/connections");
   assert.equal(step?.textContent, text("common.recovery.reconnect"));
   assert.equal(diagnostic?.attrs["data-molis-call-id"], "denied-mcp-read");
   assert.equal(page.intervalStarts(), 0);

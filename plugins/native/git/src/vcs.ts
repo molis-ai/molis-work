@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryReadOnly, projectDirectoryActions, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -6,7 +6,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsPreset, PluginVcsRunInput, PluginVcsScratchIndex } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { GitFileMode, WorkspaceGitCommits, WorkspaceGitQuery, WorkspaceGitResult, WriterIntegrationSource } from "./action-definitions.js";
+import type { GitFileMode, WorkspaceGitCommits, WorkspaceGitQuery, WorkspaceGitResult } from "./action-definitions.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 
@@ -162,12 +162,12 @@ export const repoTopLevel = async (vcs: PluginVcsClient, directory: PluginVcsDir
  * What a review's `proposal_fingerprint` carries: a digest of everything the proposal was prepared from. The platform takes at most 512
  * characters, and the proposal itself (the input, the files, the fields) is longer than that for any real change.
  */
-export const proposalFingerprint = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export const proposalFingerprint = (value: unknown): string => sha256Json(value);
 
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 export const GIT_OPERATION_META_KEY = "git-operation-meta";
 export const operationMetaKey = (kind: string, operationId: string): string => JSON.stringify([kind, operationId]);
-export interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: WriterIntegrationSource }
+export interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string }
 
 /**
  * What every Git action reaches the platform through: the project's folders, the restricted executor, the folder reads and the review
@@ -518,7 +518,7 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
         before_exists: file.beforeEntry !== null, after_exists: file.afterExists, before: file.before, after: file.after,
         before_mode: file.beforeEntry?.mode as GitFileMode ?? null, after_mode: file.afterMode,
       };
-      const revision = createHash("sha256").update(JSON.stringify({ ...snapshot, head, index: file.index.raw, before_mode: file.beforeEntry?.mode })).digest("hex");
+      const revision = sha256Json({ ...snapshot, head, index: file.index.raw, before_mode: file.beforeEntry?.mode });
       answers.push({ outcome: "diff", ...snapshot, revision });
     }
     return answers;

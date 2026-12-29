@@ -98,7 +98,7 @@ export class ShelfRouteJobRegistry {
       entry.progress = progress;
       this.notify();
     };
-    void Promise.resolve().then(() => withRunProgress(told, () => run(bgControl))).then(
+    void Promise.resolve().then(() => withRunProgress(job_id, told, () => run(bgControl))).then(
       (outcome) => {
         if (entry.status !== "running") return;
         entry.status = "succeeded";
@@ -132,9 +132,10 @@ export class ShelfRouteJobRegistry {
     };
   }
 
-  cancel(jobId: string): ShelfRouteJobView | undefined {
+  cancel(jobId: string, row?: ShelfJobRecord): ShelfRouteJobView | undefined {
     const entry = this.entries.get(jobId);
     if (!entry) return undefined;
+    if (row) entry.job = row;
     if (entry.status === "running") {
       entry.controller.abort(cancelEntry(entry));
       entry.disposeRetained();
@@ -291,16 +292,20 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     },
     "shelf.job.cancel": async ({ params }) => {
       const job_id = requireJobId(params.job_id);
-      let cancelled: unknown;
-      try {
-        cancelled = await call(shelfActions.cancelJob, { job_id });
-      } catch (error) {
-        const tracked = (error as { code?: string } | null)?.code === "shelf.item_not_found" ? jobs.cancel(job_id) : undefined;
-        if (tracked) return withShelf({ job: tracked });
-        throw error;
+      // The action checks authority even before a pending launch has a catalog row.
+      const cancel = () => call(shelfActions.cancelJob, { job_id });
+      const missing = (error: unknown) => (error as { code?: string } | null)?.code === "shelf.item_not_found";
+      let result;
+      try { result = await cancel(); }
+      catch (error) {
+        const pending = missing(error) && jobs.cancel(job_id);
+        if (!pending) throw error;
+        // The row may have committed between the authorized lookup and the abort. Now no new row can start.
+        try { result = await cancel(); }
+        catch (late) { if (missing(late)) return withShelf({ job: pending }); throw late; }
       }
-      const tracked = jobs.cancel(job_id);
-      return withShelf(tracked ? { job: tracked } : (cancelled as object));
+      const tracked = result.job.status === "cancelled" && jobs.cancel(job_id, result.job);
+      return withShelf(tracked ? { job: tracked } : result);
     },
     "shelf.clipboard": async ({ request }) => {
       const text = stringValue(request.body.text);
@@ -317,9 +322,12 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       return { status: 200, bytes: Buffer.from(file.bytes_base64, "base64"), filename: file.name, mime: file.mime };
     },
     // What a Word or Excel file says, for the page to show: read when it is opened and never kept on the item, whose readers may not read documents.
-    "shelf.text": async ({ params }) => {
-      const { content, truncated } = await call(shelfActions.readDocument, { subject_id: requireItemId(params.item_id), page_size: DOCUMENT_PREVIEW });
-      return { status: 200, body: { text: content, truncated } };
+    "shelf.text": async ({ params, request }) => {
+      const number = request.query.get("slide");
+      const { content, truncated, slide } = await call(shelfActions.readDocument, {
+        subject_id: requireItemId(params.item_id), page_size: DOCUMENT_PREVIEW, ...(number !== null && { slide: Number(number) }),
+      });
+      return { status: 200, body: { text: content, truncated, ...(slide && { slide }) } };
     },
   };
 }

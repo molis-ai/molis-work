@@ -2,12 +2,13 @@
 export const GOAL_CANVAS_STYLES = `
   .goals-stage-root { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
   .goals-stage-root > .goal-canvas-shell, .immersive-plugin-stage > .goal-canvas-shell, .tab-pane-body > .goal-canvas-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--canvas); container: goal-board / inline-size; }
-  .goal-canvas-shell { --goal-toolbar-h: var(--control-h, 32px); }
+  /* The page's head: its name and tools, then the filter and the views, from 32px down. */
+  .goal-canvas-shell { --goal-toolbar-h: calc(56px + 2 * var(--control-h, 32px)); }
   .goal-canvas-shell [hidden] { display: none !important; }
   .goal-canvas-shell .goal-canvas-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; padding: 0; margin: 0; overflow: hidden; background: transparent; }
   .goal-canvas-shell .goal-kanban { position: absolute; inset: 0; display: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; background: var(--canvas); }
   /* Below the toolbar, not under it: no row scrolls through its buttons. */
-  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--goal-toolbar-h) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--goal-axis, 24px) 32px; }
+  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--goal-toolbar-h) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0 32px; padding-inline: var(--mw-wide-insets, var(--goal-axis, 24px)); }
   .goal-canvas-shell[data-board-view="list"] .goal-stage-list { display: block; }
   .goal-canvas-shell[data-board-view="list"] { background: none; }
   .goal-canvas-shell[data-board-view="list"] > [data-goal-momentum] { display: none !important; }
@@ -16,7 +17,6 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench [data-goal-stage-list] .tree-created-meta { display: inline-flex !important; }
   body.immersive-workbench [data-goal-stage-list] .tree-created-meta .tree-avatar { display: grid !important; }
   body.immersive-workbench [data-goal-stage-list] .tree-created-meta .tree-created { display: block !important; }
-  .goal-work-planning-toggle { display: inline-flex; align-items: center; gap: 8px; height: 28px; min-height: 28px; padding: 0 12px; border-radius: 6px; }
   .goal-stage-list .mw-collection-fold { margin: 0 0 12px; border: 0; }
   .goal-stage-list .mw-collection-fold > summary { display: flex; align-items: center; gap: 8px; height: 32px; min-height: 32px; padding: 0 8px; border-radius: 6px; color: var(--muted); list-style: none; cursor: pointer; }
   .goal-stage-list .mw-collection-fold > summary::-webkit-details-marker, .goal-stage-list .mw-collection-fold > summary::marker { display: none; }
@@ -37,7 +37,8 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-stage-list .tree-toggle,
   body.immersive-workbench .goal-stage-list .tree-guide { flex: none; width: 16px; height: 28px; min-height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); }
   .goal-stage-list .tree-toggle svg { width: 12px; height: 12px; }
-  body.immersive-workbench .goal-canvas-shell .goal-stage-list .tree-children {
+  body.immersive-workbench .goal-canvas-shell .goal-stage-list .tree-children,
+  body.immersive-workbench .goal-collection-shell .goal-stage-list .tree-children {
     margin: 0;
     margin-inline: 0;
     padding: 0;
@@ -333,28 +334,21 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-tools output { min-width: 48px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
   .goal-canvas-tools svg { width: 16px; height: 16px; }
   /* One axis per view (91B-2): in the list and on the canvas the toolbar and the list sit on the wide measure (1152px), centred,
-     so switching between them moves neither; 工作规则 and 帮助 keep to its right end. The canvas fills the pane beneath. */
+     so switching between them moves neither. The canvas fills the pane beneath. */
   :is(.goal-canvas-shell, .goal-collection-shell) { --goal-axis: max(20px, calc((100cqi - var(--measure-wide, 1152px)) / 2)); }
   /* The board fills the pane (本人 12-18), so its toolbar does too: one start and end line for the toolbar and the columns, the
      axis's 20px floor, which is also where the list and canvas sit on a pane narrower than the wide measure. */
   .goal-canvas-shell[data-board-view="kanban"] { --goal-axis: 20px; }
-  [data-goal-stage-chrome] { position: absolute; top: 16px; left: var(--goal-axis, 20px); right: var(--goal-axis, 20px); z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; width: auto; max-width: none; background: transparent; isolation: isolate; pointer-events: none; }
-  [data-goal-stage-chrome] > * { pointer-events: auto; }
-  [data-goal-stage-chrome] > .goal-work-planning-toggle:not(.goal-work-planning-toggle ~ .goal-work-planning-toggle) { margin-left: auto; }
+  .mw-page-head[data-goal-stage-chrome] { position: absolute; top: 32px; inset-inline: var(--mw-wide-insets, var(--goal-axis, 20px)); z-index: 20; pointer-events: none; }
+  .goal-canvas-shell[data-board-view="kanban"] .mw-page-head[data-goal-stage-chrome] { inset-inline: var(--goal-axis); }
+  /* The heading and its rows span the canvas; only what can be pressed in them takes the pointer. */
+  [data-goal-stage-chrome] :is(a, button, input, label, .mw-anchored-menu, .mw-popover, [popover]) { pointer-events: auto; }
   body.immersive-workbench [data-goal-stage-chrome] .tree-chrome,
   body.immersive-workbench [data-goal-stage-chrome] .tree-tools { width: max-content; min-width: 0; justify-content: flex-start; flex-wrap: nowrap; background: transparent; border: 0; padding: 0; }
-  body.immersive-workbench [data-goal-stage-chrome] .tree-create,
   body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { flex: none; }
   body.immersive-workbench [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { flex: none; }
-  /* A narrow stage keeps the toolbar on one row: planning and rules keep their names for assistive technology
-     and the tooltip, and show as icons. */
-  @container plugin-stage (max-width: 640px) {
-    body.immersive-workbench .goal-work-planning-toggle { width: var(--control-h, 32px); min-width: var(--control-h, 32px); padding: 0; }
-    body.immersive-workbench .goal-work-planning-toggle > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  }
   /* The toolbar explains itself without guessing at icons (specs/archive/plugin-e2e-review §5.1): the view you are in is named,
-     the other two stay icons; the status filter is named when there is room; New Goal, the page's one primary action,
-     keeps its words at every width. */
+     the other two stay icons; the status filter is named when there is room. */
   body.immersive-workbench .goal-board-switch > .mw-toggle { gap: 6px; }
   body.immersive-workbench .goal-board-switch > .mw-toggle:not([aria-pressed="true"]) > .goal-board-switch-label { display: none; }
   body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] { width: auto; padding: 0 10px 0 8px; grid-auto-flow: column; }
@@ -363,36 +357,33 @@ export const GOAL_CANVAS_STYLES = `
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] { width: auto; padding: 0 10px 0 8px; gap: 6px; grid-auto-flow: column; }
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] > span { display: inline; font-size: 12px; }
   }
-  /* A phone-width stage fits one row by giving way on the secondary controls, not on New Goal's words: the view switch
-     shows its state by the pressed fill alone. Compact mouse controls give way to full touch targets below. */
   @container plugin-stage (max-width: 520px) {
-    body.immersive-workbench [data-goal-stage-chrome] { inset-inline: 0; margin-inline: auto; max-width: 100%; gap: 4px; }
-    body.immersive-workbench [data-goal-stage-chrome] .tree-create { padding: 0 10px 0 8px; gap: 4px; }
-    body.immersive-workbench [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { gap: 4px; }
-    body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] > .goal-board-switch-label { display: none; }
-    body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] { padding: 0; }
-    body.immersive-workbench [data-goal-stage-chrome] :is([data-tree-filter-trigger], .goal-work-planning-toggle) { width: 38px; min-width: 38px; }
+    .mw-page-head[data-goal-stage-chrome] { top: 16px; }
+    .goal-canvas-shell { --goal-toolbar-h: calc(40px + 2 * var(--control-h, 32px)); }
+    body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] { width: 38px; min-width: 38px; }
+  }
+  @container plugin-stage (max-width: 760px) {
+    body.immersive-workbench .goal-stage-list { --goal-row-h: 46px; }
+    body.immersive-workbench .goal-stage-list .tree-leading { padding-left: min(calc(var(--tree-depth, 0) * 10px), 20%); gap: 0; }
+    body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { width: 44px; height: 44px; }
+    body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { block-size: auto; padding-block: 0; }
+    body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong,
+    body.immersive-workbench .goal-stage-list .tree-title-line strong {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+      white-space: normal; overflow-wrap: anywhere; line-height: 18px;
+    }
   }
   @media (pointer: coarse) {
     /* The switch has 4px of padding above and below its 44px controls. */
-    .goal-canvas-shell { --goal-toolbar-h: 52px; }
-    body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { height: var(--goal-toolbar-h); }
+    .goal-canvas-shell { --goal-toolbar-h: 148px; }
+    body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { height: 52px; }
     body.immersive-workbench .goal-stage-list { --goal-row-h: 44px; }
     /* Keep compact rows, but do not let their mouse-sized flex basis shrink the disclosure target. */
     body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { flex: none; width: 44px; height: 44px; }
     body.immersive-workbench .goal-stage-list .tree-relations :is(summary, .tree-dep),
     body.immersive-workbench [data-goal-stage-chrome] :is([data-clear-status-filter], .tree-filter-option) { min-height: 44px; min-width: 44px; }
     .goal-stage-list .mw-collection-fold > summary { min-height: 44px; }
-    body.immersive-workbench [data-goal-stage-chrome] :is(.tree-create, [data-tree-filter-trigger], .goal-work-planning-toggle, .mw-toggle) { min-width: 44px; min-height: 44px; }
-    /* At 320px the seven targets and the switch padding consume 316px. */
-    @container plugin-stage (max-width: 340px) {
-      body.immersive-workbench [data-goal-stage-chrome],
-      body.immersive-workbench [data-goal-stage-chrome] :is(.tree-tools, .goal-board-switch) { gap: 0; }
-    }
-    @container plugin-stage (max-width: 420px) {
-      body.immersive-workbench [data-goal-stage-chrome] .tree-create { width: 44px; padding: 0; }
-      body.immersive-workbench [data-goal-stage-chrome] .tree-create span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-    }
+    body.immersive-workbench [data-goal-stage-chrome] :is(.mw-page-head__actions > .mw-btn, [data-tree-filter-trigger], .mw-toggle) { min-width: 44px; min-height: 44px; }
   }
   [data-goal-stage-chrome] .tree-filter-control { position: relative; z-index: 1; }
   [data-goal-stage-chrome] [data-tree-filter-trigger] { position: relative; z-index: 1; pointer-events: auto; }
@@ -408,7 +399,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-empty.mw-empty {
     position: absolute; inset: 0; z-index: 1; pointer-events: none;
     display: grid; place-content: center; justify-items: center; align-content: center;
-    gap: 8px; padding: 72px 32px 88px; text-align: center; background: transparent;
+    gap: 8px; padding-block: 72px 88px; padding-inline: var(--mw-empty-insets, 32px); text-align: center; background: transparent;
   }
   .goal-canvas-empty svg { stroke-width: 1.6; }
   .goal-canvas-empty.mw-empty strong { font-size: 15px; font-weight: var(--weight-control, 500); letter-spacing: -.018em; line-height: 1.35; color: var(--ink); }

@@ -9,20 +9,19 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { hostInstaller, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  hostInstaller,
   createHomeSnapshot,
   describePluginTablesRefusal,
   diagnosticId,
   executeLocalProjectsCopy,
-  MolisWorkLocalHost,
   molisWorkHostProjectReference,
   previewLocalProjectsCopy,
   partitionPluginScope,
   ProjectDeletionService,
   restoreHomeSnapshot,
   type HomeSnapshotManifest,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { homeBusinessTree } from "./fixtures/home-storage-files.js";
 import {
@@ -96,9 +95,9 @@ test("UPP-02 S-personal-partition-reserved every record the catalog prepares ref
     createProjectsSchema(db);
     const projects = new ProjectsModule({ db, projects_directory: join(home, "projects"), outputs_directory: join(home, "outputs"), plugins: { has: () => false, companions: () => [] } });
     for (const project_id of [PERSONAL_SPACE_PROJECT_ID, ` ${PERSONAL_SPACE_PROJECT_ID} `]) {
-      assert.throws(() => projects.lifecycle.prepareRecord({ project_id, display_name: "抢占", data_class: "user" }), refused, JSON.stringify(project_id));
+      assert.throws(() => projects.lifecycle.prepareRecord({ project_id, display_name: "抢占" }), refused, JSON.stringify(project_id));
     }
-    assert.equal(projects.lifecycle.prepareRecord({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "个人空间", data_class: "user", reserved_partition: true }).project_id,
+    assert.equal(projects.lifecycle.prepareRecord({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "个人空间", reserved_partition: true }).project_id,
       PERSONAL_SPACE_PROJECT_ID, "Home initialization's own provisioning");
   } finally { db.close(); }
 }));
@@ -245,7 +244,7 @@ test("UPP-02 S-personal-partition-reserved service-layer deletion, recycle, sync
   });
   const purgePlan = await uninstall.prepare({ purge_user_data: true });
   const projectsChange = purgePlan.changes.find(change => change.target === join(home, "projects"));
-  assert.equal(projectsChange?.description, "永久删除 1 个用户项目及 catalog", "personal space is excluded from user project count");
+  assert.equal(projectsChange?.description, "永久删除 1 个用户项目、个人空间数据和项目索引", "personal space is excluded from user project count");
   const keepPlan = await uninstall.prepare({ purge_user_data: false });
   assert.equal(keepPlan.status, "ready");
   await uninstall.confirm({ plan_id: keepPlan.plan_id, decision: "confirmed" });

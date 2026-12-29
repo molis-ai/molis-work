@@ -2,8 +2,7 @@ import { basename, dirname, join } from "node:path";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { SyncLocalProtection } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable } from "@molis-ai/molis-work-module-private-work-context";
-import { createProjectsSchema, createTeamProjectTitleDraftSchema, installPartitionEnablementJournal, installProjectReplicationJournal, partitionEnablementOwner, projectPluginRequirements, projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
+import { createProjectsSchema, createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable, createTeamProjectTitleDraftSchema, installPartitionEnablementJournal, installProjectReplicationJournal, partitionEnablementOwner, projectPluginRequirements, projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
 import { borrowedReplicaDatabase } from "@molis-ai/molis-work-module-sync-replication";
 import { createSyncConflictState } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace, inspectCatalogFile, LocalCatalogMetadata, LocalSqliteStorage, readDatabaseSpace, sqliteVersionRefusal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -14,11 +13,18 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { createTerminalPanelTables } from "./terminal-launch.js";
 import { syncOwnerConnection } from "./sync-owner-connections.js";
 
+const catalogReplicaDatabase = (db: SqliteDatabase) => borrowedReplicaDatabase({
+  get inTransaction() { return db.inTransaction; },
+  get open() { return db.open; },
+  exec: sql => db.exec(sql),
+  prepare: sql => db.prepare<ReplicaInputValue[]>(sql),
+});
+
 export const partitionEnablementJournal = (db: SqliteDatabase) =>
-  namespacedReplicaDatabase(borrowedReplicaDatabase({ exec: sql => db.exec(sql), prepare: sql => db.prepare<ReplicaInputValue[]>(sql) }), "partition_enablement");
+  namespacedReplicaDatabase(catalogReplicaDatabase(db), "partition_enablement");
 
 export const projectCatalogJournal = (db: SqliteDatabase) =>
-  namespacedReplicaDatabase(borrowedReplicaDatabase({ exec: sql => db.exec(sql), prepare: sql => db.prepare<ReplicaInputValue[]>(sql) }), "project_catalog");
+  namespacedReplicaDatabase(catalogReplicaDatabase(db), "project_catalog");
 
 /** Fresh catalog baseline only. Normal opens never create tables or restore missing journal state. */
 export function createProjectCatalogReplicationSchema(db: SqliteDatabase, kind: StorageSpace["kind"]) {

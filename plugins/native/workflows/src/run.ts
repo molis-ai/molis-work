@@ -58,6 +58,8 @@ export interface RunStep {
   readonly problem?: OwnedTextRef;
   /** With `problem`: nothing went wrong, it is only the person's own to do (`recovery: "ask_person"`). Their press does it as them (C-11). */
   readonly press?: true;
+  /** With `problem`: why, when the one that did the work said so. */
+  readonly because?: OwnedTextRef;
   /** The model's answer was cut short or did not keep the asked shape; its words are kept whole. */
   readonly flags?: { readonly json_invalid?: true; readonly truncated?: true };
   readonly undo?: DeclaredUndo;
@@ -180,8 +182,8 @@ export function endsAs(run: WorkflowRun, state: RunState, steps: readonly RunSte
 
 /** One step changed; the run's own state follows from it. A run that is over is never revived by a step that answers late. */
 export function withStep(run: WorkflowRun, index: number, change: Partial<RunStep> & Pick<RunStep, "state">, drop: readonly (keyof RunStep)[] = []): WorkflowRun {
-  // `press` says something of the problem: it goes with it.
-  const gone: readonly (keyof RunStep)[] = "problem" in change || drop.includes("problem") ? [...drop, "press"] : drop;
+  // `press` and `because` say something of the problem: they go with it.
+  const gone: readonly (keyof RunStep)[] = "problem" in change || drop.includes("problem") ? [...drop, "press", "because"] : drop;
   const steps = run.steps.map((step, at) => at === index
     ? { ...Object.fromEntries(Object.entries(step).filter(([key]) => !gone.includes(key as keyof RunStep))), ...change } as RunStep : step);
   return { ...run, steps, state: OPEN_RUN_STATES.includes(run.state) ? stateFrom(steps) : run.state };
@@ -207,7 +209,7 @@ export function goesOn(run: WorkflowRun, stepId: string): WorkflowRun {
 
 /** What was done again in this step is through: the step is behind the run as before, and the run stands where it stands without it. */
 export function doneAgain(run: WorkflowRun, index: number, output: unknown): WorkflowRun {
-  const { back, problem: _problem, press: _press, ...step } = run.steps[index]!, steps = run.steps.map((one, at): RunStep => at === index ? { ...step, state: "done", output } : one);
+  const { back, problem: _problem, press: _press, because: _because, ...step } = run.steps[index]!, steps = run.steps.map((one, at): RunStep => at === index ? { ...step, state: "done", output } : one);
   return { ...run, steps, state: back && isOver(back) && !steps.some(one => one.back) ? back : stateFrom(steps) };
 }
 

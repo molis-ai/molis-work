@@ -14,13 +14,12 @@ import {
 } from "@molis-ai/molis-work-module-artifacts";
 import { PersonalSync } from "@molis-ai/molis-work-module-sync-replication";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import {
-  createPersonalArtifactRegistration, LocalProjectDatabase, openProjectVersionStores, readRestoredAssets, restoreWorkAssets,
-} from "@molis-ai/molis-work-app-local-host";
+import { readRestoredAssets, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
+import { createPersonalArtifactRegistration, LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { personalSyncFixture } from "./fixtures/personal-sync-coordinator.js";
 
-const UNINSTALLED_PRODUCER = { plugin_id: "3fcbfd13-5353-4ea8-8119-111e4bff3529", binding_signature: "original" };
+const UNINSTALLED_PRODUCER = { plugin_id: "3fcbfd13-5353-4ea8-8119-111e4bff3529" };
 
 function jsonEntry(overrides: {
   artifact_id: string;

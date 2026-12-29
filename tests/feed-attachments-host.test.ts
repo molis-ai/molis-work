@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -85,8 +85,11 @@ test("124-5 new mail is kept with its files and mail from before is only listed;
   await assert.rejects(read(old.attachments[0]!), { code: "feed.attachment_not_here" });
   const file = { kind: "feed_attachment", id: old.attachments[0]!.subject_id };
   const asked = { material_id: `kn-${randomUUID()}`, kind: "object", title: "plan.pdf", explicit: true, reference: { subject: file }, object: { ...file, title: "plan.pdf" } };
-  await assert.rejects(f.web.post(`/projects/${project.project_id}/api/assistant/send`, { text: "What does it say?", request_id: randomUUID(), materials: [asked] }), /plan\.pdf.*还没下载到这台电脑/u, "a question about a file that is not here says so");
+  await assert.rejects(f.web.post(`/projects/${project.project_id}/api/assistant/send`, { text: "What does it say?", request_id: randomUUID(), materials: [asked] }), {
+    status: 400, code: "assistant.invalid", message: /无法读取「plan\.pdf」：暂时无法读取该附件。.*「提问」或「打开」进行下载/u,
+  }, "a question about a missing file points to the available download actions");
   await assert.rejects(client.invoke(agent, feedAttachmentActions.save, { item_id: old.item.item_id, attachment_id: "1" }), { code: "actions.forbidden" }, "only the person fetches one by hand");
+  assert.deepEqual(downloads, ["new/A1", "new/A2"], "neither the question nor the denied save fetched old mail");
   await client.invoke(await person(), feedAttachmentActions.save, { item_id: old.item.item_id, attachment_id: "1" });
   assert.match((await read(old.attachments[0]!)).content, /six metres/u);
 

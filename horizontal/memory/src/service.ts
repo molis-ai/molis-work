@@ -5,7 +5,7 @@ import type {
   MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryConversation, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
   MemoryHistoryResponse, MemoryItem, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
-  MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryRecallRequest, MemoryRecallResponse,
+  MemoryRecallRequest, MemoryRecallResponse,
   MemoryScope, MemorySignalReport, MemorySignalResult, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
@@ -185,8 +185,6 @@ export class MemoryService {
   }
 
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs { return this.preferences.prefsFor(actorId, scope, projectId); }
-  prefs(caller: MemoryCaller, scope?: MemoryScope): MemoryPrefsView { return this.preferences.prefs(caller, scope); }
-  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView { return this.preferences.savePrefs(caller, scope, input); }
   page(caller: MemoryCaller, request: MemoryPageRequest = {}): Promise<MemoryPageResponse> { return this.scopeCommands.page(caller, request); }
   list(caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> { return this.scopeCommands.list(caller, request); }
   /**
@@ -212,6 +210,9 @@ export class MemoryService {
   /** What an answer in this conversation was given. Whoever asks has shown the conversation is theirs (`bindMemorySession`). */
   usedInSession(session: { session_id: string }): string[] { return this.ports.ledger.usedIn(sessionWork(session)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
+
+  /** A round of this conversation was handed these when it looked them up. */
+  noteOpened(actorId: string, sessionId: string, memoryIds: readonly string[]): void { this.conversations.noteOpened(actorId, sessionId, memoryIds); }
 
   /** What a conversation leaves in the person's memory and is given of it (无痕). */
   conversation(actorId: string, sessionId: string): MemoryConversation { return this.conversations.read(actorId, sessionId); }

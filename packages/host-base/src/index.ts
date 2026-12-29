@@ -1,20 +1,164 @@
-export * from "./address-records.js";
-export * from "./external-tool-path.js";
-export * from "./file-state.js";
-export * from "./host-log.js";
-export * from "./host-errors.js";
-export * from "./home-tables.js";
-export * from "./host-endpoints.js";
-export * from "./host-process.js";
-export * from "./local-program.js";
-export * from "./native-helper.js";
-export * from "./public-https.js";
-export * from "./source-https.js";
-export * from "./socket-authority.js";
-export * from "./control-token.js";
-export * from "./web-sessions.js";
-export * from "./sync-error-keys.js";
-export * from "./platform-text.js";
-export * from "./request-locale.js";
-export * from "./ui-error-words.js";
-export * from "./until-aborted.js";
+export {
+  resolveHostWithFakeIpFallback,
+  resolvePublicAddresses,
+  resolveSystemAddressRecords,
+  type FakeIpPolicy,
+  type HostFakeIpFallbackPorts,
+  type PublicAddressRejection,
+  type PublicAddressResolution,
+  type ResolvedHostAddress,
+  type ResolvePublicAddressesOptions,
+  type SystemAddressRecordOptions,
+} from "./address-records.js";
+export {
+  exists,
+  externalToolPath,
+  hostErrors,
+  hostProcess,
+  isHostEndpointPort,
+  lstatOrNull,
+  provideHostProcess,
+  readTextOrNull,
+  statOrNull,
+  trackHostListener,
+  untilAborted,
+  type HostProcess,
+} from "./host-runtime.js";
+export {
+  eachListener,
+  hostLog,
+  logLinkSubjectsFailure,
+  logPreviewFailure,
+  logSearchIndexFailure,
+  repeatingFailure,
+  type HostLogEntry,
+  type HostLogField,
+  type HostLogLevel,
+} from "./host-log.js";
+export {
+  dropHomeTable,
+  dropHomeTablesWhere,
+  existingHomeTable,
+  homeBinding,
+  homeListeners,
+  homeSlot,
+  homeTable,
+  homeTablesKey,
+  releaseHomeTables,
+  type HomeBinding,
+  type HomeListeners,
+  type HomeSlot,
+} from "./home-tables.js";
+export {
+  endProgram,
+  programsEndWithHost,
+  ProgramStopped,
+  runProgram,
+  signalProgram,
+  startProgram,
+  type ProgramResult,
+  type ProgramRun,
+  type ProgramWarden,
+} from "./local-program.js";
+export {
+  NativeHelperConnection,
+  type NativeHelperClosed,
+  type NativeHelperFailures,
+  type NativeHelperOptions,
+} from "./native-helper.js";
+export {
+  DOCUMENT_RESPONSE_BYTES,
+  publicAddress,
+  readEncodedBody,
+  sendPublicHttps,
+  sendPublicHttpsResponse,
+  type EncodedBodyFailures,
+  type EncodedBodyOptions,
+  type PublicHttpsFailure,
+  type PublicHttpsRedirect,
+  type PublicHttpsRequest,
+  type PublicHttpsResponse,
+  type PublicHttpsStreamRequest,
+  type PublicHttpsTestServer,
+  type PublicLookup,
+} from "./public-https.js";
+export { checkedAddress, readSource, sourceUrl } from "./source-https.js";
+export {
+  bindWebSocketAuthority,
+  receiveUpgrades,
+  upgradePath,
+  type AuthoritySocket,
+  type SocketAuthority,
+  type UpgradeHandler,
+} from "./socket-authority.js";
+export {
+  boundWebRequestAuthenticated,
+  capturePageTransport,
+  captureWebSessionAuthority,
+  connectionClosed,
+  secretMatches,
+  currentWebRequest,
+  handleWebSessionHttp,
+  outsideCaller,
+  outsideWebSessionRequest,
+  pageOwnRequest,
+  pageSessionForbidden,
+  renewOnWebSessionUse,
+  renewWebSession,
+  revokeWebSession,
+  shellCardRequest,
+  shellPageRead,
+  UI_LANGUAGE_PREVIEW_HEADER,
+  WEB_PAGE_SESSION_HEADER,
+  webBrowserReadAuthenticated,
+  webManagementAuthenticated,
+  webPageScope,
+  webPageToken,
+  webRequestAuthenticated,
+  WebSessions,
+  webSocketAuthority,
+  webSurfaceSession,
+  withWebSessionRequest,
+  type PageTransport,
+  type WebSessionConnection,
+} from "./web-sessions.js";
+/** Sync and journal refusals use the workbench pack, including when a saved status is read in a new language. */
+export { syncErrorTextKey as syncErrorKey } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+export {
+  activeLocale,
+  appearanceLocale,
+  defaultPlatformLocale,
+  inLanguagePreview,
+  languagePreviewUnavailable,
+  pageLocale,
+  platformLanguage,
+  platformText,
+  drawWithPluginWords,
+  providePlatformText,
+  readText,
+  requestDateTimeLocale,
+  runBackgroundWork,
+  runDevelopmentText,
+  runWithLocale,
+  runWithPluginText,
+  runWithRegisteredText,
+  textScope,
+  type PlatformText,
+  type RequestLocale,
+} from "./request-locale.js";
+export {
+  actionErrorTextArgs,
+  gatewayActionErrorResponse,
+  localizeActionErrorResponse,
+  localizeWebErrorBody,
+  localizeWebErrorMessage,
+  pluginRefusalWords,
+  readErrorWord,
+  readSyncReason,
+  readWorkbenchRef,
+  readWorkbenchText,
+  resolveActionErrorText,
+  type CommonErrorKey,
+  type GatewayActionErrorOptions,
+} from "./ui-error-words.js";
+export { insertedText } from "./inserted-text.js";

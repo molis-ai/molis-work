@@ -16,6 +16,7 @@
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
  */
+import { bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions } from 'node:https';
 import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from 'node:http';
@@ -55,12 +56,28 @@ export interface EncodedBodyFailures {
   read(error: Error): Error;
 }
 
+export interface EncodedBodyOptions {
+  /** Optional cancellation signal: destroys the stream and rejects with `signal.reason`. */
+  readonly signal?: AbortSignal;
+}
+
 /**
- * Reads a body sent with `content-encoding` `encoding` (none, identity, gzip, br or deflate) into its decoded bytes. Both the bytes on the
- * wire and the decoded bytes stay within `maxBytes`, so a small compressed answer cannot unfold past it. An empty body is empty whatever
- * its encoding says (a HEAD, a 204 or a 304 may name one).
+ * Reads a body sent with `content-encoding` `encoding` (none, identity, gzip, x-gzip, br or deflate) into its decoded bytes. Both the bytes
+ * on the wire and the decoded bytes stay within `maxBytes`, so a small compressed answer cannot unfold past it. An empty body is empty
+ * whatever its encoding says (a HEAD, a 204 or a 304 may name one).
  */
-export function readEncodedBody(source: Readable, encoding: string, maxBytes: number, failures: EncodedBodyFailures): Promise<Buffer> {
+export function readEncodedBody(
+  source: Readable,
+  encoding: string,
+  maxBytes: number,
+  failures: EncodedBodyFailures,
+  options?: EncodedBodyOptions,
+): Promise<Buffer> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    source.destroy();
+    return Promise.reject(signal.reason);
+  }
   const normalized = encoding.trim().toLowerCase();
   const decoded = decoderOf(normalized, source);
   if (!decoded) {
@@ -73,17 +90,25 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
     let decodedBytes = 0;
     const chunkEncoding = source.readableEncoding ?? 'utf8';
     const chunks: Uint8Array[] = [];
-    const settle = (error: Error | undefined, result: Buffer) => {
+    const settle = (rejected: boolean, error: unknown, result: Buffer) => {
       if (settled) return;
       settled = true;
-      if (error) source.destroy();
+      signal?.removeEventListener('abort', onAbort);
+      if (rejected) source.destroy();
       if (decoded !== source) decoded.destroy();
-      if (error) reject(error);
+      if (rejected) reject(error);
       else resolve(result);
     };
-    const fail = (error: Error) => settle(error, Buffer.alloc(0));
+    const onAbort = () => settle(true, signal!.reason, Buffer.alloc(0));
+    const fail = (error: Error) => settle(true, signal?.aborted ? signal.reason : error, Buffer.alloc(0));
+    signal?.addEventListener('abort', onAbort, { once: true });
     source.on('error', error => fail(failures.read(error)));
     source.on('aborted', () => fail(failures.interrupted()));
+    source.on('close', () => {
+      if (!settled && 'complete' in source && (source as IncomingMessage).complete === false) {
+        fail(failures.interrupted());
+      }
+    });
     source.on('data', (chunk: Uint8Array | string) => {
       wireBytes += Buffer.byteLength(chunk, chunkEncoding);
       if (wireBytes > maxBytes) fail(failures.tooLarge(false));
@@ -91,7 +116,7 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
     if (decoded !== source) {
       // Registered before the pipe's own: an empty body ends here, before the decoder is told it ended with nothing to decode.
       source.on('end', () => {
-        if (wireBytes === 0) settle(undefined, Buffer.alloc(0));
+        if (wireBytes === 0) settle(false, undefined, Buffer.alloc(0));
       });
       decoded.on('error', () => fail(failures.invalid('Response decompression failed')));
     }
@@ -100,7 +125,7 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
       if (decodedBytes > maxBytes) fail(failures.tooLarge(true));
       else chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, chunkEncoding) : chunk);
     });
-    decoded.on('end', () => settle(undefined, Buffer.concat(chunks)));
+    decoded.on('end', () => settle(false, undefined, Buffer.concat(chunks)));
     if (decoded !== source) source.pipe((decoded as Transform).setDefaultEncoding(chunkEncoding));
   });
 }
@@ -255,7 +280,7 @@ const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, {
  */
 async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   way.outcome.begin();
-  const host = hop.url.hostname.replace(/^\[|\]$/gu, '');
+  const host = bareHostname(hop.url.hostname);
   const literal = isIP(host);
   const addresses: LookupAddress[] = literal
     ? [{ address: host, family: literal as 4 | 6 }]
@@ -422,7 +447,7 @@ export async function sendPublicHttps(request: PublicHttpsRequest, reader?: keyo
       invalid: () => problem('read', 'Response decompression failed'),
       interrupted: () => signal.aborted ? signal.reason : problem('read', 'Response stream interrupted'),
       read: () => signal.aborted ? signal.reason : problem('read', 'Response read failed'),
-    }), stopped]);
+    }, { signal }), stopped]);
     // What comes back is the decoded text: the headers that described the encoded bytes no longer do.
     const { 'content-encoding': _encoding, 'content-length': _length, ...decodedHeaders } = response.headers;
     const encoded = encoding.trim() !== '' && encoding.trim().toLowerCase() !== 'identity';
@@ -432,21 +457,10 @@ export async function sendPublicHttps(request: PublicHttpsRequest, reader?: keyo
   } finally { signal.removeEventListener('abort', abort); }
 }
 
-export interface PublicHttpsStreamRequest {
-  readonly url: URL;
-  readonly method: string;
-  readonly headers: Readonly<Record<string, string>>;
+export interface PublicHttpsStreamRequest extends Omit<PublicHttpsRequest, 'body'> {
   readonly body?: Uint8Array;
-  readonly signal: AbortSignal;
-  readonly redirect: PublicHttpsRedirect;
   /** How long until the last hop answers; the streamed body after that is the caller's. */
   readonly timeoutMs?: number;
-  beforeEffect?(): Promise<void>;
-  current(): void;
-  readonly lookup?: PublicLookup;
-  allowAddress?(address: string): boolean;
-  readonly testServer?: PublicHttpsTestServer;
-  failure(reason: PublicHttpsFailure, detail: string, outcome?: 'unknown'): Error;
 }
 
 /**

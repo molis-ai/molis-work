@@ -5,7 +5,7 @@ import { holdServicesAsGranted } from "./home-runtime.js";
 import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
-import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, servicePermission, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, servicePermission, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionRegistryPort, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -61,7 +61,7 @@ export type CallerProbe = ReturnType<typeof registerProbe>;
  * a plugin without it is refused. It always declares and holds its private storage and reading the probe.
  */
 export function callerPlugin(name: string, permissions: Readonly<Record<string, boolean>> = {},
-  agent?: Pick<PluginDefinition, "agent_skills"> & { prompts?: readonly PromptDefinition[]; block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
+  agent?: { prompts?: readonly PromptDefinition[]; block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
@@ -71,7 +71,7 @@ export function callerPlugin(name: string, permissions: Readonly<Record<string, 
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block, prompts: declarationsOf(agent.prompts ?? []) } : {}) },
-    ...(agent?.prompts ? { prompt_bodies: bodiesOf(agent.prompts) } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
+    ...(agent?.prompts ? { prompt_bodies: bodiesOf(agent.prompts) } : {}),
   async start(context) { contexts.push(context); return {}; } };
   const context = (projectId?: string) => {
     const found = contexts.filter(item => (item.project_id ?? undefined) === projectId).at(-1);
@@ -86,6 +86,11 @@ export type CallerPlugin = ReturnType<typeof callerPlugin>;
 /** `plugin`, declaring one read-only `reader` role: a plugin a test starts rounds as, since starting one is a plugin's own action. */
 export function withReaderRole(plugin: CallerPlugin): CallerPlugin {
   plugin.definition.manifest.agent = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: ["read-file"] }] };
+  for (const [permission, reason] of [["agent:run", "Starts rounds as itself"], ["workspace:read", "Its rounds work in the project's folder"]] as const) {
+    if (plugin.held.includes(permission)) continue;
+    plugin.definition.manifest.permissions = [...plugin.definition.manifest.permissions, { permission, reason }];
+    plugin.held.push(permission);
+  }
   const prompts = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
   Object.assign(plugin.definition.manifest, { prompts: declarationsOf(prompts) });
   plugin.definition.prompt_bodies = bodiesOf(prompts);
@@ -118,7 +123,7 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // A project library keeps no install table since batch 109-3; a platform without a Home keeps one beside its own library, as the product's
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS,
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id },
     ...(options.permissionService ? { servicePermits: servicePermission(() => (host as Partial<MolisWorkLocalHost>).permissions?.service, reference.project_id) } : {}) });
   runsOutsideSupervisors(host, reference.project_id, runtime);
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });

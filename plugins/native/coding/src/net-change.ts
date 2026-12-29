@@ -1,11 +1,11 @@
 import type { CodingChangeSet, CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { compareTexts } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { compareTexts, countChangedLines } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** How many lines turning `before` into `after` adds and removes. */
 export function codingChangedLines(before: string | null, after: string): { added_lines: number; removed_lines: number } {
-  const ops = compareTexts(before ?? "", after).ops;
-  return { added_lines: ops.filter(op => op.kind === "insert").length, removed_lines: ops.filter(op => op.kind === "delete").length };
+  const { added, removed } = countChangedLines(compareTexts(before ?? "", after).ops);
+  return { added_lines: added, removed_lines: removed };
 }
 
 /** A change's post-write state on disk: null when the change removed the file, otherwise its resulting text. */

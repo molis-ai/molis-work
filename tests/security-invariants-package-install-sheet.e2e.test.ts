@@ -12,7 +12,7 @@ import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import path from "node:path";
 import { unlinkSync } from "node:fs";
-import { molisWorkHostProjectReference, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
@@ -121,10 +121,22 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
 
   // The sheet shows what the Host verified, at the height its rows add up to, with nothing scrolling.
   await browser.evaluate("window.isDown = []");
-  await p.ask("sheet", "left:24px;top:24px;width:720px", bundle);
+  // Like the studio below its draft list: this page scrolls, but the whole permission sheet belongs to the frame.
+  await child.evaluate(`(() => {
+    const list = document.createElement("div");
+    list.style.cssText = "position:fixed;left:24px;top:24px;width:720px;height:96px;overflow:auto";
+    list.append(Object.assign(document.createElement("div"), { id: "sheet" }));
+    document.body.append(list);
+  })()`);
+  await p.ask("sheet", "position:relative;width:100%", bundle);
   await p.staged("review");
   // The review markup arrives before the outer frame applies its new height.
   await p.ready();
+  assert.equal(await browser.evaluate(`(() => {
+    const sheet = document.querySelector(${JSON.stringify(SHEET)}), rect = sheet.getBoundingClientRect();
+    const holder = sheet.closest('[data-framed-area]').getBoundingClientRect();
+    return rect.height > 96 && holder.top <= rect.top + 1 && holder.bottom >= rect.bottom - 1;
+  })()`), true, "the page's short scroller never cuts off the install sheet");
   const bodyReads = await browser.evaluate<string>(`document.querySelector(${JSON.stringify(SHEET)}).textContent`);
   assert.ok(["example.report @2", "example.step @1"].every(type => bodyReads.includes(type)), "the real verified Manifest reaches the install confirmation");
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
@@ -193,7 +205,7 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   await browser.setViewport(1440, Math.floor(top + whole - 60));
   await browser.waitFor(`${cramped}?.hidden === false`);
   assert.equal(await browser.evaluate<boolean>(`${sheet}.inert`), true, "the sheet takes no press");
-  assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口太小/u);
+  assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口过小/u);
   const under = await p.centre(p.control("confirm"));
   // Past the steady time, so the press is refused for the window and not for the sheet having just changed.
   await p.settle(STEADY_MS + 200);
@@ -233,8 +245,8 @@ test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual 
   const invalidPath = structuredClone(broken);
   invalidPath.payload.files[0]!.path = "../outside";
   for (const [language, bad, start] of [
-    ["zh", "这个包读不出来", "插件没能启动"],
-    ["en", "This package could not be read", "The plugin could not start"],
+    ["zh", "无法读取此安装包", "插件未能启动"],
+    ["en", "Couldn’t read this package", "The plugin couldn’t start"],
   ] as const) {
     await browser.command("Network.setCookie", { name: "molis_work_locale", value: language, url: browser.origin }, browser.sessionId);
     await browser.reloadPage();
@@ -291,7 +303,19 @@ test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved no
     await p.child.waitFor("window.pageHost");
     // Putting the reinstall off leaves nothing installed and the kept note untouched.
     await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
-    await p.staged("review"); await p.ready(); await p.press(p.control("later"));
+    await p.staged("review"); await p.ready();
+    // PBU-47-5: before a decision the person can read where the package came from and where it goes.
+    const metadata = await browser.evaluate<boolean[]>(`(() => {
+      const head = document.querySelector("[data-install-sheet] .install-sheet__head");
+      const bounds = head.getBoundingClientRect();
+      return [...head.querySelectorAll(".install-chip > span, .install-sheet__author")].map(label => {
+        const rect = label.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom
+          && label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1;
+      });
+    })()`);
+    assert.deepEqual(metadata, [true, true, true], `source, destination and author fit at ${width} in ${lang}`);
+    await p.press(p.control("later"));
     assert.equal(await p.answer("kept"), JSON.stringify({ status: "cancelled" }));
     assert.deepEqual(await saved(), before);
     assert.equal(await p.installed(), undefined);
@@ -346,6 +370,7 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const name = 'R&D <em>sample</em>';
     const row = { name, plugin_id: ${JSON.stringify(PACKAGE_PLUGIN_ID)}, install_id: 'fixture', state: 'running', uninstall_target: {},
       manifest_available: true, permissions: [{ permission: 'storage:private', reason: name }], jobs: [], consents: [] };
+    const missingId = crypto.randomUUID();
     const recoveryErrors = ['plugin.package_missing', 'plugin.integration_declaration_conflict', 'unknown', 'plugin.integration_declaration_conflict'];
     const loaded = new Promise(resolve => new MutationObserver((_, observer) => {
       if (home.querySelector('details')) { observer.disconnect(); resolve(); }
@@ -358,6 +383,7 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
       if (path === trust + '/overview') return { plugins: [row] };
       if (path === '/api/settings/plugin-permissions/list') return { plugins: recoveryErrors.map((recovery_error, index) => ({
         ...row, plugin_id: crypto.randomUUID(), install_id: 'recover-' + index, state: 'installed', recovery_error, ...(index === 3 ? { recovery_holder: name } : {}),
+        ...(index === 0 ? { plugin_id: missingId, name: missingId, manifest_available: false } : {}),
       })) };
       // The assistant can independently request a recommendation while the settings page is open.
       if (!path.includes('/api/plugin-trust/') && !path.includes('/api/plugins/') &&
@@ -372,9 +398,12 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const recovery = [...home.querySelectorAll('.plugin-trust-body .settings-form-error')].map(node => node.textContent);
     const expected = ['workbench.unavailable-plugin-stage.package-damaged', 'workbench.settings-plugins.integration-id-taken',
       'workbench.settings-plugins.retry-start', 'workbench.settings-plugins.integration-id-taken-by'].map(key => globalThis.t.text('workbench.settings-plugins.could-not-start-error', { error: globalThis.t.text(key, { plugin: name }) }));
+    const missing = home.querySelector('#plugin-trust-description-home-recover-0');
+    const label = missing.querySelector('strong').textContent;
     const view = { homeControls: home.querySelectorAll('button,input,select').length,
+      identifiesMissing: label !== missingId && label.includes(missingId) && missing.closest('summary').getAttribute('aria-label').includes(label),
       recoveryMessages: recovery.length === expected.length && recovery.every((text, index) => text === expected[index]),
-      homeName: home.querySelector('strong').textContent, markup: home.querySelectorAll('em').length,
+      homeName: home.querySelector('#plugin-trust-description-home-recover-1 strong').textContent, markup: home.querySelectorAll('em').length,
       permissionSwitches: project.querySelectorAll('.plugin-trust-group input,.plugin-trust-group button').length };
     const refreshed = new Promise(resolve => new MutationObserver((_, observer) => {
       if (!project.contains(projectButtons[0])) { observer.disconnect(); resolve(); }
@@ -384,6 +413,6 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     globalThis.molisWorkRequest = original;
     return { ...view, requests };
   })()`);
-  assert.deepEqual(result, { homeControls: 0, recoveryMessages: true, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
+  assert.deepEqual(result, { homeControls: 0, identifiesMissing: true, recoveryMessages: true, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
     requests: [{ path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: PACKAGE_PLUGIN_ID } }] });
 });

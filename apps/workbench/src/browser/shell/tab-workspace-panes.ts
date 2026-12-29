@@ -163,7 +163,7 @@ function syncFocusedSurfaceAndTitle(workspace: PanesWorkspace) {
     if (workspace.getSurface() !== surface) workspace.setWorkSurface(surface, false, false, "restore");
     if (!["settings", "project-settings"].includes(dir))
       workspace.setDirectory(workspace.plugins.directoryOf(focusedTab.plugin), false, false);
-    document.title = workspace.strip.tabLabel(focusedTab) + " · Molis Work";
+    workspace.strip.setWindowTitle(focusedTab);
   } else if (focusedView) {
     if (workspace.getSurface() !== focusedView) workspace.setWorkSurface(focusedView, false, false, "restore");
     if (!["settings", "project-settings"].includes(dir))
@@ -509,6 +509,7 @@ function reconcilePanesPass(
 ) {
   const { root, state, ops, titlebarStrip, strip, panesEl, places, clones } = workspace;
   if (state.exclusive) {
+    if (root.dataset.exclusive !== state.exclusive) workspace.sidePane?.restore("keep-main");
     root.dataset.exclusive = state.exclusive;
     document.title = places.coverLabel(state.exclusive) + " · Molis Work";
     if (titlebarStrip) {
@@ -531,6 +532,7 @@ function reconcilePanesPass(
   }
   const wasExclusive = root.hasAttribute("data-exclusive");
   root.removeAttribute("data-exclusive");
+  if (wasExclusive) workspace.sidePane?.restore();
   showCoverOf(workspace);
   places.leaveCoverDirectory();
   ops.normalizeLayout(state);

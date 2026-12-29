@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { APPEARANCE_PROVIDER_ID, appearanceSelectionActions, type UiAppearanceApplied, type UiAppearanceApplyInput, type UiAppearanceSelection, type UiAppearanceView, type UiEnvironmentProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BASELINE_SPEC } from "@molis-ai/molis-work-design-system";
+import { isAbortError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveUiEnvironment, type UiEnvironmentInput } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readStorageSpace, type VersionedFile } from "@molis-ai/molis-work-storage";
+import { atomicWriteFileSync, readStorageSpace, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { appearanceErrors, builtinAppearance, type ResolvedAppearance } from "./builtins.js";
 import { appearanceDocument, readAppearanceRow, writeAppearanceRow } from "./state.js";
 
@@ -51,7 +52,7 @@ export function createLocaleMemory<Locale extends string>(home: string, options:
     let text: string | undefined;
     try { text = readFileSync(file, "utf8"); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") { options.readFailed(file, error); return null; }
+      if (errorCode(error) !== "ENOENT") { options.readFailed(file, error); return null; }
     }
     let found: Remembered<Locale> = { locale: null };
     // A damaged file is an empty record, which the next explicit language change replaces.
@@ -67,10 +68,7 @@ export function createLocaleMemory<Locale extends string>(home: string, options:
       const current = load();
       if (!current || current.locale === locale) return;
       try {
-        mkdirSync(dirname(file), { recursive: true });
-        const staging = `${file}.${process.pid}.tmp`;
-        writeFileSync(staging, `${JSON.stringify({ schema_version: SCHEMA_VERSION, locale }, null, 2)}\n`, { mode: 0o600 });
-        renameSync(staging, file);
+        atomicWriteFileSync(file, `${JSON.stringify({ schema_version: SCHEMA_VERSION, locale }, null, 2)}\n`);
         options.writeSucceeded(file);
         remembered = { locale };
       } catch (error) { options.writeFailed(file, error); }
@@ -101,7 +99,7 @@ function display({ selection, appearance: { definition, skin, font, mono }, prob
 }
 
 const aborted = (error: unknown, caller: ActionExecutionContext) =>
-  (error instanceof Error && error.name === "AbortError") || (caller.signal?.aborted === true && error === caller.signal.reason);
+  isAbortError(error) || (caller.signal?.aborted === true && error === caller.signal.reason);
 
 /**
  * The Home's appearance choice (113 ⑩): read it, set it. Setting is idempotent and the last value written wins, so there is no revision,

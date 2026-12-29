@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
-import { CARD_RESULT_OPEN, cardOutcomeSteps } from "@molis-ai/molis-work-app-local-host";
+import { CARD_RESULT_OPEN, cardOutcomeSteps } from "@molis-ai/molis-work-app-local-host/testing";
 
 interface Node_ { dataset: Record<string, string>; children: Node_[]; disabled: boolean; pressed: number; ixBase?: string; ix?: { read(): unknown };
   readonly firstChild: Node_ | null; click(): void; querySelector(selector: string): Node_ | null; querySelectorAll(selector: string): Node_[] }

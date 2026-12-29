@@ -115,7 +115,7 @@ export type AgentToolReviewField = {
 export interface AgentToolOperationReviewDocument {
   kind: "tool-operation";
   /** Signed declaration of the original tool. Workbench renders these labels and literal values as text. */
-  plugin_review?: { kind: string; title: string; fields: { label: string; value: string }[] };
+  plugin_review?: { kind: string; title_text: AgentReviewWords; fields: { label_text: AgentReviewWords; value: string }[] };
   tool: string;
   summary_text: AgentReviewWords;
   /** The action and whose it is, as people know them, with nothing of this one call: all that whoever is not asked is told of it. */
@@ -197,9 +197,15 @@ export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled
 /** A current owner projection, never permission to execute or a replacement for checking at decision time. */
 export type AgentReviewDecisionAvailability = ReviewDecisionAvailability;
 
+/** The approval owner refuses because the card cannot be read. The card itself already says so, so no surface repeats the reason. */
+export const refusedAsUnreadable = (approve: AgentReviewDecisionAvailability): boolean =>
+  !approve.available && "key" in approve.reason && approve.reason.key === "workbench.agent-review.unreadable";
+
 export interface AgentReviewDecisions {
   readonly approve: AgentReviewDecisionAvailability;
   readonly reject: AgentReviewDecisionAvailability;
+  /** How a yes to this card may be kept for good (`AgentReviewDecisionInput.remember`), while it can be approved: every card offers these and no others. */
+  readonly keep?: readonly AgentReviewRemember[];
 }
 
 export interface AgentReviewRequest {
@@ -210,17 +216,17 @@ export interface AgentReviewRequest {
   operation?: { operation_id: string; session_id: string; kind: "checkpoint-rewind"; workspace_id?: never }
     /** A plugin hands a piece of its work to another one, outside any round: `operation_id` is what it knows that work by (S-agent-works). */
     | { operation_id: string; kind: "hand-work"; session_id?: never; workspace_id?: never }
+    /** Another tool, run from here on a session of the person's (`session_id`, its key), stands still for their word on one thing (S-sessions-control-person). */
+    | { operation_id: string; kind: "external-session"; session_id: string; workspace_id?: never }
     | AgentPluginOperation;
   project_id: string;
   plugin_id: string;
   kind: AgentReviewKind;
   document: AgentReviewDocument;
-  /** Only the Host can offer lasting tool permission. Respond with remember: permanent on the original card. */
-  remember_tool?: true;
   requested_at: string;
 }
 
-export const AGENT_REVIEW_REMEMBER = ["permanent", "files"] as const;
+export const AGENT_REVIEW_REMEMBER = ["permanent", "files", "conversation"] as const;
 export type AgentReviewRemember = typeof AGENT_REVIEW_REMEMBER[number];
 
 export interface AgentReviewDecisionInput {
@@ -233,6 +239,8 @@ export interface AgentReviewDecisionInput {
   /**
    * "permanent" stores a lasting UPS allow for this in-boundary command, MCP tool or ordinary desktop app (Decision 70); "files" stores one for
    * the same command with another file of the folder and ending the card names (`AgentCommandReviewDocument.same_files`, 115-2).
+   * "conversation", on the card that asks before each next step only: this conversation asks no more before its steps, as when the person
+   * turns that off (`step_pause_mode`). It allows nothing else, and is taken back by turning it on again.
    */
   remember?: AgentReviewRemember;
   /** Explicit "once" records a single-use call-bound grant in UnifiedPermissionService (`lifespan: "once"`). */

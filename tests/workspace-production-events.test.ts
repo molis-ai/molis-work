@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, pluginPagesFor, observeReviewSettlements, openProjectVersionStores, type ReviewSettlement } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, pluginPagesFor, observeReviewSettlements, openProjectVersionStores, type ReviewSettlement } from "@molis-ai/molis-work-app-local-host/testing";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { projectPluginPlatform } from "../apps/local-host/dist/project-plugin-state.js";
 import { pluginActions, projectDirectories } from "./fixtures/plugin-actions.js";

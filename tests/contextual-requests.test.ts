@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import type { ContextualDraft, ContextualJudgeResponse } from "@molis-ai/molis-work-contracts/services/contextual";

@@ -3,7 +3,7 @@ import { type ActionDelegationEffect, type ActionDelegationExtraction, type Acti
 import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDelegationDeclarationProblems, inspectActionDeclarations } from "./action-declarations.js";
-import { isRecord } from "./json-value.js";
+import { canonicalJsonText, isRecord } from "./json-value.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assertJsonMatches, assertJsonSchema } from "./json-schema.js";
 
@@ -175,7 +175,8 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
   const write = effect === "external_send";
   const definition = createActionDefinition<InferActionInput<ServiceSchema<S>>, O>(id, write ? effect : "query", {
     ...metadata, scheduling: "concurrent", permissions: [PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
-    ...(write ? { external: true, delegation: "confirmation-only", audiences: ["user", "agent", "workflow"] as const }
+    // What a write answers with is the service's own message, task or file, never a connector: nothing here keeps or opens it by that id.
+    ...(write ? { result_subject: false, external: true, delegation: "confirmation-only", audiences: ["user", "agent", "workflow"] as const }
       : { audiences: ACCOUNT_READ_AUDIENCES }),
     input_schema: { ...input, properties: { ...input.properties as object, ...selector }, additionalProperties: false },
     output_schema: output,
@@ -254,9 +255,22 @@ export function sameActionReference(
   return left.capability_id === right.capability_id && left.provider_id === right.provider_id;
 }
 
+/** Whether a directory row is the very action a reference names: the same capability of the same provider. The reference may be unread input. */
+export function isExactAction(view: Pick<ActionView, "capability_id" | "provider">, reference: { readonly capability_id?: unknown; readonly provider_id?: unknown }): boolean {
+  return view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id;
+}
+
 /** Compute the hex SHA-256 digest of `JSON.stringify(value)`. */
 export function sha256Json(value: unknown): string {
   const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("Value cannot be serialized to JSON");
+  return createHash("sha256").update(json).digest("hex");
+}
+
+/** SHA-256 of a value's canonical JSON text, so key order does not matter. `"null"` writes an unsupported scalar as `null`; `"omit"` leaves it out
+ * as `JSON.stringify` does. A stored digest keeps the treatment it was made with. */
+export function sha256CanonicalJson(value: unknown, unsupported: "null" | "omit" = "null"): string {
+  const json = canonicalJsonText(value, unsupported);
   if (json === undefined) throw new TypeError("Value cannot be serialized to JSON");
   return createHash("sha256").update(json).digest("hex");
 }

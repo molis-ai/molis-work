@@ -59,7 +59,7 @@ test("the settings read the switches, everyone who may use memories with what ea
   type Choices = { prefs: MemoryPrefs; readers: MemoryReadersView; who: MemoryReaderCards[]; unfinished: number };
   const choices = (at = "/api/memory/choices?scope=personal") => f.web.get<Choices>(at), first = await choices();
   assert.deepEqual([first.who.map(one => [one.reader, one.closed]).slice(0, 2), first.unfinished], [[["assistant", []], [CODING, []]], 0]);
-  assert.deepEqual(first.who[0]!.opens, ["会话", "Coding"]);
+  assert.deepEqual(first.who[0]!.opens, ["对话", "Coding"]);
   await f.web.post("/api/memory/card-readers", { card_id: NOTICES, reader: CODING, opens: false });
   await f.web.post("/api/memory/readers", { scope: "personal", reader: CODING, allowed: false });
   const next = await choices();
@@ -87,12 +87,10 @@ test("everything forgotten is everything, wherever it is used; a project's own l
   assert.deepEqual([cleared.removed, cleared.complete, await rows(), (await f.web.get<MemoryBoard>("/api/memory/board")).waiting], [3, true, [], []]);
 });
 
-test("a work Coding carries is asked about as Coding's own conversation", { timeout: 60_000 }, async t => {
-  const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const f = await codingProductHost(t, () => cogniaModelResponse("完成。"), { memoryExtractAside: true }), project = f.project.project_id;
-  const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: crypto.randomUUID(), scope: project, text: "看一下当前目录", executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss" });
-  assert.equal(sent.status, 200, JSON.stringify(sent.body));
-  const { work_id, executor } = sent.body.work, theirs = `/api/memory/sessions/coding/${CODING}/${(executor as { session_id: string }).session_id}`, ours = `/api/memory/sessions/assistant/${work_id}`;
+test("a part Coding does is asked about as Coding's own conversation", { timeout: 60_000 }, async t => {
+  const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js"), { codingPart, handsToCoding } = await import("./fixtures/coding-part.js");
+  const f = await codingProductHost(t, handsToCoding(() => cogniaModelResponse("完成。")).respond, { memoryExtractAside: true }), project = f.project.project_id;
+  const { work_id, session } = await codingPart(f, "看一下当前目录"), theirs = `/api/memory/sessions/coding/${CODING}/${session}`, ours = `/api/memory/sessions/assistant/${work_id}`;
   const noted = await f.call<MemoryWriteResult>(project, ours + "/items", { text: "这次先不动样式", kind: "convention", classification: { scenes: ["coding"], lifecycle: "session" }, expires_at: "2099-01-01T00:00:00.000Z", operation_id: crypto.randomUUID() });
   assert.equal(noted.status, 200, JSON.stringify(noted.body));
   const [here, there] = [await f.call<MemoryRound>(project, ours + "/round"), await f.call<MemoryRound>(project, theirs + "/round")];

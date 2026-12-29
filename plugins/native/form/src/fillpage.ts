@@ -1,5 +1,5 @@
 import { spreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
-import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, safeJsonScriptLiteral as scriptJson, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { NO_FAVICON_LINK, STANDALONE_PAGE_COLORS, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, safeJsonScriptLiteral as scriptJson, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn } from "./pagination.js";
 import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
@@ -32,22 +32,22 @@ export function formFillPageHtml(form: FormRecord, locale?: string): string {
   const words = {
     title: localized("form.page.title"), untitled: localized("form.fillpage.untitled"), required: localized("form.fillpage.required"), missing: data.questions.map(({ title }) => tryUiText("form.fill.missing-required-title", { title }) ?? title),
     file: localized("form.fillpage.file"), go: localized("form.fillpage.go"), h: localized("form.fillpage.hint"), okt: localized("form.fillpage.ok-title"),
-    okd: localized("form.fillpage.ok-text"), again: localized("form.fillpage.again"), foot: localized("form.fillpage.foot"),
+    okd: localized("form.fillpage.ok-text"), redownload: localized("form.fillpage.redownload"), again: localized("form.fillpage.again"), foot: localized("form.fillpage.foot"),
   };
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 ${NO_FAVICON_LINK}
 <title>${esc(displayTitle)}</title>
 <style>
-:root{color-scheme:light dark;--ink:#1d1e22;--muted:#63666e;--line:#d9dce1;--paper:#fff;--page:#f6f6f7;--action:#1d1e22;--action-ink:#fff;--red:#b3362b}
-@media (prefers-color-scheme:dark){:root{--ink:#f2f3f5;--muted:#9a9ea6;--line:#34363c;--paper:#1b1c20;--page:#0f1012;--action:#f2f3f5;--action-ink:#1b1c20;--red:#f08a80}}
+${STANDALONE_PAGE_COLORS}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","PingFang SC","Yu Gothic UI","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
 :lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo","Noto Sans JP",system-ui,sans-serif}
-main{max-width:640px;margin:32px auto;padding:0 16px}.sheet{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:28px}
+main{max-width:640px;margin:32px auto;padding:0 16px}.sheet{background:var(--popover);border:1px solid var(--line);border-radius:14px;padding:28px}
 h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}.q{margin:0 0 20px}.q>:first-child{display:block;font-weight:600;margin-bottom:8px}h1,.lede,.q>:first-child,.opts label{overflow-wrap:anywhere;min-width:0}
-.opts{display:grid;gap:6px}.opts label{display:flex;gap:8px;align-items:center}input[type=text],input[type=date],select,textarea{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-.opts input{accent-color:var(--action)}.rating{display:flex;gap:14px}.req{color:var(--red)}button{font:inherit;border:0;border-radius:8px;padding:10px 18px;background:var(--action);color:var(--action-ink);cursor:pointer}:is(button,input,select):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.error{color:var(--red);min-height:1.4em}.done{display:none}.done.on{display:block}.foot{margin-top:16px;font-size:12px;color:var(--muted)}
+.opts{display:grid;gap:6px}.opts label{display:flex;gap:8px;align-items:center}input[type=text],input[type=date],select,textarea{width:100%;font:inherit;color:inherit;background:var(--page);border:1px solid var(--line-strong);border-radius:8px;padding:8px 10px}
+.opts input{accent-color:var(--action)}.rating{display:flex;gap:14px}.req{color:var(--red)}button{font:inherit;border:0;border-radius:8px;padding:10px 18px;background:var(--action);color:var(--action-ink);cursor:pointer}:is(button,input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,.lede,.q>:first-child,.opts label{white-space:pre-wrap}
+.error{color:var(--red);min-height:1.4em}.done{display:none}.done.on{display:block}.done a{display:block;color:var(--ink);margin-top:16px}.foot{margin-top:16px;font-size:12px;color:var(--muted)}
 </style></head>
 <body><main><div class="sheet"><form id="f" novalidate><h1 id="t"></h1><p class="lede" id="d"></p><div id="qs"></div><p class="error" id="e" role="alert"></p><button type="submit" id="go">${esc(words.go)}</button>
 <p class="hint" id="h">${esc(words.h)}</p></form>
@@ -94,8 +94,10 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
     return out;
   };
   var uuid = function(){ return (crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12); };
+  var download;
   form.addEventListener("submit", function(event){
     event.preventDefault();
+    if (download) return;
     var value = answers();
     var missing = data.questions.findIndex(function(q){ return q.required && !value[q.id]; });
     if (missing >= 0) { error.textContent = words.missing[missing]; return; }
@@ -104,10 +106,17 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
     var blob = new Blob([JSON.stringify(answer, null, 2)], { type: "application/json" });
     var link = document.createElement("a"); link.href = URL.createObjectURL(blob);
     link.download = (data.title || say("title")).replace(/[\\\\/:*?"<>|]/g, "_") + say("file") + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".molis-answer.json";
-    document.body.appendChild(link); link.click(); link.remove();
+    download = link;
+    link.textContent = say("redownload");
+    document.getElementById("okd").appendChild(link);
     form.style.display = "none"; document.getElementById("ok").className = "done on";
+    link.click();
+    link.focus();
   });
-  document.getElementById("again").addEventListener("click", function(){ form.reset(); form.style.display = ""; document.getElementById("ok").className = "done"; });
+  document.getElementById("again").addEventListener("click", function(){
+    URL.revokeObjectURL(download.href); download.remove(); download = null;
+    form.reset(); form.style.display = ""; document.getElementById("ok").className = "done";
+  });
 })();
 </script></body></html>`;
 }

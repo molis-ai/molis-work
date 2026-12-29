@@ -3,6 +3,7 @@ import { promises as fs, type Stats } from "node:fs";
 import path from "node:path";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseJson, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { hostErrors, readWorkbenchText, exists, lstatOrNull, readTextOrNull } from "@molis-ai/molis-work-host-base";
@@ -20,7 +21,7 @@ import type { MolisWorkWebServicePlan } from "./web-service-platform.js";
 export const UNINSTALL_OWNER = "molis-work-uninstall-v1";
 
 export interface MolisWorkUninstallChange {
-  kind: "runtime" | "web_service" | "launcher" | "release" | "install_manifest" | "user_data";
+  kind: "runtime" | "web_service" | "control_token" | "launcher" | "release" | "install_manifest" | "user_data";
   target: string;
   description: string;
 }
@@ -59,6 +60,7 @@ export interface MolisWorkUninstallServiceOptions {
 export interface PreparedUninstallPlan {
   purgeRegistry?: HomeStoreRegistry;
   publicPlan: MolisWorkUninstallPlan;
+  projectIds: string[];
   snapshotHash: string;
   runtimePlans: RuntimeIntegrationPlan[];
   webPlan: MolisWorkWebServicePlan;
@@ -78,7 +80,7 @@ export interface UninstallReceipt {
   plan_id: string;
   home_directory: string;
   purge_user_data: boolean;
-  preserved_projects: Array<{ project_id: string; display_name: string; data_class: string }>;
+  preserved_projects: Array<{ project_id: string; display_name: string }>;
   completed_steps: string[];
   removed_paths: string[];
   state: "in_progress" | "complete" | "failed";
@@ -109,7 +111,7 @@ export async function inspectOwnedHomeAssets(host: InstallerHost, homeDirectory:
   const controlToken = await readTextOrNull(controlTokenPath);
   if (controlToken != null) {
     const token = controlToken.trim();
-    if (token.length >= 32 && token.length <= 512 && !/[\r\n]/.test(token)) ownedPaths.push(controlTokenPath);
+    if (token.length >= 32 && token.length <= 512 && !/[\r\n\0]/.test(token)) ownedPaths.push(controlTokenPath);
     else conflicts.push(readWorkbenchText("workbench.installer.error.removal-changed", undefined, textArgs({ path: controlTokenPath })));
   }
   for (const launcher of CURRENT_LAUNCHER_NAMES.map((name) => path.join(homeDirectory, "bin", name))) {
@@ -149,13 +151,15 @@ async function installationRunning(home: string): Promise<boolean> {
   }
 }
 
-export function assetKind(target: string): MolisWorkUninstallChange["kind"] {
-  if (target.endsWith("installation.json")) return "install_manifest";
-  if (target.includes(`${path.sep}releases${path.sep}`)) return "release";
+export function assetKind(host: InstallerHost, home: string, target: string): MolisWorkUninstallChange["kind"] {
+  if (target === host.controlTokenPath(home)) return "control_token";
+  if (target === path.join(home, "config", "installation.json")) return "install_manifest";
+  if (path.dirname(target) === path.join(home, "releases")) return "release";
   return "launcher";
 }
 
 export function assetKindLabel(kind: MolisWorkUninstallChange["kind"]): string {
+  if (kind === "control_token") return readWorkbenchText("workbench.installer.asset.control-token");
   if (kind === "install_manifest") return readWorkbenchText("workbench.installer.asset.install-manifest");
   if (kind === "release") return readWorkbenchText("workbench.installer.asset.release");
   return readWorkbenchText("workbench.installer.asset.launcher");
@@ -173,7 +177,7 @@ export async function pathFingerprint(target: string, omit?: (name: string, info
     if (!state.isFile()) return `special:${state.dev}:${state.ino}:${state.mode}`;
     return `file:${digest(await fs.readFile(target))}`;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
 }
@@ -199,14 +203,14 @@ export async function existingPaths(paths: string[]): Promise<string[]> {
 export async function removeEmptyDirectory(target: string): Promise<boolean> {
   try { await fs.rmdir(target); return true; }
   catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTEMPTY" || code === "EEXIST") return false;
     throw error;
   }
 }
 
 function parseOwnedJson(text: string): unknown {
-  try { return JSON.parse(text); } catch { return null; }
+  return parseJson(text, null);
 }
 
 // ── Storage ownership & purge safety guards (S-07, S-12) ─────────────────────

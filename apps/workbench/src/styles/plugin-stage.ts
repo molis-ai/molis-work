@@ -1,7 +1,8 @@
-import { STAGE_DETAIL_BAR_STYLES } from "@molis-ai/molis-work-design-system";
+import { columnStart, DOCUMENT_COLUMN, FORM_COLUMN, PAGE_COLUMN, WIDE_COLUMN } from "./page-column.js";
+import { PAGE_HEAD_STYLES, STAGE_DETAIL_BAR_STYLES } from "@molis-ai/molis-work-design-system";
 
 /** Shared plugin stage: the list fills it; an open record takes it whole. */
-export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => `
+export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLES + `
   .immersive-plugin-stage > .plugin-stage-shell,
   .tab-pane-body > .plugin-stage-shell {
     position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden;
@@ -40,15 +41,6 @@ export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => `
       > .mw-btn { margin-top: 12px; width: fit-content; }
     }
   }
-  .plugin-stage-chrome {
-    position: absolute; top: 18px; left: 24px; z-index: 20;
-    display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
-    width: max-content; max-width: calc(100% - 40px);
-    background: transparent; isolation: isolate; pointer-events: auto;
-    .tree-create svg { width: 14px; height: 14px; }
-  }
-  .plugin-stage-chrome .tree-create,
-  body.immersive-workbench .plugin-stage-chrome .tree-create { flex: none; width: auto; }
   body.immersive-workbench .plugin-stage-list .mw-collection-fold .mw-stage-entry { padding-left: 24px; }
   body.immersive-workbench .plugin-stage-list .mw-collection-fold > :is(.mw-dir-row, a.mw-dir-row) { padding-left: 24px; }
   body.immersive-workbench .plugin-stage-list .mw-dir-row-wrap:has(.is-selected)::before,
@@ -89,7 +81,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border
     .plugin-stage-list { padding-top: 72px; }
     .plugin-stage-shell {
       &[data-expanded="true"] {
-        :is(.plugin-stage-chrome, .plugin-stage-list) { display: none !important; }
+        .plugin-stage-list { display: none !important; }
         .plugin-stage-workspace { position: absolute; inset: 0; display: flex; flex-direction: column; }
       }
     }
@@ -102,7 +94,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border
      width, and the plugin's list is the page behind it — the back key, or the list's own tab. Nothing stands at its left. */
   body.immersive-workbench .plugin-stage-shell[data-expanded="true"] {
     display: block; overflow: hidden; padding: 0;
-    :is(.plugin-stage-chrome, .plugin-stage-list) { display: none !important; }
+    .plugin-stage-list { display: none !important; }
     .plugin-stage-workspace {
       position: absolute; inset: 0; z-index: 3; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
     }
@@ -186,11 +178,6 @@ export const PLUGIN_STAGE_LAYER_STYLES = /* @__PURE__ */ (() => STAGE_ENTRY_LAYE
     :is(.mw-dir-row:is(.is-selected, [aria-current="page"]), .directory-list-row.is-selected, .mw-dir-row-wrap:has(:is(.is-selected, [aria-current="page"])))::before { content: none; }
     :is(.directory-list-row.is-selected, .mw-stage-entry:is(.is-selected, .is-open, [aria-selected="true"])) { background: var(--nav-active); color: var(--ink); }
   }
-  .plugin-stage-chrome {
-    position: absolute; top: 18px; left: 24px; z-index: 20; display: flex; align-items: center; gap: 8px;
-    width: max-content; max-width: calc(100% - 40px); pointer-events: auto;
-    .tree-create { flex: none; width: auto; svg { width: 14px; height: 14px; } }
-  }
   .plugin-stage-fact, .plugin-stage-meta { justify-self: start; max-width: 100%; }
   .plugin-stage-fact { color: var(--ink-soft); }
   .plugin-stage-workspace {
@@ -212,7 +199,7 @@ ${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
      width, and the plugin's list is the page behind it — the back key, or the list's own tab. Nothing stands at its left. */
   body.immersive-workbench .plugin-stage-shell[data-expanded="true"] {
     display: block; overflow: hidden; padding: 0;
-    :is(.plugin-stage-chrome, .plugin-stage-list) { display: none !important; }
+    .plugin-stage-list { display: none !important; }
     .plugin-stage-workspace { position: absolute; inset: 0; z-index: 3; overflow: hidden; }
   }
   .plugin-stage-more {
@@ -239,43 +226,35 @@ ${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
 const FRAME_STAGE_SHELL = '.plugin-stage-shell:not([data-stage-custom-layout],.mw-layout-primitives)';
 
 /** Shared Soft Workbench plugin-stage finish rules (from craft-finish-pages.ts) for opaque plugin frames (102-1). */
-export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => `
+export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLES + `
+  :root[data-page-column] {
+    /* A split reads within this pane. The host supplies the input geometry for single pages. */
+    --mw-page-center: 50vw; --mw-page-width: 680px; --mw-page-gap: 12px;
+    ${PAGE_COLUMN}${FORM_COLUMN}${DOCUMENT_COLUMN}${WIDE_COLUMN}
+  }
   body.immersive-workbench {
     .plugin-stage-list {
       > .mw-empty, > div > .mw-empty:only-child {
-        display: grid; justify-items: center; align-content: center; gap: 0;
-        width: 100%; max-width: 440px; margin: 0 auto; text-align: center;
+        justify-items: center; align-content: center; gap: 0;
+        max-width: 440px; margin: 0 auto; text-align: center;
         > :is(strong, h1, h2) { margin: 0 0 8px; letter-spacing: -.02em; }
-        > p { margin: 0; max-width: min(34em, 100%); color: var(--muted); line-height: 1.75; }
+        > p { max-width: min(34em, 100%); color: var(--muted); line-height: 1.75; }
         > :is(.mw-btn, .mw-empty__actions) { margin: 24px 0 0; justify-content: center; }
       }
       > .mw-empty, > div:only-child > .mw-empty:only-child { min-height: calc(100% - 24px); padding: 48px 24px 64px; }
     }
     ${FRAME_STAGE_SHELL}[data-expanded="false"] > .plugin-stage-list {
-      > .plugin-stage-chrome {
-        position: relative; inset: auto; align-items: center; width: auto; max-width: none; height: auto; flex: none; padding: 0;
-        &::before { content: var(--stage-title, "") / ""; font-weight: var(--weight-title); letter-spacing: -.02em; line-height: 1.3; color: var(--ink); }
-        &::after { content: var(--stage-desc, "") / ""; font-size: 13px; line-height: 1.5; color: var(--muted); }
-      }
+      > .mw-page-head { flex: none; margin-block-end: 16px; }
       .mw-stage-entry { height: auto; grid-template-rows: auto; }
+      /* A comparison keeps its working width even when the frame switches to compact rows. */
+      &[data-stage-measure="wide"] {
+        padding-inline: var(--mw-wide-insets, max(20px, 50% - 576px));
+        /* Keep the static position below the header, but measure the invitation from the pane edges. */
+        > div > .mw-empty:only-child { position: absolute; inset-inline: var(--mw-empty-insets, 20px); }
+      }
       @media (min-width: 761px) {
         padding-block: 32px 56px;
         padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
-        /* Two columns of code do not fit the reading column: a page like that keeps its own, centred. */
-        &[data-stage-measure="wide"] { padding-inline: max(32px, 50% - 576px); }
-        > .plugin-stage-chrome {
-          z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column;
-          gap: 4px 8px; min-height: 40px; margin: 0 0 24px;
-          > * { grid-row: 1; }
-          &::before, &::after { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-          &::before { grid-row: 1; font-size: 24px; }
-          &::after { grid-row: 2; }
-          .tree-create {
-            min-height: var(--control-h); padding: 0 12px; border-radius: 8px; font-size: 13px;
-            &:first-of-type { background: var(--action); color: var(--action-ink); svg { color: currentColor; } &:hover { background: var(--action-hover); } }
-          }
-        }
-        &:has(> .plugin-stage-chrome .tree-create) .mw-empty .mw-btn--primary { border-color: transparent; background: var(--control-fill); color: var(--ink); &:hover:not(:disabled) { background: var(--nav-hover); } }
         .mw-stage-entry { min-height: 44px; padding: 8px 12px; border-radius: 8px; .mw-stage-leading strong { line-height: 20px; } }
         .mw-stage-item { min-height: 0; }
         :is(.mw-entry-source, .plugin-stage-fact, .plugin-stage-meta, .mw-stage-entry > time) { font-size: 12px; }
@@ -285,29 +264,18 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => `
           .mw-stage-entry { padding-left: 32px; }
         }
         > .mw-empty, > div:only-child > .mw-empty:only-child { min-height: calc(100% - 84px); }
-        > div:not(:only-child) > .mw-empty:only-child { width: auto; padding: 12vh 24px 64px; }
+        > div:not(:only-child) > .mw-empty:only-child { padding: 12vh 24px 64px; }
       }
       @media (max-width: 760px) {
         padding-top: 16px;
         padding-inline: var(--mw-page-insets, 24px);
-        > .plugin-stage-chrome {
-          display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; margin: 0 0 16px;
-          &::before { order: -2; flex: 1 0 100%; font-size: 20px; }
-          &::after { order: -1; flex: 1 0 100%; margin: -4px 0 4px; }
-          @container plugin-stage (max-width: 480px) {
-            > [data-mw-help-auto] {
-              flex: none; min-width: 44px; padding-inline: 0;
-              > [data-slot="button-label"] { display: none; }
-            }
-          }
-        }
         .mw-stage-entry { min-height: 48px; }
       }
     }
   }
   .mw-empty__mark {
     position: relative; isolation: isolate; display: grid; place-items: center; flex: none;
-    width: 56px; height: 56px; margin: 0 0 16px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-soft);
+    width: 56px; height: 56px; margin: 0 0 16px; color: var(--ink-soft);
     &::before, &::after { content: ""; position: absolute; left: 9px; top: 4px; width: 36px; height: 46px; border-radius: 6px; }
     &::after { z-index: 0; background: var(--surface-soft); box-shadow: 0 0 0 1px var(--line); transform: translate(8px, 2px) rotate(9deg); }
     &::before { z-index: 1; transform: rotate(-4deg); box-shadow: 0 0 0 1px var(--line), var(--lift-1); background: linear-gradient(var(--line) 0 0) 8px 30px/18px 2px no-repeat, linear-gradient(var(--line) 0 0) 8px 36px/12px 2px no-repeat, var(--popover); }
@@ -316,7 +284,7 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => `
   .mw-empty--error {
     padding: 32px 16px; gap: 0; justify-items: center; text-align: center;
     .mw-empty__mark > svg { color: var(--red); }
-    > strong { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
+    > strong { margin: 0 0 4px; }
     > p { margin: 0 0 16px; max-width: 34em; color: var(--muted); overflow-wrap: anywhere; }
   }
 `)();
@@ -333,126 +301,130 @@ export const SURFACE_LANGUAGE_STYLES = /* @__PURE__ */ (() => {
   .plugin-stage-detail-bar .plugin-stage-back { flex: none; margin-left: -8px; }
 
   /* Shared form internals for centred creation/picking dialogs. */
-  ${EDITOR_DIALOG} { position: fixed; inset: var(--tab-strip-h, 32px) 0 0 auto; margin: 0; width: min(560px, 100vw); max-width: 100vw; height: calc(100dvh - var(--tab-strip-h, 32px)); max-height: calc(100dvh - var(--tab-strip-h, 32px)); padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--paper); color: var(--ink); box-shadow: none; overflow: hidden; transform: none; animation: none; transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete; }
-  ${EDITOR_DIALOG}::backdrop { background: var(--scrim); backdrop-filter: none; }
-  ${EDITOR_DIALOG} > form { height: 100%; max-height: 100%; min-height: 0; }
-  ${EDITOR_DIALOG} > .dialog-shell { border: 0; border-radius: 0; box-shadow: none; }
-  ${EDITOR_DIALOG} .dialog-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; align-content: start; gap: 12px; padding: 16px 24px; }
-  ${EDITOR_DIALOG} > form > section { flex: 1; min-height: 0; overflow: auto; align-content: start; gap: 12px; padding: 16px 24px; }
-  ${EDITOR_DIALOG} > form > header { border-bottom: 1px solid var(--line); }
-  ${EDITOR_DIALOG} header p { color: var(--muted); font-size: 13px; line-height: 1.6; }
-  ${EDITOR_DIALOG} label { font-size: 13px; color: var(--ink-soft); align-content: start; gap: 4px; }
-  ${EDITOR_DIALOG} :is(input:not([type=checkbox]), select, textarea) { font-size: 13px; }
-  ${EDITOR_DIALOG} header button[data-dialog-close] { flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--muted); }
-  ${EDITOR_DIALOG} header button[data-dialog-close]:hover { background: var(--nav-hover); color: var(--ink); }
-  ${EDITOR_DIALOG} header button[data-dialog-close] svg { width: 16px; height: 16px; }
-  ${EDITOR_DIALOG} .dialog-icon { display: none; }
-  ${EDITOR_DIALOG} h2 { font-size: 17px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.015em; }
-  ${EDITOR_DIALOG} :is(header, footer) { box-shadow: none; }
-  ${EDITOR_DIALOG} > form > header { padding: 16px 24px 12px; }
-  ${EDITOR_DIALOG} > form > footer { padding: 12px 24px; }
-  ${EDITOR_DIALOG} .frame-picker-list { flex: 1; }
-  ${EDITOR_DIALOG} .form-disclosure { margin-top: 4px; padding-top: 0; }
-  ${EDITOR_DIALOG} .form-disclosure > summary { min-height: 44px; display: flex; align-items: center; padding-block: 8px; }
-  /* Creation reads as writing, not as filling a form: two borderless lines and one quiet
-   * disclosure. Labels become placeholders; the example disappears the moment you start. */
-  ${EDITOR_DIALOG} .mw-form__header { padding-bottom: 0; align-items: center; }
-  ${EDITOR_DIALOG} .create-compose { display: grid; gap: 4px; }
-  ${EDITOR_DIALOG} .create-compose :is(.create-compose-title, .create-compose-outcome) {
-    width: 100%;
-    padding: 8px 8px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--ink);
-    font: inherit;
-    resize: none;
-    outline: none;
-  }
-  ${EDITOR_DIALOG} .create-compose .create-compose-title { font-size: 20px; line-height: 1.4; letter-spacing: -.02em; }
-  ${EDITOR_DIALOG} .create-compose .create-compose-outcome { --fit-max: 260px; min-height: 62px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
-  ${EDITOR_DIALOG} .create-compose :is(.create-compose-title, .create-compose-outcome)::placeholder { color: var(--faint); }
-  ${EDITOR_DIALOG} .create-compose :is(.create-compose-title, .create-compose-outcome):focus,
-  ${EDITOR_DIALOG} .create-compose :is(.create-compose-title, .create-compose-outcome):focus-visible {
-    outline: none;
-    background: var(--nav-hover);
-    box-shadow: inset 0 0 0 1px var(--ink);
-  }
-  ${EDITOR_DIALOG} .create-compose-example {
-    margin: 0 0 4px;
-    padding: 0 8px;
-    color: var(--faint);
-    font-size: 11px;
-    line-height: 1.6;
-    transition: opacity var(--dur-hover) var(--ease-quint);
-  }
-  ${EDITOR_DIALOG} .create-compose-example[hidden] { display: block; opacity: 0; height: 0; margin: 0; overflow: hidden; }
-
-  /* Everything beyond the two lines is one opt-in step, never three stacked walls. */
-  ${EDITOR_DIALOG} .create-more { margin-top: 12px; padding: 0; border-top: 1px solid var(--line); }
-  ${EDITOR_DIALOG} .create-more > summary {
-    min-height: 34px;
-    padding: 0 8px;
-    color: var(--muted);
-    font-size: 12px;
-    cursor: pointer;
-  }
-  ${EDITOR_DIALOG} .create-more > summary:hover { color: var(--ink); }
-  ${EDITOR_DIALOG} .create-more[open] > summary { color: var(--ink); }
-  ${EDITOR_DIALOG} .create-more > .mw-collapsible__body { gap: 0; padding: 0; }
-  ${EDITOR_DIALOG} .create-more-group { display: grid; gap: 12px; padding: 12px 8px; margin: 0; border: 0; }
-  ${EDITOR_DIALOG} .create-more-group + .create-more-group { border-top: 1px solid var(--line); }
-  ${EDITOR_DIALOG} .create-more-group h3, ${EDITOR_DIALOG} .create-more-group legend {
-    margin: 0; padding: 0; float: none; font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink);
-  }
-  ${EDITOR_DIALOG} .create-more-group > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
-  ${EDITOR_DIALOG} .create-more-group .relation-preview { color: var(--faint); }
-
-  /* The keyboard route to the primary action sits with it, quiet and left of Cancel. */
-  ${EDITOR_DIALOG} .dialog-submit-hint {
-    margin-right: auto;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--faint);
-    font: inherit;
-    font-size: 11px;
-    letter-spacing: .04em;
-    display: inline-flex;
-    gap: 4px;
-    align-items: center;
-  }
-
-  /* Creation and picking float in the middle: content height, rounded, scrim behind. */
   ${EDITOR_DIALOG} {
-    /* inset:0 + margin:auto only centres a definite box; auto height needs the translate form. */
-    position: fixed;
-    inset: auto;
-    top: 50%;
-    left: 50%;
-    translate: -50% -50%;
-    margin: 0;
-    width: min(560px, calc(100vw - 48px));
-    max-width: calc(100vw - 48px);
-    height: auto;
-    max-height: min(calc(100dvh - 96px), 720px);
-    border: 0;
-    border-radius: var(--radius-surface, 12px);
-    box-shadow: var(--lift-3, var(--control-shadow)), inset 0 1px 0 var(--edge-highlight, transparent);
-    transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete;
+    & { position: fixed; inset: var(--tab-strip-h, 32px) 0 0 auto; margin: 0; width: min(560px, 100vw); max-width: 100vw; height: calc(100dvh - var(--tab-strip-h, 32px)); max-height: calc(100dvh - var(--tab-strip-h, 32px)); padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--paper); color: var(--ink); box-shadow: none; overflow: hidden; transform: none; animation: none; transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete; }
+    &::backdrop { background: var(--scrim); backdrop-filter: none; }
+    & > form { height: 100%; max-height: 100%; min-height: 0; }
+    & > .dialog-shell { border: 0; border-radius: 0; box-shadow: none; }
+    & .dialog-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; align-content: start; gap: 12px; padding: 16px 24px; }
+    & > form > section { flex: 1; min-height: 0; overflow: auto; align-content: start; gap: 12px; padding: 16px 24px; }
+    & > form > header { border-bottom: 1px solid var(--line); }
+    & header p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+    & label { font-size: 13px; color: var(--ink-soft); align-content: start; gap: 4px; }
+    & :is(input:not([type=checkbox]), select, textarea) { font-size: 13px; }
+    & header button[data-dialog-close] { flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--muted); }
+    & header button[data-dialog-close]:hover { background: var(--nav-hover); color: var(--ink); }
+    & header button[data-dialog-close] svg { width: 16px; height: 16px; }
+    & .dialog-icon { display: none; }
+    & h2 { font-size: 17px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.015em; }
+    & :is(header, footer) { box-shadow: none; }
+    & > form > header { padding: 16px 24px 12px; }
+    & > form > footer { padding: 12px 24px; }
+    & .frame-picker-list { flex: 1; }
+    & .form-disclosure { margin-top: 4px; padding-top: 0; }
+    & .form-disclosure > summary { min-height: 44px; display: flex; align-items: center; padding-block: 8px; }
+    /* Creation reads as writing, not as filling a form: two borderless lines and one quiet
+     * disclosure. Labels become placeholders; the example disappears the moment you start. */
+    & .mw-form__header { padding-bottom: 0; align-items: center; }
+    & .create-compose { display: grid; gap: 4px; }
+    & .create-compose :is(.create-compose-title, .create-compose-outcome) {
+      width: 100%;
+      padding: 8px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      resize: none;
+      outline: none;
+    }
+    & .create-compose .create-compose-title { font-size: 20px; line-height: 1.4; letter-spacing: -.02em; }
+    & .create-compose .create-compose-outcome { --fit-max: 260px; min-height: 62px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
+    & .create-compose :is(.create-compose-title, .create-compose-outcome)::placeholder { color: var(--faint); }
+    & .create-compose :is(.create-compose-title, .create-compose-outcome):focus,
+    & .create-compose :is(.create-compose-title, .create-compose-outcome):focus-visible {
+      outline: none;
+      background: var(--nav-hover);
+      box-shadow: inset 0 0 0 1px var(--ink);
+    }
+    & .create-compose-example {
+      margin: 0 0 4px;
+      padding: 0 8px;
+      color: var(--faint);
+      font-size: 11px;
+      line-height: 1.6;
+      transition: opacity var(--dur-hover) var(--ease-quint);
+    }
+    & .create-compose-example[hidden] { display: block; opacity: 0; height: 0; margin: 0; overflow: hidden; }
+
+    /* Everything beyond the two lines is one opt-in step, never three stacked walls. */
+    & .create-more { margin-top: 12px; padding: 0; border-top: 1px solid var(--line); }
+    & .create-more > summary {
+      min-height: 34px;
+      padding: 0 8px;
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    & .create-more > summary:hover { color: var(--ink); }
+    & .create-more[open] > summary { color: var(--ink); }
+    & .create-more > .mw-collapsible__body { gap: 0; padding: 0; }
+    & .create-more-group { display: grid; gap: 12px; padding: 12px 8px; margin: 0; border: 0; }
+    & .create-more-group + .create-more-group { border-top: 1px solid var(--line); }
+    & .create-more-group h3, & .create-more-group legend {
+      margin: 0; padding: 0; float: none; font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink);
+    }
+    & .create-more-group > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    & .create-more-group .relation-preview { color: var(--faint); }
+
+    /* The keyboard route to the primary action sits with it, quiet and left of Cancel. */
+    & .dialog-submit-hint {
+      margin-right: auto;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--faint);
+      font: inherit;
+      font-size: 11px;
+      letter-spacing: .04em;
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+
+    /* Creation and picking float in the middle: content height, rounded, scrim behind. */
+    & {
+      /* inset:0 + margin:auto only centres a definite box; auto height needs the translate form. */
+      position: fixed;
+      inset: auto;
+      top: 50%;
+      left: 50%;
+      translate: -50% -50%;
+      margin: 0;
+      width: min(560px, calc(100vw - 48px));
+      max-width: calc(100vw - 48px);
+      height: auto;
+      max-height: min(calc(100dvh - 96px), 720px);
+      border: 0;
+      border-radius: var(--radius-surface, 12px);
+      box-shadow: var(--lift-3, var(--control-shadow)), inset 0 1px 0 var(--edge-highlight, transparent);
+      transition: opacity 130ms var(--ease-quint), overlay 130ms allow-discrete, display 130ms allow-discrete;
+    }
+    &::backdrop { background: var(--scrim); }
+    & > form { height: auto; max-height: min(calc(100dvh - 96px), 720px); }
+    & > .dialog-shell { border: 0; border-radius: 0; box-shadow: none; }
   }
-  ${EDITOR_DIALOG}::backdrop { background: var(--scrim); }
-  ${EDITOR_DIALOG} > form { height: auto; max-height: min(calc(100dvh - 96px), 720px); }
-  ${EDITOR_DIALOG} > .dialog-shell { border: 0; border-radius: 0; box-shadow: none; }
   @starting-style { ${EDITOR_DIALOG}[open] { opacity: 0; transform: translateY(6px) scale(.985); } }
   @media (max-width: 760px) {
-    ${EDITOR_DIALOG} { width: calc(100vw - 24px); max-width: calc(100vw - 24px); max-height: calc(100dvh - 32px); border-left: 0; }
-    ${EDITOR_DIALOG} > form { max-height: calc(100dvh - 32px); }
-    ${EDITOR_DIALOG} > form > header { padding: 16px; }
-    ${EDITOR_DIALOG} > form > section, ${EDITOR_DIALOG} .dialog-body { padding: 16px; }
-    ${EDITOR_DIALOG} :is(input:not([type=checkbox]), select, textarea) { font-size: 16px; }
-    ${EDITOR_DIALOG} header button[data-dialog-close] { min-height: 44px; min-width: 44px; }
-    ${EDITOR_DIALOG} > form > footer { padding: 12px 16px; }
+    ${EDITOR_DIALOG} {
+      & { width: calc(100vw - 24px); max-width: calc(100vw - 24px); max-height: calc(100dvh - 32px); border-left: 0; }
+      & > form { max-height: calc(100dvh - 32px); }
+      & > form > header { padding: 16px; }
+      & > form > section, & .dialog-body { padding: 16px; }
+      & :is(input:not([type=checkbox]), select, textarea) { font-size: 16px; }
+      & header button[data-dialog-close] { min-height: 44px; min-width: 44px; }
+      & > form > footer { padding: 12px 16px; }
+    }
     .plugin-stage-back { width: 44px; min-height: 44px; }
   }
   /* Search and irreversible confirmations stay floating on the standard lift-3 overlay layer. */
@@ -464,13 +436,13 @@ export const SURFACE_LANGUAGE_STYLES = /* @__PURE__ */ (() => {
 
 /** Shared detail-reading surface styles (used by Inbox and Schedule detail panels). */
 export const DETAIL_READING_STYLES = `
-  body[data-desktop-shell="true"] .mw-detail { width: min(100%, 920px); margin: 0 auto; padding: 32px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-1); }
+  body[data-desktop-shell="true"] .mw-detail { width: min(100%, 920px); margin: 0 auto 0 ${columnStart("920px")}; padding: 32px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-1); }
   body[data-desktop-shell="true"] .mw-detail-header { max-width: 76ch; }
   body[data-desktop-shell="true"] .mw-detail-header h1 { max-width: 26ch; margin: 0; color: var(--ink); font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.16; letter-spacing: -.028em; }
   body[data-desktop-shell="true"] .mw-detail-header > p { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.68; }
   body[data-desktop-shell="true"] .mw-detail-kicker { margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   body[data-desktop-shell="true"] .mw-detail-kicker span { padding: 4px 8px; border-radius: 6px; color: var(--faint); background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: 11px; font-weight: 400; }
-  body[data-desktop-shell="true"] .mw-detail-kicker span:first-child { color: var(--blue-dark); background: color-mix(in srgb, var(--blue) 9%, transparent); }
+  body[data-desktop-shell="true"] .mw-detail-kicker span:first-child { color: var(--accent-strong); background: var(--accent-soft); }
   body[data-desktop-shell="true"] .mw-detail-actions { margin-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   body[data-desktop-shell="true"] .mw-detail-actions button:not(.mw-btn),
   body[data-desktop-shell="true"] .mw-detail-link { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; color: var(--ink-soft); background: color-mix(in srgb, var(--rail) 62%, var(--paper)); display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 400; text-decoration: none; cursor: pointer; }
@@ -487,7 +459,7 @@ export const DETAIL_READING_STYLES = `
   body[data-desktop-shell="true"] .mw-detail-empty svg { width: 20px; height: 20px; stroke-width: 1.6; }
   body[data-desktop-shell="true"] .mw-detail-empty h1 { margin: 0; color: var(--ink-soft); font-size: 17px; }
   body[data-desktop-shell="true"] .mw-detail-empty p { max-width: 46ch; margin: 0; font-size: 11px; line-height: 1.55; }
-  body[data-desktop-shell="true"] .mw-detail--attention .mw-detail-kicker span:first-child { color: var(--amber); background: color-mix(in srgb, var(--amber) 9%, transparent); }
+  body[data-desktop-shell="true"] .mw-detail--attention .mw-detail-kicker span:first-child { color: var(--amber); background: var(--amber-soft); }
   body[data-desktop-shell="true"] .mw-detail--attention .mw-detail-actions { padding-bottom: 24px; border-bottom: 1px solid color-mix(in srgb, var(--line) 68%, transparent); }
   body[data-desktop-shell="true"] .mw-detail-context { max-width: 76ch; margin-top: 24px; }
   body[data-desktop-shell="true"] .mw-detail-context dl { margin: 0; display: flex; flex-direction: column; }
@@ -505,10 +477,8 @@ export const DETAIL_READING_STYLES = `
   body.immersive-workbench .mw-reference-detail .mw-detail-context { margin-top: 0; }
   .mw-reference-body dd { font-family: var(--type-reading-font); font-size: var(--type-reading-size); line-height: var(--type-reading-line-height); }
 
-  body.immersive-workbench .immersive-artifact-surface > [data-artifact-detail],
   body.immersive-workbench .plugin-stage-workspace > [data-artifact-detail] { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  body.immersive-workbench .immersive-artifact-surface .artifact-detail { display: flex; flex-direction: column; height: 100%; min-height: 0; max-width: 960px; margin: 0 auto; }
-  body.immersive-workbench .plugin-stage-workspace .artifact-detail { max-width: none; margin: 0; }
+  body.immersive-workbench .immersive-artifact-surface [data-artifact-detail] > .artifact-detail { width: min(100%, 960px); margin: 0 auto 0 ${columnStart("960px")}; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { flex: none; gap: 12px; margin: 0; padding: 12px 24px; border-bottom: 1px solid var(--line); max-height: 35%; overflow: auto; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) h1 { font-size: 20px; line-height: 1.35; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail header > span { flex: none; color: var(--muted); }

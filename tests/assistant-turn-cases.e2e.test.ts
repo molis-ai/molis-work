@@ -4,7 +4,6 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { openWork } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -46,7 +45,7 @@ test("CUI-26: a failed reminder is visible before a conflicting reply, with the 
   })()`);
   await waitFor("one('[data-round=case-1] .mw-made__item[data-attention]')");
   const visible = () => evaluate<string>("text('[data-round=case-1]')");
-  assert.match(await visible(), /安排提醒[\s\S]*新建提醒[\s\S]*没有完成/);
+  assert.match(await visible(), /安排提醒[\s\S]*新建提醒[\s\S]*执行失败/);
   assert.doesNotMatch(await visible(), /提醒已经设好了/);
   assert.equal(await evaluate("!!one('[data-made-open]') || one('.assistant-copy').checkVisibility()"), false);
   await shot(page, "case-receipt");
@@ -74,9 +73,9 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
   await waitFor("one('.mw-made__item') && one('.mw-unsettled')");
   const read = () => evaluate(`({ line: text(".mw-process__line"), made: [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].map(row => row.innerText.replace(/\\s+/g, " ").trim()), open: text(".mw-unsettled"), red: !!one("[data-state=failed]") })`);
   const first = await read() as { line: string; made: string[]; open: string; red: boolean };
-  assert.match(first.line, /你拒绝了新建提醒，没有执行/);
+  assert.match(first.line, /已拒绝「新建提醒」，未执行/);
   assert.equal(first.made.length, 1); assert.match(first.made[0]!, /已更新 明早先找谁/);
-  assert.match(first.open, /「发送邮件」.*不能确认[\s\S]*核对/);
+  assert.match(first.open, /「发送邮件」.*未确认[\s\S]*核对/);
   assert.equal(first.red, false, "a refusal and a doubt are not failures");
   await shot(page, "case-mixed");
   for (const order of ["[2, 0, 1]", "[1, 2, 0]"]) {
@@ -87,7 +86,7 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
   await evaluate(`(() => { three[2] = { ...three[2], settled: "completed" }; mixed([0, 1, 2]); })()`);
   await waitFor("!one('.mw-unsettled [data-check-step]')");
   const settled = await read() as typeof first;
-  assert.match(settled.open, /「发送邮件」已经做成，不用重做/);
+  assert.match(settled.open, /「发送邮件」已完成，无需重做/);
   assert.deepEqual([settled.made, settled.line], [first.made, first.line]);
   await evaluate(`sample.work.state = "completed"; sample.rounds.at(-1).phase = "completed"; snapshot()`); await settle(page);
   assert.equal(await evaluate("document.querySelector('[data-assistant-panel]').innerText.includes('办完了')"), false, "a round that is over is not a matter that is done");
@@ -106,7 +105,7 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   })()`);
   await waitFor("document.querySelectorAll('[data-assistant-thread] .mw-made__item').length === 3");
   assert.equal(await evaluate("!!one('[data-round=case-5] :is(.mw-process,.mw-made,.mw-unsettled)')"), false, "the last round did nothing and says nothing of what earlier ones made");
-  assert.deepEqual(await evaluate(`["gone", "shut"].map(id => { const row = [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].find(item => item.innerText.includes(id === "gone" ? "临时清单" : "内部说明")); return [!!row.querySelector("[data-made-open]"), row.innerText.includes(id === "gone" ? "已不存在" : "暂时读不到")]; })`), [[false, true], [false, true]]);
+  assert.deepEqual(await evaluate(`["gone", "shut"].map(id => { const row = [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].find(item => item.innerText.includes(id === "gone" ? "临时清单" : "内部说明")); return [!!row.querySelector("[data-made-open]"), row.innerText.includes(id === "gone" ? "已不存在" : "暂时无法读取")]; })`), [[false, true], [false, true]]);
   await click("[data-assistant-expand]");
   await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
   await click("[data-assistant-library-key]");
@@ -122,35 +121,6 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   // Back to the round it came with: that round is in front, and the focus is there.
   await click(`${list} [data-library-turn=case-1]`);
   await waitFor("document.activeElement === one('[data-round=case-1]')");
-});
-
-test("CUI-27: how names open is this person's choice in this project, can be taken back, and changes nothing else", { timeout: 90_000 }, async t => {
-  const page = await open(t); if (!page) return;
-  const { evaluate, waitFor, click } = page;
-  await evaluate(`show([round(1, "写一份", "写好了。", { made: [made("d1", "交接", "created", ["c1"])], activity: [step("c1", 5, "新建文档", "completed", "d1")] })], [doc("d1", "交接")])`);
-  await click("[data-assistant-expand]");
-  await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
-  const list = ".assistant-library[popover]", settings = async () => { await click("[data-assistant-library-key]"); await waitFor(`document.querySelector('${list}').matches(':popover-open')`); await click(`${list} [data-library-settings]`); await waitFor(`document.querySelector('${list} input[name=assistant-opening]:checked')`); };
-  await settings();
-  assert.equal(await evaluate(`document.querySelector('${list} input:checked').value`), "mix");
-  await click(`${list} label:has(input[value=peek])`);
-  await waitFor(`document.querySelector('${list} input:checked').value === "peek" && document.querySelector('${list} [data-library-reset]')`);
-  const kept = await evaluate<string[]>("Object.keys(localStorage).filter(key => key.includes('.opening'))");
-  // Pressing the key of an open list puts it away. Beside a work item it is the same project, and the same choice.
-  await click("[data-assistant-library-key]"); await settle(page);
-  assert.equal(await evaluate(`document.querySelector('${list}').matches(':popover-open')`), false);
-  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:work-item-changed", { detail: { item_id: "item-1" } })); true`);
-  await openWork(page, page.workId); await waitFor("document.querySelector('[data-assistant-library-key]').checkVisibility()");
-  await settings();
-  assert.equal(await evaluate(`document.querySelector('${list} input:checked').value`), "peek");
-  assert.equal(kept.length, 1); assert.ok(kept[0]!.includes(String(page.projectId)), "kept for this project: " + kept[0]);
-  await shot(page, "case-settings");
-  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, page.sessionId);
-  await waitFor("document.activeElement === document.querySelector('[data-assistant-library-key]')");
-  await settings();
-  await click(`${list} [data-library-reset]`);
-  await waitFor(`document.querySelector('${list} input:checked').value === "mix" && !document.querySelector('${list} [data-library-reset]')`);
-  assert.deepEqual(await evaluate("Object.keys(localStorage).filter(key => key.includes('.opening') && localStorage.getItem(key))"), [], "back to the default is no choice at all");
 });
 
 test("CUI-29: in a long conversation the round being read stays where it is while the last one goes on, ends and is read again", { timeout: 90_000 }, async t => {

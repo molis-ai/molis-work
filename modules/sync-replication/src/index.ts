@@ -429,6 +429,7 @@ export class PersonalSync {
       await registration.refresh();
       check();
       const inspection = registration.withReplica(r => keptRecovery(r, id));
+      if (choice !== 'local' && (choice !== 'remote' || inspection.hasRemote !== true)) throw syncError('invalid', 'sync.recovery_choice_invalid');
       if (inspection.revision !== revision) throw syncError('conflict', 'sync.history_changed');
       await registration.content?.prepare?.(inspection.key, choice === 'local' ? inspection.local : inspection.remote);
       check();
@@ -461,7 +462,7 @@ export class PersonalSync {
 }
 
 // The sync engine's replica sections, aggregates, copies and runtime binding, moved here from packages/storage and plugin-runtime (110-2 ⑥).
-export { aggregateTrackingSeedSql, collectionJournalSchemaSql, compileAggregateTrackingSql, createAggregateCopy, createAggregateReplica, initializeAggregateReplication, type AggregateCopyContext, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
+export { aggregateTrackingSeedSql, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, createAggregateCopy, createAggregateReplica, initializeAggregateReplication, type AggregateCopyContext, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
 export { assertPluginSyncDeclarations, compileSyncTrackingSql, createCollectionCopy, createPluginSyncService, firstColumn, syncTrackingSeedSql, validateSyncSections, type PluginSyncServicePort } from './plugin-sync-service.js';
 export { createProjectContentReplicaFactory, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, installProjectReplicaJournal, PROJECT_SECTIONS_INLINE_ENCODING, receiveProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, validateProjectReplicaJournal, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras, type ProjectReplicaExtras, type ProjectSectionsExtras } from './project-replica.js';
 export { borrowedReplicaDatabase, installReplicaTrigger, mapReplicaSequences, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-primitives.js';

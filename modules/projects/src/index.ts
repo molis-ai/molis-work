@@ -71,7 +71,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
     ): ReturnType<ProjectService["touch"]>;
     appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): void;
     removeFacts(projectId: string): number;
-    syncStagedPlugins(projectId: string, desiredPlugins: readonly string[], actorId: string): void;
+    syncStagedPlugins: ProjectService["syncStagedPlugins"];
     removeWorkspaceMembershipsForProject(projectId: string): number;
     findDeletion(actorId: string, idempotencyKey: string): StoredProjectDeletion | null;
     insertDeletion(record: StoredProjectDeletion): void;
@@ -141,7 +141,6 @@ export class ProjectsModule implements ProjectsApplicationApi {
     this.commands = {
       addProjectPlugin: (input) => this.records.addPlugin(input),
       removeProjectPlugin: (input) => this.records.removePlugin(input),
-      setProjectPlugin: (projectId, actorId, input) => membership.set(projectId, actorId, input),
       setPartitionPlugins: (partitionId, actorId, input) => membership.setMany(partitionId, actorId, input),
       setPartitionPluginDisabled: (partitionId, pluginId, actorId, disabled) => this.records.setPluginDisabled(partitionId, pluginId, actorId, disabled),
       renameProject: (projectId, displayName, actorId, expectedDisplayName, author) => this.records.rename(projectId, displayName, actorId, expectedDisplayName, author),
@@ -156,7 +155,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       touch: (projectId, eventType, actorId, payload) => this.records.touch(projectId, eventType, actorId, payload),
       appendEvent: (projectId, type, actorId, payload) => this.records.appendEvent(projectId, type, actorId, payload),
       removeFacts: (projectId) => this.records.removeFacts(projectId),
-      syncStagedPlugins: (projectId, desiredPlugins, actorId) => this.records.syncStagedPlugins(projectId, desiredPlugins, actorId),
+      syncStagedPlugins: this.records.syncStagedPlugins.bind(this.records),
       removeWorkspaceMembershipsForProject: (projectId) => repository.workspaces.removeWorkspaceMembershipsForProject(projectId),
       findDeletion: (actorId, idempotencyKey) => this.records.findDeletion(actorId, idempotencyKey),
       insertDeletion: (record) => this.records.insertDeletion(record),
@@ -210,4 +209,13 @@ export {
   projectGuidanceContentHash, projectGuidanceReplica,
   type ProjectGuidance, type ProjectGuidanceJournal, type ProjectGuidancePorts,
 } from "./project-guidance.js";
+export { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL, ProjectRuntimeSettings } from "./runtime-settings.js";
 export { defaultInitialProjectPluginIds, type DefaultProjectPluginCatalogEntry } from "./project-service.js";
+export {
+  createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable,
+} from "./runtime-bindings/context-bindings.js";
+export { createRuntimeProjectBindingValidation, type RuntimeProjectBindingValidation } from "./runtime-bindings/project-binding-validation.js";
+export {
+  createRuntimeContextModule, type RuntimeContextModuleOptions, type RuntimeProjectSetupPorts,
+} from "./runtime-bindings/runtime-context-module.js";
+export type { RuntimeProjectBindingPorts } from "./runtime-bindings/project-binding-commands.js";

@@ -4,8 +4,10 @@ import test from "node:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { MolisWorkLocalHost, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { goalEventHistoryKinds, materializeGoalEventHistory } from "./goal-event-history-fixture.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -21,6 +23,7 @@ async function probe(t: test.TestContext, databasePath: string, projectId: strin
     assert.ok(await response.json());
   } });
   assert.deepEqual(broken.map(item => `${item.action}: ${item.code}: ${item.message}`), []);
+  assert.ok(read.has("materials.folder.roots"), "the project catalog is readable without a workspace file reader");
   assert.ok(read.has("goals.snapshot.read"), "the historical project snapshot must actually succeed");
   // Project reach and its settings read are gone with batch 109-3 (S-74 retired): no plugin reads another project.
   assert.ok(!read.has("plugins.project_reach.list"), "no project reach read is offered any longer");

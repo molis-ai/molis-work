@@ -19,12 +19,12 @@ import {
   TYPEFACE_STYLES,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_STYLES,
-  interVariableFontFilePath,
-  notoSansScFontFilePath,
+  baselinePackageFile,
   renderSkinScope,
 } from "@molis-ai/molis-work-design-system";
-import { pluginWorkbenchClientAsset, pluginWorkbenchPacks, STYLES } from "@molis-ai/molis-work-app-workbench";
-import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
+import { pluginWorkbenchClientAsset, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
+import { STYLES } from "@molis-ai/molis-work-app-workbench/testing";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   renderMolisWorkArrivalStylesheet,
   renderMolisWorkSettingsStylesheet,
@@ -91,8 +91,8 @@ test("primary and danger buttons keep semantic foregrounds across Light and Dark
   const arrivalStyles = renderMolisWorkArrivalStylesheet();
   const settingsStyles = renderMolisWorkSettingsStylesheet();
   const workbenchStyles = renderMolisWorkWorkbenchStylesheet();
-  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #191a1e;[\s\S]*--action-ink: #ffffff;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"[\s\S]*--action: #f2f3f6;[\s\S]*--action-ink: #121316;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #2A2420;[\s\S]*--action-ink: #FFF9F0;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"[\s\S]*--action: #F4EDE4;[\s\S]*--action-ink: #242529;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--danger-action: var\(--red\);[\s\S]*--danger-action-ink: var\(--page\);/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[\s\S]*background: var\(--action\);[\s\S]*color: var\(--action-ink\);/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[^{}]*\{[^}]*background: var\(--action\) !important/);
@@ -104,15 +104,14 @@ test("primary and danger buttons keep semantic foregrounds across Light and Dark
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.source-now button \{[^}]*color: #fff;[^}]*background: var\(--ink\)/);
 });
 
-// Soft Workbench (DESIGN.md → Colors, Shapes): pearl desk, white surface, 14px surface corner.
-test("visual foundation ships one Soft Workbench world across workbench and settings", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #ffffff;/);
+test("visual foundation shares Garden & Pottery across workbench and settings", () => {
+  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #F7F1E7;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--shadow-soft: 0 0 0 .5px/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--paper: #ffffff;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--paper: #F7F1E7;/);
   // spec → 第三轮 · 视觉精修 + 决定 60: muted and faint keep >= 4.5:1 on sunlit paper.
-  assert.match(VISUAL_FOUNDATION_STYLES, /--muted: #5f636e;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--faint: #686c77;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #191a1e;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--muted: #6D625B;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--faint: #6D625B;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #2A2420;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 16px;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /body\[data-board-view\] \.document-pane,[\s\S]*border-radius: 0;[\s\S]*box-shadow: none;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /\.tree-node\.is-selected \{[^}]*background: var\(--nav-active\);[^}]*box-shadow: none;/);
@@ -243,25 +242,23 @@ test("visual foundation gives every Focus detail one responsive section deck", (
   assert.match(withPlugins, /\.relation-goal-id, \.relation-path, \.relation-reason[\s\S]*background: transparent !important;/);
 });
 
-// Soft Workbench (DESIGN.md → Colors, Focus): mist-blue focus replaces the inset ink stroke, `--blue` now
-// resolves to the accent, and the reading surface aliases the shell family (ink-blue primary).
 test("final interaction texture keeps Light and Dark type readable on distinct surfaces", () => {
   const baseline = renderSkinScope(BASELINE_SKIN, true);
   const light = baseline.match(/color-scheme: light;([^}]+)/u)?.[1] ?? "";
   const dark = baseline.match(/color-scheme: dark;([^}]+)/u)?.[1] ?? "";
-  for (const word of ["--page: #ffffff;", "--paper: #ffffff;", "--ink: #121316;", "--muted: #5f636e;", "--faint: #686c77;"]) {
+  for (const word of ["--page: #F7F1E7;", "--paper: #F7F1E7;", "--ink: #2A2420;", "--muted: #6D625B;", "--faint: #6D625B;"]) {
     assert.ok(light.includes(word), word);
   }
-  for (const word of ["--page: #0f1012;", "--paper: #1a1b20;", "--ink: #f1f2f5;", "--muted: #969ba8;", "--faint: #8b8f9c;"]) {
+  for (const word of ["--page: #191A1D;", "--paper: #191A1D;", "--ink: #F4EDE4;", "--muted: #C5B9AD;", "--faint: #C5B9AD;"]) {
     assert.ok(dark.includes(word), word);
   }
-  assert.match(light, /--hue-indigo: #5e6ad2;/);
+  assert.match(light, /--hue-indigo: #4B4F87;/);
   assert.match(light, /--blue: var\(--accent\)/);
   assert.match(light, /--focus-stroke: 2px solid var\(--focus-ring\);/);
   assert.match(light, /--focus-stroke-inset: 1px;/);
   assert.doesNotMatch(baseline, /--focus-stroke: 1px solid var\(--ink\)/);
   assert.match(light, /--content-accent: var\(--action\)/);
-  assert.match(light, /--mark-slate: #647DB5;/);
+  assert.match(light, /--mark-slate: #3354A3;/);
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(withPlugins, /\n  \.mw-object-status \{ --mw-object-status-tone: var\(--tone-idle\); \}\n  \.mw-object-status,\n  body\[data-desktop-shell="true"\] \.mw-object-status \{/);
   const workbench = renderMolisWorkWorkbenchStylesheet();
@@ -273,8 +270,8 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   assert.match(TYPEFACE_STYLES, /--weight-body: 400;[^}]*--weight-control: 500;[^}]*--weight-title: 600;/);
   assert.match(TYPEFACE_STYLES, /font-synthesis-weight: none/);
   assert.doesNotMatch(TYPEFACE_STYLES, /--font-quote|QUOTE_FONT|immersive-home blockquote/);
-  assert.equal(existsSync(interVariableFontFilePath()), true);
-  assert.equal(existsSync(notoSansScFontFilePath()), true);
+  assert.equal(existsSync(baselinePackageFile("font.inter-latin-variable")), true);
+  assert.equal(existsSync(baselinePackageFile("font.noto-sans-sc-400")), true);
   assert.match(workbench, /font: 13px\/1\.5 /);
   assert.match(workbench, /font-family: "Inter Variable"/);
   assert.match(workbench, /font-family: "Noto Sans SC"/);
@@ -285,7 +282,8 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   assert.doesNotMatch(workbench, /\.home-composer input \{[^}]*opacity: \.7/);
   assert.match(workbench, /\.frame-empty\.mw-empty \{[\s\S]*justify-content: center;[\s\S]*gap: 12px/);
   // The project list's names scroll in their own place, and the line under them stays one step above the captions.
-  assert.match(arrival, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits, \.credits-line \{ min-width: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits \{ min-height: 0;/);
   assert.match(arrival, /\.chooser \.credits-say \{[^}]*color: var\(--ink-soft\)/);
 });
 
@@ -303,10 +301,10 @@ test("plugin list titles yield at the squeeze edge", () => {
   assert.doesNotMatch(workbench, /\.plugin-stage-meta \{ max-width: 18rem/);
   assert.match(withPlugins, /\.mw-stage-entry:has\(\.plugin-stage-kind\) \.mw-entry-status \{[\s\S]*background: transparent/);
   assert.match(withPlugins, /\.plugin-stage-list[\s\S]*\.mw-stage-entry:is\(\.is-selected[\s\S]*--plugin-tint/);
-  // Project home (DESIGN.md → Home; POLISH-76): it scrolls in its own box, and is one reading column of at most 640px with a 216px
-  // margin of sources beside it. No grid of plugin cards.
+  // Project home (DESIGN.md → Home; POLISH-76): it scrolls in its own box, and is one reading column of at most 640px with its
+  // sources in one line under it. No grid of plugin cards.
   assert.match(workbench, /\.immersive-home \.home-scroll \{[^}]*overflow: auto;/);
-  assert.match(workbench, /\.mw-first-page__grid\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,640px\) 56px 216px minmax\(0,1fr\)/);
+  assert.match(workbench, /\.mw-first-page__grid\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,640px\) minmax\(0,1fr\)/);
   assert.doesNotMatch(workbench, /\.home-plugin-cards?\b/);
   // A kind is not a state, so kind labels are neutral (spec → 第三轮 · 颜色: status colours only for status).
   assert.match(workbench, /\.plugin-stage-kind\[data-kind\] \{ --status-tone: var\(--ink-soft\); \}/);
@@ -377,7 +375,8 @@ test("inbox detail title uses full detail width and its rules load on demand", (
   const shared = renderMolisWorkWorkbenchStylesheet();
   assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, `Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1 \{ width: 100%; max-width: none; \}/);
+  // inbox.e2e measures the rendered width. Only the on-demand sheet removes the shared heading cap.
+  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1\s*\{[^}]*\bmax-width:\s*none\b/);
 });
 
 test("modifier enter submits the focused enabled button and leaves other dialogs on the plain request", () => {

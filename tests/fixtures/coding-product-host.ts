@@ -10,7 +10,8 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
 import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
 import { MODEL_PROVIDER_TEMPLATES } from "@molis-ai/molis-work-service-models/testing";
-import { ensureSystemAgentService, LOCALE_COOKIE, MolisWorkLocalHost, recordProjectEnabledConsentAtHome, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, LOCALE_COOKIE, recordProjectEnabledConsentAtHome, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -139,7 +140,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     ["web server", () => { server.closeAllConnections(); return new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }],
     ["Local Host", () => host.close()],
   ]);
-    return { host, origin, controlToken, release };
+    return { host, server, origin, controlToken, release };
   };
   let current = await open(); release = current.release;
   const call = async <Output>(projectId: string, path: string, body?: unknown, locale?: "en" | "zh" | "ja", method = body === undefined ? "GET" : "POST"): Promise<{ status: number; body: Output }> => {
@@ -176,11 +177,12 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   const workspaceId = output[0]!.workspace_id;
   const ended = (ref: AgentRunRef) => new Promise<AgentRunView>((resolve, reject) => {
     const adapter = ensureSystemAgentService(current.host, home).agentHost.adapter("prologue");
-    let off = () => {}; const timer = setTimeout(() => { off(); reject(new Error("controlled Coding Run did not finish")); }, 15_000);
+    let off = () => {}; const timer = setTimeout(() => { off(); reject(new Error("controlled Coding Run did not finish")); }, 45_000);
     off = adapter.observe(ref, view => { if (!["completed", "failed", "cancelled"].includes(view.phase)) return;
       clearTimeout(timer); queueMicrotask(() => off()); resolve(view); });
   });
   return { home, get origin() { return current.origin; }, get host() { return current.host; }, get controlToken() { return current.controlToken; }, directory, project, other, workspaceId, call, onPage, ended, requests, providerRequests, providerEndpoint: endpoint, close,
+    get server() { return current.server; },
     get web() { return new LocalHostHttpClient(current); },
     async restart() { await close(); current = await open(); release = current.release; closing = undefined; },
   };

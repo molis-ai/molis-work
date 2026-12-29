@@ -4,7 +4,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { transformSync } from 'esbuild';
-import { compactClientFactory, poolClientLiterals } from '../scripts/client-literals.mjs';
+import { compactClientFactory, compactClientScript, poolClientLiterals } from '../scripts/client-literals.mjs';
 import { compactPluginModule } from '../scripts/compact-plugin-module.mjs';
 
 test('independent client modules preserve public methods, optional chains, writes and exact text', async () => {
@@ -46,6 +46,17 @@ test('independent client modules preserve public methods, optional chains, write
   assert.equal(compactPluginModule('export default 42;'), 'export default 42;');
   const withNamedExport = 'export const debug = true;' + source;
   assert.equal(compactPluginModule(withNamedExport), withNamedExport);
+});
+
+test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
+  const calls = Array(16).fill('host.encodeURIComponent(String(value))').join(',');
+  const source = `const String = n => "标签 " + n;
+    export default (host, value) => [[${calls}], encodeURIComponent(String(value)), Number(value)];`;
+  const code = compactPluginModule(source);
+  assert.ok(code.length < source.length);
+  const { default: run } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const host = { prefix: '#', encodeURIComponent(text) { return this.prefix + text; } };
+  assert.deepEqual(run(host, '05'), [Array(16).fill('#标签 05'), encodeURIComponent('标签 05'), 5]);
 });
 
 test('an already minified client shares a public key while reading the getter once per access', async () => {
@@ -103,4 +114,48 @@ test('a native plugin factory keeps its host parameter and behavior when compact
   const seen = [];
   vm.runInNewContext(compact)({ receive: (...args) => seen.push(...args) });
   assert.deepEqual(seen, ['[data-inbox-entry-results]', '[data-inbox-entry-results]', '[data-inbox-entry-results]', 1100]);
+});
+
+test('page bundles share long public keys without changing receivers, short circuits, writes or the prototype', () => {
+  const writes = Array.from({ length: 32 }, (_, i) =>
+    `result.push(value?.readCurrentSelection(${i}), value?.currentSelectionTitle, missing?.readCurrentSelection(count++));`).join('\n');
+  const source = `globalThis.draw = function (_molisTextPool0, missing) {
+    "use strict";
+    const result = [], parent = { key: _molisTextPool0 };
+    let count = 0;
+    const value = {
+      __proto__: parent, currentSelectionTitle: _molisTextPool0,
+      readCurrentSelection(i) { return this.key + i; }
+    };
+    ${writes}
+    value.currentSelectionTitle += '!';
+    return [...result, count, value.currentSelectionTitle, delete value?.currentSelectionTitle, value.currentSelectionTitle, this];
+  };`;
+  const minified = transformSync(source, { target: 'es2022', minify: true, charset: 'utf8' }).code;
+  const compact = compactClientScript(source);
+  assert.ok(Buffer.byteLength(compact) < Buffer.byteLength(minified));
+  const context = {};
+  vm.runInNewContext(compact, context);
+  const draw = context.draw;
+  const label = '  a.原文🙂  ';
+  assert.deepEqual(Array.from(draw(label, null)), [
+    ...Array.from({ length: 32 }, (_, i) => [label + i, label, undefined]).flat(), 0, label + '!', true, undefined, undefined,
+  ]);
+});
+
+test('a packaged page keeps public object keys and prototype setters even when only its object literals repeat', async () => {
+  const rows = Array.from({ length: 20 }, (_, i) =>
+    `{ __proto__: parent, savedDocumentSelectionTitle: ${i}, "savedDocumentSelectionIndex": ${20 - i} }`);
+  const source = `export default parent => [${rows.join(',')}];`;
+  const baseline = transformSync(source, { format: 'esm', minify: true, target: 'es2022' }).code;
+  const compact = compactPluginModule(source);
+  assert.ok(Buffer.byteLength(compact) < Buffer.byteLength(baseline));
+  const client = await import('data:text/javascript;base64,' + Buffer.from(compact).toString('base64'));
+  const parent = { saved: true };
+  const result = client.default(parent);
+  assert.equal(result.length, rows.length);
+  for (const [i, row] of result.entries()) {
+    assert.equal(Object.getPrototypeOf(row), parent);
+    assert.deepEqual({ ...row }, { savedDocumentSelectionTitle: i, savedDocumentSelectionIndex: 20 - i });
+  }
 });

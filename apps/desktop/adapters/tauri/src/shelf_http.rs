@@ -922,7 +922,7 @@ mod tests {
         assert_eq!(
             mixed,
             Err(format!(
-                "已收下 1 项，另有文件没能收下：读取失败\n{warning}"
+                "已保存 1 项，部分文件未能添加：读取失败\n{warning}"
             ))
         );
         assert_eq!(
@@ -938,7 +938,7 @@ mod tests {
         let (partial_err, partial_code) = finish_capture(1, None, Some("读取失败".into()));
         assert_eq!(
             partial_err,
-            Err("已收下 1 项，另有文件没能收下：读取失败".into())
+            Err("已保存 1 项，部分文件未能添加：读取失败".into())
         );
         assert_eq!(
             partial_code,
@@ -963,7 +963,7 @@ mod tests {
     // PG-026-S1-S3-6: wheel and clipboard share this exact production notifier, in either result order.
     #[test]
     fn batch_notice_keeps_failure_priority_regardless_of_admission_order() {
-        let warning = "副本已收下，但未能登记原件；后续处理将无法核对原件是否变化。";
+        let warning = "副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。";
         for reversed in [false, true] {
             let mut admissions = vec![
                 parse_admit_receipt(
@@ -987,7 +987,7 @@ mod tests {
             assert_eq!(
                 notices,
                 [(
-                    format!("已收下 1 项，另有文件没能收下：读取失败\n{warning}"),
+                    format!("已保存 1 项，部分文件未能添加：读取失败\n{warning}"),
                     false,
                     Some(warning.into()),
                     Some(
@@ -1046,9 +1046,9 @@ mod tests {
         assert_eq!(
             notices,
             [(
-                "副本已收下，但未能登记原件；后续处理将无法核对原件是否变化。".into(),
+                "副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。".into(),
                 true,
-                Some("副本已收下，但未能登记原件；后续处理将无法核对原件是否变化。".into()),
+                Some("副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。".into()),
                 Some(crate::native_language::ShelfNoticeCode::key(
                     super::ORIGINAL_NOT_REGISTERED_CODE
                 ))
@@ -1096,7 +1096,7 @@ mod tests {
         assert_eq!(ids, ["partial", "registered", "copy-only"]);
         assert_eq!(
             warnings,
-            ["副本已收下，但未能登记原件；后续处理将无法核对原件是否变化。"]
+            ["副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。"]
         );
     }
 
@@ -1188,7 +1188,7 @@ mod tests {
             .expect_err("the limit applies to the combined folder size");
         assert_eq!(
             error,
-            "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。"
+            "此文件夹超过 32 MB 上限，请拆分为较小文件夹后再添加。"
         );
     }
 

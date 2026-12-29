@@ -4,9 +4,10 @@ import test from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { AssistantNotices } from "../apps/local-host/dist/assistant/assistant-notices.js";
-import { AssistantScheduledWorks, assistantScheduledRegistration } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
+import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
+import { assistantActionContext } from "../horizontal/assistant/dist/assistant-round-actions.js";
+import { assistantScheduledRegistration, createScheduledWorks } from "../horizontal/assistant/dist/assistant-scheduled.js";
 import { toldNow } from "./fixtures/told-now.js";
 
 const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", PROJECT = "project-a";
@@ -15,7 +16,7 @@ const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-46
 function bench() {
   const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [];
   const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
-  const works = new AssistantScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
+  const works = createScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();
@@ -44,6 +45,8 @@ test("125-4b running the Assistant at a time takes the plugin's own declaration;
   assert.deepEqual([b.started, b.store.list("person", { archived: "any", limit: -1 }).length], [[], 0], "a refusal leaves nothing");
   const first = await b.run("one");
   assert.equal((await b.run("one")).work_id, first.work_id);
+  const opened = b.store.get("person", first.work_id);
+  assert.deepEqual(assistantActionContext(opened).answers_plugins, [KEEPER], "S-observation-records 14: every round there is kept from what the plugin may not read");
   assert.notEqual((await b.run("one", OTHER)).work_id, first.work_id, "the same words from another plugin are another request");
   assert.equal(b.started.length, 2);
 });
@@ -56,6 +59,9 @@ test("125-4b a plugin hears only of the conversations its own times opened", asy
   b.world.parts = "running";
   assert.deepEqual(await b.read(work_id), { work_id, state: "running", reply: null }, "a part it handed out is still being done, and it goes on from that");
   b.world.parts = null;
+  for (const behind of [{ enclosing_plugins: [OTHER] }, { answers_plugins: [OTHER] }, { delegated_by: OTHER }]) {
+    assert.deepEqual(await b.read(work_id, KEEPER, behind), { work_id, state: "succeeded", reply: null }, "S-observation-records 14: a plugin does not get the reply through the keeper");
+  }
   const gone = { work_id, state: "gone", reply: null };
   assert.deepEqual(await b.read(work_id, OTHER), gone, "another plugin that may run the Assistant too");
   assert.deepEqual(await b.read(work_id, KEEPER, { host_plugin: undefined }), gone);
@@ -90,7 +96,7 @@ test("125-3a S-notification-source the first round's end is told under the plugi
   // It has ended once nothing it handed out is still to come back, which is looked up: told a moment later.
   let partsOut: "running" | null = "running";
   const looked = () => new Promise(resolve => setImmediate(resolve));
-  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
+  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { rewinding: new Set(), assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
   const told = () => b.store.notices.all.current().filter(row => row.state === "new").map(row => [row.owner_id, row.install_id, row.partition_id, row.channel_id, row.level, row.work_id]);
   const own = (channel: string, level: string, work_id: string) => [KEEPER, "keeper-install", PROJECT, channel, level, work_id];
 

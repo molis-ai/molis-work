@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationQueryInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { createHostObservation, installHostUiText, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createHostObservation, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host/testing";
 import { readRecords, RETENTION_KEY, retentionActions, withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
@@ -299,6 +300,95 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
   await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: "evaluation" }), refused("observation.use_disabled"), "evaluation disabled");
   const lookbackStillWorks = await service.invoke(person({ project_id: "proj-a" }), observationActions.evidenceGet, { use: "lookback", record_id: realRecord.record_id, role: "input" });
   assert.match(JSON.stringify(lookbackStillWorks.items), /real-work-body/u, "person's own lookback remains open");
+});
+
+test("S-observation-records 14: a read made by, through or for a plugin gives only what that plugin reported, until the person agreed to more", async t => {
+  const holding = new Set<string>();
+  let whileResolving: (() => void) | undefined;
+  const { service, observation, host } = home(t, { catalogProjects: async () => ["proj-a"], openProjects: () => [{ project_id: "proj-a", state: "ready" } as never],
+    permissions: () => ({ holdsService: ({ plugin_uuid, space, permission }) => space === "proj-a" && permission === "work-records:read" && holding.has(plugin_uuid) }), resolveSubject: () => { whileResolving?.(); return "unverified"; } });
+  const NOTES = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d501", OTHER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d502";
+  const callerOf = (plugin_id: string) => ({ plugin_id, install_id: `${plugin_id}-install`, actor_id: `plugin:${plugin_id}`, project_id: "proj-a", declaration: { manifest: {} as never }, assertActive: () => {} });
+  const asPlugin = (plugin_id: string, extra: Partial<ActionCallContext> = {}) => plugin(plugin_id, { project_id: "proj-a", host_plugin: callerOf(plugin_id), ...extra });
+  const report = (plugin_id: string, word: string) => service.invoke(asPlugin(plugin_id), observationActions.report, { facts: [{ fact: `${plugin_id}.saved`, outcome: "succeeded",
+    evidence: [{ role: "at", ref: { kind: "owner", owner: "notes", id: "n1", version: 1 } }, { role: "body", ref: { kind: "content", media_type: "text/plain", text: word } }] }] });
+  const earlier = new Date(Date.now() - 86_400_000).toISOString();
+  // What the person opened (a day before, with some reports of it lost), a call of another plugin's action, a round's words, the plugin's own report and another plugin's.
+  await observationShellDoor.invoke({ host, request: { headers: {} } as never, entry: null, reference: { project_id: "proj-a" } as never },
+    observationActions.report, { facts: [{ fact: "ui.open", outcome: "succeeded", stage: "shown", occurred_at: earlier, subjects: [{ kind: "pages", id: "doc-1" }] },
+    { fact: "ui.open", outcome: "failed", stage: "delivery_unknown", detail: { count: 3 } }] });
+  const add = { capability_id: "other.add", operation: "command" as const, action: { title: "add", description: "add", kind: "operation" as const, scope: "project" as const, effect: "local_write" as const,
+    audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } } }, output_schema: { type: "object" } } };
+  service.registerProvider({ provider: { provider_id: OTHER, title: "Other", kind: "plugin", plugin_id: OTHER }, definitions: [add], handlers: [{ capability_id: "other.add", handle: () => ({}) }] });
+  await service.invoke(person({ project_id: "proj-a" }), add, { text: "OTHER-INPUT" });
+  observation.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-a", install_id: `${NOTES}-install` })
+    .record({ fact: "agent.run", stage: "started", outcome: "succeeded", evidence: [{ role: "task", ref: { kind: "content", media_type: "text/plain", text: "PERSON-WORDS" } }] });
+  await report(NOTES, "OWN-REPORT");
+  await report(OTHER, "OTHER-REPORT");
+  observation.layer.flush();
+  // The others' were made by a version this plugin never ran under.
+  observed(observation.layer, db => { db.prepare("UPDATE coverage SET since_version = 'theirs' WHERE owner <> ?").run(`plugin:${NOTES}`);
+    db.prepare("UPDATE records SET conditions = json_set(conditions, '$.platform_version', 'theirs') WHERE owner_id IS NOT ?").run(NOTES); });
+  const all = observed(observation.layer, db => readRecords(db))!.value, ids = all.map(record => record.record_id);
+  const own = all.find(record => record.fact === `${NOTES}.saved`)!.record_id, foreign = ids.filter(id => id !== own);
+  assert.deepEqual([...new Set(all.map(record => record.fact))].sort(), [`${NOTES}.saved`, `${OTHER}.saved`, "action.call", "agent.run", "ui.open"].sort(), "everything is on record");
+
+  const handedOn = (extra: Partial<ActionCallContext>) => person({ project_id: "proj-a", ...extra });
+  const throughNotes: readonly (readonly [string, ActionCallContext])[] = [
+    ["its own call", asPlugin(NOTES)],
+    ["a round it started", handedOn({ audience: "agent", principal: { kind: "plugin", plugin_uuid: NOTES }, actor_id: "agent:prologue" })],
+    ["a call its directory handed on", handedOn({ audience: "workflow", delegated_by: NOTES, delegated_audience: "user" })],
+    ["a call made inside its action", handedOn({ audience: "agent", principal: { kind: "assistant" }, enclosing_plugins: [NOTES] })],
+    ["the person's call made inside its action", handedOn({ enclosing_plugins: [NOTES] })],
+    ["a round of the Assistant's whose answer it is given", handedOn({ audience: "agent", principal: { kind: "assistant" }, answers_plugins: [NOTES] })],
+  ];
+  for (const [road, caller] of throughNotes) {
+    for (const input of [{}, { use: "assistant" }, { record_ids: ids }, { fact: "ui.open" }, { owner_kind: "plugin", owner_id: OTHER }] as ObservationQueryInput[]) {
+      const got = (await service.invoke(caller, observationActions.recordsQuery, input)).records.map(record => record.record_id);
+      assert.deepEqual(got.filter(id => id !== own), [], `${road} ${JSON.stringify(Object.keys(input))}`);
+    }
+    assert.deepEqual((await service.invoke(caller, observationActions.recordsQuery, {})).records.map(record => record.record_id), [own], `${road} reads back its own report`);
+    assert.match(JSON.stringify(await service.invoke(caller, observationActions.evidenceGet, { record_id: own })), /OWN-REPORT/u, road);
+    for (const record_id of foreign) await assert.rejects(service.invoke(caller, observationActions.evidenceGet, { record_id }), refused("observation.forbidden"), `${road} evidence`);
+    await assert.rejects(service.invoke(caller, observationActions.evidenceList, { record_ids: [own, foreign[0]!] }), refused("observation.forbidden"), `${road} one foreign record refuses the batch`);
+    const summary = await service.invoke(caller, observationActions.recordsSummarize, { group_by: "action" });
+    assert.deepEqual([summary.totals.records, summary.groups, summary.gaps], [{ rows: 1, facts: 1 }, [], []], `${road} counts nothing of others`);
+    const coverage = await service.invoke(caller, observationActions.coverageGet, {});
+    assert.deepEqual([[...new Set(coverage.entries.map(entry => entry.owner))], coverage.gaps, coverage.activity_summary.total_records, coverage.versions.includes("theirs")], [[`plugin:${NOTES}`], [], 1, false], `${road} coverage`);
+    for (const { recording } of [summary, coverage, await service.invoke(caller, observationActions.recordsQuery, {})]) assert.ok(recording.earliest_record_at! > earlier, `${road} is not told when the others' began`);
+    for (const use of ["evaluation", "export", "lookback", "statistics"] as const) {
+      await assert.rejects(service.invoke(caller, observationActions.recordsQuery, { use }), refused("observation.forbidden"), `${road} names use ${use}`);
+      await assert.rejects(service.invoke(caller, observationActions.evidenceGet, { use, record_id: own }), refused("observation.forbidden"), `${road} names use ${use} for evidence`);
+    }
+  }
+  const both = asPlugin(NOTES, { enclosing_plugins: [OTHER] });
+  await assert.rejects(service.invoke(both, observationActions.recordsQuery, {}), refused("observation.forbidden"), "two plugins share no record");
+  await assert.rejects(service.invoke(both, observationActions.evidenceGet, { record_id: own }), refused("observation.forbidden"), "nor its evidence");
+
+  // With what the person agreed to, the plugin reads the project on every road, still for no other use; taken back, it is kept back at once.
+  holding.add(NOTES);
+  for (const [road, caller] of throughNotes) {
+    assert.deepEqual((await service.invoke(caller, observationActions.recordsQuery, {})).records.map(record => record.record_id).sort(), [...ids].sort(), `${road} agreed to`);
+    assert.equal((await service.invoke(caller, observationActions.evidenceList, { record_ids: ids })).records.length, ids.length, `${road} evidence agreed to`);
+    await assert.rejects(service.invoke(caller, observationActions.recordsQuery, { use: "evaluation" }), refused("observation.forbidden"), `${road} agreed to, another use`);
+    await assert.rejects(service.invoke(caller, observationActions.recordsQuery, { all_projects: true }), refused("observation.forbidden"), `${road} agreed to, other projects`);
+  }
+  await assert.rejects(service.invoke(both, observationActions.recordsQuery, {}), refused("observation.forbidden"), "one plugin's agreement is not lent to another");
+  for (const read of [() => service.invoke(asPlugin(NOTES), observationActions.recordsQuery, { resolve_subjects: true }), () => service.invoke(asPlugin(NOTES), observationActions.evidenceList, { record_ids: ids })]) {
+    holding.add(NOTES); whileResolving = () => { holding.delete(NOTES); };
+    await assert.rejects(read(), refused("observation.forbidden"), "taken back while the read waits for an owner");
+    whileResolving = undefined;
+  }
+  holding.delete(NOTES);
+  await assert.rejects(service.invoke(asPlugin(NOTES), observationActions.evidenceGet, { record_id: foreign[0]! }), refused("observation.forbidden"), "taken back");
+
+  // The Assistant and the person read the project as before.
+  const assistant = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-a", project_id: "proj-a" });
+  for (const caller of [assistant, person({ project_id: "proj-a" })]) {
+    assert.deepEqual((await service.invoke(caller, observationActions.recordsQuery, {})).records.map(record => record.record_id).sort(), [...ids].sort());
+    const coverage = await service.invoke(caller, observationActions.coverageGet, {});
+    assert.ok(coverage.versions.includes("theirs") && coverage.gaps.some(gap => gap.owner === "shell" && gap.count === 3), "the others' versions and gaps are theirs to see");
+  }
 });
 
 test("S-observation-records 10: management actions and /api/observation routes refuse non-person, delegated and plugin-page callers", { timeout: 90_000 }, async t => {

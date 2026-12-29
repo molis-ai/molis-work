@@ -5,24 +5,24 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionView, type BoundActionCl
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow, type DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
-import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml, NO_FAVICON_LINK, pluginTextOwner, tryOwnedTextRef, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { directoryList, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextOwner, resolveManifestText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginOperationOf, waitingPlace, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
-import { assistantWords } from "./assistant/assistant-errors.js";
+import { assistantWords } from "@molis-ai/molis-work-service-assistant";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
-import { handleNotificationsHttp } from "./notifications/http.js";
-import { installedPagesPort } from "./notifications/quiet-pages.js";
+import { handleNotificationsHttp, installedPagesPort } from "./notifications/http.js";
 import { handleAuthorizationManagementHttp } from "./agent-review-http.js";
 import { handleAutomationRecommendationsHttp } from "./attention-http.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
@@ -81,16 +81,26 @@ import { handleLocalCatalogWebRequest } from "./web-catalog.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, requestHeader, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { htmlLang } from "./web-locale.js";
 import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { WebRequestContext, WebRoute } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
 
 /** One plugin's part of the directory as the page draws it: words resolved, or that it could not be read just now. */
-export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number }
+export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number; readonly partial?: boolean; readonly tools?: DirectoryTools<string> }
   | { readonly plugin: string; readonly unreadable: true };
 
 const DIRECTORY_ROOM = 200;
+
+/** Attach only the terms addressed to this surface. The plugin never sees another group's search. */
+function directoryInput(queries: unknown, plugin: string, limit: number): DirectoryListInput {
+  const query = Array.isArray(queries) && queries.find(row => isRecord(row) && row.plugin === plugin);
+  if (!isRecord(query)) return { limit };
+  const filters = Array.isArray(query.filters) ? query.filters.flatMap(choice =>
+    isRecord(choice) && typeof choice.id === "string" && typeof choice.value === "string"
+      ? [{ id: choice.id, value: choice.value }] : []) : [];
+  return { limit, ...(typeof query.search === "string" && { search: query.search }),
+    ...(typeof query.opened === "string" && query.opened && { opened: query.opened }), ...(filters.length && { filters }) };
+}
 const directoryOwnerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 /** A page the shell draws itself is named by its surface id; its rows come from the platform provider behind it. */
 const directoryProviderOf = (surface: string) => platformSurface(surface)?.provider_id ?? surface;
@@ -117,9 +127,9 @@ export async function handleWorkbenchDirectoryHttp(
     const groups = await Promise.all(sources.map(async (view): Promise<WorkbenchDirectoryGroup> => {
       const plugin = asked.get(directoryOwnerOf(view))!;
       try {
-        const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, { limit });
+        const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, directoryInput(body.queries, plugin, limit));
         const list = directoryList(answer.sections, limit);
-        return { plugin, more: answer.more + list.more, sections: await directoryWordsOf(view, list, running) };
+        return { plugin, more: answer.more + list.more, ...(answer.partial && { partial: true }), ...await directoryWordsOf(view, { ...list, tools: answer.tools }, running) };
       } catch (error) {
         if (signal.aborted) throw error;
         // One plugin that fails leaves the others be: its group says it could not be read, with a way to try again.
@@ -136,14 +146,26 @@ export async function handleWorkbenchDirectoryHttp(
 
 /** A section named in the plugin's own words is read from the release that is running, in the page's language. */
 async function directoryWordsOf(view: ActionView, list: DirectoryList, running: (release: RunningRelease) => Promise<RunningPluginText | null>) {
-  const named = list.sections.some(section => section.title_text), id = view.provider.plugin_id;
+  const named = list.tools || list.sections.some(section => section.title_text), id = view.provider.plugin_id;
   const release = named && id ? await running({ plugin_id: id, ...(view.provider.plugin_install_id ? { install_id: view.provider.plugin_install_id } : {}) }) : null;
-  const resolve = release && directoryWordResolver(release.reader);
-  return list.sections.map(({ title, title_text, rows }) => {
-    const ref = resolve && title_text && tryOwnedTextRef(title_text, pluginTextOwner(release!.manifest));
-    const words = title ?? (ref ? "key" in ref ? resolve(ref, "") : ref.literal : "");
+  const resolve = release ? directoryWordResolver(release.reader) : undefined;
+  const owner = release ? pluginTextOwner(release.manifest) : null;
+  const word = (label: TextRef) => resolveManifestText(owner, "", label, resolve);
+  const sections = list.sections.map(({ title, title_text, rows }) => {
+    const words = title ?? (title_text ? word(title_text) : "");
     return { ...(words ? { title: words } : {}), rows };
   });
+  if (!list.tools || !release) return { sections };
+  const { page, search, filters, add } = list.tools;
+  const tools: DirectoryTools<string> = {
+    ...(page && { page }),
+    ...(search && { search: word(search) }),
+    ...(filters && { filters: filters.map(({ id, label, choices }) => ({
+      id, label: word(label), choices: choices.map(choice => ({ value: choice.value, label: word(choice.label) })),
+    })) }),
+    ...(add && { add: { ...add, label: word(add.label) } }),
+  };
+  return { sections, tools };
 }
 
 /** The reference as the address carries it; an escape that does not decode is a reference that cannot be opened, not a failure of the Host. */
@@ -250,7 +272,7 @@ export const directoryGrantRoute: WebRoute<ProjectRequestContext> = { id: "direc
 /** A plugin's side panel tab (specs/archive/side-panel D13): the declared `side` view, served for a plugin enabled here. */
 export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view", handle: async context => {
   const { request, response, url, options, shownPlugins, composition, controlToken } = context;
-  const sideView = /^\/side\/([^/]+)\/([^/]+)$/u.exec(url.pathname);
+  const sideView = /^\/(?:side|home-view)\/([^/]+)\/([^/]+)$/u.exec(url.pathname), slot = url.pathname.startsWith("/home-view/") ? "home" as const : "side" as const;
   if (!sideView || request.method !== "GET" || !options.project) return false;
   const { PAGE_CSP, workbenchRenderer } = composition;
   const projectId = options.project.project_id;
@@ -266,22 +288,22 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
     sendLocalWebRefusal(response, error);
     return true;
   }
-  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId, viewId,
+  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId, viewId, slot,
     projectId, routePrefix, enabled, controlToken,
     directory: mergePluginDirectories(directory, pagePluginDirectory(context.serverOptions.homeDirectory)),
     resolve(view) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimePanelView(platform, { manifest }, "side", view.view_id);
+      const bound = manifest && runtimePanelView(platform, { manifest }, slot, view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();
-      if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
+      if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, { slot, view_id: view.view_id }) };
       return { mount, producer: owner.producer };
     } });
   if (!html) {
     // Shown inside the panel's frame: a sentence in the panel's colours, not a JSON body.
     response.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
-    response.end(`<!doctype html><html lang="${htmlLang()}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">${NO_FAVICON_LINK}</head><body style="margin:16px;font:13px/1.6 system-ui,sans-serif;color:GrayText;background:Canvas">${escapeHtml(uiText.text("workbench.project-platform-routes.side-panel-content-gone-plugin-may-have-been"))}</body></html>`);
+    response.end(workbenchRenderer.renderUnavailableSideView(slot));
     return true;
   }
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
@@ -490,7 +512,7 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   // A project's plugins: what is installed with what it asked for, installing a package, taking an agreement back (ac-trust T7), as the person.
   { id: "plugin-trust", handle: ({ request, response, url, localHost, hostReference }) =>
     handleSkillSettingsHttp(request, response, url, localHost, hostReference).then(handled => handled || handlePluginTrustHttp(request, response, url, { localHost, projectRef: hostReference })) },
-  // The 「能力包」 page (specs/capability-pack §4.7, §4.9): the kit, its exports and prompt edits brought back, as the person in this project.
+  // The 「能力包」 page (specs/archive/capability-pack §4.7, §4.9): the kit, its exports and prompt edits brought back, as the person in this project.
   { id: "kit", handle: ({ request, response, url, localHost, hostReference }) => handleKitSettingsHttp(request, response, url, localHost, hostReference) },
   // The project's guidance in its settings (specs/plugin-equal-standing/contract-design.md §9), as the person.
   { id: "project-guidance", handle: ({ request, response, url, localHost, hostReference }) => handleProjectGuidanceHttp(request, response, url, localHost, hostReference) },

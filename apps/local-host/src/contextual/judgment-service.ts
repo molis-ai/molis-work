@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
@@ -7,6 +7,7 @@ import {
   contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, placesToJudge, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentQuestions, type JudgmentWording,
 } from "./ranking.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 /**
  * Host side of context-driven interaction (specs/archive/contextual-interaction §4, §5, §8). Candidates come from the caller's
@@ -69,31 +70,10 @@ function callerIdentity(caller: unknown): string {
   return "";
 }
 
-function raceSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    void work.catch(() => undefined);
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    work.then(
-      value => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      error => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
-}
-
 /** Cache entries are isolated by caller directory (Home, project scope, actor) and all judgment-relevant context fields. */
 function judgmentCacheKey(request: ContextualJudgeRequest, caller: unknown, personal: boolean, privateLanding: boolean): string {
   const { focus, landing, recent } = request;
-  return createHash("sha256").update(JSON.stringify({
+  return sha256Json({
     caller: callerIdentity(caller),
     personal, privateLanding,
     focus: {
@@ -123,7 +103,7 @@ function judgmentCacheKey(request: ContextualJudgeRequest, caller: unknown, pers
         }
       : null,
     recent: recent ?? null,
-  })).digest("hex");
+  });
 }
 
 function judgmentResponse(
@@ -184,7 +164,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (ports.recall && !personal && !privateLanding) {
           const recallSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(ports.recallMs ?? 400)]);
           try {
-            const recalled = await raceSignal(ports.recall(request.focus, caller, recallSignal), recallSignal);
+            const recalled = await untilAborted(ports.recall(request.focus, caller, recallSignal), recallSignal);
             if (recalled.state === "off") screened.push(readWorkbenchText("workbench.contextual.screened.memory-off"));
             else memory = recalled.items;
           } catch { screened.push(readWorkbenchText("workbench.contextual.screened.memory-unavailable")); }

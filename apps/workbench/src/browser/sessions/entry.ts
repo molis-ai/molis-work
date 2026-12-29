@@ -3,11 +3,13 @@ import type {
   ExternalSessionRow,
   ExternalSessionSuggestion,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { toastFailure } from "../browser-utils.js";
 import { watchSessionChanges } from "./changes.js";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import type { FrameScope } from "../plugin-frame/types.js";
 import { createSessionControl } from "./control.js";
 import { createSessionFollow } from "./follow.js";
 import { createSessionHandoff } from "./handoff.js";
@@ -477,11 +479,12 @@ interface SessionNavigation {
 function mountSessionsSurface(
   root: HTMLElement,
   scopeSheet: ScopeSheetController,
-  showToast?: (msg: string, isError?: boolean) => void,
-  signal?: AbortSignal,
-  host?: SessionNavigation,
+  showToast: SessionsHost["showToast"],
+  signal: AbortSignal | undefined,
+  host: SessionsHost,
 ): void {
   const q = <T extends HTMLElement = HTMLElement>(sel: string): T => root.querySelector<T>(sel)!;
+  const projectId = currentProjectId();
   let ctx: SurfaceCtx;
   let lifecycle!: ReturnType<typeof createScopeLifecycle>;
   const poller = createDiscoveryPoller({
@@ -494,7 +497,7 @@ function mountSessionsSurface(
     toolSelect: q("[data-sessions-tool-filter]"), searchInput: q("[data-sessions-search]"),
     droidBar: q("[data-sessions-droid-bar]"), droidHint: q("[data-sessions-droid-hint]"),
     unfiledBadge: q("[data-sessions-unfiled-count]"), attrDialog: ensureAttributionDialog(), poller,
-    view: currentProjectId() ? "project" : "all", toolFilter: "", searchQuery: "",
+    view: projectId && projectId !== PERSONAL_SPACE_PROJECT_ID ? "project" : "all", toolFilter: "", searchQuery: "",
     rows: [], droidRows: null, sources: [], toolMeta: [], projects: [],
     selectedKey: null, detail: null, listRead: null, total: 0, pageCursors: [null], nextCursor: null, detailSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
   };
@@ -502,10 +505,10 @@ function mountSessionsSurface(
     paneEl: q("[data-sessions-handoff]"), detailEl: ctx.detailEl, control: () => ctx.control?.view() ?? null, refresh: async () => { await ctx.control?.refresh(); }, signal,
     stop: async force => { await ctx.control!.act(force ? "kill" : "stop"); }, resume: async () => { await ctx.control!.act("resume"); },
     showEntry: position => showEntry(ctx, position), openSession: (key, title) => { if (host?.openItem) host.openItem(SESSIONS_SURFACE, key, title); else void openSurfaceSession(ctx, key); },
-    openItem: (plugin, id, title) => host?.openItem?.(plugin, id, title), changed: () => ctx.control?.paint(),
+    changed: () => ctx.control?.paint(),
     mark: (id, display_name) => sessionMark({ display_name, session_feature: externalTool(id)?.session_feature }),
   });
-  ctx.control = createSessionControl({ detailEl: ctx.detailEl, reload: (key) => loadNewestEntries(ctx, key), handoff: ctx.handoff, signal });
+  ctx.control = createSessionControl({ detailEl: ctx.detailEl, reload: (key) => loadNewestEntries(ctx, key), handoff: ctx.handoff, mount: host.mountPluginClient, signal });
   createSessionFollow({ detailEl: ctx.detailEl, row: () => ctx.detail?.row ?? null, toast: message => showToast?.(message), signal });
   const retryingEntries = new Set<string>();
   ctx.sourceButton.onclick = () => ctx.sourcesEl.showModal();
@@ -519,7 +522,7 @@ function mountSessionsSurface(
     },
   });
   const organizer = createSessionOrganizer(root, {
-    projectId: currentProjectId(),
+    projectId,
     rows: () => (ctx.view === "project" ? ctx.droidRows ?? ctx.rows : []),
     more: () => {
       if (ctx.view !== "project" || ctx.droidRows || ctx.total <= ctx.rows.length) return undefined;
@@ -600,7 +603,7 @@ function mountSessionsSurface(
     toast: (msg, err) => showToast?.(msg, err),
   }, signal);
   scopeSheet.onSaved(lifecycle.scopeSaved, signal, lifecycle.permitChanged);
-  watchSessionChanges(signal, currentProjectId(), () => void lifecycle.recheck(), (scope) => scope ? lifecycle.scopeSaved() : lifecycle.permitChanged());
+  watchSessionChanges(signal, projectId, () => void lifecycle.recheck(), (scope) => scope ? lifecycle.scopeSaved() : lifecycle.permitChanged());
   void organizer.refresh();
   paintSurfaceList(ctx);
   void loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx));
@@ -608,7 +611,7 @@ function mountSessionsSurface(
 
 interface SessionsHost extends SessionNavigation {
   readonly root: HTMLElement;
-  readonly mountPluginClient?: (root: HTMLElement) => { signal: AbortSignal } | null;
+  readonly mountPluginClient?: (root: HTMLElement) => FrameScope | null;
   readonly showToast?: (message: string, isError?: boolean) => void;
 }
 

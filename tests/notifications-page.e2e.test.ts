@@ -3,13 +3,13 @@ import test from "node:test";
 import { discussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-notices.js";
-import { bottom, bottomInput, browsers, colleague, discussion, highlighted, homes, numbered, railInput, returnToBottom, said, saveDrafts, view } from "./fixtures/discussion-page.js";
+import { browsers, colleague, discussion, highlighted, homes, numbered, railInput, said, saveDrafts, side, view } from "./fixtures/discussion-page.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
-test("IM-10 discussion notices go to the original words in the bottom, including from another project", { timeout: 150_000 }, async t => {
+test("IM-10 discussion notices go to the original words on the right, including from another project", { timeout: 150_000 }, async t => {
   const page = await discussion(t), home = homes.get(page)!, kim = await colleague(t, page);
   await page.viewport(1440, 900);
   await page.command("Page.enable");
@@ -42,47 +42,45 @@ test("IM-10 discussion notices go to the original words in the bottom, including
     await page.wait(`document.querySelector('${button}')?.checkVisibility()`);
     if (waiting) assert.equal(current().filter(row => row.state === "new").length, 2);
     await Promise.all([across && arrived(project_id), page.click(button)]);
-    await page.wait(`document.body?.dataset.projectId === '${project_id}' && ${highlighted(bottom)} === '${message_id}'`);
+    await page.wait(`document.body?.dataset.projectId === '${project_id}' && ${highlighted(side)} === '${message_id}'`);
     await page.wait(`(() => {
-      const row = ${said(bottom, message_id)}, stream = document.querySelector('${bottom}');
+      const row = ${said(side, message_id)}, stream = document.querySelector('${side}');
       if (!row?.checkVisibility()) return false;
       const box = row.getBoundingClientRect(), view = stream.getBoundingClientRect();
       return box.top >= view.top - 1 && box.bottom <= view.bottom + 1;
     })()`);
     assert.equal(await page.evaluate("molisWorkDiscussion.target().threadId"), thread_id ?? "");
     assert.equal(await page.evaluate("location.hash"), "");
-    assert.equal(await page.evaluate(`document.querySelector('${bottom} > [data-discussion-unread]') === null`), true,
+    assert.equal(await page.evaluate(`document.querySelector('${side} > [data-discussion-unread]') === null`), true,
       "a historical page reached by notification must not report a partial unread total");
     const showing = (id: string) => `molisWorkDiscussion.showingPlace(${JSON.stringify(discussionPlace(thread_id, id))})`;
     assert.deepEqual(await page.evaluate(`[${showing(message_id)}, ${showing(latestId)}]`), [true, false]);
     const position = () => kim.position(thread_id ?? ""), target = kim.sequence(message_id);
     for (const until = Date.now() + 5_000; position() < target && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 40));
-    const last = kim.sequence((await view(page, bottom)).lastId);
+    const last = kim.sequence((await view(page, side)).lastId);
     assert.ok(position() >= target && position() <= last && last < kim.sequence(latestId), "read the message in view without skipping to the end");
   };
   await page.fill(railInput, "Main draft");
   await saveDrafts(page);
-  // A refresh reached the folded panel. Revealing its old rows on the way to a topic must not mark them as seen.
-  await returnToBottom(page);
-  await page.click("[data-assistant-panel-close]");
+  // A refresh reached the closed discussion. Revealing its old rows on the way to a topic must not mark them as seen.
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion', close: true } }))");
+  await page.wait(`!document.querySelector('${side}').checkVisibility()`);
   const waiting = incoming(null);
-  await page.evaluate("molisWorkDiscussion.openInBottom().then(() => molisWorkDiscussion.leaveBottom())");
-  await page.wait(`${said(bottom, waiting.message_id)}?.checkVisibility() === false`);
+  await page.evaluate("molisWorkDiscussion.open()");
+  await page.wait(`${said(side, waiting.message_id)}?.checkVisibility() === false`);
   await open(a, false, waiting);
   assert.equal(current().find(row => row.content.open?.id === discussionPlace(null, waiting.message_id))?.state, "new");
   assert.ok(kim.position() < kim.sequence(waiting.message_id));
-  await page.fill(bottomInput, "Topic draft");
+  await page.fill(railInput, "Topic draft");
   await saveDrafts(page);
-  // The work bar hides the personal menu while the bottom conversation is expanded.
-  await page.click("[data-assistant-panel-close]");
-  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "Topic draft");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "Topic draft");
   await open(null);
-  await page.wait(`document.querySelector('${bottomInput}').value === 'Main draft'`);
+  await page.wait(`document.querySelector('${railInput}').value === 'Main draft'`);
   const other = await home.project("Discussion");
   await Promise.all([arrived(other.project_id), page.command("Page.navigate", { url: `${home.origin}/projects/${other.project_id}/` })]);
   await page.wait(`document.body?.dataset.projectId === '${other.project_id}' && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
   await open(b, true);
-  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "", "same title, different draft");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "", "same title, different draft");
 });
 
 test("125-3a: a level is picked by keyboard and goes back when it was not kept; the list and the stack put things off and bring them back", { timeout: 180_000 }, async t => {
@@ -98,8 +96,12 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
   const post = (body: object) => page.evaluate(`molisWorkRequest("/api/notifications", { body: ${JSON.stringify(body)} }).then(() => true)`);
   // The Host's answer to what waits, with the tasks this test says wait; a change of the person's is refused while \`refusing\`.
   await page.evaluate(`(() => {
-    const real = window.fetch; globalThis.tasks = []; globalThis.refusing = false;
+    const real = window.fetch; globalThis.tasks = []; globalThis.refusing = false; globalThis.levelChanges = [];
     window.fetch = (input, init) => { const url = String(input?.url ?? input);
+      if (url.endsWith("/api/notifications") && init?.method === "POST") {
+        const { levels } = JSON.parse(init.body);
+        if (levels) levelChanges.push(levels);
+      }
       if (refusing && url.endsWith("/api/notifications") && init?.method === "POST") return Promise.resolve(Response.json({ error: { code: "actions.execution_failed", message: "refused" } }, { status: 500 }));
       return /\\/api\\/attention\\?/.test(url) ? real(input, init).then(answer => answer.json()).then(body => Response.json({ ...body, tasks: { tasks, issues: [] } })) : real(input, init); };
   })()`);
@@ -120,18 +122,43 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
 
   await t.test("设置 › 通知 in the desktop app: what is missing while the system has it off, and the quiet it brings while it is on", async () => {
     const open = "document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/notifications' } }))";
+    const tryIt = "document.querySelector('[data-kind][data-channel=confirm]').click(), document.querySelector('.notice-menu:popover-open [data-choice=\"4\"]').click()";
     const shows = (part: string) => `document.querySelector('[data-system-${part}]')?.checkVisibility() === true`, bound = "document.querySelector('[data-notification-settings]')?.dataset.bound === ''";
     await page.evaluate(`globalThis.asked = [], globalThis.delivery = "off", globalThis.molisWorkSystemNotices = { state: async () => delivery, sample: async () => { asked.push("sample"); return delivery; }, openSettings: async () => { asked.push("settings"); } }, ${open}`);
     await page.wait(`${bound} && ${shows("off")} && !(${shows("quiet")})`);
     await page.click("[data-system-settings]");
+    // Switch away while the system setting changes, then use the same notification form again.
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+    await page.evaluate("globalThis.delivery = 'on', document.documentElement.dataset.windowActive = 'false', undefined");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=notifications]').click()");
+    await page.wait(`${bound} && !(${shows("off")}) && ${shows("quiet")}`);
+    await page.evaluate("globalThis.delivery = 'off', document.documentElement.dataset.windowActive = 'true', undefined");
+    await page.wait(`${shows("off")} && !(${shows("quiet")})`);
+    // A slow reply for the previous activation must not hide a more recent change.
+    await page.evaluate(`(() => {
+      const current = molisWorkSystemNotices.state;
+      globalThis.oldState = Promise.withResolvers();
+      molisWorkSystemNotices.state = () => {
+        molisWorkSystemNotices.state = current;
+        globalThis.stateHeld = true;
+        return oldState.promise;
+      };
+      document.documentElement.dataset.windowActive = 'false';
+    })()`);
+    await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
+    await page.wait("globalThis.stateHeld");
     // They turned it on there and came back.
     await page.evaluate("globalThis.delivery = 'on', document.documentElement.dataset.windowActive = 'false', undefined");
     await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
     await page.wait(`!(${shows("off")}) && ${shows("quiet")}`);
-    await page.evaluate("document.querySelector('[data-kind][data-channel=confirm] [data-notice-try]').click()");
+    await page.evaluate("oldState.resolve('off'), new Promise(requestAnimationFrame)");
+    assert.equal(await page.evaluate(`!(${shows("off")}) && ${shows("quiet")}`), true, "a late off reply cannot replace on");
+    await page.evaluate(tryIt);
     await page.wait("asked.join() === 'settings,sample'");
+    assert.equal(await page.evaluate("document.querySelectorAll('.notice-menu').length"), 0, "one sample closes the only menu");
     assert.equal(await page.evaluate("document.querySelectorAll('.notice-banner').length"), 0, "the system shows the sample");
-    await page.evaluate("globalThis.delivery = 'off', document.querySelector('[data-kind][data-channel=confirm] [data-notice-try]').click()");
+    await page.evaluate(`globalThis.delivery = 'off'; ${tryIt}`);
     await page.wait("document.querySelector('.notice-banner')");
     await page.click("[data-banner-close]");
     await page.click("[data-cover-close]");
@@ -140,21 +167,35 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
 
   await t.test("设置 › 通知", async () => {
     await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/notifications' } }))");
-    const level = (channel: string) => `document.querySelector('[data-kind][data-owner="system.platform"][data-channel="${channel}"] [aria-checked=true]')?.dataset.level`;
+    const kind = (channel: string) => `[data-kind][data-owner="system.platform"][data-channel="${channel}"]`, level = (channel: string) => `document.querySelector('${kind(channel)}')?.closest('[data-tier]').dataset.tier`;
     await page.wait(`${level("confirm")} === 'strong' && document.querySelector('[data-notification-settings]').dataset.bound === ''`);
-    await page.evaluate("document.querySelector('[data-kind][data-channel=confirm] [aria-checked=true]').focus()");
-    await press("ArrowRight");
+    // Each group is one outcome; a kind is pressed to go to another, by hand or with the digit before it.
+    await page.evaluate(`levelChanges.length = 0; document.querySelector('${kind("confirm")}').click()`);
+    await page.wait("document.querySelector('.notice-menu:popover-open [aria-checked=true]')");
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.notice-menu [role=menuitemradio]')].map(node => node.ariaChecked)"), ["true", "false", "false", "false"]);
+    await press("2");
     await page.wait(`${level("confirm")} === 'gentle' && document.querySelector('[data-toast-action]')?.checkVisibility()`);
-    assert.equal(await page.evaluate("document.activeElement.dataset.level"), "gentle", "the focus moves with the level");
+    assert.equal(await page.evaluate("document.activeElement.dataset.channel"), "confirm", "the focus goes along with it");
     await press("ArrowDown");
-    assert.equal(await page.evaluate("document.activeElement.closest('[data-kind]').dataset.channel"), "done");
+    assert.notEqual(await page.evaluate("document.activeElement.dataset.channel"), "confirm");
     await page.evaluate("document.querySelector('[data-toast-action]').click()");
     await page.wait(`${level("confirm")} === 'strong'`);
 
-    await page.evaluate("globalThis.refusing = true, document.querySelector('[data-kind][data-channel=done] [data-level=off]').click()");
-    await page.wait("document.querySelector('[data-kind][data-channel=done] + .settings-form-error')?.textContent");
+    await page.evaluate(`globalThis.refusing = true, document.querySelector('${kind("done")}').click()`);
+    await page.evaluate("document.querySelector('.notice-menu:popover-open [data-choice=\"3\"]').click()");
+    await page.wait(`document.querySelector('${kind("done")} + .settings-form-error')?.textContent`);
     assert.equal(await page.evaluate(level("done")), "gentle", "back to what it was, with the reason beside it");
+    const change = (channel_id: string, level: string | null) => [{ owner_id: "system.platform", channel_id, level }];
+    assert.deepEqual(await page.evaluate("levelChanges"), [change("confirm", "gentle"), change("confirm", null), change("done", "off")],
+      "pick, undo and refusal each sent one change");
     await page.evaluate("globalThis.refusing = false");
+    // Leave an unfinished schedule in the cached form, then change settings from the list.
+    await page.click("[data-quiet-form=hours] summary");
+    await page.evaluate("document.querySelector('[data-quiet-form=hours] [name=from]').value = '19:37'");
+    await page.click("[data-quiet-form=hours] [data-quiet-except]");
+    await page.evaluate(`globalThis.draftException = document.querySelector('[data-quiet-form=hours] [data-quiet-except][aria-pressed=true]').dataset.quietExcept`);
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
     await page.click("[data-cover-close]");
   });
 
@@ -185,9 +226,32 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.wait(`${texts}.length === 0 && ${said} !== ''`);
     const level = "molisWorkRequest('/api/notifications', { body: { levels: [{ owner_id: 'system.platform', channel_id: 'stuck', level: null }] } }).then(({ choices }) => choices.find(one => one.channel_id === 'done')?.level)";
     assert.equal(await page.evaluate(level), "silent", "one level down, not off");
-    await post({ levels: [{ owner_id: "system.platform", channel_id: "done", level: null }] });
     await press("Escape");
     assert.equal(await page.evaluate("document.querySelector('[data-notifications]').hidden && document.activeElement.matches('[data-bar-you]')"), true);
+    await page.click("[data-bar-you]"); await page.click("[data-bar-notices]");
+    await page.click("[data-notice-mute]");
+    await page.wait("!document.querySelector('[data-notice-undo]').hidden");
+    await page.click("[data-notice-settings]");
+    const done = '[data-kind][data-owner="system.platform"][data-channel="done"]';
+    await page.wait(`document.querySelector('${done}')?.closest('[data-tier]').dataset.tier === 'silent'`);
+    const draft = `document.querySelector('[data-quiet-form=hours] details')?.open &&
+      document.querySelector('[data-quiet-form=hours] [name=from]')?.value === '19:37' &&
+      document.querySelector('[data-quiet-form=hours] [data-quiet-except][aria-pressed=true]')?.dataset.quietExcept === draftException`;
+    await page.wait("document.querySelector('[data-quiet-end]')?.checkVisibility()");
+    assert.equal(await page.evaluate(draft), true, "the list updates the level and pause without replacing the unfinished form");
+    await page.click("[data-quiet-end]");
+    await page.wait("document.querySelector('[data-quiet-mute]')?.checkVisibility()");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=notifications]').click()");
+    await page.wait(`document.querySelector('${done}')?.closest('[data-tier]').dataset.tier === 'silent'`);
+    assert.equal(await page.evaluate(draft), true, "the directory returns to the same schedule");
+    await page.click(done);
+    await page.wait("document.querySelector('.notice-menu:popover-open [aria-checked=true]')");
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.notice-menu [role=menuitemradio]')].map(node => node.ariaChecked)"), ["false", "false", "true", "false"]);
+    await press("Escape");
+    await page.click("[data-cover-close]");
+    await post({ levels: [{ owner_id: "system.platform", channel_id: "done", level: null }] });
   });
 
   await t.test("稍后 on the card stack", async () => {

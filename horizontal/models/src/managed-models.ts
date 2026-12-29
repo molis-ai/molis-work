@@ -1,19 +1,23 @@
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
+import {
+  MANAGED_CREDENTIAL_REF,
+  MANAGED_MODEL_DISPLAY_NAMES,
+  MANAGED_MODEL_IDS,
+  type ManagedModelId,
+  type ModelProviderRecord,
+  type ModelRecord,
+} from "@molis-ai/molis-work-contracts/services/models";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
-import type { ManagedModelRetryControl, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, personalStorageSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { modelHost } from "./model-host.js";
 
 export const MANAGED_PROVIDER_ID = "molis-managed";
-export const MANAGED_CREDENTIAL_REF = "molis-account-session";
-export const MANAGED_MODEL_IDS = ["molis/deepseek-flash", "molis/deepseek-v4-pro"] as const;
-export type ManagedModelId = (typeof MANAGED_MODEL_IDS)[number];
+export { MANAGED_MODEL_IDS, type ManagedModelId };
 export const DEFAULT_MANAGED_MODEL_ID: ManagedModelId = "molis/deepseek-flash";
 export type ManagedTrack = "managed" | "byok";
 export type ManagedSpaceKind = "local" | "personal" | "team";
@@ -110,12 +114,12 @@ const MODEL_OUTPUT_LIMITS: Readonly<Record<ManagedModelId, { defaultMax: number;
   "molis/deepseek-v4-pro": { defaultMax: 32768, hardMax: 32768 },
 };
 
-function managedDefinition(modelId: ManagedModelId, displayName: string, supportsVision: boolean): ManagedModelDefinition {
+function managedDefinition(modelId: ManagedModelId, supportsVision: boolean): ManagedModelDefinition {
   const pricing = MANAGED_PRICING[modelId];
   const limits = MODEL_OUTPUT_LIMITS[modelId];
   return {
     model_id: modelId,
-    display_name: displayName,
+    display_name: MANAGED_MODEL_DISPLAY_NAMES[modelId],
     supports_vision: supportsVision,
     context_tokens: 1_000_000,
     max_output_tokens: limits.defaultMax,
@@ -126,12 +130,12 @@ function managedDefinition(modelId: ManagedModelId, displayName: string, support
 }
 
 export const MANAGED_MODEL_DEFINITIONS: readonly ManagedModelDefinition[] = [
-  managedDefinition("molis/deepseek-flash", "DeepSeek V4.1 Flash", true),
-  managedDefinition("molis/deepseek-v4-pro", "DeepSeek V4 Pro", false),
+  managedDefinition("molis/deepseek-flash", true),
+  managedDefinition("molis/deepseek-v4-pro", false),
 ];
 
 export function isManagedModelId(value: unknown): value is ManagedModelId {
-  return value === "molis/deepseek-flash" || value === "molis/deepseek-v4-pro";
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(MANAGED_MODEL_DISPLAY_NAMES, value);
 }
 
 export interface ManagedPreferences {
@@ -158,6 +162,7 @@ export interface ManagedModelChoice {
 
 export interface ManagedSettingsView {
   readonly signed_in: boolean;
+  readonly status_pending?: boolean;
   readonly space_kind: ManagedSpaceKind;
   readonly owner_kind: "USER" | "TENANT";
   readonly active_track: ManagedTrack;
@@ -216,12 +221,15 @@ function parsePreferences(track: string | null, model: string | null): ManagedPr
   return { ...(active_track === undefined ? {} : { active_track }), model_id };
 }
 
-export function managedPreferences(store: Pick<ModelProviderStore, "getPreference"> | undefined | null): ManagedPreferences {
-  if (!store) return { model_id: DEFAULT_MANAGED_MODEL_ID };
-  return parsePreferences(
-    store.getPreference(MANAGED_PREFERENCE_KEYS.activeTrack),
-    store.getPreference(MANAGED_PREFERENCE_KEYS.modelId),
-  );
+type PreferenceKeys = { activeTrack: string; modelId: string };
+
+// Only local Homes are shared across logins. An unbound preference can never authorize a signed-in local payer.
+function preferenceKeys(home: string): PreferenceKeys {
+  return existingHomeTable(home, managedOwners)?.localKeys ?? MANAGED_PREFERENCE_KEYS;
+}
+
+function readPreferences(keys: PreferenceKeys, read: (key: string) => string | null): ManagedPreferences {
+  return parsePreferences(read(keys.activeTrack), read(keys.modelId));
 }
 
 export function effectiveManagedTrack(preferences: Pick<ManagedPreferences, "active_track">): ManagedTrack {
@@ -254,12 +262,10 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
 }
 
 export function readManagedPreferences(home: string, store?: Pick<ModelProviderStore, "getPreference"> | null): ManagedPreferences {
-  if (store) return managedPreferences(store);
+  const keys = preferenceKeys(home);
+  if (store) return readPreferences(keys, key => store.getPreference(key));
   try {
-    return withPreferenceDatabase(home, false, read => parsePreferences(
-      read(MANAGED_PREFERENCE_KEYS.activeTrack),
-      read(MANAGED_PREFERENCE_KEYS.modelId),
-    ));
+    return withPreferenceDatabase(home, false, read => readPreferences(keys, read));
   } catch {
     return { model_id: DEFAULT_MANAGED_MODEL_ID };
   }
@@ -270,16 +276,16 @@ export function saveManagedPreferences(
   patch: { active_track?: ManagedTrack; model_id?: ManagedModelId },
   store?: Pick<ModelProviderStore, "getPreference" | "setPreference"> | null,
 ): ManagedPreferences {
-  if (store) {
-    if (patch.active_track !== undefined) store.setPreference(MANAGED_PREFERENCE_KEYS.activeTrack, patch.active_track);
-    if (patch.model_id !== undefined) store.setPreference(MANAGED_PREFERENCE_KEYS.modelId, patch.model_id);
-    return managedPreferences(store);
+  const keys = preferenceKeys(home);
+  if (keys !== MANAGED_PREFERENCE_KEYS && !managedAccountLease(home)) {
+    throw new ActionError("actions.forbidden", "managed model binding ended", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
-  return withPreferenceDatabase(home, true, (read, write) => {
-    if (patch.active_track !== undefined) write(MANAGED_PREFERENCE_KEYS.activeTrack, patch.active_track);
-    if (patch.model_id !== undefined) write(MANAGED_PREFERENCE_KEYS.modelId, patch.model_id);
-    return parsePreferences(read(MANAGED_PREFERENCE_KEYS.activeTrack), read(MANAGED_PREFERENCE_KEYS.modelId));
-  });
+  const save = (read: (key: string) => string | null, write: (key: string, value: string) => void) => {
+    if (patch.active_track !== undefined) write(keys.activeTrack, patch.active_track);
+    if (patch.model_id !== undefined) write(keys.modelId, patch.model_id);
+    return readPreferences(keys, read);
+  };
+  return store ? save(key => store.getPreference(key), (key, value) => store.setPreference(key, value)) : withPreferenceDatabase(home, true, save);
 }
 
 export function managedSpaceOf(home: string): { space: StorageSpace | null; spaceKind: ManagedSpaceKind; teamId: string | null; ownerKind: "USER" | "TENANT" } {
@@ -310,8 +316,9 @@ interface ManagedOwnerEntry {
   release(): void;
 }
 
-// Account bindings follow the caller's lease/abort signal (often created before or without a Host), so they leave via release()/abort.
-const managedOwners = homeSlot<{ current?: ManagedOwnerEntry }>("managed-model-owners", () => ({}), {
+// Revocation removes the authority immediately. Until the surface releases, keep only the opaque preference
+// keys so a lost platform session cannot silently redirect a default call to a shared API key.
+const managedOwners = homeSlot<{ current?: ManagedOwnerEntry; localKeys?: PreferenceKeys }>("managed-model-owners", () => ({}), {
   lifetime: "process",
   release: holder => {
     holder.current?.release();
@@ -326,6 +333,8 @@ export function clearManagedStatusCache(home?: string): void {
 
 export function bindManagedAccount(home: string, authority: ManagedAccountAuthority): () => void {
   const lease = authority.lease;
+  const payer = managedSpaceOf(home).spaceKind === "local"
+    ? personalStorageSpace(lease.authOrigin, lease.applicationId, lease.userId).spaceId : undefined;
   const wrappedAuthority: ManagedAccountAuthority = {
     lease,
     assertCurrent() {
@@ -333,27 +342,30 @@ export function bindManagedAccount(home: string, authority: ManagedAccountAuthor
       lease.assertCurrent();
     },
   };
+  dropHomeTable(home, managedOwners);
   const holder = homeTable(home, managedOwners);
+  if (payer) holder.localKeys = {
+    activeTrack: `${MANAGED_PREFERENCE_KEYS.activeTrack}.${payer}`,
+    modelId: `${MANAGED_PREFERENCE_KEYS.modelId}.${payer}`,
+  };
   const onAbort = () => {
     if (holder.current === entry) {
       holder.current = undefined;
-      dropHomeTable(home, managedOwners, holder);
+      if (!holder.localKeys) dropHomeTable(home, managedOwners, holder);
+      clearManagedStatusCache(home);
     }
-    clearManagedStatusCache(home);
   };
   const entry: ManagedOwnerEntry = {
     authority: wrappedAuthority,
     release: () => { lease.signal.removeEventListener("abort", onAbort); },
   };
-  holder.current?.release();
+  clearManagedStatusCache(home);
   holder.current = entry;
-  lease.signal.addEventListener("abort", onAbort, { once: true });
+  if (lease.signal.aborted) onAbort();
+  else lease.signal.addEventListener("abort", onAbort, { once: true });
   return () => {
-    if (holder.current === entry) {
-      holder.current = undefined;
-      dropHomeTable(home, managedOwners, holder);
-    }
-    entry.release();
+    if (existingHomeTable(home, managedOwners) !== holder) return;
+    dropHomeTable(home, managedOwners, holder);
     clearManagedStatusCache(home);
   };
 }
@@ -374,7 +386,9 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
   } catch {
     if (holder.current === entry) {
       holder.current = undefined;
-      dropHomeTable(home, managedOwners, holder);
+      if (!holder.localKeys) dropHomeTable(home, managedOwners, holder);
+      entry.release();
+      clearManagedStatusCache(home);
     }
     return undefined;
   }
@@ -389,6 +403,15 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
       return lease.accessToken(rejectedToken);
     },
   };
+}
+
+/** A conversation may name a platform model saved under another local login. Only this payer's switch authorizes spending. */
+export function allowsManagedInference(home: string, preferences: ManagedPreferences): boolean {
+  return !existingHomeTable(home, managedOwners)?.localKeys || preferences.active_track === "managed";
+}
+
+export function managedInferenceLease(home: string, store: Pick<ModelProviderStore, "getPreference">): ManagedAccountLease | undefined {
+  return allowsManagedInference(home, readManagedPreferences(home, store)) ? managedAccountLease(home) : undefined;
 }
 
 export function managedModelRecord(home: string, modelId: ManagedModelId = DEFAULT_MANAGED_MODEL_ID): { provider: ModelProviderRecord; model: ModelRecord } | undefined {
@@ -435,7 +458,8 @@ export function isTrustedManagedProvider(home: string, provider: Pick<ModelProvi
 }
 
 interface CachedStatus {
-  readonly expiresAt: number;
+  readonly freshUntil: number;
+  readonly staleUntil: number;
   readonly value: ManagedStatusPayload;
 }
 
@@ -460,7 +484,30 @@ interface ManagedStatusPayload {
   models: ReadonlyMap<string, ManagedStatusModel>;
 }
 
-const managedStatusCaches = homeSlot("managed-model-status-cache", () => new Map<string, CachedStatus>());
+interface StatusRead {
+  replacement?: StatusRead;
+  readonly forced: boolean;
+  readonly controller: AbortController;
+  readonly promise: Promise<ManagedStatusPayload | undefined>;
+  readonly waiters: { count: number };
+}
+
+interface StatusCache {
+  readonly key: string;
+  readonly signal: AbortSignal;
+  readonly detach: () => void;
+  completed?: CachedStatus;
+  inFlight?: StatusRead;
+}
+
+// Only the current subject of a Home may keep data. A switch away and back starts a new generation.
+const managedStatusCaches = homeSlot<{ current?: StatusCache }>("managed-model-status-cache", () => ({}), {
+  release({ current }) {
+    current?.detach();
+    current?.inFlight?.controller.abort();
+  },
+});
+const STATUS_STALE_MS = 5 * 60_000;
 const STATUS_CACHE_TTL_MS = 15_000;
 const STATUS_TIMEOUT_MS = 8_000;
 
@@ -520,50 +567,150 @@ export interface ManagedSettingsOptions {
   readonly preferences?: ManagedPreferences;
   readonly fetchImpl?: typeof fetch;
   readonly now?: () => number;
+  readonly mode?: "live" | "swr" | "nonblocking";
+  readonly bypassCache?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+type ManagedSpace = ReturnType<typeof managedSpaceOf>;
+
+function statusKey(lease: ManagedAccountLease, { space, spaceKind, teamId }: ManagedSpace, base: string): string {
+  return JSON.stringify([lease.userId, lease.applicationId, lease.authOrigin, space?.spaceId, spaceKind, teamId,
+    space?.ownerUserId, space?.applicationId, space?.issuer, base]);
+}
+
+function statusCache(home: string, key: string, signal: AbortSignal): StatusCache {
+  const previous = existingHomeTable(home, managedStatusCaches)?.current;
+  if (previous?.key === key && previous.signal === signal) return previous;
+  clearManagedStatusCache(home);
+  const slot = homeTable(home, managedStatusCaches);
+  const onAbort = () => dropHomeTable(home, managedStatusCaches, slot);
+  signal.addEventListener("abort", onAbort, { once: true });
+  const cache = { key, signal, detach: () => signal.removeEventListener("abort", onAbort) };
+  slot.current = cache;
+  return cache;
+}
+
+function assertStatusCurrent(home: string, lease: ManagedAccountLease, cache: StatusCache): void {
+  lease.signal.throwIfAborted();
+  lease.assertCurrent();
+  const base = modelHost().cloudEndpoint()?.replace(/\/+$/u, "");
+  if (existingHomeTable(home, managedStatusCaches)?.current !== cache) throw new Error("MANAGED_STATUS_CHANGED");
+  if (!base || statusKey(lease, managedSpaceOf(home), base) !== cache.key) {
+    clearManagedStatusCache(home);
+    throw new Error("MANAGED_STATUS_CHANGED");
+  }
+}
+
+function readStatus(home: string, lease: ManagedAccountLease, cache: StatusCache, url: URL, options: ManagedSettingsOptions): StatusRead {
+  const forced = options.bypassCache === true;
+  if (cache.inFlight && !cache.inFlight.controller.signal.aborted && (!forced || cache.inFlight.forced)) return cache.inFlight;
+  const prior = cache.inFlight;
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, lease.signal, AbortSignal.timeout(STATUS_TIMEOUT_MS)]);
+  // Register before asking for a token. A clear or a force refresh can supersede this turn.
+  const request = Promise.resolve().then(async () => {
+    signal.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    const token = await lease.accessToken();
+    signal.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    const response = await (options.fetchImpl ?? fetch)(url, {
+      method: "GET", redirect: "error", headers: { Authorization: `Bearer ${token}` }, signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      signal.throwIfAborted();
+      assertStatusCurrent(home, lease, cache);
+      if (cache.inFlight?.controller === controller) cache.completed = undefined;
+    }
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error("MANAGED_STATUS_UNAVAILABLE");
+    }
+    return parseStatusPayload(await response.json());
+  });
+  const promise = untilAborted(request, signal).then(value => {
+    const freshUntil = (options.now ?? Date.now)() + STATUS_CACHE_TTL_MS;
+    signal.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    if (cache.inFlight?.promise !== promise) return undefined;
+    cache.completed = { value, freshUntil, staleUntil: freshUntil + STATUS_STALE_MS };
+    return value;
+  }).catch(() => undefined).finally(() => {
+    if (cache.inFlight?.promise === promise) cache.inFlight = undefined;
+  });
+  // Transfer the shared count synchronously, before aborting the old transport.
+  // Each caller owns one slot across both generations, even during handoff.
+  const waiters = prior && !prior.controller.signal.aborted ? prior.waiters : { count: 0 };
+  const read = { forced, controller, promise, waiters };
+  cache.inFlight = read;
+  if (prior && !prior.controller.signal.aborted) {
+    prior.replacement = read;
+    prior.controller.abort();
+  }
+  return read;
+}
+
+// Background preheating is itself a waiter. Disconnecting one HTTP reader cannot cancel its peers.
+async function joinStatus(read: StatusRead, signal?: AbortSignal): Promise<ManagedStatusPayload | undefined> {
+  read.waiters.count++;
+  try {
+    for (;;) {
+      const value = await (signal ? untilAborted(read.promise, signal) : read.promise);
+      signal?.throwIfAborted();
+      if (!read.replacement) return value;
+      read = read.replacement;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    if (--read.waiters.count === 0 && signal?.aborted) (read.replacement ?? read).controller.abort();
+  }
+}
+
+/** Details and drafts need the local track and choices without starting a status request. */
+export function localManagedSettingsView(home: string, options: Pick<ManagedSettingsOptions, "lease" | "preferences"> = {}): ManagedSettingsView {
+  const lease = options.lease === undefined ? managedAccountLease(home) : options.lease;
+  return assembleManagedSettings(managedSpaceOf(home), options.preferences ?? readManagedPreferences(home), Boolean(lease), lease ? null : "not_signed_in");
 }
 
 export async function managedSettingsView(home: string, options: ManagedSettingsOptions = {}): Promise<ManagedSettingsView> {
-  const { spaceKind, teamId, ownerKind } = managedSpaceOf(home);
+  const space = managedSpaceOf(home);
   const lease = options.lease === undefined ? managedAccountLease(home) : options.lease;
   const preferences = options.preferences ?? readManagedPreferences(home);
-  const now = options.now ?? Date.now;
-  const endpoint = managedEndpoint(home);
-  const serviceBase = modelHost().cloudEndpoint()?.replace(/\/+$/u, "");
-  const signedIn = Boolean(lease);
-  let unavailableReason: string | null = null;
-  let payload: ManagedStatusPayload | undefined;
-  if (!signedIn) {
-    unavailableReason = "not_signed_in";
-  } else if (!endpoint || !serviceBase || !lease) {
-    unavailableReason = "cloud_unavailable";
-  } else {
-    const key = `${lease.userId}:${spaceKind}:${teamId ?? ""}:${endpoint}`;
-    const cache = homeTable(home, managedStatusCaches);
-    const cached = cache.get(key);
-    if (cached && cached.expiresAt > now()) {
-      payload = cached.value;
-    } else {
-      try {
-        lease.assertCurrent();
-        const token = await lease.accessToken();
-        const url = new URL(`${serviceBase}/v1/ai/status`);
-        url.searchParams.set("spaceKind", spaceKind);
-        if (teamId) url.searchParams.set("teamId", teamId);
-        const signal = AbortSignal.any([lease.signal, AbortSignal.timeout(STATUS_TIMEOUT_MS)]);
-        const response = await (options.fetchImpl ?? fetch)(url, {
-          method: "GET",
-          redirect: "error",
-          headers: { Authorization: `Bearer ${token}` },
-          signal,
-        });
-        if (!response.ok) throw new Error("MANAGED_STATUS_UNAVAILABLE");
-        payload = parseStatusPayload(await response.json());
-        cache.set(key, { expiresAt: now() + STATUS_CACHE_TTL_MS, value: payload });
-      } catch {
-        unavailableReason = "gateway_unavailable";
-      }
+  if (!lease) return assembleManagedSettings(space, preferences, false, "not_signed_in");
+  const base = modelHost().cloudEndpoint()?.replace(/\/+$/u, "");
+  if (!base) return assembleManagedSettings(space, preferences, true, "cloud_unavailable");
+  try {
+    options.signal?.throwIfAborted();
+    lease.signal.throwIfAborted();
+    lease.assertCurrent();
+    const cache = statusCache(home, statusKey(lease, space, base), lease.signal);
+    const cached = options.bypassCache ? undefined : cache.completed;
+    const now = (options.now ?? Date.now)();
+    if (cached && now < cached.freshUntil) return assembleManagedSettings(space, preferences, true, null, cached.value);
+    const url = new URL(`${base}/v1/ai/status`);
+    url.searchParams.set("spaceKind", space.spaceKind);
+    if (space.teamId) url.searchParams.set("teamId", space.teamId);
+    const read = readStatus(home, lease, cache, url, options);
+    const result = joinStatus(read, options.signal);
+    const stale = cached && now < cached.staleUntil ? cached.value : undefined;
+    if (!options.bypassCache && (options.mode === "nonblocking" || (options.mode === "swr" && stale))) {
+      return assembleManagedSettings(space, preferences, true, null, stale, true);
     }
+    const value = await result;
+    options.signal?.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    return assembleManagedSettings(space, preferences, true, value ? null : "gateway_unavailable", value);
+  } catch {
+    return assembleManagedSettings(space, preferences, true, "gateway_unavailable");
   }
+}
+
+function assembleManagedSettings(
+  { spaceKind, ownerKind }: ManagedSpace, preferences: ManagedPreferences, signedIn: boolean,
+  unavailableReason: string | null, payload?: ManagedStatusPayload, pending = false,
+): ManagedSettingsView {
   const available = payload ? payload.available_credits : null;
   const balance = available === null ? null : BigInt(available);
   const activeTrack = effectiveManagedTrack(preferences);
@@ -594,6 +741,7 @@ export async function managedSettingsView(home: string, options: ManagedSettings
   });
   return {
     signed_in: signedIn,
+    ...(pending ? { status_pending: true } : {}),
     space_kind: spaceKind,
     owner_kind: ownerKind,
     active_track: activeTrack,
@@ -629,195 +777,4 @@ export function managedChoiceList(home: string, selectedModelId: ManagedModelId 
       reasoning_effort: true,
     }];
   });
-}
-
-
-/** Maximum extra attempts a managed call may make after the first one (never SDK-driven). */
-export const MANAGED_MAX_EXTRA_RETRIES = 2;
-
-const MANAGED_RETRY_MARK = Symbol.for("molis-work.managed-retry-client");
-
-export interface ManagedRetryAttempt {
-  readonly attempt: number;
-  readonly willRetry: boolean;
-  readonly status?: number;
-  readonly code?: string;
-}
-
-export interface ManagedRetryOptions {
-  readonly lease?: () => ReturnType<typeof managedAccountLease>;
-  /** Base backoff delay between attempts; tests may pass 0. */
-  readonly retryDelayMs?: number;
-  readonly sleep?: (delayMs: number, signal?: AbortSignal) => Promise<void>;
-  /** Structured attempt observation only: never receives prompt, reply or credentials. */
-  readonly onAttempt?: (attempt: ManagedRetryAttempt) => void;
-}
-
-export interface ManagedFailureFacts {
-  readonly contentReceived: boolean;
-  readonly aborted: boolean;
-}
-
-/** Why an attempt is a managed call: only the trusted managed credential reaches this wrapper. */
-export function isManagedInferenceInput(input: { readonly credential_ref?: unknown } | null | undefined): boolean {
-  return Boolean(input) && input!.credential_ref === MANAGED_CREDENTIAL_REF;
-}
-
-export function isManagedRetryClient(client: unknown): boolean {
-  return Boolean(client && typeof client === "object" && (client as Record<symbol, unknown>)[MANAGED_RETRY_MARK] === true);
-}
-
-function errorRecord(error: unknown): Record<string, unknown> | undefined {
-  return error && typeof error === "object" ? error as Record<string, unknown> : undefined;
-}
-
-function errorStatus(error: unknown): number | undefined {
-  const record = errorRecord(error);
-  const status = record?.status;
-  return typeof status === "number" && Number.isInteger(status) ? status : undefined;
-}
-
-function errorCode(error: unknown): string | undefined {
-  const record = errorRecord(error);
-  const gateway = errorRecord(record?.gateway);
-  const gatewayCode = gateway?.code;
-  if (typeof gatewayCode === "string" && gatewayCode) return gatewayCode;
-  const code = record?.code;
-  return typeof code === "string" && code ? code : undefined;
-}
-
-function explicitRetryable(error: unknown, depth = 0): boolean | undefined {
-  if (!error || typeof error !== "object" || depth > 2) return undefined;
-  const record = error as Record<string, unknown>;
-  const gateway = errorRecord(record.gateway);
-  if (gateway && typeof gateway.retryable === "boolean") return gateway.retryable;
-  if (typeof record.retryable === "boolean") return record.retryable;
-  const detail = errorRecord(record.error) ?? errorRecord(record.details);
-  if (detail && typeof detail.retryable === "boolean") return detail.retryable;
-  return record.cause === undefined ? undefined : explicitRetryable(record.cause, depth + 1);
-}
-
-const MANAGED_FEE_KEYS = ["settledCredits", "billedUnits", "chargedCredits", "fee", "feeUnits"] as const;
-
-function feeFieldState(value: unknown): "zero" | "positive" | "unknown" {
-  if (typeof value === "string") {
-    if (!isManagedDecimalAmount(value)) return "unknown";
-    return BigInt(value) === 0n ? "zero" : "positive";
-  }
-  if (typeof value === "number") {
-    if (!Number.isSafeInteger(value) || value < 0) return "unknown";
-    return value === 0 ? "zero" : "positive";
-  }
-  return "unknown";
-}
-
-/** Any fee evidence that is not an explicit zero blocks managed retry; unknown fee is not confirmed zero. */
-function feeBlocksRetry(error: unknown): boolean {
-  const record = errorRecord(error);
-  if (!record) return false;
-  for (const key of MANAGED_FEE_KEYS) {
-    if (!(key in record)) continue;
-    const value = record[key];
-    if (value === undefined || value === null) continue;
-    if (feeFieldState(value) !== "zero") return true;
-  }
-  const details = errorRecord(record.details);
-  return details ? feeBlocksRetry(details) : false;
-}
-
-function isAbortFailure(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) return true;
-  const record = errorRecord(error);
-  if (!record) return false;
-  if (record.name === "AbortError" || record.code === "ABORT_ERR") return true;
-  const cause = errorRecord(record.cause);
-  return Boolean(cause && (cause.name === "AbortError" || cause.code === "ABORT_ERR"));
-}
-
-/**
- * Managed-only retry gate: only an explicit gateway `retryable:true`, no fee evidence other than explicit zero,
- * and no content received. Missing metadata or unknown result never retries; no HTTP status or error-name fallback.
- */
-export function isManagedRetryableFailure(error: unknown, facts: ManagedFailureFacts): boolean {
-  if (facts.aborted || facts.contentReceived) return false;
-  if (error instanceof ActionError && !(error instanceof PrologueInferenceError && error.gateway)) return false;
-  if (isAbortFailure(error)) return false;
-  if (feeBlocksRetry(error)) return false;
-  return explicitRetryable(error) === true;
-}
-
-/**
- * Managed retry control injected into the system agent runtime adapter. The retry decision and backoff stay owned here;
- * the adapter only executes attempts and reports bounded gateway metadata (never body or credentials).
- */
-export function managedModelRetryControl(): ManagedModelRetryControl {
-  return {
-    maxExtraRetries: MANAGED_MAX_EXTRA_RETRIES,
-    shouldRetry: failure => isManagedRetryableFailure(
-      failure.gateway === undefined ? { status: failure.status } : { status: failure.status, gateway: failure.gateway },
-      { contentReceived: failure.contentReceived, aborted: failure.aborted },
-    ),
-    retryDelayMs: attempt => 200 * attempt,
-  };
-}
-
-function abortableWait(delayMs: number, signal?: AbortSignal, sleep?: ManagedRetryOptions["sleep"]): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  if (delayMs <= 0) return Promise.resolve();
-  if (sleep) return sleep(delayMs, signal);
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => { clearTimeout(timer); reject(signal!.reason); };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delayMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-function progressTracker(input: PrologueTextInput, state: { contentReceived: boolean }): PrologueTextInput {
-  const original = input.onProgress;
-  return {
-    ...input,
-    onProgress: event => {
-      const typed = event as { type?: string; text?: unknown };
-      if (typed.type === "text-delta" && typeof typed.text === "string" && typed.text.length > 0) state.contentReceived = true;
-      original?.(event);
-    },
-  };
-}
-
-export async function runManagedWithRetry<T>(
-  input: PrologueTextInput,
-  call: (input: PrologueTextInput) => Promise<T>,
-  options?: ManagedRetryOptions,
-): Promise<T> {
-  if (!options || !isManagedInferenceInput(input)) return call(input);
-  const signal = input.signal;
-  const maxAttempts = 1 + MANAGED_MAX_EXTRA_RETRIES;
-  const baseDelay = options.retryDelayMs ?? 200;
-  for (let attempt = 1; ; attempt += 1) {
-    signal?.throwIfAborted();
-    options.lease?.()?.assertCurrent();
-    const state = { contentReceived: false };
-    const attemptInput = progressTracker(input, state);
-    try {
-      const result = await call(attemptInput);
-      options.onAttempt?.({ attempt, willRetry: false });
-      return result;
-    } catch (error) {
-      if (signal?.aborted) throw signal.reason ?? error;
-      const canRetry = attempt < maxAttempts && isManagedRetryableFailure(error, { contentReceived: state.contentReceived, aborted: false });
-      const status = errorStatus(error);
-      const code = errorCode(error);
-      options.onAttempt?.({ attempt, willRetry: canRetry, ...(status === undefined ? {} : { status }), ...(code === undefined ? {} : { code }) });
-      if (!canRetry) throw error;
-      options.lease?.()?.assertCurrent();
-      await abortableWait(baseDelay * attempt, signal, options.sleep);
-    }
-  }
-}
-
-export function markManagedRetryClient(client: PrologueInferenceClient): PrologueInferenceClient {
-  return Object.defineProperty(client, MANAGED_RETRY_MARK, { value: true });
 }

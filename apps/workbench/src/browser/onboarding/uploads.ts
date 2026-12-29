@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { contextFileSkip, contextSkipRuleName } from "@molis-ai/molis-work-contracts/services/materials";
 import { accountCachePrefix, pageSessionScope } from "../../account-cache-key.js";
 import type { Render } from "./parts.js";
@@ -26,7 +27,7 @@ function mergeDirMetadata(prev: FileMetadata, next: FileMetadata): FileMetadata 
       seen.add(f.path);
       files.push(f);
     }
-  files.sort((a, b) => (b.modified_ms || 0) - (a.modified_ms || 0) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  files.sort((a, b) => (b.modified_ms || 0) - (a.modified_ms || 0) || compareCodeUnits(a.path, b.path));
   const pr: Partial<FileMetadata["skipped_reasons"]> = prev?.skipped_reasons || {},
     nr: Partial<FileMetadata["skipped_reasons"]> = next?.skipped_reasons || {},
     skipped = (prev?.skipped || 0) + (next?.skipped || 0);
@@ -85,10 +86,11 @@ export function createDirectories(selection: Selection, progress: Progress, rend
       });
       s.metadata = prev ? mergeDirMetadata(prev, next) : next;
       delete s.error;
-    } catch (e) {
+    } catch {
       if (!prev) delete s.metadata;
-      s.error = molisWorkRequest.text(e, globalThis.t.text("workbench.context-onboarding.request-failed-try-again"));
-      await refreshGrants();
+      s.error = globalThis.t.text("workbench.arrange.folder.read-failed", { name: globalThis.t.text(names[s.kind]) });
+      delete grants[s.kind];
+      try { await refreshGrants(); } catch { /* Re-ask the system on retry if its permission status is unavailable. */ }
     } finally {
       scanningDirId = "";
       scanResumeBase = { kept: 0, bytes: 0 };
@@ -99,11 +101,13 @@ export function createDirectories(selection: Selection, progress: Progress, rend
     if (native) for (const grant of await invoke("context_directory_status")) grants[grant.id] = grant;
   }
   /** Asks the system for the folder: always for one of the person's own choosing, once for the others. False leaves everything as it was. */
-  async function authorize(kind: SourceKind): Promise<boolean> {
-    if (grants[kind]?.state === "ready" && kind !== "custom") return true;
+  async function authorize(kind: SourceKind, replace: boolean): Promise<boolean> {
+    if (!replace && grants[kind]?.state === "ready" && kind !== "custom") return true;
     const answer = await invoke("context_directory_authorize", { id: kind });
-    if (answer) grants[kind] = answer;
-    return answer?.state === "ready";
+    if (!answer) return false;
+    grants[kind] = answer;
+    if (answer.state !== "ready") throw new Error("Folder access not granted");
+    return true;
   }
   /** The source reads the folder that was allowed. Another one than before is read anew. */
   function point(s: Source) {

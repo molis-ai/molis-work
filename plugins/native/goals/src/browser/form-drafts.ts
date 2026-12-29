@@ -4,7 +4,7 @@ import { eventFormKey, planReason, responseFailure } from "./dom.js";
 import { type Cited, citedIn, editedTicks, syncConcernForm, type Tick, typeFieldRow } from "./event-forms.js";
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-/** What the person entered in an event form and has not sent. */
+/** What the person entered in a form and has not sent. */
 interface KeptForm {
   readonly at: string;
   /** Every named control but the deliverables list, the versions the form was written against among them. */
@@ -17,6 +17,9 @@ interface KeptForm {
   readonly review?: string;
   /** The key the form was sent under without an answer: sent again, it is the same write. */
   readonly sending?: string;
+  /** Edited text fields and drawn baselines, kept in team spaces so revocation recovers only typed deltas. */
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly original?: Readonly<Record<string, string>>;
 }
 
 export interface FormDraftsHost {
@@ -27,11 +30,32 @@ export interface FormDraftsHost {
   readonly failed: (error: unknown, retry: () => void) => void;
 }
 
-const EVENT_FORM = "[data-event-form]", PLAN_FORM = "[data-goal-tree-decision-form]";
+const EVENT_FORM = "[data-event-form]", PLAN_FORM = "[data-goal-tree-decision-form]", CREATE_FORM = "[data-create-form]", TRASH_FORM = "[data-goal-trash-form]";
+const FORMS = [EVENT_FORM, PLAN_FORM, CREATE_FORM, TRASH_FORM].join(", ");
 /** Where a press changes the form without a control saying so: a template's fields, and the objects a concern cites. */
 const PRESSED_IN = "[data-add-type-field], [data-remove-type-field], [data-reference-results], [data-reference-selected]";
 const rowsOf = (form: HTMLFormElement) => form.querySelectorAll(".type-field-row").length;
 const isToggle = (control: Control): control is HTMLInputElement => control.type === "checkbox" || control.type === "radio";
+const TEXT_TYPES = new Set(["", "text", "email", "url", "tel", "number"]);
+const isTextControl = (control: Control): control is HTMLInputElement | HTMLTextAreaElement =>
+  control.tagName === "TEXTAREA" || control.tagName === "INPUT" && TEXT_TYPES.has(control.type);
+
+function teamRecoveryFields(controls: Map<string, Control>): Pick<KeptForm, "fields" | "original"> | null {
+  const occurrences = new Map<string, number>();
+  const fields: Record<string, string> = {};
+  const original: Record<string, string> = {};
+  for (const control of controls.values()) {
+    if (!isTextControl(control) || control.disabled || control.readOnly) continue;
+    const index = occurrences.get(control.name) ?? 0;
+    const id = control.id || index;
+    const key = id === 0 && !control.name.startsWith("\0") ? control.name : "\0" + JSON.stringify([control.name, id]);
+    if (!control.id) occurrences.set(control.name, index + 1);
+    if (asDrawn(control)) continue;
+    fields[key] = control.value;
+    original[key] = control.defaultValue;
+  }
+  return Object.keys(fields).length ? { fields, original } : null;
+}
 
 /** The form's named controls, each under a name that finds it again in another drawing of the form. */
 function controlsOf(form: HTMLFormElement): Map<string, Control> {
@@ -54,16 +78,34 @@ function asDrawn(control: Control): boolean {
   return options.some((option) => option.defaultSelected) ? options.every((option) => option.selected === option.defaultSelected) : control.selectedIndex <= 0;
 }
 
+/** Says when what is back in the form was written, and offers to do without it. */
+function sayRestored(form: HTMLFormElement, at: string): void {
+  const status = form.querySelector<HTMLElement>("[data-form-status]");
+  if (!status?.hidden) return;
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "mw-btn mw-btn--link";
+  clear.dataset.formDraftClear = "";
+  clear.textContent = globalThis.t.text("common.control.clear");
+  const said = document.createElement("span");
+  // The line is otherwise where a refusal stands, in red.
+  said.className = "form-note";
+  said.textContent = globalThis.t.text("common.form-draft.restored", { time: { kind: "date", at, style: "relative" } });
+  status.hidden = false;
+  status.replaceChildren(said, " ", clear);
+}
+
 /**
  * The Goals page's drafts: a form left half filled in comes back whole when the person returns to its Goal or loads the page again.
- * The platform's `formDraft` keeps text only, and an answer whose tick went missing would be another answer, so an event form is kept
- * as a value of its own; a plan's decision, whose only entry is its reason, needs no more than that text.
+ * The platform's `formDraft` keeps text only, and an answer whose tick went missing would be another answer, as a new Goal without its
+ * parent would be another Goal, so a form is kept as a value of its own; a plan's decision, whose only entry is its reason, needs no
+ * more than that text.
  */
 export function formDrafts(host: FormDraftsHost) {
   const { root, signal } = host;
   const kept = () => store.state !== "failed";
   // The platform asks before a reload about text no draft holds.
-  const mark = () => { for (const form of root.querySelectorAll(EVENT_FORM + ", " + PLAN_FORM)) form.toggleAttribute("data-draft-kept", kept()); };
+  const mark = () => { for (const form of root.querySelectorAll(FORMS)) form.toggleAttribute("data-draft-kept", kept()); };
   /** The person may save again: over what another window wrote, when that is why, and they are told so. */
   const failure = (reason: unknown) => {
     const elsewhere = globalThis.t.text("common.form-draft.changed-elsewhere");
@@ -79,13 +121,16 @@ export function formDrafts(host: FormDraftsHost) {
   /** How many template fields the page drew in each form. */
   const drawn = new WeakMap<HTMLFormElement, number>();
   const planKey = (form: HTMLFormElement) => "plan:" + (form.dataset.goalTreeProposalId || "");
-  const keyOf = (form: HTMLFormElement) => form.matches(PLAN_FORM) ? planKey(form) : "form:" + eventFormKey(form);
+  const keyOf = (form: HTMLFormElement) => form.matches(PLAN_FORM) ? planKey(form) : form.matches(CREATE_FORM) ? "create"
+    : form.matches(TRASH_FORM) ? "trash:" + form.dataset.trashGoal : "form:" + eventFormKey(form);
 
   const entered = (form: HTMLFormElement): KeptForm | null => {
     const controls = controlsOf(form), rows = rowsOf(form), cited = citedIn(form), ticks = editedTicks(form);
     if (!cited.length && !ticks.length && rows === (drawn.get(form) ?? rows) && [...controls.values()].every(asDrawn)) return null;
+    const recovery = store.teamRecovery ? teamRecoveryFields(controls) : null;
     return { at: new Date().toISOString(), rows, cited, ticks,
       controls: Object.fromEntries([...controls].map(([name, control]) => [name, isToggle(control) ? control.checked : control.value])),
+      ...(recovery ?? {}),
       ...(form.dataset.reviewVersion ? { review: form.dataset.reviewVersion } : {}),
       ...(form.dataset.idempotencyKey ? { sending: form.dataset.idempotencyKey } : {}) };
   };
@@ -97,9 +142,12 @@ export function formDrafts(host: FormDraftsHost) {
     form.toggleAttribute("data-draft-kept", kept());
   };
   /** The form was sent, or the person starts it over. */
-  const clear = (form: HTMLFormElement) => { if (store.entry(keyOf(form)).value !== null) store.edit(keyOf(form), null); };
+  const clear = (form: HTMLFormElement) => {
+    const key = keyOf(form);
+    if (store.entry(key).value !== null || store.state === "failed") store.edit(key, null);
+  };
 
-  const putBack = (form: HTMLFormElement, value: KeptForm, cite: (form: HTMLFormElement, cited: Cited) => void) => {
+  const putBack = (form: HTMLFormElement, value: KeptForm, cite?: (form: HTMLFormElement, cited: Cited) => void) => {
     const list = form.querySelector("[data-type-fields]");
     while (list && rowsOf(form) < value.rows) list.append(typeFieldRow());
     while (list && rowsOf(form) > value.rows) list.querySelector(".type-field-row:last-of-type")?.remove();
@@ -109,7 +157,9 @@ export function formDrafts(host: FormDraftsHost) {
       // An option that is gone leaves the choice as the page drew it.
       if (was !== undefined && (!(control instanceof HTMLSelectElement) || [...control.options].some((option) => option.value === was))) control.value = was;
     }
-    for (const one of value.cited) cite(form, one);
+    // What is back shows, also where the form folds it away.
+    for (const fold of form.querySelectorAll("details")) fold.open ||= [...fold.querySelectorAll<Control>("input[name], textarea[name], select[name]")].some((control) => !asDrawn(control));
+    for (const one of value.cited) cite?.(form, one);
     const deliverables = form.querySelector<HTMLElement>("[data-closure-deliverables]");
     if (deliverables && value.ticks.length) deliverables.dataset.ticks = JSON.stringify(value.ticks);
     if (value.review) form.dataset.reviewVersion = value.review;
@@ -121,7 +171,7 @@ export function formDrafts(host: FormDraftsHost) {
   const changed = (event: Event) => {
     // A row the press took out is no longer in the form: the way the event came still leads through it.
     const way = event.composedPath().filter((node): node is HTMLElement => node instanceof HTMLElement);
-    const form = way.find((node): node is HTMLFormElement => node instanceof HTMLFormElement && node.matches(EVENT_FORM + ", " + PLAN_FORM));
+    const form = way.find((node): node is HTMLFormElement => node instanceof HTMLFormElement && node.matches(FORMS));
     if (!form) return;
     if (event.type === "click") {
       if (!way.some((node) => node.matches(PRESSED_IN))) return;
@@ -133,18 +183,19 @@ export function formDrafts(host: FormDraftsHost) {
 
   return {
     save, clear,
-    /** Puts the draft of an event form now shown back into it; when it was written, or null. The form takes nothing until its draft was read. */
-    async restore(form: HTMLFormElement, cite: (form: HTMLFormElement, cited: Cited) => void): Promise<string | null> {
-      const written = () => form.dataset.liveDirty === "true";
-      if (written()) return null;
+    /** Puts the draft of a form now shown back into it and says so. The form takes nothing until its draft was read. */
+    async restore(form: HTMLFormElement, cite?: (form: HTMLFormElement, cited: Cited) => void): Promise<void> {
+      const key = keyOf(form), written = () => form.dataset.liveDirty === "true";
+      if (written()) return;
       if (!drawn.has(form)) drawn.set(form, rowsOf(form));
       form.inert = true;
       try {
-        const { value } = await store.read<KeptForm>(keyOf(form));
-        if (!value || written() || !form.isConnected || signal.aborted) return null;
+        const { value } = await store.read<KeptForm>(key);
+        // The trash dialog may have been opened for another Goal by now.
+        if (!value || written() || keyOf(form) !== key || !form.isConnected || signal.aborted) return;
         putBack(form, value, cite);
-        return value.at;
-      } catch { /* Said through `failed`; the form stays as the page drew it. */ return null; }
+        sayRestored(form, value.at);
+      } catch { /* Said through `failed`; the form stays as the page drew it. */ }
       finally { form.inert = false; form.toggleAttribute("data-draft-kept", kept()); }
     },
     /** Puts back the reasons half written for the plans `within` shows. They hold no refresh back: drawn again, they are put back again. */

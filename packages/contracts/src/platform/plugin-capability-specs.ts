@@ -5,7 +5,7 @@ import type { BlobSource } from "./asset-ref.js";
 import type { DueRepeat } from "./recurrence.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
-import type { TextRef } from "./ui-surface-types.js";
+import type { OwnedTextRef, TextRef } from "./ui-surface-types.js";
 import type { PluginRouteMethod } from "./plugin-core-specs.js";
 import type { WorkExecutorTelling } from "./work-schedule-types.js";
 
@@ -45,11 +45,25 @@ export interface PluginAgentWork {
   state: "running" | "waiting" | "succeeded" | "failed" | "gone";
   /** What was said last, once it runs no more. */
   reply: string | null;
+  /** Why it failed, when the platform knows. */
+  problem?: OwnedTextRef;
   /** What a role with a `result_schema` handed in. */
   submitted_result?: AgentRunView["submitted_result"];
   /** Where the person opens the conversation (`openAgentWork` of the SDK's browser part); `id` is the session's for a role of the plugin's own. */
   open: { surface: string; id: string } | null;
+  /** What kind of step it is at, with the file when it is one. Only while a round of it runs. This and what follows: of work in a plugin's conversation, never of work done in the Assistant. */
+  doing?: { kind: "read" | "change" | "command" | "other"; file: string | null };
+  /**
+   * For work in a project folder: each file written in that conversation since, by the runtime's own receipts, with the digest of what was last left
+   * there; none while nothing was. What the person goes on to have done in it is among them.
+   */
+  files?: readonly { path: string; digest: string }[];
+  /** The person is going on there now in words of their own: that is none of `state`, and it may still change `files`. */
+  theirs?: true;
 }
+
+/** What a piece of work is to `services.due.watch`: an object of the plugin whose work it is, that changes as `state` does, and as `theirs` comes and goes. */
+export const AGENT_WORK_KIND = "agent_work";
 
 /** Whom a piece of work can be given to (`PluginAgentStartInput.role`). */
 export interface PluginAgentRole {
@@ -61,6 +75,12 @@ export interface PluginAgentRole {
   readonly plugin?: string;
   /** Not now: the person turned it off, or its plugin does not run. */
   readonly available: boolean;
+  /** Of a plugin that takes work and works in the project's folders: those it can work in, the one it works in when nobody says first. */
+  readonly folders?: readonly string[];
+  /** It is given tools that change files there. */
+  readonly changes_files?: true;
+  /** Of a plugin that takes work and can take none now: why, in words for the person. */
+  readonly problem?: string;
 }
 
 /**
@@ -70,7 +90,8 @@ export interface PluginAgentRole {
 export interface PluginAgentClient {
   /**
    * Answers once the work is under way. From a concurrent command or a kept job. A role of the plugin's own is for a command that lists `agent:run`;
-   * for any other the plugin also holds `actions:delegate`, and only what the person pressed starts it, else `actions.person_required`.
+   * for any other the plugin also holds `actions:delegate`, and only what the person pressed starts it, else `actions.person_required`. Work they let
+   * run with nobody there starts it too, in the plugin its card named (`UnattendedUse`), and ends with that permission.
    * Work for another plugin waits for the person's yes the first time (`UiPageReviewQuery.handing`), and a no is refused. The same request while the
    * first has not answered yet is `actions.conflict`.
    */
@@ -80,9 +101,17 @@ export interface PluginAgentClient {
    * plugin that takes work, the ways it takes it, and no other role of it: `start` refuses that. The list an AI's round hands work out by.
    */
   roles(): Promise<readonly PluginAgentRole[]>;
-  read(id: string): Promise<PluginAgentWork>;
-  /** Ends what is still going of it; what the person went on with there themselves is left. Over already, it stays as it was. */
-  stop(id: string): Promise<void>;
+  /**
+   * By the id `start` gave, or by the `request_id` it was asked for with, which is known where that answer was lost: `gone` when nothing came of it.
+   * `after`: answers once it stands otherwise than that, for a call or a job that has nothing else to do meanwhile; its `signal` ends the wait. One that is
+   * not to stay up for it has the platform wake it instead: `services.due.watch` on `{ plugin_uuid: its own, kind: AGENT_WORK_KIND, id }`, by either id.
+   */
+  read(id: string | { request_id: string }, change?: { after: PluginAgentWork["state"]; signal?: AbortSignal }): Promise<PluginAgentWork>;
+  /**
+   * Ends what is still going of it; what the person went on with there themselves is left. Over already, it stays as it was. `theirs`: that ends too,
+   * for the person's own press on a page that shows it as going on.
+   */
+  stop(id: string | { request_id: string }, also?: { theirs: true }): Promise<void>;
 }
 
 // ── plugin-artifacts.ts ──
@@ -211,6 +240,8 @@ export interface PluginKeptJob {
 export type UnattendedUse =
   | { readonly action: import("./actions.js").ExactActionReference; readonly account?: string;
       readonly role?: import("../modules/character-refs.js").CharacterChoiceRef; readonly about?: string; readonly later?: true }
+  /** Hands pieces of work to that plugin (`services.agents.start` with a role of its own). */
+  | { readonly kind: "plugin"; readonly plugin_id: string }
   | { readonly kind: "model" | "person"; readonly about?: string };
 
 /** What a person's grant for work with nobody there covers, as the card listed it (`capability.runsByItself`). */
@@ -222,6 +253,8 @@ export interface UnattendedCoverage {
     /** What the action asked for then. */
     readonly permissions: readonly string[]; readonly account?: string; /** The one role it reads (`characterRefKey`). */ readonly role?: string;
     /** It may read what the project's plugins keep while it is called (`ActionMetadata.reads_project`): the actions of `reads`. */ readonly reads_project?: true }[];
+  /** The plugins it hands pieces of work to, by the name the card had. */
+  readonly hands?: readonly { readonly plugin_id: string; readonly title: string }[];
   /** The reading actions the project offered when the person agreed that it reads what they can see there. One that came later is not among them. */
   readonly reads?: readonly { readonly action: import("./actions.js").ExactActionReference; readonly permissions: readonly string[] }[];
   /** With `reads`: the providers whose content is the person's alone (`owner_only`, their roles), which the card said is not read. */
@@ -271,6 +304,10 @@ export const OVERVIEW_REFRESH_ENTRY_KEY = "overview:refresh";
 export interface PluginDueEntry {
   readonly entry_key: string;
   readonly due_at: string;
+  /** Work is done then with nobody asking for it at that moment: it waits while the person holds such work back (`automatic.hold`). An entry that repeats or watches always is. */
+  readonly work?: true;
+  /** Answered by `register` and `list`: it waits until then because the person held such work back. `due_at` stays its own time. */
+  readonly held_until?: string;
 }
 
 /** What an entry waits for. `quiet_ms` is two minutes and `most_ms` half an hour unless said otherwise. */
@@ -371,10 +408,9 @@ export interface PluginPersonSettingsClient {
   onChange(listener: () => void | Promise<void>): () => void;
   /** Captures this installation's settings under the current reader's authority. The later check discloses only whether that snapshot still holds. */
   snapshot(): { readonly records: readonly PersonSettingRecord[]; current(): boolean };
-  /** Compare revisions and commit all declared keys in a single transaction, including portable and device-only parts of one edit. */
-  setMany(changes: readonly { readonly key: string; readonly value: unknown; readonly expected_revision?: number | null }[]): PersonSettingRecord[];
-  /** With `expected_revision`, refused (`actions.conflict`) when the stored one differs; `null` expects none. */
-  set(key: string, value: unknown, options?: { readonly expected_revision?: number | null }): PersonSettingRecord;
+  /** Commits all declared keys in a single transaction, including portable and device-only parts of one edit. */
+  setMany(changes: readonly { readonly key: string; readonly value: unknown }[]): PersonSettingRecord[];
+  set(key: string, value: unknown): PersonSettingRecord;
   remove(key: string): boolean;
 }
 

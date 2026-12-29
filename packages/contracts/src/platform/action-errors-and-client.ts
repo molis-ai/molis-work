@@ -46,7 +46,7 @@ export function isActionRecovery(value: unknown): value is ActionRecovery {
 }
 
 /** Where the platform's own steps lead: the settings page that fixes the failure. Every other step is the caller's to carry out. */
-export const ACTION_RECOVERY_SETTINGS = { open_model_settings: "/settings/models", reconnect: "/settings/connectors" } as const satisfies Partial<Record<ActionRecovery, string>>;
+export const ACTION_RECOVERY_SETTINGS = { open_model_settings: "/settings/models", reconnect: "/settings/connections" } as const satisfies Partial<Record<ActionRecovery, string>>;
 
 export interface ActionErrorOptions {
   /** Without one, the platform table (`ACTION_ERROR_KINDS`) says what a code is; a code nobody classified is a caller mistake (`invalid`). */
@@ -101,9 +101,13 @@ export class ActionError extends Error {
   }
 }
 
+/** Whether a value is a promise or anything else with a `then` method, whichever realm or library made it. */
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return typeof (value as { readonly then?: unknown } | null | undefined)?.then === "function";
+}
+
 export function requireSynchronous<T>(value: T, message = "This operation requires an asynchronous call"): Exclude<T, PromiseLike<unknown>> {
-  if (value && (typeof value === "object" || typeof value === "function") && "then" in value
-    && typeof value.then === "function") {
+  if (isThenable(value)) {
     // A rejected policy promise must not become an unhandled rejection after rejecting this call.
     void Promise.resolve(value).catch(() => undefined);
     throw new ActionError("actions.async_required", message, { text_key: "common.error.internal" });
@@ -111,9 +115,52 @@ export function requireSynchronous<T>(value: T, message = "This operation requir
   return value as Exclude<T, PromiseLike<unknown>>;
 }
 
+/** Minimal caller shape checked by `assertCallerCurrent`: any `ActionCallContext`, `ActionExecutionContext`, or execution control. */
+export type CallerCurrentCheck = {
+  readonly signal?: AbortSignal;
+  readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
+};
+
+/**
+ * Synchronously verify that a caller's cancellation signal has not fired and its authority is still current (`C-09`).
+ * Rejects async `assert_authority_current` implementations via `requireSynchronous`.
+ */
+export function assertCallerCurrent(
+  caller: CallerCurrentCheck,
+  reference?: ActionReference,
+  requiredPermissions?: readonly string[],
+): void {
+  caller.signal?.throwIfAborted();
+  if (!caller.assert_authority_current) return;
+  if (reference === undefined && requiredPermissions === undefined) {
+    requireSynchronous(caller.assert_authority_current(), "Final authority check must complete synchronously");
+    return;
+  }
+  requireSynchronous(
+    caller.assert_authority_current(reference, requiredPermissions),
+    "Final authority check must complete synchronously",
+  );
+}
+
 /** For an Error of another class that carries one of our codes, its kind and its words: every exit then reads it as an `ActionError`. */
 export function asActionError<E extends Error & { readonly code: string }>(error: E): E {
   return Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
+}
+
+/** Reads a non-empty string `code` field from an unknown error-like value without relying on `instanceof`. */
+export function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { code } = error as { readonly code?: unknown };
+  return typeof code === "string" && code.length > 0 ? code : undefined;
+}
+
+/**
+ * Whether `error` carries a string `code` starting with `prefix` (read by shape, never `instanceof`, so errors
+ * constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC still match).
+ */
+export function hasErrorCodePrefix(error: unknown, prefix: string): error is { readonly code: string } {
+  const code = errorCode(error);
+  return code !== undefined && code.startsWith(prefix);
 }
 
 const K_INVALID = "invalid", K_FORBIDDEN = "forbidden", K_NOT_FOUND = "not_found", K_CONFLICT = "conflict",
@@ -141,6 +188,8 @@ export const ACTION_ERROR_KINDS = {
   "actions.offer_changed": K_CONFLICT, "actions.offer_invalid": K_CONFLICT, "actions.offer_source_changed": K_CONFLICT,
   "actions.event_changed": K_CONFLICT, "actions.event_invalid": K_CONFLICT, "actions.event_source_changed": K_CONFLICT,
   "actions.judgment_use_reserved": K_CONFLICT,
+  // The id of a request that was done is used for something else: what is asked now needs an id of its own.
+  "actions.request_reused": K_CONFLICT,
   // The input or the declaration is wrong.
   "actions.input_invalid": K_INVALID, "actions.project_required": K_INVALID, "actions.reference_invalid": K_INVALID,
   "actions.binding_invalid": K_INVALID, "actions.transport_invalid": K_INVALID, "actions.usage_invalid": K_INVALID, "actions.schema_invalid": K_INVALID,

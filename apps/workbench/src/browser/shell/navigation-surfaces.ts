@@ -1,4 +1,7 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { homeFrameFrom, sideFrameFrom } from "./pane-messages.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { objectsOf } from "../home/objects.js";
 import { directorySurface, readClientPluginDirectory } from "../../client-directory.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { directoryWidth } from "./directory-width.js";
@@ -388,12 +391,14 @@ function mountEditingWorkspace(
         globalThis.molisWorkHomeView?.mountHome({
           root: surface,
           shown: () => page.pageLifetime.visible,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: (suffix, body, signal, readOnly) =>
+            molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
           navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
           market: () => page.tabWorkspace?.setExclusive("market"),
           picker: () => setTimeout(() => document.querySelector<HTMLElement>('[data-bar-menu="plugins"]')?.click()),
           write: () => page.assistantIsland?.toNow(),
+          records: () => page.workRecords ?? undefined,
+          openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else page.tabWorkspace?.openItem(open.surface, open.id, open.title); },
           settingsHref: (section) => page.route("/settings/" + section),
           offers: () => ({ refresh() {}, clear() {} }),
           projectKey: page.project.project_id || "",
@@ -406,6 +411,9 @@ function mountEditingWorkspace(
           },
           offerApi: (path, method, body, signal) => molisWorkRequest(page.route(path), { method, body, signal }),
           routePrefix: page.route(""),
+          objects: (kind, query, signal) => objectsOf(page.route, kind, query, signal),
+          positions: () => page.projectPositions,
+          keepPicture: (file, signal) => molisWorkRequest(page.route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
           headers: () => molisWorkControlHeaders(),
           words: (text, signal) =>
             globalThis.molisWorkSurfaceText?.install(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
@@ -638,7 +646,7 @@ function bindNavigationClicks(page: EventsPage) {
         const deepLinkScrollTarget = docs.revealDeepLinkTarget(targetElement);
         requestAnimationFrame(() =>
           deepLinkScrollTarget.scrollIntoView({
-            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            behavior: isCraftStill() ? "auto" : "smooth",
             block: "start",
           }),
         );
@@ -663,7 +671,7 @@ export function bindEvents(page: EventsPage) {
   bindNavigationClicks(page);
 }
 
-/** A side view's own frame cannot reach the tab workspace: its "open on the stage" posts here from the side frame only. */
+/** A side view's own frame cannot reach the tab workspace: its "open on the stage" posts here from a side frame, or from a plugin's block on the home, only. */
 export function bindSideMainOpen(tabs: () => Shell["tabWorkspace"]) {
   addEventListener("message", (event) => {
     if (event.origin !== location.origin || event.data?.type !== "molis:side-main-open") return;
@@ -679,14 +687,7 @@ export function bindSideMainOpen(tabs: () => Shell["tabWorkspace"]) {
       (title !== undefined && (typeof title !== "string" || title.length > 1000))
     )
       return;
-    const source = event.source;
-    if (
-      !source ||
-      ![...document.querySelectorAll<HTMLIFrameElement>("#side-panel iframe[data-side-frame]")].some(
-        (frame) => frame.contentWindow === source,
-      )
-    )
-      return;
+    if (!sideFrameFrom(event) && !homeFrameFrom(event)) return;
     tabs()?.openItem(plugin, itemId, title, undefined, { from });
   });
 }

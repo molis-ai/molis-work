@@ -1,8 +1,7 @@
-import { drawReviewDocument } from "./ui-text-provider.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { reviewSourceSummary };
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   agentAuthorizationActions,
@@ -18,11 +17,11 @@ import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/se
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { actionErrorKind, isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { reviewProposalVersion, type AgentHost, drawReviewDocument } from "@molis-ai/molis-work-service-agent-host";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { authorizationOwnerTitles, invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
 import { commandSandbox, commandSandboxConsent, commandTierCall, storedCommandTier, type CommandTier } from "./board-permission.js";
@@ -119,8 +118,7 @@ export const agentReviewActions = {
     const held = await exactReviewPermission(entry.ports, input.review_id, input.version, input.lifetime);
     if (input.scope_version !== held.scopeVersion) throw new ActionError("actions.conflict", "Original operation scope changed", { text_key: "workbench.agent-review.error.scope-changed" });
     const assertCurrent = () => {
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.()); entry.page?.assertCurrent(); held.assertPending();
+      assertCallerCurrent(caller); entry.page?.assertCurrent(); held.assertPending();
       if (input.mode === "automatic") held.assertCurrent();
     };
     const beforeEffect = async () => {
@@ -145,14 +143,13 @@ export const agentReviewActions = {
     // Only one project can own this selection. Retain the session ids for the live computer-holder check, not the documents.
     for (const item of "items" in input ? input.items : [input]) {
       const review = queue.get(item.review_id);
-      if (!review || projectId !== undefined && review.project_id !== projectId) throw missingReview();
+      if (!review || page && onlyPerson(review) || projectId !== undefined && review.project_id !== projectId) throw missingReview();
       projectId = review.project_id;
       sessions.add(review.run?.session_id ?? null);
     }
     if (!projectId) throw missingReview();
     const assertCurrent = () => {
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.());
+      assertCallerCurrent(caller);
       page?.assertCurrent();
       const holder = page ? null : ports.computerHolder?.() ?? null;
       const held = holder && sessions.has(holder.sessionId) ? holder.sessionId : null;
@@ -179,8 +176,7 @@ export const agentReviewActions = {
       revision: { type: "string", maxLength: 200 }, reason: { type: "string" } }, required: ["review_id", "action"] } },
   async ({ ports, page }, input, caller) => {
     const assertCurrent = () => {
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.());
+      assertCallerCurrent(caller);
       page?.assertCurrent();
     };
     assertCurrent();
@@ -338,6 +334,8 @@ async function handleReviewRecoveryHttp(request: IncomingMessage, response: Serv
   return true;
 }
 
+/** What another tool asks in a session of the person's is theirs alone: no plugin's page is told of it or answers it (S-sessions-control-person). */
+const onlyPerson = (review: AgentReviewRequest) => review.operation?.kind === "external-session";
 /** Work that plugin's own call hands to another one (`permitWork`). */
 const handedBy = (review: AgentReviewRequest, plugin_id: string | undefined) => review.operation?.kind === "hand-work" && review.plugin_id === plugin_id;
 
@@ -366,6 +364,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
     if (receipt?.holds_session ? held.includes(receipt.holds_session) : run && receipt?.status === "pending" && (await ports.agentHost.allAbove(run.session_id)).includes(runSessionId)) below.add(review_id);
   }
   const candidates = ports.agentHost.reviews.list(projectId, status)
+    .filter(review => !(pluginPageRequest(request) && onlyPerson(review)))
     .filter(review => handing ? handedBy(review, asker) : runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
       || runSessionId && (review.run?.session_id === runSessionId || ports.agentHost.reviews.receipt(review.review_id)?.holds_session === runSessionId) || below.has(review.review_id)
       || sessionId && review.operation?.session_id === sessionId || workspaceId && review.operation?.workspace_id === workspaceId);

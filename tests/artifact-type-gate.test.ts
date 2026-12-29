@@ -2,7 +2,7 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isArtifactCompareAction, isArtifactContinueAction, isArtifactPinAction, isArtifactPreviewAction, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
-import { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, type ArtifactProducerSource } from "@molis-ai/molis-work-app-local-host";
+import { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, type ArtifactProducerSource } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** Who declares 成果 types: the built-in Manifests, and the Host's own producers (Characters since CHR-1). */
 const PRODUCERS = [...PAGE_REGISTRATIONS.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, produces: entry.manifest.artifacts.produces, actions: entry.manifest.actions ?? [] })),

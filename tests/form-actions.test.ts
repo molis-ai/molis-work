@@ -6,7 +6,7 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -17,7 +17,7 @@ import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-h
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { type HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
-import { homeAgentDefinitions, rememberUiLocale, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, rememberUiLocale, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -69,8 +69,12 @@ test("Form actions share original data, six question types and snapshot-backed s
   // A project named in the input is dropped before the handler: the form is made in the caller's own project.
   const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).form;
   assert.equal((await invoke("get", { id: claimed.id })).form.id, claimed.id);
-  await invoke("delete", { id: claimed.id });
+  await f.bound.invoke(actions.delete, { id: claimed.id, discard_version: claimed.version });
+  await assert.rejects(f.bound.invoke(actions.get, { id: claimed.id }), { code: "form.not_found" });
+  const createdVersion = form.version;
   form = (await invoke("update", { id, questions })).form;
+  await assert.rejects(f.bound.invoke(actions.delete, { id, discard_version: createdVersion }), { code: "form.conflict" });
+  assert.equal((await f.bound.invoke(actions.get, { id })).form.version, form.version);
   for (const [invalid, words] of [
     [{ ...answers, text: "" }, { text_key: "form.fill.missing-required-title", text_args: { title: "原问题" } }],
     [{ ...answers, singleChoice: "不在选项中" }, { text_key: "form.error.choice-invalid", text_args: { title: "singleChoice" } }],
@@ -86,6 +90,8 @@ test("Form actions share original data, six question types and snapshot-backed s
   const first = (await invoke("submit", input)).submission;
   assert.deepEqual(first.answers, answers); assert.equal(first.form_version, form.version);
   assert.equal(first.questions[0].title, "原问题");
+  await assert.rejects(f.bound.invoke(actions.delete, { id, discard_version: form.version }), { code: "form.conflict" });
+  assert.equal((await invoke("results", { id })).analysis.submission_count, 1);
   assert.deepEqual((await invoke("submit", input)).submission, first);
   await assert.rejects(f.bound.invoke(actions.submit, { ...input, answers: { ...answers, text: "不能换内容" } }), { code: "form.request_conflict", text_key: "form.error.submission-conflict" });
   form = (await invoke("update", { id, questions: [{ id: "replacement", title: "新问题" }] })).form;
@@ -567,7 +573,7 @@ test("a cancelled Form handoff lets a live waiter retry and save the original wi
     return { text: "", value: { description: "No questions in the source", questions: [] }, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {
       caller.signal?.throwIfAborted();
       if (caller.signal) reached.get(caller.signal)?.resolve();
@@ -651,6 +657,21 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
     { name, reason: words("form.error.file-unreadable") }, { name: "foreign.json", reason: words("form.error.file-format") },
     { name: "elsewhere.json", reason: words("form.error.file-wrong-form") },
   ], "an unreadable, foreign or misplaced file is listed under its whole name with why, and the others still import");
+});
+
+test("incomplete response files never turn into blank submissions, an intentionally blank optional answer still imports", async t => {
+  const { bound } = await fixture(t);
+  const { form: { id } } = await bound.invoke(actions.create, {});
+  const { form } = await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Comments" }] });
+  const broken = [{ questions: undefined }, { questions: [] }, { questions: [{}] }, { answers: undefined },
+    { answers: [] }, { answers: {} }, { answers: { q: 42 } }, { submitted_at: undefined }].map((fields, i) => {
+    const file = answerFile(form, "incomplete-" + i, "");
+    return { ...file, content: JSON.stringify({ ...JSON.parse(file.content), ...fields }) };
+  });
+  const blank = answerFile(form, "optional-blank", "");
+  const result = await bound.invoke(actions.importAnswers, { id, files: [...broken, blank, blank] });
+  assert.deepEqual(result, { imported: 1, skipped: 1, rejected: broken.map(({ name }) => ({ name, reason: pageText("zh", "form")("form.error.file-incomplete") })) });
+  assert.deepEqual((await bound.invoke(actions.results, { id })).items.map(row => row.answers), [{ q: "" }]);
 });
 
 test("113-6 Form publishes the committed form or its answers, once per real change", async t => {
@@ -779,7 +800,7 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
     return { text: "First line\n\n  Second line", json_invalid: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
   }] });
   const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
@@ -811,7 +832,7 @@ test("P1-91 a truncated handoff reply with valid closed JSON keeps its questions
     return { text: JSON.stringify({ description: "Survey desc", questions: ["Q1"] }), value: { description: "Survey desc", questions: ["Q1"] }, truncated: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
   }] });
   const input = { title: "Truncated handoff", body: "Original source text.", request_id: "workflow:truncated:1" };
@@ -847,7 +868,7 @@ test("P1-91 a truncated empty handoff reply reports model-output-truncated with 
     return { text: "   ", json_invalid: true, truncated: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
-    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, title: "Form", project_id: "p" }, availability: { available: true } }],
     invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
   }] });
   const receive = () => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",

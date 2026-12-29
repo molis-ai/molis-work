@@ -11,7 +11,7 @@ import {
   ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, createArtifactsSchema,
 } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
@@ -42,7 +42,7 @@ async function openProject(home: string) {
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-26T00:00:00.000Z",
     appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   await keepLibraryVersion(home, artifacts, { project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a" }, ...pinnedArtifact("季度计划"),
     payload: { title: "季度计划", content: "平台提供方" } });
   return { db, artifacts };
 }

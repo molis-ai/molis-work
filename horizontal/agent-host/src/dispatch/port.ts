@@ -2,7 +2,7 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { WORK_EXECUTOR_TELLINGS, type WorkExecutorRunControl, type WorkExecutorRunStart, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegatedWork, AgentDelegation, AgentHandoutOriginal, AgentParentAnswer, AgentRunRef, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
 import type { DispatchRole } from "./roles.js";
 import type { DispatchSlots } from "./slots.js";
@@ -33,8 +33,8 @@ export interface DispatchConversation {
   readonly handed_on?: string;
   /** The project or personal space it is in. A hand-out never leaves it. */
   readonly space: string;
-  /** The person put it away, or something else carries it on: nothing is started in it, asked of it or taken from it. */
-  readonly gone?: "archived" | "elsewhere";
+  /** The person put it away: nothing is started in it, asked of it or taken from it. */
+  readonly archived?: true;
   /** The person took it back into the conversation that handed it out. */
   readonly taken_back?: true;
   /** The person's hold: a message of theirs on its way, or their pause or stop. */
@@ -53,10 +53,13 @@ export interface DispatchTaker {
   /** Its name, as the person knows it. */
   readonly title: string;
   /** Its own roles that take work, in the words it has for each; none while it can take no work (no model, no folder, turned off). */
-  readonly roles: readonly { readonly role_id: string; readonly title: string; readonly purpose?: string }[];
+  readonly roles: readonly { readonly role_id: string; readonly title: string; readonly purpose?: string; /** It changes files. */ readonly changes_files?: true;
+    /** It is declared to change nothing at all (`execution`). */ readonly read_only?: true; /** What its conversations have as their mode while they work so. */ readonly mode?: string }[];
   /** The folders it can work in, and the one it works in when nobody says; none for one that works in no folder. */
   readonly folders: readonly { readonly workspace_id: string; readonly name: string }[];
   readonly folder: string | null;
+  /** Of one that can take no work now, where that was asked for (`why`): its ways as its Manifest has them, and the reason in words for the person. */
+  readonly idle?: { readonly roles: DispatchTaker["roles"]; readonly problem: string };
 }
 
 /** Where a part is to be done in another plugin. */
@@ -68,18 +71,19 @@ export interface DispatchPlace { readonly plugin_id: string; readonly title: str
  */
 export interface DispatchTakers {
   /** Read anew each time: one that was turned off, or lost its model or folder, is given with no roles. */
-  list(space: string): Promise<readonly DispatchTaker[]>;
+  list(space: string, why?: boolean): Promise<readonly DispatchTaker[]>;
   /** The installation that has a part, as long as it is there and takes work: its permission for the part, its name, and what its conversations are to whoever opens one. */
   standing(space: string, plugin_id: string): Promise<DispatchPermission & { readonly title: string; readonly session_kind: string }>;
   /** `assertCurrent` is asked at each of that plugin's own steps, here and in what follows. */
   open(space: string, place: DispatchPlace, given: { readonly title: string; readonly done_when?: string }, assertCurrent: () => void): Promise<{ readonly session_id: string; readonly runtime_session_id: string }>;
-  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer" | "caller_tells"> & { /** Whose work it is (`AgentStartAuthority.pieces_of_work`); none is said when it is the person's own. */ readonly pieces_of_work?: AgentStartExecution["pieces_of_work"]; readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
+  /** `caller_tells`: what whoever hands it over tells the person of it itself (`frozen.caller_tells`); the platform tells the rest in that plugin's name. */
+  start(space: string, part: DispatchTaken, given: Pick<WorkExecutorRunStart, "task" | "resume_answer"> & { readonly caller_tells?: readonly WorkExecutorTelling[]; /** Whose work it is (`AgentStartAuthority.pieces_of_work`); none is said when it is the person's own. */ readonly pieces_of_work?: AgentStartExecution["pieces_of_work"]; readonly materials?: DispatchInput["materials"]; /** Whose words the task is, for a round told in its own words. */ readonly original_input?: AgentStartRequest["original_input"] }, assertCurrent: () => void): Promise<{ readonly run_id: string }>;
   read(space: string, part: DispatchTaken): Promise<WorkExecutorSession>;
   control(space: string, part: DispatchTaken, run_id: string, control: DispatchTakenControl, assertCurrent: () => void): Promise<void>;
 }
 /**
  * What the platform tells the person of a round it starts at a taker (`news.ts`; the Assistant for its own). How an exchange the person started in
- * the part ends is not among it: nothing goes on from that, so the plugin that does it tells.
+ * the part ends is not among it: nothing goes on from that, so it is told in the name of the plugin that does it.
  */
 export const tellsOf = (person: boolean): WorkExecutorTelling[] => person ? ["asks"] : [...WORK_EXECUTOR_TELLINGS];
 export type DispatchTakenControl = { readonly kind: "stop" } | Omit<Extract<WorkExecutorRunControl, { kind: "answer" }>, "session_id" | "run_id">;
@@ -95,7 +99,7 @@ export interface DispatchPermission {
 }
 
 /** What a part is handed: its assignment, and for a follow-up what to change. */
-export type DispatchInput = Pick<AgentHandoutPending, "brief" | "acceptance" | "materials" | "scene">;
+export type DispatchInput = Pick<AgentHandoutPending, "original" | "brief" | "acceptance" | "materials" | "scene" | "looks">;
 
 type StartInput = Parameters<AgentDelegation["start"]>[0];
 
@@ -141,6 +145,10 @@ export interface DispatchScene {
   session(part: DispatchConversation, assertCurrent: () => void): Promise<DispatchConversation>;
   /** Start its next round, once per `request`. */
   start(part: DispatchConversation, input: DispatchInput, request: string, assertCurrent: () => void): Promise<unknown>;
+  /** What of it can still go: what came with the person's words and was taken back since, or is kept from the AI by now, is named in `left_out` instead. */
+  stands?(parent: DispatchConversation, original: AgentHandoutOriginal): Promise<AgentHandoutOriginal>;
+  /** Words of the person's own for the round of the part that is under way, `run`, once per `request`; a round that ended takes none. Absent, this scene has none to pass on. */
+  tell?(part: DispatchConversation, original: AgentHandoutOriginal, run: AgentRunRef, request: string, assertCurrent: () => void): Promise<void>;
   /** What became of that start: none was sent, `run` is the round it began, or something else happened (it cannot be told, or another run did). */
   startOf(part: DispatchConversation, request: string, run?: string): "none" | "this" | "other";
   stop(part: DispatchConversation, assertCurrent: () => void): Promise<void>;
@@ -158,6 +166,12 @@ export interface DispatchScene {
   watch(parts: readonly string[], changed: (id: string) => void): () => void;
   /** The words a fact may be quoted from: the person's instruction it was handed out under, and what it was handed. */
   words(parent: DispatchConversation, handout: AgentHandout): readonly { readonly key: string; readonly text: string }[] | Promise<readonly { readonly key: string; readonly text: string }[]>;
+  /**
+   * What the person said last for what `parent` is at, and named or attached with it, to go along with each part. `to`: the plugin that takes the part; what
+   * they let only one plugin have goes to no other, which is refused. `begins`: a round there is to begin with it, which alone takes along what an earlier
+   * message of theirs still owes that plugin. Absent: these conversations hand out their Agent's words alone.
+   */
+  original?(parent: DispatchConversation, to?: string, begins?: "begins"): Promise<AgentHandoutOriginal | undefined>;
   answer(part: DispatchConversation, run: AgentRunRef, answer: Omit<AgentAnswerControl, "kind">, assertCurrent: () => void, from: AgentParentAnswer): Promise<void>;
   /** The latest round the scene knows it has, in the same tick. */
   latestRun(of: DispatchConversation): string | undefined;

@@ -2,8 +2,21 @@ import http, { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
 import type { Duplex } from "node:stream";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
+import { isLoopbackHostname, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { proxyConfigurationErrors } from "@molis-ai/molis-work-contracts/platform/public-address";
+
+export {
+  resolveHostWithFakeIpFallback,
+  resolvePublicAddresses,
+  resolveSystemAddressRecords,
+  type FakeIpPolicy,
+  type HostFakeIpFallbackPorts,
+  type PublicAddressRejection,
+  type PublicAddressResolution,
+  type ResolvedHostAddress,
+  type ResolvePublicAddressesOptions,
+  type SystemAddressRecordOptions,
+} from "./address-records.js";
 
 /** Environment variables governing system proxy selection and custom CA trust for upstream HTTPS proxies. */
 export const SYSTEM_PROXY_ENV_NAMES = [
@@ -39,7 +52,7 @@ export function selectSystemProxy(url: URL, address: string, env: NodeJS.Process
     if (!parts || (parts[2] && parts[2] !== port)) return entry === address;
     // As curl, Git and Prologue read it: a name stands for itself and everything under it.
     const name = parts[1]!.replace(/^\*?\./u, "");
-    return [host, ip].some(candidate => candidate === name || (!isIP(candidate.replace(/^\[|\]$/gu, "")) && candidate.endsWith(`.${name}`)));
+    return [host, ip].some(candidate => candidate === name || (!isIP(bareHostname(candidate)) && candidate.endsWith(`.${name}`)));
   });
   if (exempt || isLoopbackHostname(address)) return { kind: "direct" };
   const proxy = (url.protocol === "https:" ? env.https_proxy || env.HTTPS_PROXY : env.http_proxy || env.HTTP_PROXY) || env.all_proxy || env.ALL_PROXY;
@@ -57,9 +70,9 @@ function systemProxy(url: URL, address: string): string | undefined {
   // Node ignores unsupported schemes. Report the setting before creating a request.
   const reason = { reason: "proxy_configuration" };
   if (choice.kind === "socks") {
-    throw materialSourceErrors.unavailable("Only a SOCKS proxy is configured", { key: "common.error.socks-proxy" }, reason);
+    throw proxyConfigurationErrors.unavailable("Only a SOCKS proxy is configured", { key: "common.error.socks-proxy" }, reason);
   }
-  throw materialSourceErrors.unavailable("The HTTP proxy setting is invalid", { key: "common.error.http-proxy-configuration" }, reason);
+  throw proxyConfigurationErrors.unavailable("The HTTP proxy setting is invalid", { key: "common.error.http-proxy-configuration" }, reason);
 }
 
 const agentThrough = (proxy: string, tls: boolean) => {
@@ -75,7 +88,7 @@ const agentThrough = (proxy: string, tls: boolean) => {
 export function proxiedHttpOptions(url: URL, addresses: readonly string[]): RequestOptions | undefined {
   const address = addresses.find(one => isIP(one) === 4) ?? addresses[0]!, proxy = systemProxy(url, address);
   if (!proxy) return undefined;
-  const host = url.hostname.replace(/^\[|\]$/gu, ""), target = new URL(url);
+  const host = bareHostname(url.hostname), target = new URL(url);
   target.hostname = isIP(address) === 6 ? `[${address}]` : address;
   return { agent: agentThrough(proxy, url.protocol === "https:"), hostname: address, servername: isIP(host) ? undefined : host,
     path: url.protocol === "http:" ? target.origin + target.pathname + target.search : url.pathname + url.search };
@@ -84,7 +97,7 @@ export function proxiedHttpOptions(url: URL, addresses: readonly string[]): Requ
 /** The system route to a site whose addresses were checked: through the proxy, or straight to those addresses and no other. */
 export function pinnedHttpOptions(url: URL, checked: string | readonly string[]): RequestOptions {
   const addresses = (typeof checked === "string" ? [checked] : checked).map(address => ({ address, family: isIP(address) }));
-  const [first] = addresses, host = url.hostname.replace(/^\[|\]$/gu, "");
+  const [first] = addresses, host = bareHostname(url.hostname);
   if (!first) throw new TypeError("A pinned request needs a checked address");
   return proxiedHttpOptions(url, addresses.map(one => one.address)) ?? {
     agent: false,

@@ -10,7 +10,8 @@ import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/m
 import { acquireStorageOwner, openHomeSqliteDatabase, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { MemoryService, isCompletePrefs, type MemoryCaller, openMemoryLedger, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, prologueMemoryBackend, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDesktopWebCore, MolisWorkServer, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { prepareMemoryForInstall } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { homeBusinessTree, homeStorageTree } from "./fixtures/home-storage-files.js";
@@ -19,6 +20,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import type { AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { changeMemoryPrefs, readMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 const PROJECT_A = "project-onboarding-08c01264-6d29-48fb-a16c-4a27c71fac38";
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT_A, consumer: "ui", person: true };
@@ -99,7 +101,7 @@ test("a new Home notes things by itself; saving and reading work, and a later sa
   await createProject(home);
   let env = await open(home);
   try {
-    const prefs = await env.actions.invoke(memoryActions.prefs, { scope: "personal" });
+    const prefs = await readMemoryPrefs(env.actions, { scope: "personal" });
     assert.equal(prefs.prefs.auto, true);
     assert.equal(prefs.prefs.form, true);
     const foreignHome = join(home, "unrelated-home");
@@ -111,10 +113,10 @@ test("a new Home notes things by itself; saving and reading work, and a later sa
     const saved = await env.actions.invoke(memoryActions.write, { spaces: ["*"], text: "周报先写风险", kind: "preference" });
     assert.equal(saved.outcome, "written");
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 1);
-    await env.actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { auto: true, task_recall: false } });
+    await changeMemoryPrefs(env.actions, { scope: "personal", prefs: { auto: true, task_recall: false } });
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
     await env.close(); env = await open(home);
-    assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
+    assert.equal((await readMemoryPrefs(env.actions, { scope: "personal" })).prefs.auto, true);
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
     assert.equal((await env.actions.invoke(memoryActions.list, { spaces: ["*"] })).items.length, 1);
   } finally { await env.close(); }
@@ -259,7 +261,7 @@ test("creating a new catalog first initializes the settings before its first Hom
   const home = scratch(t);
   await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
   const env = await open(home);
-  try { assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true); }
+  try { assert.equal((await readMemoryPrefs(env.actions, { scope: "personal" })).prefs.auto, true); }
   finally { await env.close(); }
 });
 

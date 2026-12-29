@@ -12,8 +12,10 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { BrowserHost, browserAddress, loadFailureProblem, safeFilename } from "@molis-ai/molis-work-service-browser";
+import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
+import { browserAddress, loadFailureProblem, safeFilename } from "@molis-ai/molis-work-service-browser/testing";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -53,11 +55,11 @@ test("file source declarations pass the manifest check only in the protocol's ex
   assert.equal(entries.action.file_source?.role, "entries");
   assert.deepEqual(entries.action.audiences, ["user"], "a side panel source is for the person unless its owner widens it");
   const closedToUser = { ...entries, action: { ...entries.action, audiences: ["agent" as const] } };
-  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /file source protocol/u);
   const wrongRole = { ...content, action: { ...content.action, file_source: { kinds, role: "entries" as const } } };
-  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /file source protocol/u);
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
-  assert.match(inspectActionDeclarations([loose], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([loose], undefined).join(""), /file source protocol/u);
   void canonical;
 });
 
@@ -380,7 +382,7 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts
     // runs those refusals).
     const kind = (workspaceReadActions.file.action.input_schema as { properties: { kind: { enum: string[] } } }).properties.kind.enum;
-    assert.deepEqual(kind, ["directory", "text", "bytes"]);
+    assert.deepEqual(kind, ["directory", "text", "words", "bytes"]);
     assert.match(workspaceReadActions.file.action.description, /bytes.*require a host-run plugin with workspace:read.*People.*agents.*workflows.*MCP clients.*generated sandbox plugins.*actions\.forbidden.*bytes/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -640,13 +642,13 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   });
   let contentReply: Record<string, unknown> = { content: null };
   const page = vm.createContext({
-    URL, AbortSignal, requestAnimationFrame: (cb: FrameRequestCallback) => cb(0),
-    window: { molisMediaZoom: (view: unknown, picture: unknown) => {
+    URL, AbortController, AbortSignal, requestAnimationFrame: (cb: FrameRequestCallback) => cb(0),
+    window: Object.assign(new EventTarget(), { molisMediaZoom: (view: unknown, picture: unknown) => {
       assert.equal(view, viewport);
       assert.equal(picture, image);
       zooms++;
       return { dispose: () => disposed++ };
-    } },
+    } }),
     location: { origin: "http://127.0.0.1:4173" },
     document: {
       documentElement: {},
@@ -658,9 +660,15 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
         list.push(fn);
         docListeners.set(type, list);
       },
+      removeEventListener: (type: string, fn: (event: { detail?: unknown }) => void) => {
+        docListeners.set(type, docListeners.get(type)?.filter(item => item !== fn) ?? []);
+      },
     },
     setTimeout, clearTimeout, ResizeObserver: class { observe() {} },
-    molisWorkRequest: Object.assign(async (path: string) => {
+    molisWorkRequest: Object.assign(async (path: string, options?: { signal: AbortSignal }) => {
+      if (path === "/api/events") return new Promise<void>(resolve => {
+        options!.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
       if (path.includes("/api/side/files/sources")) {
         return {
           sources: [{
@@ -755,7 +763,8 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   assert.doesNotMatch(bodyHtml, /<a\b|data:/u, "a non-previewable file offers no link built from plugin bytes");
   assert.equal(bodyHtml.includes("data:image/svg+xml"), false, "base64 image/svg+xml must not emit a data:image/svg+xml URL");
   assert.equal(bodyHtml.includes("<img"), false, "base64 image/svg+xml must not render <img>");
-  assert.match(bodyHtml, /side-files-note.*image\/svg\+xml/u, "base64 image/svg+xml falls back to non-previewable note");
+  assert.match(bodyHtml, /side-files-note.*SVG/u, "the blocked image gets a readable format, never its contents");
+  assert.doesNotMatch(bodyHtml, /image\/svg\+xml/u);
 
   // 7. P2-05: base64 raster images (e.g. image/png) continue to render <img> normally.
   contentReply = { content: { title: "ok.png", media_type: "image/png", encoding: "base64", data: "iVBORw==" } };
@@ -768,8 +777,18 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
     contentReply = { content: { title: "empty.png", media_type: "image/png", encoding: "base64", data } };
     bodyHtml = "";
     await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
-    assert.match(bodyHtml, /side-files-note.*image\/png/u);
+    assert.match(bodyHtml, /side-files-note.*PNG/u);
+    assert.doesNotMatch(bodyHtml, /image\/png/u);
     assert.doesNotMatch(bodyHtml, /<img|<a\b|data:/u);
+  }
+
+  for (const title of ["Plan.PpTx", "no-extension"]) {
+    contentReply = { content: { title, media_type: "application/octet-stream", encoding: "base64", data: "AAEC" } };
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+    assert.match(bodyHtml, /side-files-note[^>]*>[^<]+/u);
+    if (title === "Plan.PpTx") assert.match(bodyHtml, /PPTX/u);
+    assert.doesNotMatch(bodyHtml, /octet-stream|AAEC|<img|<a\b|data:/u);
   }
 
   // A cited image stays while a neighbour changes, and loses its zoom listener as soon as the work loses access.
@@ -785,6 +804,8 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   reading.abort();
   assert.equal(disposed, 3, "revoke the image zoom without waiting for the next preview");
   assert.equal(returns, 0, "a withdrawn source cannot restore a stale conversation");
+  await dispatchSideShown({ tab: "files", open: false });
+  assert.equal(docListeners.get("visibilitychange")?.length, 0, "closing the files panel releases its event listener");
 });
 
 test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {
@@ -1023,7 +1044,7 @@ test("M10: side browser problems store structured code/details without hardcoded
     dialog: null, file_chooser: null, downloads: [], control: { mode: "person", work_id: null, activity: null }, engine: "Chrome",
   };
   const enLoad = await renderProblemInLocale("en", { ...baseState, status: "ready", problem: { code: "browser.load_failed", detail: "name_not_resolved" } });
-  assert.match(enLoad.stripHtml, /This site could not be found/u);
+  assert.match(enLoad.stripHtml, /Couldn’t find this site/u);
   assert.doesNotMatch(enLoad.stripHtml, /[\u4e00-\u9fff]/u);
 
   const jaBlocked = await renderProblemInLocale("ja", { ...baseState, status: "ready", problem: { code: "browser.blocked_scheme", scheme: "file" } });

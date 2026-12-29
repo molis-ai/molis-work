@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installWorkLineLayout } from "../../browser/work-line-layout.js";
 import type { PageSample } from "../work-line-page.js";
 
@@ -12,15 +13,13 @@ function mountPageInput(board: HTMLElement, open: () => void) {
     kind: "ai", entry: "work-line-sample", labels: sample.labels, sources: false,
     receiver: () => ({ label: sample.destination, icon: "code", open }),
     get controls() {
-      return [{ ...sample.mode, value: looking ? "look" : "change", icon: looking ? "message" : "edit",
-        change(value: string) {
-          looking = value === "look";
+      return [{ ...sample.mode, on: looking,
+        change(on: boolean) {
+          looking = on;
           field.placeholder = looking ? sample.placeholder : "";
           handle.refresh();
-          handle.focus();
         } }] as const;
     },
-    notice: () => looking ? { tone: "readonly", text: sample.notice } : null,
     required: () => needsModel ? { ...sample.requirement, run() {
       needsModel = false;
       handle.refresh("lines");
@@ -80,7 +79,7 @@ function wireDecisions(board: HTMLElement): void {
       confirm(note);
     });
     field.addEventListener("keydown", key => {
-      if (key.isComposing) return;
+      if (composing(key)) return;
       if (key.key === "Escape") reset();
       if (key.key === "Enter" && !key.shiftKey) { key.preventDefault(); submit.click(); }
     });
@@ -102,8 +101,6 @@ function installWorkLineGallery(board: HTMLElement): void {
     const sync = () => {
       board.toggleAttribute("data-notes", host.hasAttribute("data-show-notes"));
       board.toggleAttribute("data-all", gallery.dataset.gallery === "all");
-      if (host.dataset.uiSkin) document.body.dataset.uiSkin = host.dataset.uiSkin;
-      else delete document.body.dataset.uiSkin;
       for (const selected of board.querySelectorAll<HTMLElement>('[data-wl-choice][aria-pressed=true]')) {
         select(selected.closest("[data-wl-specimen]")!, selected.dataset.wlChoice!);
       }
@@ -111,7 +108,7 @@ function installWorkLineGallery(board: HTMLElement): void {
     sync();
     const watch = new MutationObserver(sync);
     watch.observe(gallery, { attributes: true, attributeFilter: ["data-gallery"] });
-    watch.observe(host, { attributes: true, attributeFilter: ["data-show-notes", "data-ui-skin"] });
+    watch.observe(host, { attributes: true, attributeFilter: ["data-show-notes"] });
     window.addEventListener("pagehide", event => { if (!event.persisted) watch.disconnect(); });
   }
 

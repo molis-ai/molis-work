@@ -1,14 +1,12 @@
-import { syncErrorKey } from "./sync-error-keys.js";
-import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { syncErrorTextKey as syncErrorKey } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
-import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { defaultPlatformLocale, platformLanguage, platformLocales, platformText } from "./platform-text.js";
-import { activeLocale, pageLocale } from "./request-locale.js";
+import { activeLocale, defaultPlatformLocale, pageLocale, platformLanguage, platformLocales, platformText } from "./request-locale.js";
 
 // Centralized Host error localization edge (single source: `apps/workbench/resources/locales/*.json`).
 // Resolves owned `text_key` (or plugin dictionary words for a plugin's own refusal), sync/model reasons,
@@ -238,16 +236,14 @@ function statusToErrorKey(status: number): CommonErrorKey {
  * The provider's reason a model call failed, read by the Host from the code: `model_provider.<reason>`, or that code as `details.reason`
  * beside `plugin.model_failed`. A plugin names no words or step for it: the Host gives both from the reason.
  */
-function modelFailureReasonOf(code: unknown, details: unknown): ModelProviderCheckReason | undefined {
+function modelFailureReason(code: unknown, details: unknown): string | undefined {
   const raised = code === "plugin.model_failed" && isRecord(details) ? details.reason : code;
-  if (typeof raised !== "string" || !raised.startsWith("model_provider.")) return undefined;
-  const reason = raised.slice("model_provider.".length);
-  return Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? reason as ModelProviderCheckReason : undefined;
+  return typeof raised === "string" && raised.startsWith("model_provider.") ? raised.slice("model_provider.".length) : undefined;
 }
 
-function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | undefined {
-  const reason = modelFailureReasonOf(code, details);
-  return reason ? MODEL_FAILURE_TEXT_KEYS[reason] : undefined;
+function modelFailureWords(code: unknown, details: unknown, localeOverride?: string | null): string | undefined {
+  const reason = modelFailureReason(code, details);
+  return reason ? platformText().modelFailureText(reason, localeOverride) : undefined;
 }
 
 /**
@@ -255,13 +251,14 @@ function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | unde
  * first: it knows what its action already did. Without one the Host offers only a step that repeats nothing, never `retry`: it cannot
  * tell whether the action wrote anything before its model call failed.
  */
-export function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown; readonly recovery?: unknown }, localeOverride?: string | null):
+function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown; readonly recovery?: unknown }, localeOverride?: string | null):
   Pick<ActionErrorBody, "error" | "recovery"> | null {
-  const reason = body.code === "plugin.model_failed" ? modelFailureReasonOf(body.code, body.details) : undefined;
-  if (!reason) return null;
-  const named = modelFailureRecovery(reason);
+  const reason = body.code === "plugin.model_failed" ? modelFailureReason(body.code, body.details) : undefined;
+  const error = reason ? platformText().modelFailureText(reason, localeOverride) : undefined;
+  if (!reason || error === undefined) return null;
+  const named = platformText().modelFailureRecovery(reason);
   const recovery = isActionRecovery(body.recovery) ? body.recovery : named === "retry" ? undefined : named;
-  return { error: readErrorWord(MODEL_FAILURE_TEXT_KEYS[reason], localeOverride), ...(recovery ? { recovery } : {}) };
+  return { error, ...(recovery ? { recovery } : {}) };
 }
 
 const KIND_KEYS: ReadonlySet<string> = new Set(Object.values(ACTION_ERROR_TEXT_KEYS));
@@ -279,8 +276,6 @@ function kindKeyOfStatus(status: number): CommonErrorKey {
 
 function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
   if (code) {
-    const modelKey = modelFailureKey(code, details);
-    if (modelKey) return modelKey;
     const reason = isRecord(details) ? details.reason : undefined;
     if (code === "account.unavailable" && reason === "credential_store") {
       return "common.error.account-credential-store";
@@ -344,12 +339,14 @@ function bodyWords(record: Record<string, unknown>, status: number, locale: stri
   const shared = sharedRefusalWords(record, locale);
   if (shared !== null) return { error: shared, keyed: true };
   if (modelFailure !== null) return { ...modelFailure, keyed: false };
+  const modelWords = modelFailureWords(record.code, record.details, locale);
+  if (modelWords !== undefined) return { error: modelWords, keyed: false };
   return { error: readErrorWord(keyForError(typeof record.code === "string" ? record.code : undefined, record.details, status), locale), keyed: false };
 }
 
 /** A `{ error, code?, ... }` HTTP error body in the reader's words; `reader` is the dictionary of the plugin whose route answered, when one did. */
 export function localizeWebErrorBody(status: number, value: unknown, localeOverride?: string | null, reader?: PluginTextReader | null): unknown {
-  if (status < 400 || typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  if (status < 400 || !isRecord(value)) return value;
   // A Host refusal's ref (`platform_ref`) is the Host's own; it never leaves (`restoredPlatformRefusal` reads it first).
   const { platform_ref: _ref, ...record } = value as Record<string, unknown>;
   if (typeof record.error !== "string") return record;
@@ -375,7 +372,7 @@ export function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
 }
 
 /** A route response body carries no trusted owner, so it can name only shared refusal words. */
-export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
+function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
   return pluginRefusalWords(body, null, localeOverride);
 }
 
@@ -511,7 +508,7 @@ export function localizeWebErrorMessage(
   localeOverride?: string | null,
 ): string {
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
-  if (typeof error !== "object" || error === null || typeof (error as { code?: unknown }).code !== "string") return readErrorWord(fallbackKey, locale);
+  if (errorCode(error) === undefined) return readErrorWord(fallbackKey, locale);
   const response = actionErrorResponse(error);
   const words = webRefusalWords(error, response, locale);
   if (words !== null) return words;

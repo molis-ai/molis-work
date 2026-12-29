@@ -5,7 +5,8 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkServer, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { renderGoalHistory, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals/page";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { withGoalLocale } from "./goals-page-mount.js";
@@ -16,7 +17,7 @@ import type { GoalWorkEventRecord } from "@molis-ai/molis-work-plugin-goals/cont
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { managementGoals, mcpRuntimeCaller } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
-import { mcpGoalReviews } from "./fixtures/project-review-entry.js";
+import { hostGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { closeAfter, closeInOrder } from "./fixtures/ordered-cleanup.js";
 
@@ -176,9 +177,7 @@ test("RCPT-377/378: only a note, a requirement or the person's decision is answe
   await closeAfter(r.close, async () => {
     const goal_id = "ACK-KINDS", other = "ACK-OTHER";
     const note = await r.newGoal(goal_id), foreign = await r.newGoal(other);
-    const management = new LocalMcpServer(withCatalog, "management", null, { homeDirectory: r.home,
-      runtimeContext: { runtime_id: "ack-kinds", stable_work_context_id: "ack-kinds", host_declares_stable: true } }, r.host);
-    const reviews = mcpGoalReviews(management, r.project_id, r.database_path);
+    const reviews = hostGoalReviews(r.host, r.ref);
     await reviews.submit(await reviews.prepare(goalsActions.decide, { goal_id, idempotency_key: "decide-1", conclusion: "接口可以先上线", effects: [{ kind: "authorize_action" as const, action: "publish" }], scope: { action: "publish" } }));
     await r.person.invoke(goalsActions.progress, { goal_id, based_on_cursor: await r.cursor(goal_id), summary: "接口做了一半", idempotency_key: "progress" });
     await r.person.invoke(goalsActions.requestDecision, { goal_id, question: "是否先上线接口？", purpose: "action", scope: { action: "publish" }, idempotency_key: "ask",
@@ -347,8 +346,12 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     assert.equal(page.acknowledged_actor_kind, "user");
     assert.equal(page.acknowledgement_runtime_name, "Claude Code");
     const userResponse = withGoalLocale("zh", () => renderGoalHistory(page));
-    assert.ok(userResponse.includes(`Claude Code 会话 ack-sess 在记录进度 ${note.observed_event_cursor} 读到了你的笔记「${reference.title}」`), userResponse);
-    for (const part of ["处理方式：留到后面某一步", SAID, "AI 自己说的，Molis 没有核对", `data-locate-event="${note.event_id}"`, "定位到被说明的记录"]) {
+    const zh = (key: string) => withGoalLocale("zh", () => t.text(key));
+    const acknowledgement = withGoalLocale("zh", () => t.text("goals.event-acknowledgement-body.who-read-what-title-cursor-cursor", {
+      who: "Claude Code 会话 ack-sess", what: "你的笔记", cursor: note.observed_event_cursor, title: reference.title,
+    }));
+    assert.ok(userResponse.includes(acknowledgement), userResponse);
+    for (const part of ["处理方式：留待后续步骤处理", SAID, zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), `data-locate-event="${note.event_id}"`, zh("goals.event-acknowledgement-body.locate-record-answers")]) {
       assert.ok(userResponse.includes(part), `the card shows ${part}`);
     }
 
@@ -360,7 +363,7 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     assert.ok(second);
     assert.equal(second.acknowledged_actor_kind, "runtime");
     const runtimeResponse = withGoalLocale("zh", () => renderGoalHistory(second));
-    assert.ok(runtimeResponse.includes("读到了这条笔记「"), runtimeResponse);
+    assert.ok(runtimeResponse.includes("已读这条笔记「"), runtimeResponse);
     assert.ok(!runtimeResponse.includes("你的"), "the person did not write it");
 
     // English: every phrase the card adds has an English form; only the person's and the session's own words stay as written.
@@ -369,8 +372,8 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     const html = withGoalLocale("en", () => renderGoalHistory(page));
     assert.ok(html.includes(`read your note “${reference.title}” at record position ${note.observed_event_cursor}`), html);
     assert.ok(/Claude Code session ack-sess read/.test(html), html);
-    assert.ok(html.includes("How it will be handled:") && html.includes("Locate the record it answers") && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
-    assert.notEqual(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), "AI 自己说的，Molis 没有核对");
+    assert.ok(html.includes("How it will be handled:") && html.includes(english("goals.event-acknowledgement-body.locate-record-answers")) && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
+    assert.notEqual(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"));
     // The meta line's type word is in the reader's language too (plugins-10), so the whole card is checked.
     const body = html.replaceAll(reference.title, "").replaceAll(SAID, "");
     assert.doesNotMatch(body, /\p{Script=Han}/u, "no Chinese is left around the person's words");

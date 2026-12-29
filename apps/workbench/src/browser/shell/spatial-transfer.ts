@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { PLATFORM_RECEIVE_STATION, UI_VIEW_HUES } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   UI_TRANSFER_ANCHOR_KINDS,
@@ -62,7 +63,7 @@ const shortField = (given: Record<string, unknown>, key: string) => {
 
 /** A place named by a frame: one of the twelve kinds, with short string fields only. */
 export function checkAnchor(value: unknown): UiTransferAnchor | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   const given = value as Record<string, unknown>;
   if (!(UI_TRANSFER_ANCHOR_KINDS as readonly unknown[]).includes(given.kind)) return null;
   switch (given.kind as UiTransferAnchor["kind"]) {
@@ -127,7 +128,7 @@ export function boxInFrame(value: unknown, frame: HTMLIFrameElement): UiTransfer
 
 /** A frame's description of its source, checked (C-05, C-10). */
 export function checkSource(value: unknown, frame: HTMLIFrameElement): CheckedSource | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   const given = value as Record<string, unknown>;
   const rect = boxInFrame(given.rect, frame);
   const picture =
@@ -212,10 +213,12 @@ const surfaceOf = (plugin: string) =>
   [...document.querySelectorAll<HTMLElement>(surfaceSelector(plugin))].reverse().find(shown);
 
 function sideTarget(key: string | undefined, folded = true) {
-  const block = key ? document.querySelector(`[data-side-panel] [data-side-block=${quoted(key)}]`) : null;
+  // What has no tool there is not under 「更多」 either.
+  if (!key) return null;
+  const block = document.querySelector(`[data-side-panel] [data-side-block=${quoted(key)}]`);
   return firstShown(
     () => block?.querySelector(".mw-side-block__title") ?? block,
-    () => (key ? document.querySelector(`[data-side-tools] [data-side-tool=${quoted(key)}]`) : null),
+    oneEl(`[data-side-tools] [data-side-tool=${quoted(key)}]`),
     folded ? oneEl("[data-side-tools] [data-side-more]") : () => null,
   );
 }
@@ -419,7 +422,7 @@ async function runSpatialTransfer(
   }
 }
 
-/** The one owner of spatial transfer in the Workbench page (`spatial-transfer` in dom-events.ts; specs/spatial-transfer §5). */
+/** The one owner of spatial transfer in the Workbench page (`spatial-transfer` in dom-events.ts; specs/archive/spatial-transfer §5). */
 export function installSpatialTransfer(): void {
   if (globalThis.molisSpatialTransfer) return;
   const stage = document.createElement("div");

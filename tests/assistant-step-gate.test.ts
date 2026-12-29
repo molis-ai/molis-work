@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantBackgroundTasks, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { assistantReviewDisplay } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantBackgroundTasks, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantReviewDisplay } from "../horizontal/assistant/dist/assistant-present.js";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -71,13 +72,13 @@ test("PWA-156 每步先问我: turned on before the first round, the work asks b
   assert.deepEqual(await f.steps(), { collect: "done", write: "queued" }, "nothing started while it asks");
   assert.deepEqual(asking.reviews.map(review => [review.kind, review.summary, review.fields.map(field => field.value)]), [["step-continuation", "写成周报", ["收集数据"]]]);
   const [review] = asking.reviews, card = assistantReviewHtml(review!, pageText("zh"), assistantReviewDisplay(review!));
-  assert.match(card, /写成周报[\s\S]*data-assistant-decision="approve"[^>]*>[\s\S]*接着做[\s\S]*data-assistant-decision="reject"[^>]*>[\s\S]*先不做/u);
+  assert.match(card, /写成周报[\s\S]*data-assistant-decision="approve"[^>]*>[\s\S]*继续执行[\s\S]*data-assistant-decision="reject"[^>]*>[\s\S]*暂不执行/u);
   const [row] = assistantBackgroundTasks([{ work: f.store.get("user", f.work.work_id), state: asking.work.state, reviews: asking.reviews }]);
   assert.equal(row!.waiting, true);
   const [decision] = row!.decisions;
-  assert.equal(decision!.ask, "接着做：写成周报");
-  assert.deepEqual(decision!.answers.map(answer => [answer.role, answer.summary]), [["approve", "让「整理周报」接着做"], ["reject", "「整理周报」先不做"]]);
-  assert.match(renderTaskDecision({ task: row!.title, id: decision!.id, ask: decision!.ask, changes: decision!.changes, answers: ["approve", "reject"], lead: true, revising: false, busy: false }), /接着做：写成周报/u);
+  assert.equal(decision!.ask, "下一步：写成周报");
+  assert.deepEqual(decision!.answers.map(answer => [answer.role, answer.summary]), [["approve", "继续执行「整理周报」"], ["reject", "暂不执行「整理周报」"]]);
+  assert.match(renderTaskDecision({ task: row!.title, id: decision!.id, ask: decision!.ask, changes: decision!.changes, answers: ["approve", "reject"], lead: true, revising: false, busy: false }), /下一步：写成周报/u);
   await f.service.outcomes.decide(f.work.work_id, { review_id: review!.review_id, version: review!.version, decision: "approve" });
   const done = await f.state("completed");
   assert.equal(done.rounds.length, 1);
@@ -132,4 +133,25 @@ test("PWA-156 每步先问我: a stop takes the question back, switched off noth
   const plugin = f.store.create({ actor_id: "user", title: "Coding 会话", scope: personalPartition.project_id, project_ref: personalPartition, origin: null, executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: "s" } });
   await assert.rejects(f.service.dispatcher.setAskEachStep(plugin.work_id, true), { code: "assistant.invalid", text_key: "workbench.assistant.error.plugin-steps" });
   await assert.rejects(f.service.dispatcher.setAskEachStep(f.work.work_id, "yes"), { code: "assistant.invalid", text_key: "common.error.invalid" });
+});
+
+test("PWA-156 每步先问我: 「后面不用问了」 on the card goes on and asks no more in this conversation, and the switch can be turned on again", { timeout: 60_000 }, async t => {
+  const three = (): Call => ({ name: "board-plan", input: { nodes: [{ id: "collect", title: "收集数据" }, { id: "write", title: "写成周报", dependsOn: ["collect"] }, { id: "check", title: "核对数字", dependsOn: ["write"] }] } });
+  const step = (id: string) => [report(id, "running"), report(id, "succeeded")];
+  const f = await rig(t, [three, ...step("collect"), ...step("write"), ...step("check"), () => "周报写好了。"]);
+  await f.service.dispatcher.setAskEachStep(f.work.work_id, true);
+  await f.say("写这周的周报");
+  const [review] = (await f.state("waiting-review")).reviews;
+  assert.deepEqual(review!.decisions.keep, ["conversation"]);
+  assert.match(assistantReviewHtml(review!, pageText("zh"), assistantReviewDisplay(review!)), /继续执行[\s\S]*暂不执行[\s\S]*data-assistant-decision="approve" data-assistant-remember="conversation"[^>]*>[\s\S]*后面不用问了/u);
+  // Nothing else a card can keep is offered here, and a no keeps nothing.
+  await assert.rejects(f.service.outcomes.decide(f.work.work_id, { review_id: review!.review_id, version: review!.version, decision: "approve", remember: "permanent" }), { text_key: "workbench.agent-review.error.remember-unsupported" });
+  await assert.rejects(f.service.outcomes.decide(f.work.work_id, { review_id: review!.review_id, version: review!.version, decision: "reject", remember: "conversation" }), { text_key: "workbench.agent-review.error.remember-unsupported" });
+  const now = await f.service.outcomes.decide(f.work.work_id, { review_id: review!.review_id, version: review!.version, decision: "approve", remember: "conversation" });
+  assert.equal(now.ask_each_step, false, "off as the answer comes back");
+  const done = await f.state("completed");
+  assert.deepEqual([done.rounds.length, done.reviews.length], [1, 0]);
+  assert.deepEqual(await f.steps(), { collect: "done", write: "done", check: "done" }, "the step after the next was not asked about");
+  await f.service.dispatcher.setAskEachStep(f.work.work_id, true);
+  assert.equal((await f.service.read(f.work.work_id)).ask_each_step, true);
 });

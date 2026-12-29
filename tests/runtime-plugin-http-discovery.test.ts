@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PluginDefinition, PluginExecutor, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck, renderPartitionPluginStages } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck, renderPartitionPluginStages } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { projectPluginPlatform, projectPluginPlatforms, runningPluginPlatform, runningProjectPluginState } from "../apps/local-host/dist/project-plugin-state.js";
@@ -17,7 +17,8 @@ import { readRuntimeStageData } from "../apps/local-host/dist/project-plugin-sta
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { deferred, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { streamProbe } from "./fixtures/plugin-stream.js";
@@ -412,7 +413,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     method: "POST", body: { title: "must not be created" }, headers: { "x-molis-plugin-page": page_id },
   })).status, 403, "a page granted before stop cannot write through its stale authority");
   for (const [locale, title, reason, hint] of [
-    ["zh", "Forms 暂不可用", "插件没有在运行", "请检查插件状态后重新打开。"],
+    ["zh", "「问卷」暂不可用", "插件没有在运行", "请检查插件状态后重新打开。"],
     ["en", "Forms is unavailable", "The plugin is not running", "Check the plugin status, then reopen it."],
   ]) {
     const unavailable = await page(locale);
@@ -499,7 +500,7 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   // words in the page's language, never the message the start threw (113 B1 security review).
   let restore = fault(failed, "crashed");
   try {
-    for (const [locale, status, reason] of [["zh", "状态：启动失败", "插件没能启动。可以点「重启」再试一次"], ["en", "Status: Failed to start", "The plugin couldn’t start. Use Restart to try again."]]) {
+    for (const [locale, status, reason] of [["zh", "状态：启动失败", "插件启动失败，点击「重启」即可重试。"], ["en", "Status: Failed to start", "The plugin couldn’t start. Click “Restart” to try again."]]) {
       const stage = (await placeholder(locale))!;
       assert.deepEqual(button(stage), ["restart", FORM_PLUGIN_ID]);
       assert.ok(stage.includes(status) && stage.includes("plugin.start_failed") && stage.includes(reason), `${locale}: status, code and reason`);

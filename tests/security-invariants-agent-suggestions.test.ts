@@ -142,8 +142,8 @@ test("S-28 (D25) a gateway round suggests any action it may use now, and nothing
     assert.deepEqual(made.view.offers?.map(offer => [offer.reference, offer.input]), [[refOf(NOTES_DELETE), { text: "x" }]]);
     for (const [name, turn, refused, allowed] of [
       ["outside the Character's actions", suggest(NOTES_DELETE), /unavailable/i, [refOf(NOTES_WRITE)]],
-      ["a deletion", suggest(wipe), /the person is asked when it is called/],
-      ["a program", suggest(program), /the person is asked when it is called/],
+      ["a deletion", suggest(wipe), /Request execution through normal review/],
+      ["a program", suggest(program), /Request execution through normal review/],
       ["one that is not there", suggest({ ...NOTES_WRITE, capability_id: "fixture.notes.gone" }), /unavailable/i],
       ["input the action refuses", suggest(NOTES_WRITE, { text: 42 }), /TOOL_ARGUMENTS_INVALID.*required/],
       ["a question too large to record whole", () => reply("suggest-action", { ...refOf(NOTES_WRITE), title: "保存", summary: "存一条",

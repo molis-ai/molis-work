@@ -1,5 +1,6 @@
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
-import { docText, make } from "./dom.js";
+import { documentMarkdown } from "../markdown.js";
+import { make } from "./dom.js";
 import type { SurfaceDetail } from "./dom.js";
 import type { PagesPage } from "./page.js";
 
@@ -145,7 +146,7 @@ export function publishContext(page: PagesPage) {
     context.object = { kind: "pages_document", id: sel.id, version: sel.version, title: titleInput.value || sel.title };
     if (unsaved) {
       context.unsaved = true;
-      const text = docText(editor ? Editor.getDoc(editor) : sel.body);
+      const text = documentMarkdown(editor ? Editor.getDoc(editor) : sel.body, { draft: true });
       if (text) context.draft_text = text;
     }
   }
@@ -188,7 +189,7 @@ function objectsFocus(page: PagesPage): SurfaceDetail | null {
   return { context_id: "pages-objects:" + picked.map((record) => record.id + "@" + record.version).sort().join(","),
     plugin_id: page.host.pluginId, activity: "selecting", granularity: "objects", ...besidePicked(page),
     object: { kind: "pages_document", id: picked[0]!.id, version: picked[0]!.version, title: picked[0]!.title },
-    targets: picked.map((record) => ({ kind: "object", role: "object", text: record.title + "\n" + docText(record.body),
+    targets: picked.map((record) => ({ kind: "object", role: "object", text: record.title + "\n" + documentMarkdown(record.body),
       ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title } })) };
 }
 

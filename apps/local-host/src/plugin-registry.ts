@@ -1,3 +1,4 @@
+import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -24,11 +25,6 @@ export type ShippedPart = ProjectRuntimeDeclaration | HostSurface;
  */
 export function shippedParts(): readonly ShippedPart[] {
   return [...PREINSTALLED_LIST, SHELF_SURFACE];
-}
-
-/** The shipped part a Manifest id names: a catalog plugin or Shelf. */
-export function shippedPartByManifestId(pluginId: string): ShippedPart | undefined {
-  return shippedParts().find(entry => entry.manifest.plugin_uuid === pluginId);
 }
 
 /** Check all Manifest identities together, then verify the catalog's dependencies. */
@@ -83,7 +79,7 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
   const manifests = new Map(catalog.map(entry => [entry.manifest.plugin_uuid, entry.manifest]));
   for (const entry of catalog) {
     for (const port of entry.manifest.ports?.outputs ?? []) {
-      const key = `${port.artifact_type_id}@${port.schema_version}`;
+      const key = portTypeKey(port.artifact_type_id, port.schema_version);
       if (!producers.has(key)) producers.set(key, entry.manifest.plugin_uuid);
     }
   }
@@ -95,7 +91,7 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
     if (manifest === undefined) continue;
     for (const port of manifest.ports?.inputs ?? []) {
       if (port.optional === true) continue;
-      const producer = producers.get(`${port.artifact_type_id}@${port.schema_version}`);
+      const producer = producers.get(portTypeKey(port.artifact_type_id, port.schema_version));
       // A required port with no producer in the directory is left alone: enabling an unrelated Plugin would not help.
       if (producer === undefined || producer === projectPluginId || needed.has(producer)) continue;
       needed.add(producer);

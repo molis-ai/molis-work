@@ -45,7 +45,12 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}&openItem=CORE`,
   }, browser.sessionId));
-  await left.waitFor("window.records");
+  // Give the copy an out-of-date tab name. Goals will publish the real one as it opens CORE in the new frame.
+  await left.waitFor("window.records && selections.includes('CORE') && document.getElementById('goal-title-CORE')?.textContent");
+  const savedTitle = await left.evaluate<string>("document.getElementById('goal-title-CORE').textContent");
+  await left.evaluate("pageHost.recordSelected('CORE', 'Earlier core')");
+  await browser.waitFor(`document.querySelector('[data-titlebar-tabs] [data-item-id=CORE] .tab-item-name')?.textContent === 'Earlier core'
+    && document.title.startsWith('Earlier core')`);
   // Hold only the second mount, before the frame asks for its own grant. Both panes still use the real bridge.
   await browser.evaluate(`(() => {
     const mount = molisPluginFrames.mount;
@@ -76,12 +81,27 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
   assert.equal(await browser.evaluate("ask('V1') && ask('CORE')"), true);
   await browser.evaluate(`document.querySelector('[data-tab-pane] [data-tab-pane-body]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
   await browser.waitFor("document.querySelector('[data-tab-pane]').classList.contains('is-focused')");
+  assert.deepEqual(await browser.evaluate("replies"), [["V1", false]], "only the superseded request has settled");
+  await browser.evaluate(`(() => {
+    window.originalTab = document.querySelector('[data-tab-id="${first}"] .tab-item-trigger');
+    window.copyTab = document.querySelector('[data-tab-id="${copy}"]');
+    originalTab.focus();
+  })()`);
+  assert.equal(await browser.evaluate("copyTab.querySelector('.tab-item-name').textContent"), "Earlier core");
   await browser.evaluate("releaseCopy()");
   await browser.waitFor("replies.length === 2");
   assert.deepEqual(await browser.evaluate("replies"), [["V1", false], ["CORE", true]]);
   assert.deepEqual(await right.evaluate("selections"), ["CORE"], "the startup restore cannot clear the later explicit selection");
   assert.deepEqual(await right.evaluate("records"), [[copy, "CORE"]]);
   assert.deepEqual(await left.evaluate("records"), []);
+  assert.equal(await browser.evaluate("document.activeElement === originalTab && document.title.startsWith('Earlier core')"), true,
+    "renaming the copy preserves the original tab's keyboard focus and window title");
+  assert.deepEqual(await browser.evaluate(`[
+    copyTab.isConnected, copyTab.querySelector(".tab-item-name").textContent,
+    copyTab.querySelector(".tab-item-trigger").ariaLabel, copyTab.title,
+    copyTab.querySelector("[data-tab-close]").title.endsWith(${JSON.stringify(savedTitle)})
+  ]`), [true, savedTitle, savedTitle, savedTitle, true]);
+  assert.equal(await right.evaluate("document.getElementById('goal-title-CORE')?.textContent"), savedTitle);
   assert.equal(await browser.evaluate("ask('CORE')"), true);
   await browser.waitFor("replies.length === 3");
   assert.deepEqual(await left.evaluate("records"), [[first, "CORE"]]);
@@ -301,6 +321,50 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
       ? { contribution_id: ISSUES_UI_CONTRIBUTION_ID, surface: "capture", target_slot_id: "workbench.side" }
       : null]);
   }
+});
+
+test("a record's own tab stays with it when another one is opened from its list, by Enter as by a click", async t => {
+  const plugin = builtinPluginUuid("goals");
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!browser) return;
+  await browser.setViewport(1680, 960);
+  browser.observePageClient(plugin, "window.pageHost = host;");
+  const frame = await pluginFrameBrowser(t, browser, plugin, undefined, `[data-work-surface="${plugin}"]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}` }, browser.sessionId));
+  // A row as the Manifest declares it (`record_row`), with what the page itself does on Enter, and a control inside another one.
+  const list = () => frame.evaluate(`(() => {
+    window.inPlace = [];
+    const box = document.body.appendChild(document.createElement("div"));
+    box.style.cssText = "position:fixed;z-index:9;top:80px;left:20px;background:white";
+    box.innerHTML = '<div role="listbox" id="own-rows">' + ["CORE", "PLATFORM", "V1"].map(id =>
+      '<div role="option" tabindex="0" data-tree-item data-goal-id="' + id + '"><strong>' + id + '</strong><button type="button">More</button></div>').join("") + '</div>';
+    // What reaches the box is the page's to handle; the real page around it is left out of this.
+    for (const name of ["click", "keydown"]) box.addEventListener(name, event => event.stopPropagation());
+    box.addEventListener("keydown", event => { if (event.key === "Enter") inPlace.push(event.target.closest("[data-goal-id]").dataset.goalId + (event.target.matches("button") ? " control" : "")); });
+  })()`);
+  const enter = async (selector: string, modifiers = 0) => {
+    await frame.evaluate(`document.querySelector('#own-rows ${selector}').focus()`, undefined, "person");
+    await frame.waitFor(`document.hasFocus() && document.activeElement.matches('#own-rows ${selector}')`);
+    for (const type of ["keyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  const inPlace = () => frame.evaluate<string[]>("window.inPlace");
+  const tabs = () => browser.evaluate<string[]>("[...document.querySelectorAll('[data-titlebar-tabs] [data-tab-kind=item]')].map(tab => tab.dataset.itemId + (tab.hasAttribute('aria-current') ? ' shown' : ''))");
+
+  await frame.waitFor("window.pageHost");
+  await list();
+  await enter("[data-goal-id=PLATFORM]");
+  assert.deepEqual([await inPlace(), await tabs()], [["PLATFORM"], []], "on the plugin's own tab the page opens it in place");
+
+  await frame.evaluate("document.querySelector('#own-rows').parentElement.remove(); pageHost.openItem(pageHost.pluginId, 'CORE', 'Core')");
+  await browser.waitFor("document.querySelector('[data-titlebar-tabs] [data-item-id=CORE][aria-current]')");
+  await list();
+  await enter("[data-goal-id=PLATFORM] button");
+  await enter("[data-goal-id=PLATFORM]", 8);
+  await enter("[data-goal-id=CORE]");
+  assert.deepEqual([await inPlace(), await tabs()], [["PLATFORM control", "PLATFORM", "CORE"], ["CORE shown"]], "a control in the row, Shift+Enter and the record already shown are the page's own");
+  await enter("[data-goal-id=PLATFORM]");
+  await browser.waitFor("document.querySelector('[data-titlebar-tabs] [data-item-id=PLATFORM][aria-current]')");
+  assert.deepEqual(await tabs(), ["CORE", "PLATFORM shown"], "the one it was opened from keeps its tab");
 });
 
 test("91B-0b an embed waits for the target and drops a revoked, failed or closed opening", async t => {

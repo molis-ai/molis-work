@@ -3,7 +3,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge, ContextEdgeInput, ContextEdgeQuery, ContextScope, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   FEED_CONTENT_REPLICA_ID, FEED_ITEM_PROVIDERS, feedErrors,
   type FeedAttentionReason, type FeedItemDisposition, type FeedItemPage, type FeedItemProvider,
@@ -208,7 +208,7 @@ export function mapFeedItem(row: Row, projectId: string, materials: FeedMaterial
 
 export const feedSortColumn = { newest: "source_updated_at", oldest: "source_updated_at", title: "title", source: "source_label", id: "item_id" } as const;
 
-export function feedPageSelection(page: FeedItemPage): { where: string; values: (string | number)[]; order: string } {
+export function feedPageSelection(page: FeedItemPage, keepInUnread?: string): { where: string; values: (string | number)[]; order: string } {
   const clauses: string[] = [], values: (string | number)[] = [];
   const add = (sql: string, value: string | number) => { clauses.push(sql); values.push(value); };
   if (page.item_id) add("item_id = ?", page.item_id);
@@ -217,12 +217,19 @@ export function feedPageSelection(page: FeedItemPage): { where: string; values: 
   if (page.after_id) add("item_id > ?", page.after_id);
   if (page.status === "active") add("disposition <> ?", "archived");
   else if (page.status && page.status !== "all") add("disposition = ?", page.status);
-  if (page.unread === true) clauses.push("read_at IS NULL");
+  if (page.unread && keepInUnread) add("(read_at IS NULL OR item_id = ?)", keepInUnread);
+  else if (page.unread === true) clauses.push("read_at IS NULL");
   else if (page.unread === false) clauses.push("read_at IS NOT NULL");
   if (page.since) add("coalesce(source_updated_at, source_created_at, imported_at) >= ?", new Date(page.since).toISOString());
   if (page.provider) add("provider = ?", page.provider);
   if (page.source_label) add("COALESCE(NULLIF(source_label, ''), source_kind) = ?", page.source_label);
-  if (page.search) add("instr(lower(title || ' ' || summary || ' ' || source_label), lower(?)) > 0", page.search);
+  if (page.search) {
+    const matches = "instr(lower(title || ' ' || summary || ' ' || source_label), lower(?)) > 0";
+    if (page.matchingSourceIds?.length) {
+      clauses.push("(" + matches + " OR source_id IN (SELECT value FROM json_each(?)))");
+      values.push(page.search, JSON.stringify(page.matchingSourceIds));
+    } else add(matches, page.search);
+  }
   const sort = page.sort ?? "newest", key = feedSortColumn[sort];
   const column = key === "source_updated_at" ? "coalesce(source_updated_at, source_created_at, imported_at)" : key;
   if (page.cursor != null) {
@@ -289,7 +296,7 @@ function invalidReplica(): never {
 }
 function assertJsonObject(value: unknown): void {
   const parsed = JSON.parse(String(value));
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) invalidReplica();
+  if (!isRecord(parsed)) invalidReplica();
 }
 function assertStringFields(row: ProjectReplicaRow, keys: readonly string[]): void {
   if (keys.some(k => typeof row[k] !== "string")) invalidReplica();
@@ -301,7 +308,7 @@ function assertIgnoredShape(row: ProjectReplicaRow): void {
   if (!Array.isArray(kept)) invalidReplica();
   for (const entry of kept) {
     const obj = entry as Record<string, unknown>;
-    if (!obj || typeof obj !== "object" || Array.isArray(obj) || !isReplicaId(obj.entry_id) || !isReplicaId(obj.reason) || !["open", "in_progress"].includes(String(obj.status)) || !obj.detail || typeof obj.detail !== "object" || Array.isArray(obj.detail)) invalidReplica();
+    if (!isRecord(obj) || !isReplicaId(obj.entry_id) || !isReplicaId(obj.reason) || !["open", "in_progress"].includes(String(obj.status)) || !isRecord(obj.detail)) invalidReplica();
   }
 }
 function validateFeedReplica(rows: ProjectReplicaRows): void {

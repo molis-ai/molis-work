@@ -9,7 +9,7 @@ import {
   type OverviewReadResult, type OverviewSummaryField,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStage, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
-import { checkOverviewRow } from "@molis-ai/molis-work-plugin-sdk";
+import { checkOverviewRow, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile, openSearchStoreDatabase, readSqliteKeysetPage, homeTransaction } from "@molis-ai/molis-work-storage";
 
 // The Home's overview index (specs/unified-partition-plugins §6.1, batch 106): two rebuildable tables beside the search index in
@@ -143,33 +143,31 @@ function reachMap(reach: OverviewReach): Map<string, Set<string>> {
   return new Map(reach.map(entry => [entry.partition_id, new Set<string>(entry.fields)]));
 }
 
-interface ParsedOverviewRow { columns: OverviewTableRow; tags: unknown; needs: unknown }
+interface ParsedOverviewRow { columns: OverviewTableRow; tags: unknown }
 
 function checkedColumns(row: OverviewTableRow): ParsedOverviewRow | null {
-  let tags: unknown, needs: unknown;
+  let tags: unknown;
   try {
     if (typeof row.tags_json === "string") tags = JSON.parse(row.tags_json);
-    if (typeof row.needs_json === "string") needs = JSON.parse(row.needs_json);
   } catch {
     return null;
   }
   const flag = (value: unknown) => value === null || value === undefined ? undefined : value === 1 ? true : value === 0 ? false : value;
   const open = typeof row.open_surface === "string" || typeof row.open_id === "string" ? { surface: row.open_surface, id: row.open_id } : null;
-  const checked = checkOverviewRow(row.kind, { ...row, tags: tags ?? undefined, needs: needs ?? undefined, all_day: flag(row.all_day), waiting: flag(row.waiting), open });
+  const checked = checkOverviewRow(row.kind, { ...row, tags: tags ?? undefined, all_day: flag(row.all_day), waiting: flag(row.waiting), open });
   if ("problem" in checked) return null;
   const columns: Record<string, string | number | null> = {};
   for (const [column, value] of Object.entries(checked.columns)) if (typeof value === "string" || typeof value === "number" || value === null) columns[column] = value;
-  return { columns, tags: tags ?? null, needs: needs ?? null };
+  return { columns, tags: tags ?? null };
 }
 
-function storedRow(library: OverviewLibrary, { columns: row, tags, needs }: ParsedOverviewRow): OverviewIndexStoredRow {
+function storedRow(library: OverviewLibrary, { columns: row, tags }: ParsedOverviewRow): OverviewIndexStoredRow {
   const fields: Record<string, unknown> = {};
   for (const field of OVERVIEW_SUMMARY_FIELDS) {
     const value = field === "tags" ? tags
-      : field === "needs" ? needs
-        : field === "all_day" || field === "waiting" ? (row[field] === null || row[field] === undefined ? null : Number(row[field]) === 1)
-          : field === "open" ? (typeof row.open_surface === "string" && typeof row.open_id === "string" ? { surface: row.open_surface, id: row.open_id } : null)
-            : row[field];
+      : field === "all_day" || field === "waiting" ? (row[field] === null || row[field] === undefined ? null : Number(row[field]) === 1)
+        : field === "open" ? (typeof row.open_surface === "string" && typeof row.open_id === "string" ? { surface: row.open_surface, id: row.open_id } : null)
+          : row[field];
     if (value !== null && value !== undefined) fields[field] = value;
   }
   return { partition_id: library.partition_id, install_id: library.install_id, plugin_id: library.plugin_id, kind: String(row.kind) as OverviewKind,
@@ -273,7 +271,7 @@ function readOverviewLibrary(options: { readonly homeDirectory: string; readonly
       if (wal) source.exec("BEGIN");
       const revision = source.prepare("PRAGMA data_version");
       const initial = wal ? undefined : revision.get()?.data_version;
-      if (!source.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(OVERVIEW_TABLE)) return true;
+      if (!sqliteTableExists(source, OVERVIEW_TABLE)) return true;
       let cursor: string | null = null;
       do {
         const page = readSqliteKeysetPage(source, { cursor }, `SELECT * FROM ${OVERVIEW_TABLE} WHERE kind IN (SELECT value FROM json_each(?))`,

@@ -105,6 +105,107 @@ test("rejects a Plugin's ./testing entry from production sources: another packag
     .has("plugin-testing-entry-import"));
 });
 
+test("rejects the Host's ./testing entry from production sources: another package's, or the Host's own modules", () => {
+  const target = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app", [], [".", "./testing"]);
+  const importer = boundaryPackage("@molis-ai/molis-work-app-desktop", "apps/desktop", "app", [target.name]);
+  const refused = observation => violationCodes(observation).has("host-testing-entry-import");
+
+  assert.ok(refused({ importer, target, specifier: `${target.name}/testing`, sourceFile: "apps/desktop/src/web-host.ts" }));
+  assert.ok(refused({ importer: target, specifier: "./testing.js", sourceFile: "apps/local-host/src/index.ts" }));
+  assert.ok(refused({ importer: target, specifier: "../testing.js", sourceFile: "apps/local-host/src/assistant/assistant-http.ts" }));
+  // The Host's own entry is what production code takes; another package's `./testing` reports `testing-entry-import` rather than `host-testing-entry-import`.
+  assert.ok(!refused({ importer, target, specifier: target.name, sourceFile: "apps/desktop/src/web-host.ts" }));
+  assert.ok(!refused({ importer: target, specifier: "./index.js", sourceFile: "apps/local-host/src/testing.ts" }));
+  const models = boundaryPackage("@molis-ai/molis-work-service-models", "horizontal/models", "horizontal", [], [".", "./testing"]);
+  assert.ok(!refused({ importer: target, target: models, specifier: `${models.name}/testing`, sourceFile: "apps/local-host/src/model-host.ts" }));
+});
+
+test("rejects any other workspace package's ./testing entry from production sources, while allowing tests/ imports", () => {
+  const hostBase = boundaryPackage("@molis-ai/molis-work-host-base", "packages/host-base", "foundation", [], [".", "./testing"]);
+  const workbench = boundaryPackage("@molis-ai/molis-work-app-workbench", "apps/workbench", "app", [hostBase.name], [".", "./testing"]);
+  const models = boundaryPackage("@molis-ai/molis-work-service-models", "horizontal/models", "horizontal", [hostBase.name], [".", "./testing"]);
+  const syncRep = boundaryPackage("@molis-ai/molis-work-module-sync-replication", "modules/sync-replication", "module", [hostBase.name], [".", "./testing"]);
+  const localHost = boundaryPackage(
+    "@molis-ai/molis-work-app-local-host",
+    "apps/local-host",
+    "app",
+    [hostBase.name, workbench.name, models.name, syncRep.name],
+    [".", "./testing"],
+  );
+
+  // Package-specifier `./testing` imports from production sources across foundation, app, horizontal, and module packages.
+  for (const target of [hostBase, workbench, models, syncRep]) {
+    const codes = violationCodes({
+      importer: localHost,
+      target,
+      specifier: `${target.name}/testing`,
+      sourceFile: "apps/local-host/src/index.ts",
+    });
+    assert.deepEqual([...codes], ["testing-entry-import"], target.name);
+  }
+
+  // Relative `./testing` imports from a package's own production sources (including a `src/tests/` subdir and `.mjs`/`.ts` forms).
+  for (const [pkg, specifier, sourceFile] of [
+    [hostBase, "./testing.js", "packages/host-base/src/index.ts"],
+    [hostBase, "../testing.js", "packages/host-base/src/sub/helper.ts"],
+    [workbench, "./testing.js", "apps/workbench/src/browser/entry.ts"],
+    [workbench, "../testing.ts", "apps/workbench/src/tests/fake.ts"],
+    [models, "./testing.mjs", "horizontal/models/tooling/check.mjs"],
+    [syncRep, "./testing", "modules/sync-replication/src/index.ts"],
+  ]) {
+    const codes = violationCodes({ importer: pkg, specifier, sourceFile });
+    assert.deepEqual([...codes], ["testing-entry-import"], `${sourceFile} -> ${specifier}`);
+  }
+
+  // Path traversal attempting to disguise a production file under `tests/` is still refused.
+  assert.deepEqual(
+    [...violationCodes({
+      importer: localHost,
+      target: hostBase,
+      specifier: `${hostBase.name}/testing`,
+      sourceFile: "tests/../apps/local-host/src/index.ts",
+    })],
+    ["testing-entry-import"],
+  );
+
+  // Public entry imports, `src/testing.ts` importing `./index.js`, and non-`./testing` subpaths like `contracts/platform/testing` remain allowed.
+  assert.deepEqual(
+    evaluateImportBoundary({ importer: localHost, target: hostBase, specifier: hostBase.name, sourceFile: "apps/local-host/src/index.ts" }),
+    [],
+  );
+  assert.deepEqual(
+    evaluateImportBoundary({ importer: hostBase, specifier: "./index.js", sourceFile: "packages/host-base/src/testing.ts" }),
+    [],
+  );
+  const contracts = boundaryPackage("@molis-ai/molis-work-contracts", "packages/contracts", "foundation", [], ["./platform/testing"]);
+  const importerWithContracts = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app", [contracts.name]);
+  assert.deepEqual(
+    evaluateImportBoundary({
+      importer: importerWithContracts,
+      target: contracts,
+      specifier: `${contracts.name}/platform/testing`,
+      sourceFile: "apps/local-host/src/index.ts",
+    }),
+    [],
+  );
+
+  // Root `tests/` and package-level `<pkg>/tests/` imports of `./testing` remain allowed.
+  for (const [importer, target, specifier, sourceFile] of [
+    [localHost, hostBase, `${hostBase.name}/testing`, "tests/system-proxy.test.ts"],
+    [localHost, workbench, `${workbench.name}/testing`, "tests/workbench-shell.test.ts"],
+    [localHost, models, `${models.name}/testing`, "tests/managed-models-dual-track.test.ts"],
+    [localHost, localHost, `${localHost.name}/testing`, "tests/security-invariants-code-intelligence.test.ts"],
+    [hostBase, undefined, "../src/testing.js", "packages/host-base/tests/pinned-http.test.ts"],
+    [workbench, undefined, "../src/testing.js", "apps/workbench/tests/view.test.ts"],
+  ]) {
+    assert.deepEqual(
+      evaluateImportBoundary({ importer, target, specifier, sourceFile }),
+      [],
+      `${sourceFile} -> ${specifier}`,
+    );
+  }
+});
+
 test("rejects direct database drivers in Apps", () => {
   const importer = boundaryPackage(
     "@molis-ai/molis-work-app-workbench",
@@ -238,7 +339,7 @@ test("extracts aliases, import options, and template interpolations without stri
     'const templateText = `import("@scope/template-text") ${"import(\'@scope/quoted\')"}`;',
     '// import("@scope/line-comment");',
     '/* import("@scope/block-comment"); */',
-    'type Events = import("../platform/storage.js").StoredModuleEvent[];',
+    'type Events = import("../platform/storage.js").StorageSpace[];',
     'const concatenated = import("@scope/prefix" + packageName);',
   ].join("\n");
 

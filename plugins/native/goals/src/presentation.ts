@@ -2,7 +2,7 @@ import { goalObject } from "./goal-state-copy.js";
 import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents } from "./event-document-model.js";
 import { goalWorkSatisfied, walkGoalTree } from "./view-models.js";
-import { bindDirectoryListHandler, bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-actions.js";
 import { bindActionHandler, defineItemCreateAction, defineItemNextAction, type ActionHandlerBinding, type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -90,7 +90,7 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
   events: Pick<GoalEventApplication, "readState" | "readWorkStatus">, read: <T>(body: () => T) => T, ready: Promise<void>, acceptance: ReadGoalAcceptance,
   batch?: GoalsPresentationBatchReader) {
   return [
-    bindDirectoryListHandler(directoryList, async () => {
+    bindTitleDirectoryHandler(directoryList, async () => {
       await ready;
       return read(() => {
         const goals = query.listGoals(projectId).filter(currentGoal);
@@ -111,7 +111,7 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
         });
         return [{ rows }];
       });
-    }),
+    }, { states: ["waiting", "running"], add: { label: { key: "goals.dialogs-ui.new-goal" }, target: "intake", id: "goal" } }),
     bindPresentationValuesHandler(values, async (input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();
@@ -143,13 +143,13 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
       await ready;
       caller.signal?.throwIfAborted();
       return read(() => {
-        // The Goals and each one's state are read once; the count, the recent few and the tree are all made of that one reading.
+        // The Goals and each one's state are read once; the count, the list and the tree are all made of that one reading.
         const all = query.listGoals(projectId).filter(currentGoal);
         const batchStatus = batch ? batch.readWorkStatuses(projectId) : null;
         const status = batchStatus
           ? new Map(all.map(goal => [goal.goal_id, batchStatus.get(goal.goal_id) ?? "open"]))
           : new Map(all.map(goal => [goal.goal_id, events.readWorkStatus(projectId, goal.goal_id)]));
-        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id)).slice(0, 5);
+        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id));
         const outline = goalsOutline(projectId, query, all, status);
         const number = (name: string, value: number) => ({ name, kind: "number" as const, number: value });
         const open = all.filter(goal => status.get(goal.goal_id) === "open").length;

@@ -1,5 +1,5 @@
 export {
-  createModelProviderTables, imageModelTemplates, modelAddressFromTemplate, modelKeyHint, modelProvidersChanged, ModelProviderStore,
+  createModelProviderTables, modelAddressFromTemplate, modelKeyHint, modelProvidersChanged, ModelProviderStore,
   modelTemplateIdForAddress, onModelProvidersChanged,
 } from "./model-provider-store.js";
 export {
@@ -15,22 +15,24 @@ export {
 } from "./configured-models.js";
 export {
   hostHasTextModel, hostTextForCommit, hostTextGeneration, hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts,
-  observeHostTextUsage, promptIdFromKey, recordingModelUsage, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
+  observeHostTextUsage, recordingModelUsage, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
   type HostTextCommitResult, type HostTextGeneration, type HostTextGenerationFailure, type HostTextGenerationResult,
   type HostTextObservationOrigin, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions,
 } from "./host-complete-text.js";
 export {
-  bindPrologueInference, CONVERSATION_ASIDE, resolvePrologueInference,
+  bindPrologueInference, resolvePrologueInference,
 } from "./prologue-inference-host.js";
+export { MODEL_SETTINGS_HOME_TABLES, savedDefaultModel, savedModelIdleMinutes } from "./model-settings.js";
 export {
-  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, savedModelIdleMinutes,
-} from "./model-settings.js";
+  modelSettingActions, modelSettingOwner, modelSettingsProvider, modelStatusReadAction, readModelStatus, type ModelStatusSummary,
+} from "./model-setting-actions.js";
 export {
-  bindManagedAccount, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedModelRetryControl,
-  managedPreferences, managedSettingsView, markManagedRetryClient, readManagedPreferences,
-  runManagedWithRetry, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
+  bindManagedAccount, isManagedModelId, MANAGED_PROVIDER_ID, managedAccountLease, managedSpaceOf,
+  localManagedSettingsView, type ManagedSettingsOptions, type ManagedSettingsView,
+  managedInferenceLease, managedSettingsView, readManagedPreferences, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
 } from "./managed-models.js";
 export {
   judgmentAvailable, judgmentConnection, judgmentModelOptions, judgmentModelStatus, readJudgmentTargets, type JudgmentTarget,
 } from "./judgment-choice.js";
+export { configuredImageModels, imageModelAccess, imageModelStatus } from "./image-models.js";
 export { provideModelHost } from "./model-host.js";

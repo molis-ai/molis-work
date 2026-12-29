@@ -157,14 +157,14 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     notifying=requestAnimationFrame(()=>{
       notifying=0;
       try{
-        globalThis.__TAURI__?.core?.invoke("shelf_surface_changed",{panel:shelfPanel(),language:document.documentElement.lang,theme:document.documentElement.dataset.resolvedTheme}).catch(()=>{});
+        globalThis.__TAURI__?.core?.invoke("shelf_surface_changed",{panel:shelfPanel(),language:root.lang,theme:root.dataset.resolvedTheme,skin:root.dataset.uiSkin}).catch(()=>{});
       }catch{/* Ignore transient Tauri bridge invoke failure while notifying shelf geometry. */}
     });
   };
   const watchShelfSurface=()=>{
     if(!document.body||window.top!==window)return;
     new MutationObserver(notifyShelfSurface).observe(document.body,{attributes:true,attributeFilter:["data-side-open"]});
-    new MutationObserver(notifyShelfSurface).observe(document.documentElement,{attributes:true,attributeFilter:["lang","data-resolved-theme"]});
+    new MutationObserver(notifyShelfSurface).observe(document.documentElement,{attributes:true,attributeFilter:["lang","data-resolved-theme","data-ui-skin"]});
     const panel=document.getElementById("side-panel");
     if(panel){
       new MutationObserver(notifyShelfSurface).observe(panel,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","data-folded"]});
@@ -235,8 +235,19 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     let pageZoom=1, measuredHeight, observedBar, barObserver;
     const syncWindowInset=()=>root.style.setProperty("--desktop-window-safe-inline-start",
       root.dataset.nativeFullscreen==="true"?"2px":88/pageZoom+"px");
+    // WebKit keeps zoom across navigations. Use the last value from this window
+    // for the first paint, before the native page-finished callback runs.
+    const zoomKey="molis-work:window-zoom";
+    try{
+      const saved=Number(sessionStorage.getItem(zoomKey));
+      if(saved>=0.5&&saved<=3){pageZoom=saved;syncWindowInset();}
+    }catch{ /* The native callback still supplies the zoom if storage is unavailable. */ }
     globalThis.molisWorkMeasureTitlebar=(zoom=pageZoom)=>{
-      if(zoom!==pageZoom){pageZoom=zoom;syncWindowInset();}
+      if(zoom!==pageZoom){
+        pageZoom=zoom;
+        syncWindowInset();
+        try{sessionStorage.setItem(zoomKey,String(zoom));}catch{ /* Only the next page needs it. */ }
+      }
       const bar=document.querySelector("header[data-tauri-drag-region]");
       if(!bar)return null;
       measuredHeight=bar.getBoundingClientRect().height;

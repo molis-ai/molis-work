@@ -38,7 +38,7 @@ async function twoRounds(t: TestContext, summary: "model" | "error" | "empty") {
   const id = session.body.session.session_id;
   const start = async (task: string) => {
     const started = await f.call<{ run: { ref: AgentRunRef } }>(project, CODING + `/sessions/${id}/runs`, {
-      task, intent: "edit", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+      task, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     return started.body.run.ref;
   };
@@ -64,7 +64,7 @@ async function twoRounds(t: TestContext, summary: "model" | "error" | "empty") {
   const compacted = await f.call<{ status?: string; error?: string }>(project, CODING + `/sessions/${id}/compact`, {});
   const read = async () => (await f.call<{ runs: AgentRunView[]; compacted?: true; usage_total: { rounds: number; compactions?: { calls: number } } }>(project, CODING + `/sessions/${id}?window=20`)).body;
   const after = await read();
-  assert.equal(f.requests.length - sent, summaries.length, "nothing but the summary was asked for");
+  assert.equal(f.requests.length - sent, summaries.length, "nothing but the summaries was asked for");
   round = 2;
   const next = await f.ended(await start("接着把超时也改了"));
   assert.equal(next.phase, "completed", next.stop_reason ?? "");
@@ -85,9 +85,9 @@ function assertCarried(sent: string) {
 test("RCPT-101 compacting an idle conversation starts no round; the next actual request has all six supplements, whole and in order", { timeout: 60_000 }, async t => {
   const { compacted, after, opening, summaries, later } = await twoRounds(t, "model");
   assert.deepEqual([compacted.status, compacted.body], [200, { status: "compacted" }], JSON.stringify(compacted.body));
-  assert.equal(summaries.length, 1, "one summary call");
+  assert.equal(summaries.length, 2, "one stretch and the page on where things stand");
   assert.deepEqual([after.runs.length, after.compacted], [1, true], "no round was started, and the page can say it is done");
-  assert.deepEqual([after.usage_total.rounds, after.usage_total.compactions?.calls], [1, 1], "what it cost is counted, beside the rounds");
+  assert.deepEqual([after.usage_total.rounds, after.usage_total.compactions?.calls], [1, 2], "what it cost is counted, beside the rounds");
   assertCarried(opening);
   assert.ok(opening.includes(`Goal: ${SUPPLEMENTS.at(-1)}`), "the summary stands in for the rest");
   assert.ok(!opening.includes(FILE_TAIL), "what the summary covers is no longer sent");

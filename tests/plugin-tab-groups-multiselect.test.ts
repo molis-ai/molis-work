@@ -1,10 +1,12 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { createTabWorkspaceOps } from "../apps/workbench/dist/tab-workspace-ops.js";
-import { clientPluginDirectory, pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
+import { pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory } from "@molis-ai/molis-work-app-workbench/testing";
 
 installHostUiText();
 

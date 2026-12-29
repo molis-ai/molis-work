@@ -1,11 +1,11 @@
 import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
-import { connectionLineState, renderJudgmentSentence } from "../apps/workbench/dist/settings-connection-lines.js";
+import { connectionLineState } from "../apps/workbench/dist/settings-connection-lines.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
 type ConnectorSettingsConnection = NonNullable<MolisWorkSettingsView["connector_connections"]>[number];
@@ -20,11 +20,11 @@ test("124-2: a line says what the declarations say the account does: read, find,
       const card = connectorDirectory(registry).find(entry => entry.connector_id === id)!;
       return connectionLineState(connection({ service_id: id, ...over }), card).words;
     });
-    assert.equal(words("zh", "github"), "看、找仓库文件、issue 和 PR；开 issue、评论、关闭或重开前先问你；通知可以自动收进来");
-    assert.equal(words("en", "github"), "Reads and searches issues, PRs and repository files; asks before opening, commenting, closing or reopening; can bring in notifications by itself");
-    assert.equal(words("zh", "google-calendar"), "看日程；建、改日程前先问你；日程和会议可以自动收进来", "nothing there searches, so it does not say so");
-    assert.equal(words("en", "linkedin"), "Asks before posting");
-    assert.match(words("zh", "github", { auth_method: "cli" }), /只读$/, "the service's own client only reads");
+    assert.equal(words("zh", "github"), "读取、搜索仓库文件、议题和拉取请求；管理议题和拉取请求、评论、评审、合并、重跑检查前会先请你确认；可自动接收未读通知");
+    assert.equal(words("en", "github"), "Reads and searches issues, PRs and repository files; asks before managing issues and pull requests, commenting, reviewing, merging, and rerunning checks; can automatically import unread notifications");
+    assert.equal(words("zh", "google-calendar"), "读取日程；新建和修改日程前会先请你确认；可自动接收主日历的近期日程", "nothing there searches, so it does not say so");
+    assert.equal(words("en", "linkedin"), "Asks before posting publicly");
+    assert.match(words("zh", "github", { auth_method: "cli" }), /仅读取$/, "the service's own client only reads");
     // Every service that can act names what on; a verb is never left without its object by our own services.
     for (const locale of ["zh", "en", "ja"]) for (const card of runWithLocale(locale, () => connectorDirectory(registry))) {
       const { verbs, things, writes, watches } = card.does ?? { verbs: [] };
@@ -47,18 +47,4 @@ test("124-2: only a line the person must act on is marked, and each state offers
   assert.deepEqual(state({ status: status({ state: "failed", retry_at: new Date(Date.now() + 60_000).toISOString() }) }), [false, undefined], "waiting out a rate limit is not the person's work");
   assert.deepEqual(state({ enabled: false, state: "reauth_required" }), [false, "on"]);
   assert.deepEqual(state({ project_id: "p1", source: "external", auth_method: "mcp", state: "disconnected" }), [false, undefined], "a project's server is reached when a session uses it");
-});
-
-test("124-3: with nothing judging, a model that can be picked is offered in place; without one the way to the model settings is", () => {
-  const own = { provider_id: "own", model_id: "own-model", label: "我的 · own-model", probabilities: false };
-  const say = (current: typeof own | null, options: readonly (typeof own)[]) => runWithLocale("zh", () => renderJudgmentSentence({
-    status: { current, follows_default: current !== null, default_label: current?.label ?? null }, options, typesafe: null, namesakes: [] }));
-  const offered = say(null, [own]);
-  assert.match(offered, /现在没有判断用的模型/);
-  assert.match(offered, /data-judgment-pick/);
-  assert.match(offered, /<option value="" disabled selected>选一个模型<\/option>/, "nothing is shown as chosen");
-  assert.ok(offered.includes("我的 · own-model"));
-  assert.doesNotMatch(say(null, []), /data-judgment-pick/);
-  assert.match(say(null, []), /href="\/settings\/models"/);
-  assert.doesNotMatch(say(own, [own]), /disabled selected/);
 });

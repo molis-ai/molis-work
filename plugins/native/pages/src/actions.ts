@@ -2,14 +2,15 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationOverview, pagesPresentationValues } from "./store-support.js";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ACTION_CHANGE_TEXT_SCHEMA, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, FRAGMENT_ANY_OBJECT, actionAvailabilityForCaller, actionFieldValue, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineArtifactReferrersAction, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, linksToArtifactVersion, objectOrMissing, retainActionAuthority, sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionAvailability, ActionChangeText, ActionCallContext, ArtifactPinInput, ArtifactPinResult, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
+import { withoutPictureData } from "./picture-refs.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
 import { documentMarkdown, documentText } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
@@ -75,7 +76,8 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   createActionDefinition<InferActionInput<S>, O>(`pages.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     audiences: ["user", "workflow", "agent", "mcp"],
     ...(operation === "query" ? {} : afterCommit), permissions, subject_kinds: [PAGES_SUBJECT_KIND], input_schema: input, output_schema: output,
-    ...(operation !== "query" && output.properties?.document ? { result_subject: { id: "document.id", revision: "document.version" } } : {}),
+    // An import makes several documents at once.
+    ...(operation === "query" ? {} : output.properties?.document ? { result_subject: { id: "document.id", revision: "document.version" } } : output.properties?.documents ? { result_subject: false as const } : {}),
     ...(scheduling ? { scheduling } : {}) });
 const withAction = <I, O>(definition: ActionDefinition<I, O>, extra: Partial<ActionDefinition["action"]>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...extra } });
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
@@ -87,7 +89,7 @@ const searchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefiniti
  * it shows nothing on the bar by itself. Selecting inside Pages offers it too: pulling a passage out into a document of its own.
  */
 const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", title_text: { key: "pages.intake.document.title" }, verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
-  describe: "能独立成篇、以后还要改的内容：一段完整的说明、方案或纪要；一句话的事、要跟进的事、一闪而过的想法不放这里",
+  describe: "Use for a self-contained document the person expects to edit later. Route tasks, brief reminders and tentative ideas elsewhere.",
   examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers" },
   accepts: [{ kind: "text" }, { kind: "file", hint: "存成一篇文档，放进这里", hint_text: { key: "pages.intake.file.hint" }, prepare: { capability_id: "pages.file.offers" } }],
   // The project home's starting point (contract-design §2.4), on the same entry.
@@ -106,7 +108,7 @@ export const pagesActions = {
   // Apart from the passage's query: reading a file goes through the platform's document reader, which the caller must be allowed.
   fileOffers: defineFragmentOffersAction("pages.file.offers", [FRAGMENT_ANY_OBJECT], "文件可以存为文档", [...read, MATERIALS_READ], []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
-  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note", watchable: true }], "documents", read)),
+  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "Document", title_text: { key: "pages.create.kind-title" }, surface: PAGES_PLUGIN_ID, glyph: "note", watchable: true }], "documents", read)),
   /** The workbench directory: loose documents, then each folder by name. */
   directoryList: defineDirectoryListAction("pages.directory.list", read),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */
@@ -192,7 +194,7 @@ export const pagesActions = {
    * adopts with it, so it needs none of Pages' internals; it is offered to the person only (not to workflows, agents or MCP). The
    * result never passes one document's limit: a text that converts to more gets `pages.body_too_large`, not a cut or a huge body.
    */
-  bodyFromMarkdown: withAction(define<{ body: PagesBody }>()("documents.body_from_markdown", "Markdown 转文档正文", "把 Markdown 转成 Pages 的文档正文；只转换，不读取也不写入任何文档。转换结果超过一篇文档能存的大小时返回 pages.body_too_large", "query",
+  bodyFromMarkdown: withAction(define<{ body: PagesBody }>()("documents.body_from_markdown", "Markdown 转文档正文", "Convert Markdown text into a Pages document body without reading or modifying any document. Returns pages.body_too_large if the result exceeds the single-document limit.", "query",
     object({ markdown: markdownInput }), object({ body }), read), { audiences: ["user"], subject_kinds: [] }),
   generations: withResultItems(withAction(define<Page<PagesGenerationRecord>>()("generations.list", "文稿生成记录", "Page through generation jobs in this project with their input snapshots, status and document references.", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]), { list: "items", id: "request_id", title: "title" }),
   generation: withAction(define<{ record: PagesGenerationRecord | null }>()("generations.get", "读取文稿生成任务", "Read the generation record for a stable request ID. Return null if it does not exist.", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
@@ -200,7 +202,7 @@ export const pagesActions = {
     generateInput, object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
   // execution.cost ("metered") and model:invoke keep it out of auto-run read queries (Decision 107 #26).
-  ai: define<PagesAiResult>()("ai", "文档写作助手", "Use a text model to propose candidate text. Only a subsequent action or the person's acceptance writes it. Refuse when no model is available.", "query",
+  ai: define<PagesAiResult>()("ai", "文档写作助手", "Use the configured text model to suggest text. This metered call leaves the document unchanged. A later write or the person's acceptance applies the change. Refuse if no model is available.", "query",
     aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" }, items: array(text), json_invalid: { const: true }, truncated: { const: true } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent"),
   extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };
@@ -334,7 +336,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }
-      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
+      catch (error) { throw errorCode(error) === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         content: documentText(document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
     })),
@@ -351,14 +353,14 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindSearchEntriesHandler(pagesActions.searchEntries, () => ports.read(store => store.list().map(document => ({
       subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
       updated_at: document.updated_at, content: "context" as const, open: { surface: PAGES_PLUGIN_ID, id: document.id } })))),
-    bindDirectoryListHandler(pagesActions.directoryList, () => ports.read(store => {
+    bindTitleDirectoryHandler(pagesActions.directoryList, () => ports.read(store => {
       const all = store.list(), documents = all.filter(item => !item.template_key), templates = all.filter(item => item.template_key);
       const folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
       const row = (item: PagesRecord) => ({ id: item.id, title: pagesDisplayTitle(item), kind: PAGES_SUBJECT_KIND });
       const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder).map(row);
       return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) })),
         ...(templates.length ? [{ title: readPagesText("pages.template.group", "Templates"), rows: templates.map(row) }] : [])];
-    })),
+    }), { add: { label: { key: "pages.intake.document.verb" }, target: "intake", id: "document" } }),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
       const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
       return store.list().map(document => ({
@@ -374,7 +376,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.fileContent, (input) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject.id); }
-      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
+      catch (error) { throw errorCode(error) === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       const title = pagesDisplayTitle(document);
       return fileContentOf({ subject: input.subject, revision: String(document.version), title, media_type: "text/markdown", text: `# ${title}\n\n${documentMarkdown(document.body)}\n` });
     })),
@@ -447,14 +449,17 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.updateFolder, (input) => ports.write(store => ({ folder: store.updateFolder(input.id, input) }))),
     bind(pagesActions.deleteFolder, (input) => ports.write(store => ({ ok: true as const, removed: store.deleteFolder(input.id) }))),
     bind(pagesActions.restoreFolder, (input) => ports.write(store => ({ folder: store.restoreFolder(input.folder) }))),
-    bind(pagesActions.previewImport, (input, caller) => ports.prepareImport(input.files, caller)),
+    bind(pagesActions.previewImport, async (input, caller) => {
+      const { documents, warnings } = await ports.prepareImport(input.files, caller);
+      return { documents: documents.map(document => ({ ...document, body: withoutPictureData(document.body) })), warnings };
+    }),
     bind(pagesActions.import, async (input, caller) => {
       const prepared = await ports.prepareImport(input.files, caller);
       const byKey = new Set(prepared.documents.map(document => document.key));
       if (input.selected_keys.some(key => !byKey.has(key))) throw pagesErrors.invalid("Import selection is missing from the batch", { key: "pages.error.import-selection-missing" });
       const documents = prepared.documents.filter(document => input.selected_keys.includes(document.key));
       const folder_id = input.folder_id?.trim() ?? "";
-      const request_hash = createHash("sha256").update(JSON.stringify({ files: input.files, selected_keys: [...input.selected_keys].sort(), folder_id })).digest("hex");
+      const request_hash = sha256Json({ files: input.files, selected_keys: [...input.selected_keys].sort(), folder_id });
       return ports.write(store => ({ documents: store.importDocuments({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
         warnings: [...new Set([...prepared.warnings, ...documents.flatMap(document => document.warnings)])] }));
     }),
@@ -469,7 +474,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const prepared = await ports.prepareImport(files, caller);
       const documents = prepared.documents;
       if (!documents.length) throw pagesErrors.invalid("Version has no content to continue from", { key: "pages.error.version-empty" });
-      const request_hash = createHash("sha256").update(JSON.stringify({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" })).digest("hex");
+      const request_hash = sha256Json({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" });
       const [first] = await ports.write(store => store.importDocuments({ request_id: request_id ? request_id.toLowerCase() : randomUUID(), request_hash, folder_id: "", documents }));
       return { surface: PAGES_PLUGIN_ID, id: first!.id, title: first!.title };
     }, ports.kept),

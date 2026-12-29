@@ -569,9 +569,19 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
     });
     assert.ok(reread.latest_undo);
     const expected = withPagePacks(locale, [shippedPagePack("workbench", "zh"), ...(locale === "zh" ? [] : [shippedPagePack("workbench", locale)])], () => ({
+      changed: uiText.text("workbench.scene.revision_changed"),
+      shared: uiText.text("workbench.scene.shared"),
       conflict: uiText.text("common.error.conflict"),
       generic: uiText.text("workbench.scene.step-failed"),
     }));
+    const kept = renderResultsInLocale(locale, preview, reread.apply_steps, [
+      { part_id: "p-undo-conflict", state: "skipped", reason: "revision_changed" },
+      { part_id: "p-undo-unknown", state: "skipped", reason: "shared" },
+    ]);
+    for (const [row, reason] of [[kept.rows[4]!, expected.changed], [kept.rows[5]!, expected.shared]] as const) {
+      assert.ok(row.summary.includes(reason), `kept setting explained before expanding the row in ${locale}`);
+      assert.ok(!row.paragraphs.includes(reason));
+    }
     const rendered = renderResultsInLocale(locale, preview, reread.apply_steps, reread.latest_undo.steps);
     assert.equal(rendered.rows[4]?.paragraphs[0], expected.conflict, `undo conflict text_key in ${locale}`);
     assert.equal(rendered.rows[5]?.paragraphs[0], expected.generic, `undo unknown owner fallback in ${locale}`);

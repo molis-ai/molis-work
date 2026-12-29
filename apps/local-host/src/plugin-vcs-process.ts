@@ -4,7 +4,7 @@ import type { BigIntStats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { devNull } from "node:os";
 import path from "node:path";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginReviewCommitAs, PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsIdentity, PluginVcsProgram, PluginVcsSigningKeys, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -100,6 +100,8 @@ export interface VcsInstallOptions {
 export interface VcsReviewBinding {
   readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
   readonly commit_as?: PluginReviewCommitAs;
+  /** Approved by the person's press, no card read: only staging, committing and taking a commit back (`assertPressAllows`). */
+  readonly local_press?: true;
   readonly workspace_id: string;
   /** Paths the approved review names, beside the document's own files: the only ones `--index-info`, `publishIndex` and `writeReviewedFiles` touch. */
   readonly paths: readonly string[];
@@ -242,7 +244,7 @@ export const spawnVcsProcess: VcsProcessPort = async request => {
       if (error.reason === "cancelled") throw vcsErrors.cancelled("VCS process stopped on cancellation", { key: "common.error.cancelled" });
       throw vcsErrors.output_too_large("VCS process exceeded the output buffer limit", { key: "workbench.plugin-vcs.error.output-too-large", args: { limit } }, { max_bytes: limit });
     }
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw vcsErrors.unavailable("VCS executable was not found", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: request.program } });
+    if (errorCode(error) === "ENOENT") throw vcsErrors.unavailable("VCS executable was not found", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: request.program } });
     throw error;
   }
 };
@@ -354,9 +356,8 @@ export async function probeVcsVersion(core: VcsRuntimeCore, program: PluginVcsPr
 
 function sourceRunOf(value: unknown): PluginVcsSourceRun {
   const token = (item: unknown) => typeof item === "string" && /^[A-Za-z0-9_.:-]{1,200}$/u.test(item);
-  if (!plain(value) || !exactKeys(value, ["session_id", "run_id", "subagent_id"]) || !token(value.session_id) || !token(value.run_id)
-    || (value.subagent_id !== undefined && !token(value.subagent_id))) throw vcsErrors.directory_denied("Invalid source run reference", { key: "common.error.forbidden" });
-  return Object.freeze({ session_id: value.session_id as string, run_id: value.run_id as string, ...(value.subagent_id === undefined ? {} : { subagent_id: value.subagent_id as string }) });
+  if (!plain(value) || !exactKeys(value, ["session_id", "run_id"]) || !token(value.session_id) || !token(value.run_id)) throw vcsErrors.directory_denied("Invalid source run reference", { key: "common.error.forbidden" });
+  return Object.freeze({ session_id: value.session_id as string, run_id: value.run_id as string });
 }
 
 /** Resolves a directory form to a place, from the library and the files, every time it is used (design §2(a)「目录与父仓库」). */
@@ -469,7 +470,7 @@ async function fingerprintOf(files: readonly string[]): Promise<string[]> {
       const found = await read();
       return `${found.dev}:${found.ino}:${found.mode}:${found.size}:${found.mtimeNs}:${found.ctimeNs}`;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code = errorCode(error);
       return code === "ENOENT" || code === "ENOTDIR" ? "absent" : `unreadable:${code ?? "unknown"}`;
     }
   };

@@ -148,6 +148,8 @@ export interface AcceptanceView {
   version: string | null;
   round: number;
   requirements: AcceptanceRequirementState[];
+  /** When what is asked last changed, a requirement added, reworded or withdrawn, and whether the person changed it themself. Null before there is any. */
+  asked: { at: string; by_person: boolean } | null;
   /** Kept apart on purpose: that the work ran, what was verified, and what the person accepted (PWA-145). */
   counts: { total: number; verified: number; needs_person: number; accepted: number; satisfied: number };
   /** Every requirement satisfied. A finished run or a round of rework never makes this true by itself. */
@@ -225,7 +227,7 @@ const REPORT = { type: "object", properties: { requirement_id: id, verdict: { en
 const ITEM = { type: "object", properties: { id, version: { type: "integer", minimum: 1 } }, required: ["id", "version"] } as const;
 /** The view is the owner's projection; a consumer reads it whole. */
 const VIEW = { type: "object", properties: { subject: SUBJECT, version: { type: ["string", "null"] }, round: { type: "integer", minimum: 0 }, requirements: { type: "array", items: { type: "object" } },
-  counts: { type: "object" }, complete: { type: "boolean" }, changes: { type: ["object", "null"] }, review_reference: REVIEW_REFERENCE_SCHEMA }, required: ["subject", "version", "round", "requirements", "counts", "complete", "changes"] } as const;
+  asked: { type: ["object", "null"], properties: { at: { type: "string" }, by_person: { type: "boolean" } }, required: ["at", "by_person"] }, counts: { type: "object" }, complete: { type: "boolean" }, changes: { type: ["object", "null"] }, review_reference: REVIEW_REFERENCE_SCHEMA }, required: ["subject", "version", "round", "requirements", "asked", "counts", "complete", "changes"] } as const;
 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 export const acceptanceActions = {
@@ -236,12 +238,12 @@ export const acceptanceActions = {
       required: ["subject", "requirements"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,
   deliver: { capability_id: "acceptance.deliveries.record", operation: "command", action: { ...metadata,
     title: "Record a delivery", description: "Record the exact delivered revision. Never use latest. On redelivery, identify the changed requirements and describe the changes. Carry forward checks and acceptance only for untouched requirements. Delivery alone does not pass any check.",
-    kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
+    kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow", "mcp"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceDeliverRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, summary: text, touches: { type: "array", uniqueItems: true, items: id },
       made_in: { type: "object", properties: { run_id: id }, required: ["run_id"] } }, required: ["subject", "version"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDeliverRequest, AcceptanceView>,
   report: { capability_id: "acceptance.reports.submit", operation: "command", action: { ...metadata,
     title: "Report verification results", description: "For each requirement, report revision, method and observation. Optionally cite exact artifact versions or platform command receipts from this session. Keep engineering checks separate from hands-on product use. The platform retains reporter, method, observation and references without downgrading them. Missing, unreadable, stale, unrelated or unsuccessful evidence is saved with gaps flagged.",
-    kind: "operation", effect: "local_write", audiences: ["agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
+    kind: "operation", effect: "local_write", audiences: ["agent", "workflow", "mcp"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, items: REPORT } },
       required: ["subject", "reports"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
   attach: { capability_id: "acceptance.evidence.attach", operation: "command", action: { ...metadata,
@@ -256,7 +258,7 @@ export const acceptanceActions = {
       required: ["subject", "evidence_id"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceWithdrawRequest, AcceptanceView>,
   read: { capability_id: "acceptance.read", operation: "query", action: { ...metadata,
     title: "View delivery progress", description: "Read requirements for subjects in request order. Include checked revisions, reporters, methods, evidence, results, gaps, personal acceptance or rejection, history and separate execution, verification and acceptance progress. A subject without requirements returns an empty view.",
-    kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_READ_PERMISSION],
+    kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [ACCEPTANCE_READ_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReadRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, items: SUBJECT } }, required: ["subjects"] } as const),
     output_schema: { type: "object", properties: { views: { type: "array", items: VIEW } }, required: ["views"] } } } as ActionDefinition<AcceptanceReadRequest, AcceptanceReadResult>,
   review: { capability_id: "acceptance.review", operation: "query", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],

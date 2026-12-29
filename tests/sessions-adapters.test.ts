@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   EXTERNAL_SESSIONS_STORE,
   SessionsService,

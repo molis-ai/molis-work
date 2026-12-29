@@ -4,33 +4,16 @@ import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopb
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorAddressFacts, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionView, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
-import { homeTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { homeTransaction, runImmediateTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { HOST_CORE_CONNECTION_SERVICES } from "./integration-declarations.js";
 
 export type ConnectorsDatabase = ReturnType<typeof openHomeSqliteDatabase>;
 type Database = Pick<ConnectorsDatabase, "prepare" | "exec">;
 type Row = Record<string, unknown>;
 
-let nextConnectorSavepoint = 0;
-
-/** Runs `work` as one write: all of it or none (uses a nested SAVEPOINT when `db` is already inside a transaction). */
+/** Runs `work` as one write: all of it or none (nests when `db` is already inside a transaction). */
 export function inConnectorTransaction<T>(db: ConnectorsDatabase, work: () => T): T {
-  if (db.isTransaction) {
-    const savepoint = `molis_conn_sp_${++nextConnectorSavepoint}`;
-    db.exec(`SAVEPOINT ${savepoint}`);
-    try {
-      const result = work();
-      db.exec(`RELEASE SAVEPOINT ${savepoint}`);
-      return result;
-    } catch (error) {
-      rollbackPreservingError(error, () => {
-        if (db.isOpen && db.isTransaction) db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`);
-      });
-      throw error;
-    }
-  }
-  return homeTransaction(db, work as () => HomeDatabaseResult<T>, "Connections");
+  return db.isTransaction ? runImmediateTransaction(db, work) : homeTransaction(db, work as () => HomeDatabaseResult<T>, "Connections");
 }
 
 // The `scope_id` a plugin's connection slot binding lives under in `connector_bindings` (S-57 and its X2 extension):
@@ -250,6 +233,7 @@ class ConnectorConnectionReadStore {
     protected readonly now = () => new Date(),
     protected readonly onChange?: (connectionId: string) => void,
     protected readonly onBindingChange?: (binding: ConnectorBindingKey) => void,
+    private readonly refreshRefused?: (connection: ConnectorConnectionRecord) => boolean,
   ) {}
 
   list(serviceId?: string): ConnectorConnectionRecord[] {
@@ -308,6 +292,13 @@ class ConnectorConnectionReadStore {
   }
 
   state(connection: ConnectorConnectionRecord): ConnectorConnectionState {
+    const state = this.configurationState(connection);
+    return state === "connected" && connection.auth_method === "oauth" && this.refreshRefused?.(connection)
+      ? "reauth_required" : state;
+  }
+
+  /** Whether the configuration is complete is separate from the service accepting its authorization. */
+  configurationState(connection: ConnectorConnectionRecord): ConnectorConnectionState {
     if (!connection.enabled || connection.disconnected_at) return "disconnected";
     if (this.addressChange(connection)) return "reauth_required";
     if (connection.auth_method === "none" || (connection.auth_method === "mcp" && !connection.credential_ref)) return "connected";
@@ -663,16 +654,6 @@ export function connectionAuthorizationOf(db: ConnectorsDatabase, connectionId: 
 export function cliConnectionRevisions(db: ConnectorsDatabase, serviceId: string): ReadonlyMap<string, string> {
   const rows = db.prepare("SELECT connection_id,updated_at FROM connector_connections WHERE service_id=? AND auth_method='cli'").all(serviceId) as Array<{ connection_id: string; updated_at: string }>;
   return new Map(rows.map(row => [row.connection_id, row.updated_at]));
-}
-
-/** Every binding under one plugin name of one scope; the accounts stay. */
-export function forgetPluginBindings(db: ConnectorsDatabase, scopeId: string, pluginId: string, onBindingChange?: (binding: ConnectorBindingKey) => void): number {
-  return forgetBindings(db, { where: "scope_id = ? AND plugin_id = ?", parameters: [scopeId, pluginId] }, onBindingChange);
-}
-
-/** Whether a scope holds any binding of the plugin's slots; reads only. */
-export function hasPluginBindings(db: ConnectorsDatabase, scopeId: string, pluginId: string): boolean {
-  return db.prepare("SELECT 1 FROM connector_bindings WHERE scope_id = ? AND plugin_id = ? LIMIT 1").get(scopeId, pluginId) !== undefined;
 }
 
 /** Deletes the bindings `match` selects and tells `onBindingChange` about each one that went. */

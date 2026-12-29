@@ -20,7 +20,7 @@ import { createGoalCommands,
   type GoalRelationGraphIssue, } from "./goal-commands.js";
 import type { GoalApprovalRules } from "./command-support.js";
 import { createConfirmedRelationCommands } from "./goal-commands.js";
-import { GoalLifecycleCommands } from "./lifecycle-commands.js";
+import { createGoalArchiveCommands } from "./lifecycle-commands.js";
 import { GoalsPlanningEngine } from "./planning.js";
 import { GoalsQueryService } from "./query.js";
 import { createGoalEventAcknowledgements } from "./event-facts.js";
@@ -57,7 +57,7 @@ export class GoalsModule {
     this.planning = new GoalsPlanningEngine(context);
     this.events = new GoalEventFacts(context);
     this.acknowledgements = createGoalEventAcknowledgements(context, createGoalEventFactsRepository(db), createGoalEventStateRepository(db));
-    const lifecycle = new GoalLifecycleCommands(context, { validateRelationGraph: hooks.validateRelationGraph });
+    const lifecycle = createGoalArchiveCommands(context, { validateRelationGraph: hooks.validateRelationGraph });
     const goals = createGoalCommands(context, {
       validateRelationGraph: hooks.validateRelationGraph,
     });
@@ -102,7 +102,7 @@ export class GoalsModule {
   }
 }
 
-export { GoalLifecycleCommands } from "./lifecycle-commands.js";
+export { createGoalArchiveCommands } from "./lifecycle-commands.js";
 export { GoalEventFacts } from "./event-facts.js";
 export { goalHasEventStateOwner } from "./event-state-records.js";
 export { bindLibraryPartition } from "./command-support.js";

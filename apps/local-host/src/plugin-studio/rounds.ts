@@ -1,15 +1,15 @@
+import { isExactAction, actionReferenceOf, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type ActionCallContext, ActionError, type ActionReference, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionReference, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
-  builderManifest, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS,
+  builderManifest, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS,
   STUDIO_LEAD, STUDIO_MEMBERS, type StudioAgentPort, type StudioCall, type StudioDraftWork, studioDraftInstallId, studioErrors, studioMember, type StudioMember, type StudioRound, type StudioSandboxRef,
   type StudioSpeaker, studioStandardsText,
 } from "@molis-ai/molis-work-plugin-studio";
@@ -19,7 +19,7 @@ import { systemSkillPacks } from "../agent-definitions/host-methods.js";
 import { homePrompts } from "../agent-definitions/instructions.js";
 import { type AgentContinuationStarts, roundRoleSkills } from "../agent-continuation-starts.js";
 import type { HostActionClient } from "../local-host-project-line.js";
-import { tellPart } from "../notifications/parts.js";
+import { tellPart } from "../notifications/person-notices.js";
 import { modelRoundLocale, replyLanguage } from "../product-home.js";
 import { platformSurfaceText } from "../ui-text-provider.js";
 import { isWebLocale } from "../web-locale.js";
@@ -57,8 +57,8 @@ interface Bound {
   readonly watched: Map<string, () => void>;
 }
 
-/** A round of a draft: whose it is and what opened it. */
-interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly person?: boolean; readonly call?: StudioCall }
+/** A round of a draft: whose it is, what opened it, and whether it may change the requirement list. */
+interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly mayEditRequirements?: boolean; readonly person?: boolean; readonly call?: StudioCall }
 
 const failing = repeatingFailure("plugin-studio", "dispatch_failed"), clearing = repeatingFailure("plugin-studio", "member_sandbox_not_cleared");
 /** What the Studio's conversations belong to: a platform Agent of the personal space. */
@@ -101,7 +101,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     await this.ports.ready();
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
-    const authority = this.#authority(bound, { words: round.task, person: round.person, call: round });
+    const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, call: round });
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...(said ? { original_input: said } : {}) }, authority);
@@ -110,19 +110,53 @@ export class PluginStudioRounds implements StudioAgentPort {
 
   async resume(draft: StudioDraftWork, session_id: string, call: StudioCall) {
     await this.ports.ready();
-    const bound = this.#bind(draft, session_id), adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
-    bound.locale = call.locale;
-    const session = { runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { latest_run: last, recovery } = await adapter.readSession(session);
-    // One still under way, or one that finished, goes on by itself as far as anything of it is left; an outcome nobody knows is the person's to check.
-    if (recovery || !last || !isTerminalAgentPhase(last.phase) || last.phase === "completed") return { session_id, run_id: null };
+    const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID), session = { runtime_id: PROLOGUE_RUNTIME_ID, session_id };
+    const existing = this.#bound.get(draft.build_uuid);
+    const assertLive = () => { if (existing) this.#assertActive(existing); else if (this.ports.lifecycle() !== "running") throw closed(); };
+    assertLive();
     const handouts = adapter.collaboration?.boards?.handouts;
     await handouts?.load(session_id);
-    // It works on the message that opened it: the round that was cut off may have been one the team went on with.
-    const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text;
+    // Recover cleanly interrupted sandbox turns (no unknown operations, no parked question) before binding dispatches so a hard-killed draft never deadlocks.
+    let view = await adapter.readSession(session);
+    if (view.recovery && await this.#recoverInterrupted(adapter, session, call, assertLive)) view = await adapter.readSession(session);
+    for (const { part_id } of handouts?.of(session_id) ?? []) {
+      const part = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: part_id };
+      const partView = await adapter.readSession(part).catch(() => null);
+      if (partView?.recovery) await this.#recoverInterrupted(adapter, part, call, assertLive);
+    }
+    const bound = this.#bind(draft, session_id);
+    bound.locale = call.locale;
+    const { latest_run: last, recovery } = view;
+    // One still under way, or one that finished, goes on by itself as far as anything of it is left; an outcome nobody knows is the person's to check.
+    if (recovery || !last || !isTerminalAgentPhase(last.phase) || last.phase === "completed") return { session_id, run_id: null };
+    // It works on the message that opened it: the round that was cut off may have been one the team went on with, so resuming never unlocks requirements.save.
+    const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text ?? last.original_input?.text;
     if (!words) return { session_id, run_id: null };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, words), continued_from: last.ref, resume: "from-stop" },
-      this.#authority(bound, { words, call }));
+      this.#authority(bound, { words, mayEditRequirements: false, call }));
     return { session_id, run_id: ref.run_id };
+  }
+
+  /** Closes interrupted runs in a Studio sandbox session that have no blockers, no parked question and no unknown operations. */
+  async #recoverInterrupted(adapter: ReturnType<AgentHost["adapter"]>, session: AgentSessionRef, call: StudioCall, assertLive: () => void): Promise<boolean> {
+    if (!adapter.recovery) return false;
+    let recovered = false;
+    const seen = new Set<string>();
+    for (;;) {
+      call.signal?.throwIfAborted();
+      assertLive();
+      const report = await adapter.recovery.inspect(session);
+      if (report.blockers.length) return recovered;
+      const next = report.runs.find(run => !seen.has(run.run_id) && !run.live && run.can_close && !run.can_answer
+        && !run.blockers.length && !run.operations.some(op => op.outcome === "unknown"));
+      if (!next) return recovered;
+      seen.add(next.run_id);
+      call.signal?.throwIfAborted();
+      await call.beforeEffect?.();
+      assertLive();
+      await adapter.recovery.close(session, next.run_id, next.version);
+      recovered = true;
+    }
   }
 
   async read(session_id: string) {
@@ -141,7 +175,23 @@ export class PluginStudioRounds implements StudioAgentPort {
     if (this.ports.lifecycle() !== "running") throw closed();
     if (control.kind === "switch-model" && call.beforeEffect) {
       await adapter.withEffect!({ beforeEffect: call.beforeEffect, assert_current: () => { call.signal?.throwIfAborted(); } }, () => adapter.control(run, control));
-    } else await adapter.control(run, control);
+    } else {
+      try { await adapter.control(run, control); }
+      catch (error) {
+        // An interrupted round left after a crash or parked across a restart has no live execution to stop: close it through recovery when safe.
+        if ((control.kind !== "stop" && control.kind !== "cancel") || !adapter.recovery) throw error;
+        const session = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: run.session_id };
+        const report = await adapter.recovery.inspect(session).catch(() => undefined);
+        const cut = report && !report.blockers.length
+          ? report.runs.find(entry => entry.run_id === run.run_id && !entry.live && entry.can_close && !entry.blockers.length && !entry.operations.some(op => op.outcome === "unknown"))
+          : undefined;
+        if (!cut) throw error;
+        call.signal?.throwIfAborted();
+        await call.beforeEffect?.();
+        if (this.ports.lifecycle() !== "running") throw closed();
+        await adapter.recovery.close(session, run.run_id, cut.version);
+      }
+    }
   }
 
   speaker(): StudioSpeaker | undefined { return this.#speaking.getStore(); }
@@ -213,10 +263,8 @@ export class PluginStudioRounds implements StudioAgentPort {
       authorize: async part => this.#authority(bound, part ? this.#asMember(bound, part) : {}),
       chosenFor: part => { const role = memberOf(part); return role && preferencesOf(draft, role.role_id); },
       onward: (_round, start) => start(),
-      // The Studio hands out from its own conversation alone; it has nothing done through `services.agents`.
-      atWork: () => [],
       // Of the draft's own conversation the person is told what waits for their word; how a turn of it ended its page shows.
-      answered: { changed: () => {} }, tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null) }, bound.over.signal);
+      changed: () => {}, passed: () => {}, tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null) }, bound.over.signal);
     agentHost.bindDispatches(owner, dispatches, bound.over.signal);
     const withdraw = continuations.serve(owner, async request => mayGoOnAlone(request, PLUGIN_STUDIO_AGENT)
       ?? await dispatches.goOn(request) ?? goOn(agentHost, request, owner, this.#authority(bound, {})));
@@ -282,7 +330,7 @@ export class PluginStudioRounds implements StudioAgentPort {
       startedBy: opened.person ? "person" : "job", revocationSignal: revoked.signal,
       ...(opened.person && opened.words !== undefined ? { original_input: { input_id: call_id, text: opened.words, written_by: "person", occurred_at: new Date().toISOString(), install_id: owner.install_id } } : {}),
       sessionInstallation: { generation: "platform", childSlot: async (session, subject, grant) => {
-        const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+        const reservation = sha256Json([subject, session, grant.version]);
         return hands.slots().slot(session, reservation, () => { this.#assertActive(bound); grant.assertCurrent(); }, null);
       } },
       // The original call's checks, run again right before the round is handed to the runtime: a cancelled or revoked send starts nothing.
@@ -296,15 +344,17 @@ export class PluginStudioRounds implements StudioAgentPort {
       resolveCharacter: snapshot, readCharacter: ref => snapshot(ref as CharacterChoiceRef),
       roleSkills: roundRoleSkills({ client: this.ports.homeActionClient(), plugin: { ...this.#context(call_id, locale), permissions: [SKILLS_READ_PERMISSION] }, named: [], consumer: "agent" }),
       actions: async (runtimeId, round = {}) => {
-        const { member } = opened, speaker = bound.session_id === null ? undefined
-          : { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null, words: opened.words ?? null };
+        const { member } = opened, mayEditRequirements = opened.mayEditRequirements === true && !member && opened.words !== undefined;
+        const speaker = bound.session_id === null ? undefined
+          : { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null,
+            words: mayEditRequirements ? opened.words! : null, mayEditRequirements };
         return this.#actions(bound, speaker, (role ?? STUDIO_LEAD).actions, skills, this.#context(call_id, locale, runtimeId, round.session), round);
       },
     };
   }
 
   #context(call_id: string, locale: string, runtimeId = PROLOGUE_RUNTIME_ID, session?: AgentSessionRef): ActionCallContext {
-    return { actor_id: `agent:${runtimeId}`, call_id, project_id: null, audience: "agent", principal: { kind: "system" }, permissions: [], locale,
+    return { actor_id: `agent:${runtimeId}`, call_id, project_id: null, audience: "agent", principal: { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale,
       ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) };
   }
 
@@ -323,13 +373,12 @@ export class PluginStudioRounds implements StudioAgentPort {
     // What the Agent Host asks for the round itself names the plugin as provider; the Studio's actions are offered by the platform's one for it.
     const own = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_AGENT_OWNER && (reference.capability_id === done?.done_action || reference.capability_id === materials_action);
     const calling = (reference: ActionReference, signal?: AbortSignal): ActionCallContext => ({ ...context, ...(signal ? { signal } : {}),
-      ...(skill(reference) || lists(reference) ? { permissions: [SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
-    const viewed = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+      ...(skill(reference) || lists(reference) ? { permissions: [...PLUGIN_STUDIO_PERMISSIONS, SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
     const current = async () => { await validate?.(); this.#assertActive(bound); };
     const discoverOne = async (reference: ActionReference) => {
       await current();
       if (!studio(reference) && !skill(reference)) return undefined;
-      return client.discoverOne ? client.discoverOne(calling(reference), reference) : (await client.discover(calling(reference))).find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
+      return client.discoverOne ? client.discoverOne(calling(reference), reference) : (await client.discover(calling(reference))).find(view => isExactAction(view, reference));
     };
     const permitted = async (reference: ActionReference, input: unknown) => {
       if (!studio(reference) && !skill(reference) && !lists(reference) && !own(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
@@ -347,10 +396,10 @@ export class PluginStudioRounds implements StudioAgentPort {
     };
     return {
       budgetSkills: chars => { auto_chars = chars; },
-      discover: async () => { await current(); return (await client.discover(calling({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }))).filter(view => studio(viewed(view)) || skill(viewed(view))); },
+      discover: async () => { await current(); return (await client.discover(calling({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }))).filter(view => studio(actionReferenceOf(view)) || skill(actionReferenceOf(view))); },
       discoverOne,
       check: permitted,
-      direct: view => studio(viewed(view)),
+      direct: view => studio(actionReferenceOf(view)),
       invoke: async (reference: ExactActionReference, input, signal) => {
         await permitted(reference, input);
         const call = () => client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);

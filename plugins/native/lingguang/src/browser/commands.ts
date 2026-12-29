@@ -22,12 +22,17 @@ async function convertSpark(page: LingguangPage, target: Element): Promise<void>
   const goal = Boolean(target.closest("[data-lingguang-to-goal]")), jelly = Boolean(target.closest("[data-lingguang-to-jelly]"));
   if (goal && typeof page.host.surfaceFor === "function" && !page.host.surfaceFor("goal")) return;
   page.s.fates.delete(open.id);
+  // Everywhere else a spark can go is the platform's list, which leaves out what has a button here.
+  if (target.closest("[data-lingguang-to-other]")) {
+    window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id }, except: ["lingguang", "pages", "jelly", "goal"], note: uiText.text("lingguang.convert.other-note") } }));
+    return;
+  }
   window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id },
     ...(goal ? { attach_kind: "goal" } : { station: jelly ? "jelly" : "pages" }),
     note: goal ? uiText.text("lingguang.convert.goal-note") : jelly ? uiText.text("lingguang.convert.jelly-note") : uiText.text("lingguang.convert.doc-note") } }));
 }
 
-function bindOpenRequests(page: LingguangPage): void {
+function bindOpenRequests(page: LingguangPage, back: () => Promise<void>): void {
   const { el, s } = page;
   // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
   const owner = el.workbench.dataset.workSurface;
@@ -48,6 +53,11 @@ function bindOpenRequests(page: LingguangPage): void {
     // The plugin shown without an item (the workbench also says so while a page loads): nothing new to open, and a
     // spark asked for by link that is still loading is not cancelled by it.
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string } | null>).detail;
+    if (detail && "directory" in detail) {
+      event.preventDefault();
+      void back().catch(error => page.showFailure(error));
+      return;
+    }
     if (!detail?.itemId) {
       if (detail?.intent === "reset") s.wantedId = null;
       page.leaveOnFold();
@@ -87,20 +97,11 @@ export function installCommands(page: LingguangPage): void {
     await page.dropBlank(left);
     await page.loadList();
   });
-  page.pick = async id => {
-    try {
-      s.wantedId = null;
-      if (s.selected && s.selected.id !== id && (!await page.leaveEditing() || !page.life.alive)) return;
-      if (!s.records.some(item => item.id === id)) return;
-      await page.openRecord(id);
-      page.renderList();
-    } catch (error) { page.showFailure(error); }
-  };
 
   // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).
   const commands: readonly (readonly [selector: string, run: (found: Element) => unknown])[] = [
     ["[data-lingguang-capture]", capture],
-    ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly]", found => convertSpark(page, found)],
+    ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly], [data-lingguang-to-other]", found => convertSpark(page, found)],
     ["[data-lingguang-import-file]", async () => { await page.save(); el.fileInput.click(); }],
     ["[data-lingguang-read-link]", readLink],
     ["[data-lingguang-discard-current]", () => s.selected && discardSparks(page, [s.selected.id])],
@@ -131,7 +132,6 @@ export function installCommands(page: LingguangPage): void {
   });
   el.workspace.addEventListener("input", event => {
     if ((event.target as Element).closest("[data-lingguang-title], [data-lingguang-body]")) {
-      page.syncTodo();
       page.queueSave();
     }
   });
@@ -149,5 +149,5 @@ export function installCommands(page: LingguangPage): void {
     page.renderList();
   }, { signal: page.life.signal });
 
-  bindOpenRequests(page);
+  bindOpenRequests(page, back);
 }

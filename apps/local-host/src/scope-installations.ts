@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, actionErrorFromAvailability, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, answersModel, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, type ActionCallContext, type ActionProviderRegistration, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { capability, permissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -197,7 +197,7 @@ async function collectInstallations(
   // (`projectPluginReach`), read now. Packages outside the catalog are not its to judge (`undefined`) and stay. A Host with no project catalog
   // has no partition plugins to enable, so nothing there is the catalog's to judge either.
   const reaches = reference && source.localHost ? await source.localHost.projectPluginReach(reference.project_id).catch((error: unknown) => {
-    if ((error as { code?: string })?.code === "host.catalog_unavailable") return undefined;
+    if (errorCode(error) === "host.catalog_unavailable") return undefined;
     throw error;
   }) : undefined;
   return {
@@ -329,8 +329,18 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
             { recheckPartitions: () => ports.partitions() },
           );
           effectiveCaller.signal?.throwIfAborted();
-          const items = read?.items ?? [];
-          return { items, next_cursor: read?.next_cursor ?? null, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
+          let items = read?.items ?? [];
+          let next_cursor = read?.next_cursor ?? null;
+          // If AI-exclusion filtering emptied this page while more rows remain, advance to the next non-empty page without skipping rows.
+          if (read && (reader === "assistant" || answersModel(effectiveCaller))) {
+            while (!items.length && next_cursor !== null) {
+              effectiveCaller.signal?.throwIfAborted();
+              const page = read.currentPage({ cursor: next_cursor });
+              items = page.items;
+              next_cursor = page.next_cursor;
+            }
+          }
+          return { items, next_cursor, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
         } finally {
           stopRevoked?.();
         }

@@ -1,5 +1,6 @@
-import { isMaterialProxyConfigurationError, type MaterialExtraction, type MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
+import type { MaterialExtraction, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfMaterialPorts } from "./contract.js";
 
 export function markdownFromExtract(sourceName: string, text: string): string {
@@ -18,10 +19,10 @@ export function extractionText(extracted: MaterialExtraction): string {
 export function extractionNote(extracted: MaterialExtraction): string {
   const incomplete = extracted.coverage.status !== "sufficient" || extracted.coverage.truncated;
   if (!incomplete) return "";
-  const separator = tryUiText("shelf.ai.issue-separator") ?? "; ";
-  const issues = extracted.coverage.issues.join(separator)
-    || (tryUiText("shelf.extract.partial-default") ?? "Only part of the content was extracted; check the original file.");
-  return `\n\n${tryUiText("shelf.extract.note", { issues }) ?? `Extraction note: ${issues}`}`;
+  const { issues } = extracted.coverage;
+  const detail = issues.length ? listArg(issues) : tryUiText("shelf.extract.partial-default") ?? "Only part of the content was extracted; check the original file.";
+  const note = tryUiText("shelf.extract.note", { issues: detail }) ?? `Extraction note: ${issues.length ? issues.join("; ") : detail}`;
+  return `\n\n${note}`;
 }
 
 export interface ShelfOcrLine {
@@ -33,8 +34,8 @@ export const OCR_LOW_CONFIDENCE = 0.5;
 
 /** DropAgent `ImageText.markdown`: one line each, low confidence marked. */
 export function ocrMarkdown(pages: readonly { name: string; lines: readonly ShelfOcrLine[] }[]): string {
-  const noText = () => tryUiText("shelf.ocr.no-text") ?? "没有识别到文字。";
-  const uncertain = (text: string) => tryUiText("shelf.ocr.uncertain", { text }) ?? `${text}（待确认）`;
+  const noText = () => tryUiText("shelf.ocr.no-text") ?? "No text was recognized.";
+  const uncertain = (text: string) => tryUiText("shelf.ocr.uncertain", { text }) ?? `${text} (needs review)`;
   if (!pages.length) return `${noText()}\n`;
   const blocks = pages.map((page) => {
     const lines: string[] = [];
@@ -91,7 +92,7 @@ export async function captureWebsite(url: string, read?: ShelfMaterialPorts["rea
   try { page = await read?.(trimmed, options); status = page?.status; }
   catch (error) {
     options.signal?.throwIfAborted();
-    if (isMaterialProxyConfigurationError(error)) throw error;
+    if (isProxyConfigurationError(error)) throw error;
     const failure = error as { code?: string; kind?: string; details?: { status?: number } } | null;
     if (failure?.kind === "forbidden" || failure?.kind === "cancelled" || failure?.code === "material.source.private_address" || failure?.code === "material.source.invalid_url") throw error;
     // An HTTP error keeps the original link and the upstream status. Offline failures have no status.

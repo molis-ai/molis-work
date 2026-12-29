@@ -1,7 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import {
-  afterPress, compareTupleKeys, createDirectoryState, createElement, isAbort, pluginRequest, textCell,
-  type DirectoryState as BaseDirectoryState,
+  compareTupleKeys, createDirectoryState, createElement, isAbort, pluginRequest, textCell,
+  type createRecordList, type DirectoryState as BaseDirectoryState,
 } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork, type PageWork, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -14,7 +14,7 @@ import type { createTableLink } from "./table.js";
 const uiText = globalThis.t;
 
 export type FormClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "scope" | "onRefresh" | "actionAvailability" | "download" | "pluginId" | "projectId" | "route" | "pluginRoute" | "interaction" | "confirm" | "confirmBox" | "showToast">;
+  "bindDirectoryPage" | "root" | "scope" | "onRefresh" | "actionAvailability" | "download" | "pluginId" | "projectId" | "route" | "pluginRoute" | "interaction" | "confirm" | "confirmBox" | "showToast">;
 
 /** One request to the Forms routes; `path` follows `/forms`. A failure is an Error with the Host's `code` and `details`. */
 export type FormRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
@@ -69,17 +69,15 @@ export interface FormPage {
   readonly one: <T extends Element = HTMLElement>(selector: string) => T | null;
   readonly list: HTMLElement | null;
   readonly rowsEl: HTMLElement;
-  /** Draws the rows once no press is on them: a row drawn again under a press takes the click with it. */
-  readonly rowsSettled: (draw: () => void) => void;
-  drawRows?: () => void;
+  /** Draws the rows and marks the open one (`formList`). */
+  readonly rows: ReturnType<typeof createRecordList>;
   readonly empty: HTMLElement | null;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly descriptionInput: HTMLTextAreaElement;
   readonly questionsEl: HTMLElement;
-  readonly typeSelect: HTMLSelectElement | null;
   readonly aiPrompt: HTMLTextAreaElement;
   readonly note: HTMLElement | null;
   readonly previewEl: HTMLElement;
@@ -119,22 +117,20 @@ export interface FormPage {
   tables: ReturnType<typeof createTableLink> | null;
 }
 
-/** Finds the page's nodes under `bench`; the state starts empty. */
-export function formPage(host: FormClientHost, request: FormRequest, bench: HTMLElement): FormPage {
+/** Finds the page's nodes under `bench`; the state starts empty. `rows` draws its directory. */
+export function formPage(host: FormClientHost, request: FormRequest, bench: HTMLElement, rows: (page: FormPage) => FormPage["rows"]): FormPage {
   const one = <T extends Element = HTMLElement>(selector: string) => bench.querySelector<T>(selector);
-  const rowsEl = one("[data-form-rows]")!;
-  return {
-    host, request, bench, one, rowsEl,
-    rowsSettled: afterPress(target => rowsEl.contains(target), host.scope.signal),
+  const page: Omit<FormPage, "rows"> = {
+    host, request, bench, one,
+    rowsEl: one("[data-form-rows]")!,
     list: one("[data-form=directory]"),
     empty: one("[data-form-empty]"),
     workspace: one("[data-form-stage-workspace]")!,
     titleEl: one("[data-form-editor-title]")!,
     statusEl: one("[data-form-editor-status]")!,
-    titleInput: one<HTMLInputElement>("[data-form-title]")!,
+    titleInput: one<HTMLTextAreaElement>("[data-form-title]")!,
     descriptionInput: one<HTMLTextAreaElement>("[data-form-description]")!,
     questionsEl: one("[data-form-questions]")!,
-    typeSelect: one<HTMLSelectElement>("[data-form-question-type]"),
     aiPrompt: one<HTMLTextAreaElement>("[data-form-ai-prompt]")!,
     note: one("[data-form-note]"),
     previewEl: one("[data-form-preview]")!,
@@ -148,6 +144,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
     submitCall: null, noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
   };
+  return Object.assign(page, { rows: rows(page as FormPage) });
 }
 
 /** Unsaved edits, a failed save or a half-filled preview: leaving now would lose something. */
@@ -188,7 +185,7 @@ export const placed = (detail: Record<string, unknown>) => { window.dispatchEven
 
 /** The form on screen, for the placement bar and the Assistant. */
 export const publishContext = (page: FormPage) => {
-  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: "Forms" };
+  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: uiText.text("form.directory.name") };
   const { sel } = page;
   if (sel) {
     context.object = { kind: "form", id: sel.id, version: sel.version, title: page.titleInput.value || formTitle(sel) };
@@ -210,7 +207,9 @@ const paintCollect = (page: FormPage, record: FormRecord) => {
     state.title = collecting ? uiText.text("form.collect.on") : "";
   }
   const start = one("[data-form-publish]");
-  if (start) { start.hidden = collecting; start.textContent = record.status === "closed" ? uiText.text("form.collect.restart") : uiText.text("form.collect.start"); }
+  const hasQuestions = page.questionsEl.childElementCount > 0;
+  if (hasQuestions && page.noteScope === "empty-collection") showNote(page, "", false);
+  if (start) { start.hidden = collecting || !hasQuestions; start.textContent = record.status === "closed" ? uiText.text("form.collect.restart") : uiText.text("form.collect.start"); }
   const fill = one("[data-form-fill]");
   if (fill) fill.hidden = !collecting;
   const close = one("[data-form-close]");

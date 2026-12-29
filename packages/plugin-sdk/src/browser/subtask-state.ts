@@ -1,13 +1,15 @@
 import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerDraftAdapter, ComposerOptions, InteractionClient, InteractionClientHost, InteractionValues } from "../page-globals.js";
-import type { MwSubtaskAction, MwSubtaskConversationLabels, MwSubtaskConversationView, MwSubtaskDetail, MwSubtaskLink } from "../ui/boards.js";
+import type { MwSubtaskAction, MwSubtaskContent, MwSubtaskConversationLabels, MwSubtaskConversationView, MwSubtaskDetail, MwSubtaskLink } from "../ui/boards.js";
 import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { agentHostNoticeText, isAgentHostNotice, type AgentPeerNotice, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentView, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MwComposerAiLabels } from "../ui/composer.js";
-import { t } from "../ui/text.js";
+import { runStateText } from "../ui/run-state.js";
+import { t } from "#ui-text";
 import type { StateRingState } from "../ui.js";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "../question-rules.js";
+import { renderRichText } from "./rich-text.js";
 
 export type SubtaskConversationRead = { readonly state: "available"; readonly view: MwSubtaskConversationView }
   | { readonly state: "denied"; readonly reason: string };
@@ -233,23 +235,6 @@ type AgentSubtaskWait = { version: string; snapshot?: AgentSubtaskRead };
 
 type WatchedSubtask = { target: string; readEpoch: number; snapshot?: AgentSubtaskRead };
 
-const PHASE_KEYS = {
-  "awaiting-input": "phase.awaiting-input",
-  "awaiting-review": "phase.awaiting-review",
-  cancelled: "phase.cancelled",
-  compacting: "phase.compacting",
-  completed: "phase.completed",
-  failed: "phase.failed",
-  paused: "phase.paused",
-  "reconcile-required": "phase.reconcile-required",
-  running: "phase.running",
-  starting: "phase.starting",
-  stopped: "phase.stopped",
-} as const satisfies Record<AgentSubagentConversation["phase"], string>;
-
-/** Where a conversation of its own stands between its rounds (`createAgentConversationSource`). */
-const BETWEEN_KEYS = { idle: "phase.idle", waiting: "phase.waiting", held: "phase.held" } as const;
-
 const NOTICE_KEYS = {
   "peer-update": "notice.peer-update",
   "subagent-input": "notice.subagent-input",
@@ -264,6 +249,9 @@ const noticeText = (message: AgentTurnView, text: AgentSubtaskSourcePorts["text"
   message.kind !== "notice" || message.text ? message.text
     : worded(message.notice) ? text(NOTICE_KEYS[message.notice]) : agentHostNoticeText(message, t.text) ?? message.text;
 
+/** What an AI says is drawn as everywhere else: with its headings, lists, tables, code and links. What a person or the platform says stays as it is written. */
+const replyContent = (text: string): MwSubtaskContent => { const html = renderRichText(text); return html ? { html } : { text }; };
+
 const RECEIPT_KEYS = {
   applied: "receipt.applied",
   read: "receipt.read",
@@ -275,7 +263,7 @@ const RECEIPT_KEYS = {
 export interface AgentSubtaskSourcePorts {
   drafts: UiPageDrafts;
   labels: MwComposerAiLabels;
-  /** Owner-localized words. Phase, receipt and empty notice names use `phase.<value>` / `receipt.<value>` / `notice.<value>`. */
+  /** Owner-localized words. Receipt and empty notice names use `receipt.<value>` / `notice.<value>`; how it stands is the platform's own word (`runStateText`). */
   text: UiTextTool["text"];
   read(target: string, signal: AbortSignal): Promise<AgentSubtaskRead>;
   command(target: string, command: AgentSubagentCommand, signal: AbortSignal): Promise<AgentSubagentRequestResult & { details?: { errors?: Record<string, string> } }>;
@@ -357,6 +345,8 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
     }
     return result.state === "applied" ? { state: "applied" } : { state: "not-applied", reason: result.reason, ...(result.details?.errors ? { errors: result.details.errors } : {}) };
   };
+  // The page is read again with every change, and a long conversation has many replies that stay as they were.
+  let drawn = new Map<string, MwSubtaskContent>();
   const source: SubtaskConversationSource & { flush(): Promise<void> } = {
     async flush() { await Promise.all([...drafts.values()].map(one => one.flush())); },
     ...(subscribe ? { subscribe } : {}), check,
@@ -378,11 +368,12 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
       // A question of its own, or something to look at first, comes before what waits below it.
       const asked = data.phase === "awaiting-input" || data.phase === "reconcile-required" ? undefined : data.below;
       const state: StateRingState = asked ? asked : between === "held" ? "answer" : between ? between : child.queued ? "queued" : data.phase === "completed" ? "round-ended" : data.phase === "awaiting-input" ? "answer" : data.phase === "awaiting-review" ? "approval" : data.phase === "reconcile-required" ? "interrupted" : data.phase === "failed" ? "failed" : data.phase === "stopped" || data.phase === "cancelled" ? "stopped" : "running";
-      const pending = await draft(target).pending();
+      const pending = await draft(target).pending(), before = drawn, reply = (words: string) => { const content = before.get(words) ?? replyContent(words); drawn.set(words, content); return content; };
+      drawn = new Map();
       return { state: "available", view: {
-        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: asked ? ports.text(PHASE_KEYS[asked === "answer" ? "awaiting-input" : "awaiting-review"]) : between ? ports.text(BETWEEN_KEYS[between]) : child.queued ? ports.text("phase.queued") : ports.text((PHASE_KEYS as Record<string, string>)[data.phase] ?? ((data.phase as string) === "pausing" ? "phase.pausing" : PHASE_KEYS.running)) }, running,
+        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: runStateText(asked ? asked === "answer" ? "awaiting-input" : "awaiting-review" : between ?? (child.queued ? "queued" : data.phase)) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
-        messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: noticeText(message, ports.text) },
+        messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: message.kind === "assistant" ? reply(message.text) : { text: noticeText(message, ports.text) },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),
         details: [...(child.activity?.length ? [{ id: "process", title: ports.text("process"), content: { text: child.activity.map(activity => [activity.name, activity.target, activity.summary, activity.output].filter(Boolean).join("\n")).join("\n\n") } }] : []), ...(details ?? [])], children,
         actions: data.wait ? [{ id: "stop", ref: binding, label: ports.text("stop") }] : child.child_run && child.queue_unconfirmed ? [{ id: "stop", ref: binding, label: ports.text("stop") }]

@@ -10,7 +10,6 @@ import { ChromeHarness, type ChromeContext } from "@molis-ai/molis-work-test-kit
 import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-labels.js";
 import { NOTE_KIND, composerMountPlugin, composerSourcePlugin, mountScript } from "./fixtures/composer-plugins.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 
 const sharedGoal = sharedGoalChrome();
 let sharedComposerChrome: Promise<{ dir: string; harness: ChromeHarness | null }> | undefined;
@@ -364,7 +363,7 @@ test("104-2 a failed send offers the step its failure names and keeps the draft 
   await c.page.wait("typeof globalThis.failSend === 'function'");
   await c.page.evaluate(`(() => { const fail = globalThis.failSend; globalThis.failSend = undefined; globalThis.finishSend = undefined; fail(Object.assign(new Error("not connected"), { recovery: "reconnect" })); })()`);
   await c.page.wait("document.querySelector('#composer-probe [data-composer-status-action=settings]')");
-  assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/connectors"]);
+  assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/connections"]);
   // A definite failure with no named step: sending again is the person's own send.
   await fail({ state: "failed", message: "refused" });
   assert.deepEqual(await c.page.evaluate(action), ["retry", null]);
@@ -929,7 +928,7 @@ test("§3.1: the program is one shared file fetched on the first mount; one that
   await c.load(true);
   assert.equal(await page.evaluate("typeof globalThis.molisComposerProgram"), "undefined");
   await page.wait("document.querySelector('[data-assistant-composer] .mw-composer__status')");
-  assert.match(await page.evaluate<string>("document.querySelector('[data-assistant-composer] .mw-composer__status').textContent"), /现在用不了/, "the Assistant's first screen stays and says so");
+  assert.match(await page.evaluate<string>("document.querySelector('[data-assistant-composer] .mw-composer__status').textContent"), /当前无法使用/, "the Assistant's first screen stays and says so");
   await page.evaluate("document.querySelector('[data-assistant-composer]').remove()");
   const first = renderComposer({ kind: "plain", labels: COMPOSER_PLAIN_LABELS, placeholder: "写评论…" });
   await page.evaluate(`(() => { const root = document.createElement("div"); root.id = "composer-first"; root.style.cssText = "position:fixed;left:16px;right:16px;bottom:16px;z-index:2147483000";
@@ -1342,32 +1341,20 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
 
   const MENU = "document.querySelector('[data-assistant-send-to]')";
   const pick = (label: string) => browser.evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === ${JSON.stringify(label)}).click()`);
-  const LINE = "线上的事件", rowsOutsideLine = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].filter(item => item.closest('[role=group]').getAttribute('aria-label') !== ${JSON.stringify(LINE)})`;
+  const LINE = "事项线上的事件", rowsOutsideLine = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].filter(item => item.closest('[role=group]').getAttribute('aria-label') !== ${JSON.stringify(LINE)})`;
   const openMenu = async () => { await browser.evaluate(`${RECEIVER_BAR}.querySelector('[data-composer-receiver]').click()`); await browser.waitFor(`${MENU}.matches(':popover-open')`); };
-  // The page is selectable before project roles arrive. Check its name in both states.
-  const roles = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
-  try {
-    await openMenu();
-    const response = await roles.next();
-    assert.equal(response.responseStatusCode, 200);
-    assert.deepEqual(await browser.evaluate(`[!!${MENU}.querySelector('[role=status]'),
-      ${MENU}.querySelector('[aria-checked=true] [data-slot=menu-item-label] > span')?.textContent,
-      ${MENU}.querySelectorAll('img').length, typeof globalThis.pwned]`),
-      [true, RECEIVER_PROBE_LABEL, 0, "undefined"]);
-    await roles.release(response);
-    await browser.waitFor(`${MENU}.matches(':popover-open') && !${MENU}.querySelector('[role=status]')`);
-    assert.deepEqual(await browser.evaluate(`[${MENU}.querySelectorAll('[role=menuitem]').length, typeof globalThis.pwned]`),
-      [0, "undefined"], "roles loaded without a retry action and the page's markup never ran");
-  } finally { await roles.close(); }
+  await openMenu();
+  assert.deepEqual(await browser.evaluate(`[${MENU}.querySelector('[aria-checked=true] [data-slot=menu-item-label] > span')?.textContent, ${MENU}.querySelectorAll('img').length, typeof globalThis.pwned]`),
+    [RECEIVER_PROBE_LABEL, 0, "undefined"], "the page's markup never ran");
   assert.deepEqual(await browser.evaluate(`[[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent).filter(label => label !== ${JSON.stringify(LINE)}), ${rowsOutsideLine}.map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent), ${MENU}.querySelectorAll('img').length]`),
-    [["这一页", "现在", "「Molis Work 示例项目」的讨论", "别的会话"], ["true:" + RECEIVER_PROBE_LABEL, "false:助理", "false:主讨论", "false:另一个探针"], 0], "the page's names are text in the menu too");
+    [["这一页", "现在", "其他对话"], ["true:" + RECEIVER_PROBE_LABEL, "false:助理", "false:另一个探针"], 0], "the page's names are text in the menu too");
   await pick("助理");
   await browser.waitFor(`!${RECEIVER_BAR}.dataset.receiver && !${MENU}.matches(':popover-open') && globalThis.molisBarReceivers.front() !== null`);
   await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.value = '给助理的字'; box.dispatchEvent(new InputEvent('input', { bubbles: true, data: '字', inputType: 'insertText' })); })()`);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await child.evaluate("seen.drafts.at(-1)"), "", "the Assistant's words are not the page's draft");
   await openMenu();
-  assert.deepEqual(await browser.evaluate(`${rowsOutsideLine}.map(item => item.getAttribute('aria-checked'))`), ["false", "true", "false", "false"]);
+  assert.deepEqual(await browser.evaluate(`${rowsOutsideLine}.map(item => item.getAttribute('aria-checked'))`), ["false", "true", "false"]);
   await pick(RECEIVER_PROBE_LABEL);
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page' && ${RECEIVER_BOX}.value === ''`);
   await openMenu();

@@ -18,7 +18,7 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
     await goals.evaluate("document.fonts.ready");
     // The visible title and the button with the full accessible name share one cell. Measure the words themselves.
     const rows = await goals.evaluate<Array<{
-      id: string; left: number; width: number; gap: number; statusWidth: number; fits: boolean; shortened: boolean; fullTitle: string;
+      id: string; left: number; width: number; gap: number; statusWidth: number; fits: boolean; lines: number; fullTitle: string;
     }>>(`
       [...document.querySelectorAll('[data-tree-root] .tree-entry')].map(row => {
         const button = row.querySelector('.tree-node');
@@ -28,14 +28,14 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
         const status = state.getBoundingClientRect();
         return { id: button.dataset.selectGoal, left: title.left, width: title.width, gap: status.left - title.right,
           statusWidth: state.lastElementChild.getBoundingClientRect().width, fits: status.right <= innerWidth,
-          shortened: name.scrollWidth > name.clientWidth, fullTitle: button.textContent };
+          lines: Math.round(title.height / parseFloat(getComputedStyle(name).lineHeight)), fullTitle: button.textContent };
       })`);
     for (const row of rows) {
       assert.ok(row.width > 0 && row.statusWidth > 0 && row.gap > 0 && row.fits, lang + " " + JSON.stringify(row));
     }
     const parent = rows.find(row => row.id === "WEB-SCAN");
     const nested = rows.find(row => row.id === "WEB-SCAN-ROW");
-    assert.ok(parent && nested && nested.left > parent.left && nested.shortened);
+    assert.ok(parent && nested && nested.left > parent.left && nested.lines === 2, `a long title goes on to a second line and no further: ${JSON.stringify(nested)}`);
     assert.equal(nested.fullTitle, b.before.goals.find(goal => goal.goal_id === nested.id)?.title);
   }
   await goals.evaluate(`document.querySelector('${child}').focus()`, undefined, "person");
@@ -51,6 +51,35 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
     await goals.frameCommand("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
   }
   await goals.waitFor(`document.activeElement.matches('[data-goal-stage-list] :focus-visible:not(${child})')`);
+});
+
+test("the current Goals tree keeps its title and status columns when opened from archive or trash", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!b) return;
+  const { goals } = b;
+  await b.setViewport(320, 800);
+  for (const collection of ["archive", "trash"]) {
+    const url = b.origin + "/projects/" + b.projectId + "/" + collection;
+    await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+    const current = '[data-goal-collection-fold="current"]';
+    await goals.waitFor(`document.body.dataset.boardView === "${collection}" && document.querySelector('${current} > summary')?.checkVisibility()`);
+    if (!await goals.evaluate(`document.querySelector('${current}').open`)) await goals.click(current + " > summary");
+    const leaf = '.tree-node[data-select-goal="WEB-SCAN-NEST"]';
+    await goals.waitFor(`document.querySelector('${leaf}')?.checkVisibility()`);
+    const rows = await goals.evaluate<{ width: number; status: number; left: number; fits: boolean }[]>(`
+      ['WEB', 'WEB-SCAN-NEST'].map(id => {
+        const row = document.querySelector('[data-tree-root] .tree-node[data-select-goal="' + id + '"]').closest('.tree-entry');
+        const label = row.querySelector('.mw-presentation__tag strong, .tree-title-line strong').getBoundingClientRect();
+        const state = row.querySelector('.directory-row-state').getBoundingClientRect();
+        return { width: label.width, status: state.right, left: label.left,
+          fits: label.width > 0 && state.width > 0 && label.right <= state.left && state.right <= innerWidth };
+      })`);
+    const [parent, child] = rows;
+    assert.ok(parent && child && child.left > parent.left, collection + " still shows the hierarchy");
+    assert.ok(parent.fits && child.fits, collection + " leaves both titles and statuses visible " + JSON.stringify(rows));
+    assert.ok(child.width >= parent.width / 2, collection + " leaves space to read the nested title " + JSON.stringify(rows));
+    assert.ok(Math.abs(parent.status - child.status) < 1, collection + " keeps statuses aligned");
+  }
 });
 
 test("the Goals canvas keeps the keyboard target in view when entering and leaving a Goal", { timeout: 90_000 }, async t => {
@@ -71,8 +100,9 @@ test("the Goals canvas keeps the keyboard target in view when entering and leavi
     }
   };
   // Pan past the first node so the browser cannot reveal it with a positive scroll offset.
-  for (let i = 0; i < 8; i++) await press("ArrowRight", 39);
-  assert.ok(await goals.evaluate("document.querySelector('[data-graph-node]').getBoundingClientRect().right < 0"));
+  const right = () => goals.evaluate<number>("document.querySelector('[data-graph-node]').getBoundingClientRect().right");
+  for (let left = 30; await right() >= 0 && left; left--) await press("ArrowRight", 39);
+  assert.ok(await right() < 0);
   await press("Tab", 9);
   const node = await goals.evaluate<string>("document.activeElement.dataset.goalId");
   assert.ok(node);

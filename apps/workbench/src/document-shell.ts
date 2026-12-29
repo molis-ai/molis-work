@@ -54,6 +54,8 @@ export interface MolisWorkWebView {
   pinned_plugins?: readonly string[];
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
+  /** A team's space has no discussion on this computer: its page then offers none. */
+  discussion?: false;
   team_composer_drafts?: true;
   first_run?: import("./project-home.js").FirstRunCard;
   plugin_stages?: readonly string[];
@@ -76,6 +78,8 @@ export const WORKBENCH_UI_SLOTS = {
   settings: { slot_id: "workbench.settings", accepts: ["declarative-html"] },
   /** One tab of the side panel (specs/archive/side-panel D13): served in its own document, sized and placed by the Host. */
   side: { slot_id: "workbench.side", accepts: ["declarative-html"] },
+  /** One block on the person's home page (decision 132): served in its own document, placed and sized by the person. */
+  home: { slot_id: "workbench.home", accepts: ["declarative-html"] },
 } as const satisfies Record<string, UiSlotDescriptor>;
 
 function renderAttributes(attributes: WorkbenchDocumentRenderRequest["body_attributes"]): string {

@@ -1,5 +1,6 @@
 // Pictures and charts on slides (batch 123-3a), as a person goes through them beside the table and the document they come from.
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,7 +78,7 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   await frame.click("[data-ppt-chart-dialog] [type=submit]");
   await frame.waitFor("!document.querySelector('[data-ppt-chart-dialog]').open && document.querySelector('.ppt-card .ppt-chart svg')");
   await frame.waitFor("document.querySelector('[data-ppt-chart-state=current]')");
-  assert.equal(await text("[data-ppt-chart-state] p"), "图表与《报名表》一致");
+  assert.equal(await text("[data-ppt-chart-state] p"), "图表与「报名表」一致");
   const placed = (await deck()).slides[0]!;
   assert.deepEqual([placed.title, placed.chart!.total, placed.chart!.points.map(({ label, value }) => [label, value])], ["周六各场", "206", [["黄昏场", "75"], ["夜场", "41"], ["露天场", "90"]]], "what was typed is stored with it");
 
@@ -85,14 +86,14 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   // Coming back to the slides asks again; nothing on them moves by itself.
   await frame.evaluate("document.querySelector('[data-ppt=workbench]').dispatchEvent(new PointerEvent('pointerenter'))");
   await frame.waitFor("document.querySelector('[data-ppt-chart-refresh]')?.checkVisibility()");
-  assert.equal(await text("[data-ppt-chart-state] p"), "《报名表》已更新，图表还保留原数据。");
+  assert.equal(await text("[data-ppt-chart-state] p"), "「报名表」已更新，图表仍显示较早数据。");
   assert.ok(await frame.evaluate("Boolean(document.querySelector('.ppt-slide-row .ppt-slide-fresh'))"), "the slide is marked in the list");
   assert.ok((await frame.evaluate<string>("document.querySelector('.ppt-card .ppt-chart').textContent")).includes("206"));
   await shot("chart-old");
 
   await frame.click("[data-ppt-artifact-bar]");
   await frame.waitFor("document.querySelector('[data-ppt-final-dialog]').open");
-  assert.match(await text("[data-ppt-final-note]"), /^有 1 张图表的数据已经更新/u);
+  assert.match(await text("[data-ppt-final-note]"), /^有 1 张图表的数据表已有更新/u);
   await shot("final");
   await frame.click("[data-ppt-final-dialog] [data-ppt-dialog-close]");
   await frame.click("[data-ppt-chart-refresh]");
@@ -104,11 +105,59 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   await add("", { title: "放映介绍（改）" });
   await frame.click("[data-ppt-final-dialog] [type=submit]");
   await frame.waitFor("document.querySelector('[data-ppt-final-note]').checkVisibility() && document.querySelector('[data-ppt-title]').value === '放映介绍（改）' && !document.querySelector('[data-ppt-final-dialog] [type=submit]').disabled");
-  assert.deepEqual([await text("[data-ppt-final-note]"), await frame.evaluate("document.querySelector('[data-ppt-final-dialog]').open")], ["演示稿刚在别处改过。下面已经是最新的样子，请再看一眼后确认。", true]);
+  assert.deepEqual([await text("[data-ppt-final-note]"), await frame.evaluate("document.querySelector('[data-ppt-final-dialog]').open")], [pageText("zh", "ppt")("ppt.final.changed"), true]);
   await frame.click("[data-ppt-final-dialog] [type=submit]");
   await b.waitFor("document.body.innerText.includes('第 1 版')", 20_000);
   await frame.waitFor("!document.querySelector('[data-ppt-final-dialog]').open");
   await shot("finalized");
+});
+
+test("a presentation changed elsewhere during discard is kept and the dialog reports the conflict", { timeout: 90_000 }, async t => {
+  const b = await slides(t);
+  if (!b) return;
+  const { frame, web, projectId } = b;
+  await b.open();
+  await frame.click("[data-ppt-back]");
+  await frame.click(".mw-page-head [data-ppt-new]");
+  await frame.waitFor("document.querySelector('[data-stage-discard-new]')?.checkVisibility()");
+  const id = await frame.evaluate<string>("document.querySelector('[data-ppt-id][aria-selected=true]').dataset.pptId");
+  const url = `/projects/${projectId}/api/plugins/${PPT}/ppt/${id}`;
+  const { presentation: original } = await web.get<{ presentation: { version: number } }>(url);
+  await frame.click("[data-stage-discard-new]");
+  await frame.waitFor("document.querySelector('[data-ppt-confirm]').open");
+  await web.post(url, { title: "项目进展" });
+  // The editor has already adopted the other writer's change by the time the person confirms.
+  await frame.waitFor("document.querySelector('[data-ppt-title]').value === '项目进展' && !document.querySelector('[data-stage-discard-new]').checkVisibility()");
+  await frame.click("[data-ppt-confirm] [data-confirm-ok]");
+  await frame.waitFor("document.querySelector('[data-ppt-confirm] [role=alert]')?.checkVisibility()");
+  await frame.click("[data-ppt-confirm] [value=cancel]");
+  await frame.waitFor("!document.querySelector('[data-ppt-confirm]').open");
+  // The same confirmation could already have been in flight when the external write committed.
+  await assert.rejects(web.post(url + "/delete", { discard_version: original.version }), { status: 409, code: "ppt.conflict" });
+  assert.equal((await web.get<{ presentation: { title: string } }>(url)).presentation.title, "项目进展");
+});
+
+test("a picture as the first edit keeps the deck and retires the discard action", { timeout: 90_000 }, async t => {
+  const b = await slides(t);
+  if (!b) return;
+  const { frame, choose, deckId } = b;
+  await b.open();
+  await frame.click("[data-ppt-back]");
+  await frame.click(".mw-page-head [data-ppt-new]");
+  const discard = "document.querySelector('[data-stage-discard-new]').checkVisibility()";
+  const image = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
+  await frame.waitFor(discard);
+  await frame.click("[data-ppt-image-pick]");
+  await frame.waitFor("document.querySelector('[data-ppt-picture-document]').options.length === 2");
+  await choose("[data-ppt-picture-document]", "观影指南");
+  await frame.waitFor("document.querySelector('.ppt-picture-choice[aria-checked=true] img')?.complete");
+  await frame.click("[data-ppt-picture-dialog] [type=submit]");
+  await frame.waitFor(image);
+  assert.equal(await frame.evaluate(discard), false);
+  await frame.click("[data-ppt-back]");
+  await frame.click(`[data-ppt-id]:not([data-ppt-id="${deckId}"])`);
+  await frame.waitFor(image);
+  assert.equal(await frame.evaluate(discard), false);
 });
 
 test("a picture comes from a document or this computer, shows on the card and on stage, and leaves with its remove button", { timeout: 240_000 }, async t => {
@@ -219,5 +268,5 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   await saved();
   await frame.evaluate("window.letGo()");
   await frame.waitFor("document.querySelector('[data-ppt-chart-state=changed]')");
-  assert.equal(await text("[data-ppt-chart-state] p"), "《报名表》已更新，图表还保留原数据。");
+  assert.equal(await text("[data-ppt-chart-state] p"), "「报名表」已更新，图表仍显示较早数据。");
 });

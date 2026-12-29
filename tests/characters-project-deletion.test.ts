@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
 import { CHARACTERS_STORE_BASELINE } from "@molis-ai/molis-work-module-characters";
 import { forgetHomeProject, homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { HOME_DATABASE_TABLES, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { HOME_DATABASE_TABLES, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // BL-385: a project's deletion clears the native Character runs recorded in it (`character_runs`), whoever launched them,

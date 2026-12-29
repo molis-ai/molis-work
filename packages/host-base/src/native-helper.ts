@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -7,12 +7,14 @@ import path from "node:path";
 import { type ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { eachListener } from "./host-log.js";
+import { secretMatches } from "./web-sessions.js";
 
 /** What one helper says about itself while the connection is used; each service gives its own codes and words. */
 export interface NativeHelperFailures {
   closed(): ActionError;
   startTimedOut(): ActionError;
-  restartingTooOften(): ActionError;
+  /** Left out when only the person starts the helper: nothing goes round by itself, and pressing again is never refused. */
+  restartingTooOften?(): ActionError;
   /** The helper went away while a request was waiting: what it did is not known. */
   exitedDuringRequest(): ActionError;
   /** There is no connection to send on: nothing was sent. */
@@ -48,7 +50,7 @@ const MAX_RESTARTS_PER_MINUTE = 3;
  * The connection to one macOS helper application of this product. The Host opens a Unix socket only this user can reach, launches the
  * helper through LaunchServices so macOS attributes its permissions to the helper itself, lets in only the process that knows the
  * token of this start, and speaks JSON lines with it. The helper exits when the socket closes; one that crashed is started again on
- * the next use, at most a few times a minute.
+ * the next use, at most a few times a minute when the platform or an AI asks; a start the person asked for is not counted.
  *
  * `Status` is what the helper reports in its hello and its `status` events, `Event` the lines it sends without being asked.
  */
@@ -90,16 +92,18 @@ export class NativeHelperConnection<Status, Event extends { readonly event: stri
   }
 
   /** Starts the helper when it is not running and waits for it to say hello. */
-  async ensure(): Promise<Status> {
+  async ensure(asked?: { readonly by_person: true }): Promise<Status> {
     if (this.closed) throw this.helper.failures.closed();
     if (this.ready && this.last) return this.last;
     if (this.starting) return this.starting;
     const unsupported = this.unsupported();
     if (unsupported) throw this.noted(unsupported);
-    const now = Date.now();
+    const { restartingTooOften } = this.helper.failures, now = Date.now();
     while (this.restarts.length && now - this.restarts[0]! > 60_000) this.restarts.shift();
-    if (this.restarts.length >= MAX_RESTARTS_PER_MINUTE) throw this.noted(this.helper.failures.restartingTooOften());
-    this.restarts.push(now);
+    if (restartingTooOften && !asked) {
+      if (this.restarts.length >= MAX_RESTARTS_PER_MINUTE) throw this.noted(restartingTooOften());
+      this.restarts.push(now);
+    }
     this.starting = this.start().finally(() => { this.starting = null; });
     return this.starting;
   }
@@ -171,9 +175,7 @@ export class NativeHelperConnection<Status, Event extends { readonly event: stri
         try { message = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
         if (!trusted) {
           if (this.closed || !this.hello || !this.pending.delete(socket)) { socket.destroy(); return; }
-          const token = typeof message.token === "string" ? Buffer.from(message.token) : Buffer.alloc(0);
-          const expected = Buffer.from(this.token);
-          if (message.event !== "hello" || token.length !== expected.length || !timingSafeEqual(token, expected)) { socket.destroy(); return; }
+          if (message.event !== "hello" || !secretMatches(this.token, message.token)) { socket.destroy(); return; }
           trusted = true; this.epoch++;
           this.socket = socket;
           this.last = message.status as Status;

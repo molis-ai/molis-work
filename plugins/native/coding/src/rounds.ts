@@ -1,9 +1,8 @@
-import type { WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingText } from "./words.js";
 import type { ReaskRef } from "./interaction-data.js";
-import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentStepOutcome, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text, the
@@ -34,19 +33,17 @@ export interface CodingRound {
     readonly unavailable?: true;
   };
   readonly resumes?: "wait" | "parked_question_answered";
-  /** What whoever handed this work over tells the person of it themselves, and of what goes on from it. */
-  readonly caller_tells?: readonly WorkExecutorTelling[];
   /** The round runs in a Host worktree of its folder: what is named with @ is read there by the round itself, at its start and in a supplement. */
   readonly in_worktree?: true;
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
   /** The linked Goal had changed since the conversation last used it: this round goes by its content as it was when the round started. */
   readonly goal_changed?: true;
+  /** The linked Goal had changed as this round began by itself, and not by the person last: it goes by what the round before had. */
+  readonly goal_passed_over?: true;
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;
-  /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
-  readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
 }
 
 /** Use the same completed activity for the report card and the subsequent check. */
@@ -70,6 +67,9 @@ export function lastSuccessfulCheck(activity: readonly CheckActivity[]) {
 
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
 export type CodingRunView = AgentRunView & { readonly round?: CodingRound };
+
+/** What became of a round's steps that ended without a known result, each by its own receipt (`GET …/runs/<run>/outcomes`). */
+export interface RoundOutcomes { readonly steps: readonly AgentStepOutcome[] }
 
 /** The commits a round's folder gained while the round ran, whoever made them; the newest of them by name. */
 export interface RoundCommits { readonly from: string; readonly to: string; readonly count: number; readonly commits: readonly { readonly commit: string; readonly subject: string }[] }
@@ -112,7 +112,7 @@ export function goneOn(storage: Storage | undefined, { frozen, turns }: AgentRun
   if (!goes_on) return undefined;
   const words = codingText(answered ? "coding.turn.answer-received" : "coding.turn.wait-ended"), served = before?.replay?.reask ? undefined : before;
   const opening = turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
-  return { request: served?.origin_task || words, origin_task: served?.origin_task || words, ...(served?.model_origin ? { model_origin: served.model_origin } : {}), resumes: answered ? "parked_question_answered" : "wait", ...(before?.caller_tells ? { caller_tells: before.caller_tells } : {}),
+  return { request: served?.origin_task || words, origin_task: served?.origin_task || words, ...(served?.model_origin ? { model_origin: served.model_origin } : {}), resumes: answered ? "parked_question_answered" : "wait",
     ...(directories?.execution.kind === "worktree" ? { in_worktree: true as const } : {}), replay: answered || !opening ? { unavailable: true } : { opening: { text: opening } } };
 }
 

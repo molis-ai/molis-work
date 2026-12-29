@@ -17,6 +17,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
     "./terminal": {
       "types": "./dist/terminal/index.d.ts",
       "import": "./dist/terminal/index.js"

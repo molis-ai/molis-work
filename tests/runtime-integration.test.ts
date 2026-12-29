@@ -261,7 +261,10 @@ test("detect and prepare are read-only and public plans never expose the user's 
     assert.equal(claudePlan.status, "ready");
     assert.match(codexPlan.changes[0].after, /MOLIS_WORK_RUNTIME_ID/);
     assert.match(claudePlan.changes[0].after, /molis-work-mcp/);
-    assert.match(codexPlan.restart_instructions.join("\n"), /只关联一个项目时会自动连上/);
+    assert.deepEqual(codexPlan.restart_instructions, [
+      pageText("zh")("workbench.installer.restart.new-session", { tool: codexPlan.display_name }),
+      pageText("zh")("workbench.installer.restart.continue-prompt"),
+    ]);
     assert.doesNotMatch(codexPlan.restart_instructions.join("\n"), /设为这个目录的默认项目/);
     const publicPlans = JSON.stringify([codexPlan, claudePlan]);
     assert.doesNotMatch(publicPlans, /DO-NOT-LEAK/);
@@ -547,6 +550,39 @@ test("Codex connection replaces the old static project DB integration instead of
   });
 });
 
+test("a declined connection explains the alternative in the language used to confirm", async () => {
+  await withFixture(async fixture => {
+    const integration = service(fixture);
+    const plan = await runWithLocale("zh", () => integration.prepare("codex", "connect"));
+    const result = await runWithLocale("en", () => integration.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "declined" }));
+    assert.equal(result.status, "declined");
+    const en = pageText("en");
+    assert.equal(result.message, en("workbench.installer.runtime.declined", {
+      tool: plan.display_name, alternative: en("workbench.installer.plan.alternative"),
+    }));
+    assert.ok(await pathMissing(join(fixture.userHome, ".codex", "config.toml")));
+  });
+});
+
+test("a confirmed connection gives every restart instruction in the current language", async () => {
+  await withFixture(async fixture => {
+    const integration = service(fixture);
+    const plan = await runWithLocale("en", () => integration.prepare("pi-agent", "connect"));
+    const result = await runWithLocale("ja", () => integration.confirm({ runtime_id: "pi-agent", plan_id: plan.plan_id, decision: "confirmed" }));
+    assert.equal(result.status, "connected");
+    const ja = pageText("ja");
+    const instructions = [
+      ja("workbench.installer.restart.new-session", { tool: plan.display_name }),
+      ja("workbench.installer.restart.continue-prompt"),
+      ja("workbench.installer.restart.pi-adapter-note"),
+    ];
+    assert.equal(result.message, ja("workbench.installer.runtime.connected", {
+      tool: plan.display_name, instructions: instructions.join(" "),
+    }));
+    assert.equal((await integration.detect("pi-agent")).connection_state, "connected");
+  });
+});
+
 test("declined, mismatched, stale, and conflicting plans never overwrite Runtime configuration or Skill", async () => {
   await withFixture(async (fixture) => {
     const config = join(fixture.userHome, ".codex", "config.toml");
@@ -630,6 +666,50 @@ test("N34-MCP-01 default validation allows cold startup beyond ten seconds befor
     assert.equal(result.status, "connected");
   });
 });
+
+for (const runtime_id of ["claude-code", "pi-agent"] as const) {
+  test(`${runtime_id} keeps other servers byte for byte on connect and removal`, async () => {
+    await withFixture(async fixture => {
+      const integration = service(fixture);
+      const config = (await integration.detect(runtime_id)).config_path;
+      await mkdir(dirname(config), { recursive: true });
+      const sibling = '"other" : { "command" : "keep", "id": 9007199254740993 }';
+      const original = '{"mcpServers": { ' + sibling + ' }, "theme": "dark"}\n';
+      await writeFile(config, original);
+      for (const action of ["connect", "remove"] as const) {
+        const plan = await integration.prepare(runtime_id, action);
+        assert.equal(plan.status, "ready");
+        const result = await integration.confirm({ runtime_id, plan_id: plan.plan_id, decision: "confirmed" });
+        assert.equal(result.status, action === "connect" ? "connected" : "removed");
+        const content = await readFile(config, "utf8");
+        assert.ok(content.includes(sibling), content);
+        assert.equal(Object.hasOwn(JSON.parse(content).mcpServers, "molis-work"), action === "connect");
+      }
+    });
+  });
+}
+
+for (const runtime_id of ["claude-code", "pi-agent", "opencode"] as const) {
+  test(`${runtime_id} preserves a non-object server list instead of treating it as empty`, async () => {
+    await withFixture(async fixture => {
+      const integration = service(fixture);
+      const config = (await integration.detect(runtime_id)).config_path;
+      await mkdir(dirname(config), { recursive: true });
+      const original = JSON.stringify({ [runtime_id === "opencode" ? "mcp" : "mcpServers"]: [{ command: "keep" }] });
+      await writeFile(config, original);
+      const plan = await integration.prepare(runtime_id, "connect");
+      assert.equal(plan.status, "conflict");
+      assert.deepEqual(plan.changes, []);
+      const invalid = "workbench.installer.error.config-invalid";
+      assert.equal(plan.message, pageText("zh")(invalid));
+      assert.equal((await integration.detect(runtime_id)).message, plan.message);
+      const result = await runWithLocale("ja", () => integration.confirm({ runtime_id, plan_id: plan.plan_id, decision: "confirmed" }));
+      assert.equal(result.status, "conflict");
+      assert.equal(result.message, pageText("ja")(invalid));
+      assert.equal(await readFile(config, "utf8"), original);
+    });
+  });
+}
 
 test("Claude Code connection and removal preserve unrelated JSON and other MCP servers", async () => {
   await withFixture(async (fixture) => {
@@ -924,3 +1004,21 @@ test("F-host-subsystems-w2-10 OpenCode JSONC connect and remove preserve comment
     assert.equal((await integration.detect("opencode")).connection_state, "connected");
   });
 });
+
+for (const [duplicate, original] of [
+  ["server group", '{"mcpServers": {"other": {}}, "mcpServers": {}}'],
+  ["registration", '{"mcpServers": {"molis-work": {"command":"keep"}, "molis\\u002dwork": {"command":"molis-work-old"}}}'],
+] as const) {
+  test(`a duplicate ${duplicate} cannot select one registration for preview and another for writing`, async () => {
+    await withFixture(async fixture => {
+      const integration = service(fixture);
+      const config = join(fixture.userHome, ".claude.json");
+      await writeFile(config, original);
+      const plan = await integration.prepare("claude-code", "connect");
+      assert.equal(plan.status, "conflict");
+      assert.deepEqual(plan.changes, []);
+      assert.equal(plan.message, pageText("zh")("workbench.installer.error.config-invalid"));
+      assert.equal(await readFile(config, "utf8"), original);
+    });
+  });
+}

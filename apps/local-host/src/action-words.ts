@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostHomeParts } from "./project-host-ports.js";
 import { fragmentCandidateKey } from "./contextual/ranking.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -24,9 +25,10 @@ import {
   type InferActionInput,
   type IntakeNeed,
   type JudgmentUseDefaultRule,
+  type SearchSourceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCapabilityWords, AgentToolActivity, CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, textArgs, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -37,7 +39,7 @@ import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-cl
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
 import { actionProviderReaders, manifestWordResolver, resolveActionProviderTitle, workbenchPlatformText } from "./ui-text-provider.js";
-import { currentLocale } from "./web-locale.js";
+import { currentLocale, WEB_LOCALES } from "./web-locale.js";
 
 export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | null>, "get"> & {
   readonly manifests?: readonly PluginManifest[];
@@ -92,6 +94,18 @@ function namedFields<T>(schema: T, say: FieldNames): T {
   return (typeof title === "string" && title_text ? { ...parts, title: say(title, title_text) } : parts) as T;
 }
 
+/** Resolve public display names once per visible plugin, independently of who drafted the document. */
+export function documentProviderNames(views: readonly ActionView[], projectReaders?: ActionLocaleReaders) {
+  const readerForOwner = actionProviderReaders(owner => projectReaders?.get(owner));
+  const names = new Map<string, Readonly<Record<string, string>>>();
+  for (const { provider } of views) {
+    if (provider.kind !== "plugin" || !provider.title_text || names.has(provider.provider_id)) continue;
+    names.set(provider.provider_id, Object.fromEntries(WEB_LOCALES.map(locale =>
+      [locale, resolveActionProviderTitle(provider, { locale, readerForOwner })])));
+  }
+  return names;
+}
+
 /** People read the action's declared display words, including those owned by the system library. */
 export function resolveActionLibraryWords<T extends Omit<ActionView, "availability">>(
   actions: readonly T[],
@@ -114,13 +128,15 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   readonly nouns: ReadonlyMap<T, string>;
   /** What a content station declares it is called. */
   readonly stations: ReadonlyMap<T, string>;
+  /** A search source with the names of its object kinds. */
+  readonly sources: ReadonlyMap<T, SearchSourceDeclaration>;
 } {
   const titles = new Map<T, string>();
   const descriptions = new Map<T, string>();
   const providers = new Map<T, string>();
   const fragments = new Map<string, { title: string; hint: string }>();
   const verbs = new Map<T, DestinationWords>();
-  const nouns = new Map<T, string>(), stations = new Map<T, string>();
+  const nouns = new Map<T, string>(), stations = new Map<T, string>(), sources = new Map<T, SearchSourceDeclaration>();
   const fields = new Map<T, Partial<Pick<ActionView["action"], "input_schema" | "output_schema">>>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
@@ -175,6 +191,8 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     }
     const target = view.action.placement_relation?.target;
     const station = view.action.workflow_content;
+    const source = view.action.search_source;
+    if (source?.kinds.some(kind => kind.title_text)) sources.set(view, { ...source, kinds: source.kinds.map(kind => ({ ...kind, title: resolveManifestText(owner, kind.title, kind.title_text, resolve) })) });
     if (station?.title_text) stations.set(view, resolveManifestText(owner, station.title, station.title_text, resolve));
     if (target?.noun_text) nouns.set(view, resolveManifestText(owner, target.noun, target.noun_text, resolve));
     const { intake, attach } = view.action;
@@ -186,7 +204,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const file = intakeMaterial(intake, "file"), fileHint = file?.hint_text ? resolveManifestText(owner, file.hint, file.hint_text, resolve) : undefined;
     if (intakeTitle !== undefined || intakeVerb !== undefined || attachVerb !== undefined || needs || fileHint !== undefined) verbs.set(view, { ...(intakeTitle === undefined ? {} : { title: intakeTitle }), ...(fileHint === undefined ? {} : { file: fileHint }), ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
   }
-  return { titles, descriptions, providers, verbs, nouns, stations, fragments, fields };
+  return { titles, descriptions, providers, verbs, nouns, stations, sources, fragments, fields };
 }
 
 /** What a station that takes content is called in the reader's language: the words it declares, its plugin's own name where it goes by that, or the title as written. */
@@ -211,7 +229,12 @@ export function localizeCallRecords<R extends ActionCallRecord>(rows: readonly R
     ? { ...row, title: words.titles.get(views[index]!) ?? row.title, provider_title: words.providers.get(views[index]!) ?? row.provider_title } : row);
 }
 
-export type CapabilityStepReader = (activity: readonly AgentToolActivity[]) => readonly AgentToolActivity[];
+/** The same action and provider name a step and its undo, including a change made in a sub-task. */
+function localizeCapability(id: string, capability: AgentCapabilityWords, options: Parameters<typeof resolveActionLibraryWords>[1]): AgentCapabilityWords {
+  const view = recordedAction(id, capability.provider, capability), words = resolveActionLibraryWords([view], options);
+  return { ...capability, title: words.titles.get(view) ?? capability.title,
+    provider: { ...capability.provider, title: words.providers.get(view) ?? capability.provider.title } };
+}
 
 /**
  * A run's capability steps as a person reads them: both titles in the reader's language, from the keys kept with the step
@@ -219,17 +242,17 @@ export type CapabilityStepReader = (activity: readonly AgentToolActivity[]) => r
  */
 export function capabilityStepReader(options: Parameters<typeof resolveActionLibraryWords>[1]): CapabilityStepReader {
   const read = new WeakMap<AgentToolActivity, AgentToolActivity>();
-  return activity => activity.map(item => {
+  const titles = (id: string, capability: AgentCapabilityWords) => localizeCapability(id, capability, options);
+  const steps = (activity: readonly AgentToolActivity[]) => activity.map(item => {
     const { capability } = item;
     if (!capability) return item;
     let named = read.get(item);
     if (!named) {
-      const view = recordedAction(item.target, capability.provider, capability), words = resolveActionLibraryWords([view], options);
-      read.set(item, named = { ...item, capability: { ...capability, title: words.titles.get(view) ?? capability.title,
-        provider: { ...capability.provider, title: words.providers.get(view) ?? capability.provider.title } } });
+      read.set(item, named = { ...item, capability: titles(item.target, capability) });
     }
     return named;
   });
+  return Object.assign(steps, { titles });
 }
 
 // ── Action usages provider ───────────────────────────────────────────────────────────────────────────────────────────
@@ -238,7 +261,7 @@ interface ReportedActionUsage extends ActionUsage { source: ActionReference; rep
 export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: string[] }
 
 const readDefinition: ActionDefinition<InferActionInput<typeof ACTION_USAGES_INPUT_SCHEMA>, ActionUsagesResult> = { capability_id: "actions.usages.read", operation: "query", action: {
-  title: "能力的使用位置", description: "Find saved references to this capability across plugins, including workflow steps, role scopes and external grants. Do not invoke the capability.", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",
+  title: "Read capability usages", description: "Find saved references to this capability across plugins, including workflow steps, role scopes and external grants. Do not invoke the capability.", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",
   audiences: ["user", "agent", "mcp"], space: "home", permissions: [], subject_kinds: [], input_schema: ACTION_USAGES_INPUT_SCHEMA,
   output_schema: { type: "object", properties: { usages: { type: "array", items: { ...ACTION_USAGE_SCHEMA, properties: { ...ACTION_USAGE_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, reporter: { type: "string" } },
     required: [...ACTION_USAGE_SCHEMA.required, "source", "reporter"] } }, issues: { type: "array", items: { type: "string" } } }, required: ["usages", "issues"] } } };
@@ -262,7 +285,7 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
       textArgs({ reporter, reason: localizeWebErrorMessage(error, "common.error.unavailable", caller.locale) })));
     for (const reporter of reporters) {
       if (!reporter.availability.available) { report(reporter.provider.title, actionErrorFromAvailability(reporter.availability)); continue; }
-      const source = { capability_id: reporter.capability_id, provider_id: reporter.provider.provider_id };
+      const source = actionReferenceOf(reporter);
       try {
         const result = await client.invoke(caller, source, { action: input.action }) as { usages: ActionUsage[] };
         const ids = new Set<string>();

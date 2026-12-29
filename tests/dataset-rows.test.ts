@@ -1,10 +1,15 @@
 // A table's rows are records of their own: read a page at a time, saved a cell at a time, added up in code, and synced whole.
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { DATASET_DATABASE, DatasetStore, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetActionHandlers, DATASET_DATABASE, DatasetStore, datasetActions, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import type { PresentationBlockSeries, PresentationBlockValue } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { presentationBlockLooks, presentationBlockProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -14,7 +19,7 @@ function openStore(t: TestContext) {
   const db = openTestSqlite(":memory:"), writes: string[] = [];
   t.after(() => { db.close(); });
   db.exec(DATASET_DATABASE.schema);
-  const store = new DatasetStore({
+  const store = new DatasetStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => { const result = db.prepare(sql).run(...params); writes.push(`${/dataset_rows/u.test(sql) ? "rows" : "table"}:${result.changes}`); return result; },
@@ -120,6 +125,9 @@ test("a downloaded table keeps its numbers, and a cell a spreadsheet would run s
   const text = store.importCsv(store.create({}).id, "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg");
   assert.equal(toCsv(text, true), "t\n'=1+1\n'+cmd\n'@x\n'-1+cmd\n'-5 kg");
   assert.equal(toCsv(text), "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg", "only the file is guarded");
+  // What the guard added comes off again; a ' the person wrote stays.
+  const back = store.importCsv(store.create({}).id, toCsv(text, true) + "\n'70s");
+  assert.deepEqual(back.rows.map(row => Object.values(row.cells)[0]), ["=1+1", "+cmd", "@x", "-1+cmd", "-5 kg", "'70s"]);
 });
 
 test("rows are appended by column name, each keyed item once, also after a rollback and a move", t => {
@@ -160,4 +168,121 @@ test("a table of more than ten thousand rows reaches another device whole, and o
   send();
   assert.deepEqual(b.rowPage(table.id, { last: true, page_size: 1 }).items.map(item => item.cells[column]), ["改"]);
   assert.equal(from.next(), null);
+});
+
+test("restore rejects blank ids at schema and deduplicates keys while keeping sync aggregate valid", t => {
+  assert.throws(() => assertActionInput(datasetActions.edit.action.input_schema, {
+    id: "t1", read_version: 1,
+    restore: { columns: [], rows: [{ id: "   ", order: 0, cells: {} }] },
+  }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(datasetActions.edit.action.input_schema, {
+    id: "t1", read_version: 1,
+    restore: { columns: [], rows: [{ id: "r1", order: 0, cells: {}, source_item_key: "  " }] },
+  }), { code: "actions.input_invalid" });
+
+  const root = mkdtempSync(join(tmpdir(), "dataset-restore-valid-")), homes = [join(root, "a"), join(root, "b")] as const;
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  for (const home of homes) ensureStorageSpace(home, space);
+  const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
+  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
+  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
+  const from = a.replica(context), to = b.replica(context);
+  const table = a.importCsv(a.create({ title: "恢复校验" }).id, "姓名\n甲");
+  const col = table.columns[0]!.id;
+  a.edit(table.id, {
+    read_version: table.version,
+    restore: {
+      columns: [],
+      rows: [
+        { id: "   ", order: 1, cells: { [col]: "空白" } },
+        { id: "restored-1", order: 2, cells: { [col]: "首条" }, source_item_key: "   " },
+        { id: "restored-1", order: 3, cells: { [col]: "重复id" }, source_item_key: "k-1" },
+        { id: "restored-2", order: 4, cells: { [col]: "带键" }, source_item_key: "k-1" },
+        { id: "restored-3", order: 5, cells: { [col]: "重复键" }, source_item_key: "k-1" },
+      ],
+    },
+  });
+  const got = a.get(table.id);
+  assert.equal(got.rows.some(r => !r.id.trim()), false, "blank row id must be skipped");
+  assert.equal(new Set(got.rows.map(r => r.id)).size, got.rows.length, "row ids must stay unique");
+  assert.equal(got.rows.length, 4, "blank id and duplicate id are skipped; rows with colliding item keys keep row data without colliding");
+  const keys = got.rows.map(r => r.source_item_key).filter((k): k is string => k !== undefined);
+  assert.deepEqual(keys, ["k-1"], "blank source_item_key is stripped and duplicate source_item_key is assigned once");
+  let revision = 0;
+  for (let mutation = from.next(); mutation; mutation = from.next()) {
+    const event = { ...mutation, revision: ++revision };
+    from.receive(event);
+    to.receive(event);
+  }
+  assert.deepEqual(to.conflicts(), []);
+  assert.equal(b.table(table.id).row_count, 4);
+});
+
+// Decision 132: what another page may put of a table. The figures are the table's own, added up by its own reads.
+test("a table gives its counts by group and its figures as display blocks, each answering the variant asked for", async t => {
+  const { store, id, name, show, people } = openStore(t), subject = { kind: "dataset", id };
+  const handlers = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
+  const ask = async <Answer>(definition: { capability_id: string }, input: Record<string, unknown>) =>
+    await handlers.find(handler => handler.capability_id === definition.capability_id)!.handle({} as never, input as never) as Answer;
+  const tally = (input: Record<string, unknown>) => ask<PresentationBlockSeries>(datasetActions.tallyBlock, input), figure = (input: Record<string, unknown>) => ask<PresentationBlockValue>(datasetActions.figureBlock, input);
+  const said = (answer: PresentationBlockSeries) => answer.points.map(point => [(point.name as { literal?: string; key?: string }).literal ?? (point.name as { key: string }).key, point.value]);
+
+  const opening = await tally({ subject });
+  assert.equal(opening.choice, show, "it opens with the first column that says the same thing on several rows, not with the names");
+  assert.deepEqual([said(opening), opening.total], [[["夜场", 3], ["黄昏", 2], ["dataset.presentation.blank", 1]], 6]);
+  assert.deepEqual([presentationBlockLooks("series", opening), presentationBlockProblems({ gives: "series" }, { subject }, opening)], [["columns", "share", "total", "list"], []]);
+  assert.equal((await tally({ subject, choice: name })).points.length, 6);
+  await assert.rejects(tally({ subject, choice: "gone" }), { code: "dataset.not_found" });
+  await assert.rejects(tally({ subject: { kind: "dataset", id: "gone" } }), { code: "dataset.not_found" });
+
+  const rows = await figure({ subject });
+  assert.deepEqual([rows.value, rows.choice, rows.choices?.map(choice => choice.id)], [6, "rows", ["rows", `column:${people}`]]);
+  assert.equal((await figure({ subject, choice: rows.choices![1]!.id })).value, 8.3);
+
+  const special = store.create({ title: "合计" }), target = { kind: "dataset", id: special.id };
+  const columns = ["rows", "column:rows"].map(id => ({ id, name: id, type: "number" as const }));
+  store.update(special.id, { columns, rows: [{ id: "line", cells: { rows: "73", "column:rows": "17" } }] });
+  const counts = await figure({ subject: target });
+  assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject: target }, counts), []);
+  assert.equal(counts.value, 1);
+  const values = await Promise.all(counts.choices!.map(async ({ id: choice }) => {
+    const input = { subject: target, choice }, result = await figure(input);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, input, result), []);
+    return result.value;
+  }));
+  assert.deepEqual(values, [1, 73, 17]);
+  store.update(special.id, { columns: columns.slice(1), rows: [] });
+  await assert.rejects(figure({ subject: target, choice: counts.choices![1]!.id }), { code: "dataset.not_found" });
+
+  const dated = store.importCsv(store.create({ title: "签到" }).id, `日期,人\n${Array.from({ length: 30 }, (_, at) => `2026-11-${String(30 - at).padStart(2, "0")},x`).join("\n")}`);
+  const day = dated.columns[0]!.id;
+  store.update(dated.id, { columns: dated.columns.map(column => column.id === day ? { ...column, type: "date" as const } : column) });
+  const recent = await tally({ subject: { kind: "dataset", id: dated.id }, choice: day });
+  assert.deepEqual([recent.points.length, recent.points[0]?.at, recent.points.at(-1)?.at, recent.rest, recent.total], [24, "2026-11-07", "2026-11-30", 6, 30], "days end with the latest");
+  assert.deepEqual(presentationBlockProblems({ gives: "series" }, {}, recent), []);
+
+  // One row without a day does not turn days into names: they stay in time, and the row stays in the total.
+  const gap = store.importCsv(store.create({ title: "到场" }).id, "日期,人\n2026-12-02,a\n2026-12-02,b\n,c\n2026-12-01,d"), on = gap.columns[0]!.id;
+  store.update(gap.id, { columns: gap.columns.map(column => column.id === on ? { ...column, type: "date" as const } : column) });
+  const days = await tally({ subject: { kind: "dataset", id: gap.id }, choice: on });
+  assert.deepEqual([days.points.map(point => [point.at, point.value]), days.rest, days.total], [[["2026-12-01", 1], ["2026-12-02", 2]], 1, 4]);
+  assert.deepEqual(presentationBlockLooks("series", days), ["columns", "trend", "total", "list"]);
+
+  // More names than a chart can be read with are counted, not listed.
+  const long = store.importCsv(store.create({ title: "名单" }).id, `姓名\n${Array.from({ length: 600 }, (_, at) => `n${at}`).join("\n")}`);
+  const names = await tally({ subject: { kind: "dataset", id: long.id }, choice: long.columns[0]!.id });
+  assert.deepEqual([names.points.length, names.rest, names.total], [24, 576, 600]);
+});
+
+test("a displayed column sum keeps digits beyond a number or its default precision", async t => {
+  const { store } = openStore(t);
+  const handler = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) })
+    .find(action => action.capability_id === datasetActions.figureBlock.capability_id)!;
+  for (const [values, decimal] of [["9007199254740992\n1", "9007199254740993"], ["0.0002\n-0.0001", "0.0001"]] as const) {
+    const table = store.importCsv(store.create({ title: "合计" }).id, "金额\n" + values), subject = { kind: "dataset", id: table.id };
+    const read = async (choice?: string) => await handler.handle({} as never, { subject, choice } as never) as PresentationBlockValue;
+    const choice = (await read()).choices![1]!.id, figure = await read(choice);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject, choice }, figure), []);
+    assert.deepEqual(figure.value, { decimal });
+  }
 });

@@ -1,4 +1,3 @@
-import { ACCOUNT_CLIENT_SCRIPT } from "./scripts/account.js";
 import { renderKitSettings, renderPromptSettings, renderMemorySettings, renderWorkRecordsSettings, renderEvaluationSettings } from "./settings-capability-tabs.js";
 import { renderRuntimeSettings } from "./settings-runtimes.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
@@ -6,14 +5,13 @@ import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge
 import { renderLanguageHead } from "./language-resource.js";
 import { t as uiText, icon as modelIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBreadcrumb } from "@molis-ai/molis-work-design-system";
-import { SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
+import { ACCOUNT_CLIENT_SCRIPT, CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT, SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { readFileSync } from "node:fs";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
+import { renderDeveloperSettings, renderPagesUnder, renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
 import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
@@ -68,6 +66,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   },
   memory: ({ view }) => renderMemorySettings({ scope: "personal", projectId: null, projects: view.projects }),
   "work-records": ({ view }) => renderWorkRecordsSettings({ projects: view.projects }),
+  subscription: () => '<section data-subscription-settings aria-live="polite"></section>',
   usage: ({ view }) => renderUsageSettings(view),
   evaluation: ({ view }) => renderEvaluationSettings({ draft: view.evaluation_draft ?? null, models: view.evaluation_models ?? [] }),
   sync: ({ primitives: { readText } }) => renderSyncSettings(readText),
@@ -75,7 +74,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   storage: ({ contextProject }) => renderStorageSettings(contextProject?.project_id ?? null),
   models: ({ view, primitives: { readText, escapeHtml } }) => view.model_settings
     ? renderModelSettingsDocument({ ...view.model_settings, primitives: { readText, escape: escapeHtml, icon: modelIcon } }) : "",
-  assistant: ({ primitives: { readText }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null }),
+  assistant: ({ primitives: { readText, settingsContextHref }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null, usageHref: settingsContextHref("/settings/usage", contextProject) }),
   characters: ({ view, primitives: { escapeHtml } }) => view.characters
     ? renderCharacters({ ...view.characters, primitives: { escape: escapeHtml } }) : "",
   prompts: ({ view }) => renderPromptSettings({ displayModel: view.agent_display_model }),
@@ -88,7 +87,8 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),
-  update: ({ view }) => renderUpdateSettings(view),
+  update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, renderPagesUnder("update", path => settingsContextHref(path, contextProject))),
+  developer: ({ primitives: { settingsContextHref }, contextProject }) => renderDeveloperSettings(path => settingsContextHref(path, contextProject)),
   diagnostics: ({ view, primitives }) => renderDiagnosticsSettings(view, primitives),
 };
 
@@ -114,6 +114,10 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   const parent = declared && "under" in declared ? platformSettingsPage(declared.under) : undefined;
   const content = parent && "row" in parent ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
     { label: settingsRowLabel(parent.id), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
+  const panel = `<div class="settings-content">${withSettingsHelp(platformSettingsHelp(view.section), content)}</div>`;
+  if (view.panel_only) {
+    return `<!doctype html><html lang="${escapeHtml(htmlLang())}"><head><meta charset="utf-8"></head><body data-settings-section="${escapeHtml(view.section)}"><main>${panel}</main></body></html>`;
+  }
   return `<!doctype html>
 <html lang="${escapeHtml(htmlLang())}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}</head>
@@ -122,11 +126,11 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
   <main class="settings-shell${projectManager ? " settings-shell--standalone" : ""}">
     ${projectManager ? "" : renderSettingsNavigation(navRow, contextProject, view.projects, view.shown_plugins, view.dynamic_plugin_settings)}
-    <div class="settings-content">${withSettingsHelp(platformSettingsHelp(view.section), content)}</div>
+    ${panel}
   </main>
   ${renderRuntimePlanDialog({ readText, icon })}
   ${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(primitives.environmentName?.())}
-  ${renderLanguageHead(htmlLang())}${view.settings_frame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "sync" ? ACCOUNT_CLIENT_SCRIPT : ""}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
+  ${renderLanguageHead(htmlLang())}${view.settings_frame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "sync" || view.section === "subscription" ? ACCOUNT_CLIENT_SCRIPT : ""}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
   <script>${SETTINGS_ATTENTION}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }

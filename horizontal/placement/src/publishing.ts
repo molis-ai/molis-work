@@ -7,7 +7,7 @@ import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-
 import type { PushDerivedFrom, PushPreview, PushPublication, PushPublished, PushPublishInput, PushPublishResult, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
-import { actionReferenceOf, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, sha256Json, sqlPlaceholders, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import type { PlacementScope } from "./operations.js";
 
 /**
@@ -226,7 +226,7 @@ export function publishingRows(db: PublishingDatabase) {
 
 /** Which of `versionUuids` have ever been published from this partition's library (staying anchored in personal space when the original moves). */
 export function publishedVersionUuids(db: PublishingDatabase, versionUuids: readonly string[]): Set<string> {
-  if (!versionUuids.length || !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'push_targets'").get()) return new Set();
+  if (!versionUuids.length || !sqliteTableExists(db, "push_targets")) return new Set();
   const exists = db.prepare("SELECT 1 FROM push_targets WHERE version_uuid = ? LIMIT 1");
   const kept = new Set<string>();
   for (const versionUuid of versionUuids) if (exists.get(versionUuid) !== undefined) kept.add(versionUuid);
@@ -306,7 +306,7 @@ function versionRecord({ version, published_at }: Pick<PushPublication, "version
   const { snapshot, asset_uuid, owner } = version, sha256 = snapshot.sha256 ?? "";
   return {
     version_uuid: asset_uuid, artifact_id: at.artifact_id, version: snapshot.ordinal ?? 1, project_id: at.partition_id,
-    artifact_type_id: snapshot.type, schema_version: snapshot.schema_version ?? 1, producer_plugin_id: owner, producer_binding_signature: owner, owner_actor_id: LOCAL_PERSON_ACTOR_ID,
+    artifact_type_id: snapshot.type, schema_version: snapshot.schema_version ?? 1, producer_plugin_id: owner, owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     content_kind: "reference", payload: null, content_ref: asset_uuid, content_digest: `sha256:${sha256}`, size_bytes: snapshot.size ?? 0, metadata: {}, scope: "personal",
     availability: "available", unavailable_reason: null, lifecycle_state: "active", supersedes_version: null, created_by: LOCAL_PERSON_ACTOR_ID, created_at: published_at,
     archived_at: null, archived_by: null, origin: { kind: "pinned", subject: { ...at.subject }, revision: sha256 },

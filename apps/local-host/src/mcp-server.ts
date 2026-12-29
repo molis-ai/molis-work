@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import {
   MCP_SERVER_INFO as SERVER_INFO,
   changesRuntimeConnection, createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
@@ -14,7 +15,7 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import {
   assembleMcpCatalog, assertMcpProjectConnected, assertMcpStartInput, assertMcpToolAllowed, findAssembledMcpTool,
-  isPlatformMcpTool, mcpErrors, mcpResidentUnavailable, requireMcpRuntimeContextHost, runtimeConnectionIdentity, runtimeSessionActor,
+  isPlatformMcpTool, mcpErrors, mcpResidentUnavailable, projectWorkspaceContext, requireMcpRuntimeContextHost, runtimeConnectionIdentity, runtimeSessionActor, workspaceContextReader,
   type AssembledMcpCatalog,
 } from "./mcp-authority.js";
 import { McpConnectionGate } from "./mcp-connection-gate.js";
@@ -29,7 +30,7 @@ import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-hos
 import { connectResidentAccount, modelAccountUncertain, type ResidentAccountConnection } from "./management-action-client.js";
 import { createRuntimePanelSessionLinker, runtimeContextHostFromEnvironment, RuntimeProjectConnection } from "./runtime-context.js";
 import { ensureSystemAgentService } from "./system-agent-service.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import { recordMcpProjectDeletionCall, type LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";
 export type MolisWorkMcpToolCallContext = McpToolCallContext;
@@ -63,6 +64,7 @@ interface McpServerInternals {
   readonly runtimeContextHost: MolisWorkRuntimeContextHost | null;
   readonly localHost: MolisWorkLocalHost;
   readonly ownsLocalHost: boolean;
+  readonly withCatalog: LocalWebCatalogRunner;
   readonly actionServiceUrl?: string;
   readonly ensureResident?: EnsureMcpResidentHost;
   readonly transportLifetime: AbortController;
@@ -182,6 +184,7 @@ export class LocalMcpServer {
       get runtimeContextHost() { return self.runtimeContextHost; },
       localHost: self.localHost,
       ownsLocalHost: self.ownsLocalHost,
+      withCatalog: self.withCatalog,
       actionServiceUrl: self.actionServiceUrl,
       ensureResident: self.ensureResident,
       get transportLifetime() { return self.transportLifetime; },
@@ -201,9 +204,11 @@ export class LocalMcpServer {
 
   private async deleteProject(request: Parameters<McpRuntimeContextPorts["deleteProject"]>[0], host: MolisWorkRuntimeContextHost, callContext: McpToolCallContext) {
     const identity = runtimeConnectionIdentity(host, callContext);
-    return new ProjectDeletionService(this.withCatalog, { isPanelAlive: () => false, releaseProject: async databasePath => { await this.localHost.closeProject(databasePath); } })
+    const result = await new ProjectDeletionService(this.withCatalog, { isPanelAlive: () => false, releaseProject: async databasePath => { await this.localHost.closeProject(databasePath); } })
       // MCP has no dialog to ask: the files in the default location stay where they are, whatever the request carries (SSC-23).
       .deleteProject(host.homeDirectory, { ...request, actor_id: identity.actor_id, output_files: "keep" });
+    recordMcpProjectDeletionCall(this.localHost.callLog, identity.actor_id);
+    return result;
   }
 
   private clearResidentAccount(reason?: unknown): void {
@@ -266,11 +271,12 @@ export class LocalMcpServer {
     const previous = this.runtimeConnection;
     try {
       return await forwardMcpContext({
-        url: this.actionServiceUrl!, host: { ...host, homeDirectory: connected.homeDirectory }, controlToken: connected.controlToken, context, operation, tool, signal,
+        url: this.actionServiceUrl!, host: { ...host, homeDirectory: connected.homeDirectory }, controlToken: connected.controlToken, credentialHomeDirectory: host.homeDirectory, context, operation, tool, signal,
         checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }); },
         updateCache: (update: ContextCacheUpdate) => {
           this.catalogCache = undefined;
           if (update.kind === "clear") this.connectionState.clear(cacheContext, update.clearRefresh);
+          else if (update.kind === "deleted") this.connectionState.clear(update);
           else if (update.kind === "accept") this.connectionState.accept(update.connection, cacheContext);
         },
       });
@@ -355,6 +361,7 @@ function currentMcpActions(state: McpServerInternals) {
   const context: ActionCallContext = {
     actor_id: clientId, project_id: reference?.project_id ?? null, audience: "mcp",
     principal: { kind: "mcp_client", client_id: clientId }, permissions: [],
+    ...(reference ? { context_reader: workspaceContextReader(() => projectWorkspaceContext(state.withCatalog, state.runtimeContextHost?.homeDirectory, reference.project_id)) } : {}),
   };
   const service = reference ? state.localHost.actionClient(reference) : state.localHost.homeActionClient();
   return { service, context };
@@ -425,7 +432,7 @@ async function loadMcpCatalog(
   }
   const catalog = assembleMcpCatalog({
     audience: state.audience, actions: discovered, actionToolName: molisWorkActionToolName,
-    authorized_actions: state.actionServiceUrl ? discovered.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })) : localGrants,
+    authorized_actions: state.actionServiceUrl ? discovered.map(view => actionReferenceOf(view)) : localGrants,
   });
   if (actionServiceError) {
     state.catalogCache = undefined;
@@ -537,7 +544,7 @@ async function invokeAssembledAction(
   if (state.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
   const runtimeCall = state.runtimeContextHost ? callContext : undefined;
   const actions = await buildAuthorizedActions(state, runtimeCall, wanted => wanted === name && listed
-    ? { capability_id: listed.capability_id, provider_id: listed.provider.provider_id } : undefined, instanceId);
+    ? actionReferenceOf(listed) : undefined, instanceId);
   try {
     return await actions.ports.callTool(name, arguments_, callContext);
   } catch (error) {
@@ -550,7 +557,7 @@ async function invokeAssembledAction(
       if (state.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
       const fresh = await loadMcpCatalog(state, callContext);
       if (fresh.actionServiceError) throw fresh.actionServiceError;
-      await checkTool(fresh, listed && { capability_id: listed.capability_id, provider_id: listed.provider.provider_id });
+      await checkTool(fresh, listed && actionReferenceOf(listed));
       throw error;
     }
     throw error;

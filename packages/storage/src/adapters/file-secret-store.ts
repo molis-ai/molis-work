@@ -20,7 +20,7 @@ import {
   scryptSync,
 } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { assertVersionedFileWritable, type VersionedFile } from "../snapshot-files.js";
 import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../sqlite-owner-boundary.js";
@@ -159,8 +159,16 @@ function readKeychainService(service: string): string | null {
 }
 
 function readKeychain(access: SecretStoreAccess = {}): string | null {
-  if (access.keychain === "cached") throw new Error("Keychain access requires an explicit credential operation; automatic access was not attempted");
+  if (access.keychain === "cached") throw automaticAccessRefused();
   return readKeychainService(KEYCHAIN_SERVICE);
+}
+
+const automaticAccessRefused = () => new Error("Keychain access requires an explicit credential operation; automatic access was not attempted");
+
+/** Whether this Home's master key is, or would be, the Keychain's: the choice `resolveMasterKey` makes, before anything is read or created. */
+function usesKeychain(): boolean {
+  if (fs.existsSync(secretsPath())) return loadFile().backend === "keychain+aes-gcm";
+  return !readProductEnv("ENCRYPTION_KEY") && preferKeychain();
 }
 
 function keychainItemExists(): boolean {
@@ -462,7 +470,7 @@ function readExistingSecretsFile(homeDirectory: string): SecretsFile | null {
       let descriptor: number;
       try { descriptor = fs.openSync(secretsPath(), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }
       catch (error) {
-        if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+        if (errorCode(error) === "ENOENT") return null;
         throw error;
       }
       try {
@@ -618,6 +626,9 @@ export function createFileSecretStore(access: SecretStoreAccess = {}): SecretSto
   if (hit) return hit;
   const failure = keychainFailures.get(key);
   if (failure) throw failure;
+  // Refused before the lock is taken: an automatic writer (the work records) asks again for every text it keeps until the person's own
+  // operation unlocks the Keychain, and a lock cycle for each held the whole Host still for seconds while a page was loading.
+  if (access.keychain === "cached" && usesKeychain()) throw automaticAccessRefused();
   let master: ResolvedMaster;
   try {
     master = withSecretsLock(() => resolveMasterKey(access));
@@ -651,19 +662,4 @@ export function peekSealedEntry(authRef: string): string | null {
   const file = loadFile();
   // Only the file's own entries: a reference named like an object's member (`toString`) is not one.
   return Object.hasOwn(file.entries, authRef) ? file.entries[authRef]! : null;
-}
-
-export function readSecretsFileMeta(): {
-  version: number;
-  backend: string;
-  entryCount: number;
-  path: string;
-} {
-  const file = loadFile();
-  return {
-    version: file.version,
-    backend: file.backend,
-    entryCount: Object.keys(file.entries).length,
-    path: secretsPath(),
-  };
 }

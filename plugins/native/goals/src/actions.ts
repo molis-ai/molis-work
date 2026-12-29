@@ -1,5 +1,5 @@
-import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, ActionError, WORK_PROGRESS_CONTINUITY_PROTOCOL, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
-import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
+import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionUserAction, ActionError, WORK_PROGRESS_CONTINUITY_PROTOCOL, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, answersNoGoal, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
 import { acknowledgeInput, addRelationInput, deactivateRelationInput, configureInput, reportInput, concernInput, requestDecisionInput, citeDecisionInput, agreeInput, closeInput, resumeInput, archiveInput, trashInput, eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
 import type { GoalEventAcknowledgementsApi, GoalEventAcknowledgementBy, GoalEventMutationResult, GoalPolicy, GoalRelationRecord, GoalsCommandApi, GoalsQueryApi, GoalAcceptanceReading, ConfigureGoalEventsResult, ReportGoalEventsResult, GoalEventConcernResult, GoalEventDecisionRequestResult, GoalEventDecisionResult, GoalEventAgreementResult, GoalEventClosureResult, GoalEventResumeResult, GoalsLifecycleApi, GoalRecord, GoalsPlanningApi, GoalEventHistoryPage, GoalEventListPage, GoalEventTimelinePage, GoalWorkEventRecord, GoalContractView } from "./contract/goals.js";
 import { arraySchema as array, nullableSchema as nullable, objectSchema, searchEntriesPage, pageCaller, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
@@ -89,16 +89,18 @@ function protectedHandler<I, O>(definition: ActionDefinition<I, O>, run: (input:
 /** A Goal's rule is the user's acceptance at closure; quality checks belong to Coding (specs/coding-quality-assurance). */
 const policy = goalPolicySchema;
 const relation = goalRelationSchema;
+/** A link changes the goal it goes out from: that one now has a parent, or waits. */
+const linksFrom = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, input_subject: { id: "from_goal_id" } } });
 export const goalsConfigurationActions = {
   relations: withResultItems(goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
     "Lists incoming and outgoing relationships for the project or a goal, keeping proposed, active, and inactive states.", "query",
     object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })), { list: "items", id: "relation_id" }),
-  relationAdd: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
+  relationAdd: affectsGoalSlices(linksFrom(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
     "Create a directed relationship with explicit endpoints and type. The default state is active. Use proposed for a suggestion. Duplicates, self-links, trashed goals and cycles are rejected. Retry with the same key.", "local_write",
-    addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count }))), "home"),
-  relationDeactivate: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["deactivateRelation"]>>()("goals.relations.deactivate", "解除目标关系",
+    addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count })))), "home"),
+  relationDeactivate: affectsGoalSlices(answersNoGoal(userOperation(goalAction<ReturnType<GoalsCommandApi["deactivateRelation"]>>()("goals.relations.deactivate", "解除目标关系",
     "Deactivates an active goal relationship, with an optional reason, while preserving the record in history.", "local_write",
-    deactivateRelationInput, object({ relation, replayed: boolean, observed_event_cursor: count }))), "home"),
+    deactivateRelationInput, object({ relation, replayed: boolean, observed_event_cursor: count })))), "home"),
   policyResolve: goalAction<{ policy: GoalPolicy; observed_event_cursor: number }>()("goals.policy.resolve", "读取目标生效规则",
     "Combines project defaults, parent minimums, and goal settings to show the effective review policy. Read-only.", "query",
     object({ goal_id: identifier }), object({ policy, observed_event_cursor: count })),
@@ -279,12 +281,17 @@ export const goalsTreeActions = {
   treeDecide: usingServices(goalEntryActions.treeDecide, [ATTENTION_WRITE_PERMISSION]),
 } as const;
 
-function authority(caller: ActionCallContext): GoalTreeProposalDecisionAuthority {
+const untrustedDecision = () => new ActionError("goals.goal_tree_proposal.untrusted_actor", "Proposal approval lacks a verified user action", { text_key: "goals.error.decision-person-only" });
+/** Whether the decision is open to this caller. A management entry reads the request, which asks this as well, and decides nothing (`authority`). */
+function requirePersonAct(caller: ActionCallContext): ActionUserAction {
   const p = caller.user_action;
   if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
-    || !p?.conversation_ref.trim() || !p.message_ref.trim() || (p.source !== "web" && p.source !== "management")) {
-    throw new ActionError("goals.goal_tree_proposal.untrusted_actor", "Proposal approval lacks a verified user action", { text_key: "goals.error.decision-person-only" });
-  }
+    || !p?.conversation_ref.trim() || !p.message_ref.trim() || !["web", "management"].includes(p.source)) throw untrustedDecision();
+  return p;
+}
+function authority(caller: ActionCallContext): GoalTreeProposalDecisionAuthority {
+  const p = requirePersonAct(caller);
+  if (p.source !== "web") throw untrustedDecision();
   return { actor_id: caller.actor_id, actor_kind: "user", authority_source: p.source,
     conversation_ref: p.conversation_ref, message_ref: p.message_ref,
     whole_confirmation_prompted: p.whole_confirmation_prompted,
@@ -300,7 +307,7 @@ export function createGoalsTreeActionHandlers(tree: GoalTreeApplicationApi, proj
     bindActionHandler(goalsTreeActions.treeDecide, (input, caller) => tree.decideGoalTreeProposal({
       ...input, project_id: projectId, authority: authority(caller), runtime_actor_id: caller.audit_actor_id }), {
       availability(caller) {
-        try { authority(caller); return { available: true }; }
+        try { requirePersonAct(caller); return { available: true }; }
         catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
       },
     }),
@@ -312,7 +319,7 @@ export type { GoalReadActionInput } from "./contract/goal-actions.js";
 export { goalsDeliverableActions, goalsArtifactInputActions, createGoalsDeliverableActionHandlers, type GoalDeliverable, type GoalDeliverablePorts } from "./deliverable-actions.js";
 export type { GoalListActionInput, GoalNoteActionInput } from "./action-schema.js";
 
-export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: GOALS_PLUGIN_ID, glyph: "target" }];
+export const goalSearchKinds = [{ kind: "goal", title: "Goal", title_text: { key: "goals.goal.artifact" }, surface: GOALS_PLUGIN_ID, glyph: "target" }];
 /** Goals' search source rereads when the page becomes visible again; the policy is declared on the listing action (`search_source`). */
 const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
   ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });
@@ -432,7 +439,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     bindActionHandler(goalsActions.subject, (input, caller) => {
       const id = input.subject_id;
       const goal = readGoal(id);
-      if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "Goal is missing or archived", { text_key: "goals.error.goal-unavailable" });
+      if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "Goal is missing or archived", { ...(goal ? { kind: "conflict" as const } : {}), text_key: "goals.error.goal-unavailable" });
       const state = events.readState(projectId, id);
       return subjectContextPage({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
         content: goalSubjectText(goal, state), open: { surface: GOALS_PLUGIN_ID, id } }, input, caller);
@@ -466,11 +473,11 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       return { ...page, entries: page.entries.map(entry => {
         const row = summaries?.get(entry.subject.id);
         if (row) {
-          const hint = row.work_status === "completed" ? (tryUiText("goals.hint.completed-reopen") ?? "Completed; explicitly continue to start a new round")
-            : row.work_status === "cancelled" ? (tryUiText("goals.hint.cancelled-no-reopen") ?? "Cancelled; ordinary records do not reopen it")
-            : row.has_pending_decision ? (tryUiText("goals.hint.pending-decision") ?? "Can record; awaiting user decision")
-            : row.has_blocking_concern ? (tryUiText("goals.hint.blocked-closure") ?? "Can record; cannot be completed yet")
-            : (tryUiText("goals.hint.recordable") ?? "Can record");
+          const hint = row.work_status === "completed" ? (tryUiText("goals.hint.completed-reopen") ?? "Completed. Choose “Continue this goal” to resume.")
+            : row.work_status === "cancelled" ? (tryUiText("goals.hint.cancelled-no-reopen") ?? "Canceled. Regular records won’t reopen it.")
+            : row.has_pending_decision ? (tryUiText("goals.hint.pending-decision") ?? "Ready to record; awaiting your decision")
+            : row.has_blocking_concern ? (tryUiText("goals.hint.blocked-closure") ?? "Ready to record; open issues remain")
+            : (tryUiText("goals.hint.recordable") ?? "Ready to record");
           return { ...entry, summary: searchText(row.progress_summary ?? hint, 400) };
         }
         const state = events.readState(projectId, entry.subject.id);

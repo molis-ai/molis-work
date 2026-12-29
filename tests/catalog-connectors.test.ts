@@ -54,9 +54,25 @@ test("a Manifest that names a markup rule or an ended token wrongly is refused",
     [{ url, body: { ...body, properties: { query: { type: "string" } }, required: ["query"] } }]]) {
     assert.throws(reads(JSON.parse(JSON.stringify(wrong))), { code: "plugin.declaration_invalid" }, JSON.stringify(wrong));
   }
-  // Where the plugin's own actions send, only a document that reads is a read.
+  // Where the plugin's own actions send, only a closed GraphQL read envelope (`{ query, variables? }`) is a read.
   const contacts = "https://api.hubapi.com/crm/objects/2026-09/contacts", document = (query: string) => ({ ...body, properties: { query: { type: "string", const: query } }, required: ["query"] });
   assert.throws(reads([{ url: contacts, body }], "hubspot"), { code: "plugin.declaration_invalid" });
+  // Trailing slash, percent-encoded segment, and invalid percent-escape collide with or fail path normalization.
+  for (const disguised of [contacts + "/", "https://api.hubapi.com/crm/objects/2026-09/%63ontacts", "https://api.hubapi.com/crm/objects/2026-09/%ZZ"]) {
+    assert.throws(reads([{ url: disguised, body }], "hubspot"), { code: "plugin.declaration_invalid" }, disguised);
+  }
+  // GraphQL read-post smuggling: optional `query`, mixing REST write fields, or `extensions`/`operationName`/`_method` are all refused.
+  const readQuery = { type: "string", const: "{ viewer { id } }" };
+  for (const smuggled of [
+    { type: "object", properties: { query: readQuery }, required: [], additionalProperties: false },
+    { type: "object", properties: { query: readQuery, channel: { type: "string" }, text: { type: "string" } }, required: ["query", "channel", "text"], additionalProperties: false },
+    { type: "object", properties: { query: readQuery, extensions: { type: "object", properties: { persistedQuery: { type: "integer" } }, additionalProperties: false } }, required: ["query"], additionalProperties: false },
+    { type: "object", properties: { query: readQuery, operationName: { type: "string" } }, required: ["query"], additionalProperties: false },
+    { type: "object", properties: { query: readQuery, _method: { type: "string", const: "DELETE" } }, required: ["query"], additionalProperties: false },
+  ]) {
+    assert.throws(reads([{ url: contacts, body: smuggled }], "hubspot"), { code: "plugin.declaration_invalid" }, JSON.stringify(smuggled));
+    assert.throws(reads([{ url: "https://api.linear.app/graphql", body: smuggled }], "linear"), { code: "plugin.declaration_invalid" }, JSON.stringify(smuggled));
+  }
   assert.throws(reads([{ url: "https://api.linear.app/graphql", body: document("mutation { issueDelete }") }], "linear"), { code: "plugin.declaration_invalid" });
   assert.ok(reads([{ url: "https://api.linear.app/graphql", body: document("{ viewer { id } }") }], "linear")());
   // A source without POST has no such reads.

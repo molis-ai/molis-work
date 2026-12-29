@@ -9,7 +9,8 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import type { OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { homePrompts, installHostUiText, LOCALE_COOKIE, MolisWorkLocalHost, molisWorkHostProjectReference, replyLanguage, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, LOCALE_COOKIE, molisWorkHostProjectReference, replyLanguage, type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions, todoDateActions, todoManifest, todoOrganizeActions, todoSkills } from "@molis-ai/molis-work-plugin-todo";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -21,6 +22,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { cogniaScriptedResponse as toolReply } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel, wireSystem, wireText, type ModelWire } from "./fixtures/recording-text-model.js";
 import { todoPrompts } from "./fixtures/shipped-prompts.js";
+import { pageText } from "./fixtures/page-text.js";
 
 installHostUiText();
 const shipped = (id: string) => todoPrompts.find(prompt => prompt.prompt_id === id)!.body.trim();
@@ -103,6 +105,17 @@ test("Todo sends edited and restored instructions through the Host across langua
   assert.equal(new Set(calls).size, 10);
   assert.deepEqual(register.uses(notice).map(use => use.call_id).sort(), calls.sort());
   assert.ok(register.uses(key(extra)).every(use => calls.includes(use.call_id)));
+  const missingDate = "Which Friday?";
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const text = "We will send the draft. Lin will review it.";
+    const proposed = (excerpt: string, stated: boolean) => ({
+      kind: "commitment", title: excerpt, owner: { who: stated ? "Lin" : "", stated },
+      evidence: [{ material: 1, excerpt }], uncertain: [missingDate],
+    });
+    answer = { reference_only: [], candidates: [proposed("We will send the draft.", false), proposed("Lin will review it.", true)] };
+    const { batch } = await runWithLocale(locale, () => bound.invoke(todoOrganizeActions.extract, { method: "organizer", materials: [{ title, text }] }));
+    assert.deepEqual(batch.candidates.map(item => item.uncertain), [[missingDate, pageText(locale, "todo")("todo.organize.owner-unstated")], [missingDate]]);
+  }
   assert.deepEqual((await bound.invoke(todoActions.list, {})).items, [], "drafts and date suggestions await the person");
 });
 

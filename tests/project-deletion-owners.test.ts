@@ -10,7 +10,8 @@ import { basename, join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { installHostUiText, ownerLabel, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ownerLabel, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { applySqliteBaseline, homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openFormStore, openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -109,7 +110,7 @@ function seed(home: string, projectId: string): void {
 function held(home: string, projectId: string): Record<string, number> {
   return {
     pages: countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM pages") + countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM folders"),
-    pageReceipts: countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM page_imports") + countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM page_generations"),
+    pageReceipts: countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM idempotency_records") + countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM page_generations"),
     forms: countIn(home, projectId, "form", "SELECT COUNT(*) n FROM forms"),
     answers: countIn(home, projectId, "form", "SELECT COUNT(*) n FROM submissions"),
     datasets: countIn(home, projectId, "dataset", "SELECT COUNT(*) n FROM datasets"),
@@ -161,7 +162,7 @@ test("FSS-36 the delete dialog lists the library owners' data in the person's la
     const scope = (locale: "zh" | "en") => runWithLocale(locale, () => owners.map(owner => ownerLabel(owner)));
     const chinese = scope("zh");
     // A library in each partition says what goes with it (`deletion`).
-    for (const label of ["Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "这里的待办与修改记录", "灵光里的想法与对话", "这里的风险、关联与变更记录"]) assert.ok(chinese.includes(label), label);
+    for (const label of ["文档与文件夹", "问卷及收到的全部回答", "本空间的待办事项与修改记录", "灵光中的想法与对话", "当前空间的风险、关联内容与变更记录"]) assert.ok(chinese.includes(label), label);
     const english = scope("en");
     assert.equal(english.length, owners.length);
     assert.ok(english.every((label, index) => label && label !== chinese[index]), "all shipped labels have their English");

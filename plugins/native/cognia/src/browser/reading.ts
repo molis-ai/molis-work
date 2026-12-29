@@ -35,6 +35,7 @@ export function openSheet(page: CogniaPage, bar: Bar, heading: string): void {
   q(page, "[data-cognia-workspace]").hidden = false;
   for (const name of ["material", "draft", "editor"] as const) q(page, `[data-cognia-bar=${name}]`).hidden = name !== bar;
   q(page, "[data-cognia-reading]").hidden = bar === "editor";
+  if (bar === "editor") page.outline.update([]);
   q(page, "[data-cognia-editor]").hidden = bar !== "editor";
   q<HTMLDetailsElement>(page, "[data-cognia-more]").open = false;
   q(page, "[data-cognia-heading]").textContent = heading;
@@ -52,6 +53,7 @@ export function fold(page: CogniaPage): void {
   page.trail = [];
   publishContext(page);
   page.root.dataset.expanded = "false";
+  page.outline.update([]);
   q(page, "[data-cognia-workspace]").hidden = true;
   const directory = q(page, "[data-cognia=directory]");
   directory.scrollTop = page.listScroll;
@@ -170,6 +172,8 @@ export function toggleRaw(page: CogniaPage): void {
   raw.setAttribute("aria-pressed", String(on));
   q(page, "[data-cognia-body]").innerHTML = on ? `<pre>${esc(data.material.body)}</pre>`
     : renderBody(bodyOf(data.material), data, data.references, data.outgoing);
+  if (on) page.outline.update([]);
+  else updateOutline(page);
 }
 
 /** A draft the model wrote, read like a material before it is saved or thrown away. */
@@ -191,11 +195,29 @@ export async function openDraft(page: CogniaPage, id: string, from?: Place[]): P
     + `<div class="cognia-body">${renderBody(draft.body, draft, draft.references)}</div></article>${aside(renderReferences(draft.references))}`, false);
 }
 
+/** The reader already removed the repeated title and rendered Markdown. Never interpret the raw text again. */
+function updateOutline(page: CogniaPage): void {
+  const reading = q(page, "[data-cognia-reading]");
+  const body = reading.querySelector(".cognia-body");
+  if (!body) { page.outline.update([]); return; }
+  const headings = [...body.querySelectorAll<HTMLElement>("h3,h4,h5,h6")];
+  const first = headings.reduce((level, node) => Math.min(level, Number(node.tagName[1])), 6);
+  const sidebar = reading.querySelector<HTMLElement>(".cognia-aside");
+  const sections = headings.map(target => ({
+    target, title: target.textContent.trim(), level: Math.min(3, Number(target.tagName[1]) - first + 1),
+  }));
+  const links = sidebar ? [...sidebar.querySelectorAll<HTMLElement>("section > h2")].map(target => ({
+    target, title: target.textContent, level: 1, sidebar,
+  })) : [];
+  page.outline.update([...sections, ...links].filter(item => item.title));
+}
+
 function paint(page: CogniaPage, html: string, refresh: boolean): void {
   const reading = q(page, "[data-cognia-reading]"), held = reading.contains(document.activeElement);
   reading.innerHTML = html;
   page.drawn = html;
   paintRechecks(page);
+  updateOutline(page);
   if (refresh) { if (held) q(page, "[data-cognia-heading]").focus({ preventScroll: true }); return; }
   reading.scrollTop = 0;
   if (document.hasFocus()) q(page, "[data-cognia-heading]").focus();

@@ -1,8 +1,7 @@
-import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
-import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
-import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
+import { workflowsErrors } from "./errors.js";
 import { countsAsDone, isSettled, mergedRun, newRun, nextUpdatedAt, OPEN_RUN_STATES, runOf, stoppedItem, stoppedRun, type RunItem, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import type { AutoRecord } from "./auto.js";
 import type { StartedBy, WorkflowStart } from "./shape.js";
@@ -66,7 +65,7 @@ CREATE TABLE IF NOT EXISTS workflow_known_ranges (
   range TEXT NOT NULL,
   PRIMARY KEY (workflow_id, step_id)
 );
-${OVERVIEW_TABLE_SQL}`;
+`;
 /**
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row
  * names its project; deleting a project takes its whole library with every run made there.
@@ -194,7 +193,7 @@ export class WorkflowsStore {
 
   /** The runs of one workflow made here that have not come to their end. */
   openRuns(workflowId?: string): WorkflowRun[] {
-    return this.rows<{ run_id: string }>(`SELECT run_id FROM workflow_runs WHERE state IN (${OPEN_RUN_STATES.map(() => "?").join(", ")}) AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)${workflowId ? " AND workflow_id = ?" : ""} ORDER BY created_at`,
+    return this.rows<{ run_id: string }>(`SELECT run_id FROM workflow_runs WHERE state IN (${sqlPlaceholders(OPEN_RUN_STATES.length)}) AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)${workflowId ? " AND workflow_id = ?" : ""} ORDER BY created_at`,
       [...OPEN_RUN_STATES, ...(workflowId ? [workflowId] : [])]).map(row => this.run(row.run_id));
   }
   /** The run that what the platform handed over started, when it did: the same time, or the same change, handed over twice starts one. */
@@ -237,13 +236,6 @@ export class WorkflowsStore {
     return this.saveRun(stored, merged);
   }
 
-  /** When a workflow starts by itself next, as the project's overview lists it; null takes it out. */
-  setUpcoming(workflowId: string, title: string, next: string | null): void {
-    const rows = overviewRows(this.db), row_id = `${workflowId}:time`;
-    if (next) rows.upsert("scheduled_run", { row_id, title, due_at: next, updated_at: new Date().toISOString(), open: { surface: WORKFLOWS_PLUGIN_ID, id: workflowId } });
-    else rows.remove("scheduled_run", row_id);
-  }
-
   /** The person goes on with a run that had begun by itself. */
   takeUp(runId: string): void { this.db.run("UPDATE workflow_runs SET by_json = json_set(by_json, '$.taken', json('true')) WHERE run_id = ? AND by_json IS NOT NULL", [runId]); }
 
@@ -274,7 +266,7 @@ export class WorkflowsStore {
   }
   /** The things another run of this workflow, still open here, has taken up from the same account and not come to the end of. */
   takenElsewhere(run: WorkflowRun, stepId: string, knownAs: string): ReadonlySet<string> {
-    const others = this.rows<{ run_id: string }>(`SELECT run_id FROM workflow_runs WHERE workflow_id = ? AND run_id <> ? AND state IN (${OPEN_RUN_STATES.map(() => "?").join(", ")})
+    const others = this.rows<{ run_id: string }>(`SELECT run_id FROM workflow_runs WHERE workflow_id = ? AND run_id <> ? AND state IN (${sqlPlaceholders(OPEN_RUN_STATES.length)})
       AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)`, [run.workflow_id, run.run_id, ...OPEN_RUN_STATES]);
     return new Set(others.filter(other => this.run(other.run_id).steps.some(one => one.step_id === stepId && one.known_as === knownAs))
       .flatMap(other => this.standings(other.run_id, stepId).filter(one => !isSettled(one) && one.state !== "stopped").map(one => one.id)));

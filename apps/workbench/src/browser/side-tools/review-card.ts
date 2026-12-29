@@ -1,5 +1,5 @@
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readReviewNotice, type AgentReviewReceipt, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { aiName, reviewFieldText, reviewWordsText, type SurfaceReview } from "./reviews.js";
 
 /** One answer the person can give: what the tool's own click handler reads back, and the words on it. */
@@ -27,7 +27,7 @@ export interface ReviewCardTool {
   /** Look again every two seconds while a card with an answer to give is in view: whoever waits on it can go without a word. */
   readonly watches?: boolean;
   drawn?(row: SurfaceReview, summary: string): void;
-  fail(error: unknown): void;
+  fail(error: unknown, fallback?: string, saved?: string): void;
 }
 
 /** The answers every card has; a tool names its own lasting one. */
@@ -62,6 +62,7 @@ function cardHtml(tool: ReviewCardTool, row: SurfaceReview, held: string, summar
 export function bindReviewCard(tool: ReviewCardTool) {
   const { approval, tab, routePrefix } = tool;
   const deciding = new Set<string>();
+  const retryKeys = new Map<string, string>();
   let shown: SurfaceReview | null = null, drawnAs = "", reads = 0, reading = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -87,8 +88,12 @@ export function bindReviewCard(tool: ReviewCardTool) {
       approval.hidden = true;
       approval.innerHTML = "";
       shown = null;
+      retryKeys.clear();
       return;
     }
+    const prevSlot = shown ? `${shown.request.review_id}\u001f${shown.request.reference.version}` : null;
+    const nextSlot = `${row.request.review_id}\u001f${row.request.reference.version}`;
+    if (prevSlot && prevSlot !== nextSlot) retryKeys.delete(prevSlot);
     const held = tool.held(), as = JSON.stringify([held, row.decisions, row.request.reference.version]);
     const same = idOf(shown) === idOf(row);
     shown = row;
@@ -121,22 +126,59 @@ export function bindReviewCard(tool: ReviewCardTool) {
     if (rows && (!onlyInView || tool.visible())) draw(rows[0] ?? null);
     watch();
   };
-  /** `how` is what approving means beyond this answer; `before` has to succeed first, or nothing is approved. */
-  const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: () => Promise<unknown>) => {
+  /** A site grant is a separate write. Its confirmation still matters if the subsequent decision fails. */
+  const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: { save(): Promise<string | undefined>; fallback: string }) => {
     const id = idOf(shown), version = shown?.request.reference.version;
     if (!id || deciding.has(id)) return;
+    if (decision === "approve" && tool.held()) {
+      if (shown) draw(shown);
+      return;
+    }
     deciding.add(id);
     paintBusy();
+    const fallback = globalThis.t.text("workbench.side-panel-review.answer-not-sent");
+    const slot = `${id}\u001f${version ?? ""}`;
+    let saved: string | undefined;
+    let sentKey = false;
     try {
-      await before?.();
-      await molisWorkRequest(`${routePrefix}/api/agent/reviews/decide`, {
+      saved = await before?.save();
+      if (before && saved === undefined) {
+        tool.fail(undefined, before.fallback);
+        void refresh(true);
+        return;
+      }
+      const held = decision === "approve" ? tool.held() : "";
+      if (held) {
+        if (saved) tool.fail(undefined, held, saved);
+        if (shown) draw(shown);
+        return;
+      }
+      const key = retryKeys.get(slot) ?? globalThis.crypto?.randomUUID?.();
+      if (key) {
+        retryKeys.set(slot, key);
+        sentKey = true;
+      }
+      const answer = await molisWorkRequest<{ receipt: AgentReviewReceipt }>(`${routePrefix}/api/agent/reviews/decide`, {
         body: { review_id: id, version, decision, ...how },
-        fallback: globalThis.t.text("workbench.side-panel-review.answer-not-sent"),
+        ...(key ? { key } : {}),
+        fallback,
       });
+      retryKeys.delete(slot);
+      const receipt = answer?.receipt;
+      if (receipt?.review_id !== id || receipt.status !== (decision === "approve" ? "approved" : "rejected")) {
+        tool.fail(undefined, fallback, saved);
+        void refresh(true);
+        return;
+      }
+      // A decision can be recorded without delivery or without the requested lasting permission.
+      const notices = [receipt.decision_save_error, receipt.delivery_error, receipt.effect_uncertain, receipt.effect_error, receipt.remember_error]
+        .flatMap(notice => notice ? [readReviewNotice(notice, text => globalThis.say.text(text))] : []);
+      if (notices.length) tool.fail(undefined, [...new Set(notices)].join(" "), saved);
       if (idOf(shown) === id) draw(null);
       void refresh(true);
     } catch (error) {
-      tool.fail(error);
+      if (sentKey && (error as { recovery?: unknown } | null)?.recovery !== "check_result") retryKeys.delete(slot);
+      tool.fail(error, before && !saved ? before.fallback : fallback, saved);
     } finally {
       deciding.delete(id);
       if (idOf(shown) === id) paintBusy();

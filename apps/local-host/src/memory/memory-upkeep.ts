@@ -1,8 +1,9 @@
+import { actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCaller, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -18,7 +19,7 @@ import {
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, hostTextOrigin, type HostTextGeneration, type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
@@ -74,7 +75,8 @@ const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array"
 } } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
 /** One registered Host generation for all fixed destinations. The SDK owns admission and candidate writes. */
-export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentMemoryExtractor {
+export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory }),
+  messageTaken: (caller: AgentMemoryCaller, signal: AbortSignal) => Promise<void> = async () => {}): AgentMemoryExtractor {
   return { async extract(caller, input) {
     const generate = generation();
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory extraction", { text_key: "common.error.model-required" });
@@ -89,10 +91,10 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     const prompt = materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
-      timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
+      timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: async () => { await messageTaken(caller, input.signal); await input.before_dispatch(arrived); },
       onReceipt: () => { arrived = true; }, origin: hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }),
     }));
-    result.validateResult(); input.signal.throwIfAborted();
+    result.validateResult(); await messageTaken(caller, input.signal); input.signal.throwIfAborted();
     if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
     const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
     // "None" is often written as null or a blank: the field is then not there, and the draft stands.
@@ -119,10 +121,10 @@ type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["
 /** The best matches, in order; what the model reads stays as much as it was. */
 const MODEL_CANDIDATES = 100;
 
-/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. */
-export function modelMemorySelection(home: string, generation = hostTextGeneration): Selection {
+/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. `given` is an evaluation room's model, which is in no Home. */
+export function modelMemorySelection(home: string, generation = hostTextGeneration, given?: HostTextOptions["given"]): Selection {
   return { algorithm: "molis-full-text-model", rank: rankTextCandidates, async select(input) {
-    const generate = generation({ homeDirectory: home, selection: input.model });
+    const generate = generation({ homeDirectory: home, selection: input.model, ...(given ? { given } : {}) });
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory selection", { text_key: "common.error.model-required" });
     const candidates = input.candidates.slice(0, MODEL_CANDIDATES);
     const data = fencedMaterials({ task: input.query, candidates }, randomUUID());
@@ -232,7 +234,7 @@ export async function objectTitles(localHost: HostPersonEntry, reference: LocalH
   for (const object of unique) {
     const reader = findSubjectReader(views, object.kind, { plugin_id: object.plugin_id });
     if (reader.found !== "one") continue;
-    const read = await Promise.resolve(client.invoke(context, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id },
+    const read = await Promise.resolve(client.invoke(context, actionReferenceOf(reader.view),
       { subject_id: object.id })).catch(() => null) as { title?: unknown } | null;
     if (read && typeof read.title === "string" && read.title.trim()) out[memoryObjectKey(object)] = { title: read.title.trim(), owner: reader.view.provider.title };
   }
@@ -257,11 +259,11 @@ async function objectState(localHost: HostPersonEntry, ref: { kind: string; id: 
   for (const view of candidates) {
     signal?.throwIfAborted();
     try {
-      await client.invoke(context, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.id });
+      await client.invoke(context, actionReferenceOf(view), { subject_id: ref.id });
       return "ok";
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (readerOutcome(String((error as { code?: string }).code ?? "")) !== "missing") allMissing = false;
+      if (readerOutcome(String(errorCode(error) ?? "")) !== "missing") allMissing = false;
     }
   }
   return allMissing ? "missing" : "unknown";

@@ -7,9 +7,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { homeHostUrl, runtimeContextHostFromEnvironment, RuntimeProjectConnection, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
+import { homeHostUrl, runtimeContextHostFromEnvironment } from "@molis-ai/molis-work-app-local-host";
+import { RuntimeProjectConnection, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host/testing";
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
-import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
@@ -145,4 +146,21 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     await localHost.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("a named session does not share the connection of an entry without a session", () => {
+  const state = new RuntimeProjectConnection();
+  const without = { runtime_id: "fixture", host_declares_stable: false, stable_work_context_id: null };
+  const named = { runtime_id: "fixture", host_declares_stable: true, stable_work_context_id: "no-session" };
+  const project = { projectId: "folder", databasePath: "/folder.db", webBaseUrl: "http://127.0.0.1:4173" };
+  state.accept(project, without);
+  const first = state.signal;
+  assert.equal(state.holds({ ...without }), true);
+  assert.equal(state.holds(named), false);
+  assert.equal(state.observe(named), "refresh_required");
+  assert.equal(first.aborted, true);
+  assert.equal(state.connection, null);
+  state.accept(project, named);
+  assert.equal(state.observe(without), "refresh_required");
+  assert.equal(state.connection, null);
 });

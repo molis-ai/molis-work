@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { homeIntegrationRegistry, IntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, IntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { completeApiOAuth, connectorDirectory, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorProtocolSecrets, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
 import { catalogConnectorIds } from "@molis-ai/molis-work-integration-catalog";
@@ -494,15 +494,15 @@ test("P1-83 in_app guide hints surface via oauth.note/cli.note and zero dead gui
     const registry = await homeIntegrationRegistry(home.directory);
     const directory = connectorDirectory(registry);
     for (const [id, expected] of [
-      ["github", /Device Flow/u],
-      ["gmail", /Google Cloud/u],
-      ["notion", /Public connection/u],
+      ["github", /设备码登录.*GitHub 页面输入.*自己的 OAuth 应用.*客户端 ID/u],
+      ["gmail", /仅可读取邮件.*保存草稿或发送需另行授权.*Google Cloud.*回调地址/u],
+      ["notion", /Notion 创建 Public connection.*本机回调地址/u],
     ] as const) {
       const oauth = directory.find(entry => entry.connector_id === id)?.method_options?.find(m => m.kind === "oauth");
       assert.ok(oauth?.oauth?.note && expected.test(oauth.oauth.note), `${id} oauth.note missing hint: ${oauth?.oauth?.note}`);
     }
     const feishuCli = directory.find(entry => entry.connector_id === "feishu")?.method_options?.find(m => m.kind === "cli");
-    assert.ok(feishuCli?.cli?.note && /lark-cli config init/u.test(feishuCli.cli.note) && /CLI/u.test(feishuCli.cli.note) && feishuCli.cli.note.length > 60, `feishu cli.note missing merged hint: ${feishuCli?.cli?.note}`);
+    assert.ok(feishuCli?.cli?.note && /lark-cli config init --brand feishu.*官方 CLI 登录.*只读权限/u.test(feishuCli.cli.note) && feishuCli.cli.note.length > 60, `feishu cli.note missing merged hint: ${feishuCli?.cli?.note}`);
     for (const service of registry.connectionServices()) {
       for (const guide of service.declaration.guides ?? []) {
         if (guide.support === "in_app") {

@@ -1,3 +1,4 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import type { PluginReviewField, PluginReviewReconcileAnswer } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -23,7 +24,7 @@ export interface OperationStart {
 }
 /** What of an operation says what the folder should look like after it. */
 type OperationTarget =
-  | { readonly action: "commit" | "commit-push" | "push" | "merge-abort" }
+  | { readonly action: "commit" | "commit-undo" | "commit-push" | "push" | "merge-abort" }
   | { readonly action: "branch-create"; readonly made: string; readonly branch: string }
   | { readonly action: "branch-switch"; readonly branch: string }
   | { readonly action: "merge"; readonly source: string | null }
@@ -64,6 +65,7 @@ async function asIntended(context: GitReadContext, workspaceId: string, start: O
   const { target } = start, committed = async () => now.head !== null && now.head !== start.head && await parentOf(context, workspaceId, now.head) === start.head;
   switch (target.action) {
     case "commit": return committed();
+    case "commit-undo": return now.head !== null && start.head !== null && await parentOf(context, workspaceId, start.head) === now.head;
     case "commit-push": return pushed && await committed();
     case "push": return pushed;
     case "branch-create": return now.branch === target.branch && start.head !== null && await tipOf(context, workspaceId, target.made) === start.head;
@@ -116,7 +118,7 @@ export async function inspectOperation(context: GitReadContext, workspaceId: str
   const pushed = push !== undefined && push.addresses === 1 && wanted !== null && there === wanted;
   const fields = [...await standingFields(context, workspaceId, now, locked, start?.head), ...(push ? remoteField(push, there, wanted) : [])];
   return {
-    revision: createHash("sha256").update(JSON.stringify([workspaceId, now.digest, locked, there === undefined ? "unread" : there])).digest("hex"),
+    revision: sha256Json([workspaceId, now.digest, locked, there === undefined ? "unread" : there]),
     matches_before: start !== undefined && !locked && now.digest === start.digest && (push === undefined || push.addresses === 1 && there === push.tip),
     matches_after: start !== undefined && !locked && await asIntended(context, workspaceId, start, now, pushed),
     fields,

@@ -1,7 +1,7 @@
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -9,7 +9,7 @@ import type { ClosedPluginPermission } from "@molis-ai/molis-work-contracts/plat
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { mcpServerEnabled } from "@molis-ai/molis-work-service-connectors";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp, declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { homeKey, resolveHomeDirectory, homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "./catalog-lookup.js";
@@ -17,13 +17,14 @@ import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-space.js";
 import { recordedPublishing } from "./publishing-record.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
-import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-callers.js";
+import { declaredByCaller, DECLARED_SERVICES, HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
-import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
-import { invalidateExecutorOffers } from "./work-executor.js";
+import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
+import { recordGrantChanges } from "./observation-grants.js";
+import { invalidateExecutorOffers } from "./executor-offers.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 
@@ -263,7 +264,7 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(home);
 }
-registerActivePermissionServiceReader(activePermissionService);
+registerHomePermissionServiceReader(homePermissionServiceFor);
 
 /** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
 export function hasHomePermissionStore(home: string): boolean {
@@ -298,6 +299,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
   service.onRevoked((event, waitUntil) => {
     if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
+  service.onChanged(changes => recordGrantChanges(directory, changes));
   standaloneHomePermissions.bind(home, { service, invalidate: () => markStale?.() });
   return service;
 }
@@ -329,6 +331,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     } } : {},
   });
   const key = home ? homeKey(home) : undefined;
+  if (home) service.onChanged(changes => recordGrantChanges(home, changes));
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked((event, waitUntil) => {
@@ -391,6 +394,7 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
   return (record, permission, use) => {
     const permissions = service();
     if (!permissions) return false;
+    if (DECLARED_SERVICES.has(permission) && !record.grants.includes(permission)) return false;
     const effect = hostServiceEffect(permission);
     if (effect === undefined) {
       // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions): only what the installation was
@@ -517,28 +521,19 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     const principal = caller.principal;
     const plugin = principal?.kind === "plugin" ? principal.plugin_uuid : undefined;
     const pagePlugin = setOffByPluginPage(caller);
-    // The plugins this call passes through besides its principal: the one whose action directory handed it on (`delegated_by`), the
-    // plugin page that set it off (`setOffByPluginPage`), and the ones whose running actions it is made inside (`enclosing_plugins`).
-    // Each is asked about what the action names (C-11: only narrows).
-    const through = [...new Set([caller.delegated_by, ...(caller.enclosing_plugins ?? [])])]
-      .filter((id): id is string => id !== undefined && id !== plugin && id !== provider.plugin_id);
-    const pageOutsideProvider = pagePlugin !== undefined && pagePlugin !== plugin && pagePlugin !== provider.plugin_id ? pagePlugin : undefined;
-    if (plugin === undefined) {
-      // This port answers a plugin's own call and a call a plugin handed on (`delegated_by`). Any other call (a person's, an Agent's or a
-      // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
-      if (caller.delegated_by === undefined) return false;
-      // Handed on: the original caller's to hold, asked here only of the plugins it passes through. Handed back into the delegating plugin's
-      // own actions (its page through its directory) there is no other plugin to ask: the caller's own permissions decide (C-11).
-      if (through.length === 0 && pageOutsideProvider === undefined) return true;
-    }
-    const own = plugin !== undefined && provider.plugin_id === plugin;
-    if (own && through.length === 0 && pageOutsideProvider === undefined) return true;
+    // Every plugin behind the call but the one it reaches is asked about what the action names (C-11: only narrows).
+    const askedOf = pluginsBehind(caller, pagePlugin).filter(id => id !== provider.plugin_id);
+    // This port answers a plugin's own call and a call a plugin handed on (`delegated_by`). Any other call (a person's, an Agent's or a
+    // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
+    if (plugin === undefined && caller.delegated_by === undefined) return false;
+    // A plugin's call of its own action, or one handed back into the delegating plugin's own actions (its page through its directory): there is
+    // no other plugin to ask, and the caller's own permissions decide (C-11).
+    if (askedOf.length === 0) return true;
     const permissions = service();
     if (!permissions) return false;
     const space = caller.project_id || null;
     // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
     // The person's act in a trusted Host entry uses their authority. Any other call needs each intermediary's own live service grants.
-    const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
     const personsOwnAct = principal?.kind === "human" && pagePlugin === undefined && caller.judgment_use === undefined
       && caller.delegated_from_person === true;
     for (const permission of definition.action.permissions) {
@@ -552,14 +547,20 @@ export function actionPermission(service: () => ActionPermissionService | undefi
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
-    // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Every other delegation also
-    // needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11). A plugin's own call (S-43)
+    // What an action asks every plugin for by name (`explicit_plugin_permissions`: reading Feed) goes by the same rule as such a service.
+    const named = definition.action.explicit_plugin_permissions ?? [];
+    if (named.length && askedOf.some(pluginUuid => personsOwnAct ? named.some(permission => refusedTo(permissions, pluginUuid, space, permission, "read"))
+      : !declaredAndHeld(permissions, pluginUuid, space, named, capability.action(definition.capability_id), caller.call_id))) return false;
+    // What is the person's own is given only to a plugin that declares it (decision 127): the plugin calling as itself, and the one whose page
+    // set the call off, which nothing proves the person pressed. A call the person or their AI makes through a plugin stays theirs (S-43).
+    const declared = declaredByCaller(definition.action.permissions, provider);
+    if (declared.length && askedOf.some(one => (one === plugin || one === pagePlugin) && !declaredAndHeld(permissions, one, space, declared, capability.action(definition.capability_id), caller.call_id))) return false;
+    // Any other call also needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11). A plugin's own call (S-43)
     // is a new call of the target: the plugins whose calls it was made inside answer for the services it would spend (above), not for
-    // the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4).
-    const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
-    if (personsOwnAct && !requiredPermissions) return true;
-    const enclosingOnly = new Set((caller.enclosing_plugins ?? []).filter(id => id !== caller.delegated_by && id !== pageOutsideProvider));
-    const judged = plugin !== undefined && !requiredPermissions ? askedOf.filter(pluginUuid => !enclosingOnly.has(pluginUuid)) : askedOf;
+    // the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4); one that asks every plugin by name, for all.
+    if (personsOwnAct) return true;
+    const enclosingOnly = new Set((caller.enclosing_plugins ?? []).filter(id => id !== caller.delegated_by && id !== pagePlugin));
+    const judged = plugin !== undefined && !named.length ? askedOf.filter(pluginUuid => !enclosingOnly.has(pluginUuid)) : askedOf;
     if (judged.length === 0) return true;
     // Decision 88 D4 (user 2026-12-08): personal-space assets exempt person and AI (assistant, workflow, MCP) and gate only plugins,
     // delegated to the single authoritative UPS policy (`personalSpacePluginAllowed`, mode `"own_space_only"`).
@@ -573,18 +574,15 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     const agentRound = plugin !== undefined && caller.audience === "agent";
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" && !agentRound ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
-    const requiredKey = requiredPermissions ? requiredPermissions.join(",") : "";
-    const checkedEffect = personsOwnAct && isIrreversible(definition.action.effect) ? "read" : definition.action.effect;
     return judged.every(pluginUuid => {
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${checkedEffect}\0${requiredKey}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
+      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
         () => passes(caller, permissions.check({
           scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),
-          effect: checkedEffect,
-          ...(requiredPermissions ? { requiredPermissions } : {}),
+          effect: definition.action.effect,
         })));
     });
   };

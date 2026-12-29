@@ -111,6 +111,7 @@ interface ManagementActionDeps {
   readonly env: ObservationEnvironment;
   readonly writer: ObservationWriter;
   readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
+  readonly onSettingsChanged?: () => void;
 }
 
 interface SpaceRecordRow {
@@ -377,6 +378,7 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
         if ((swept?.result.deleted_records ?? 0) > 0) deps.writer.clearFolds();
         if (swept?.more) deps.writer.continueRetentionSweep();
       }
+      deps.onSettingsChanged?.();
       return result;
     },
   };
@@ -410,9 +412,6 @@ export async function handleSettingsSet(
   input: ObservationSettingsUpdateInput,
 ): Promise<ObservationSettingsView> {
   assertPersonCaller(caller);
-  if (Object.hasOwn(input, "retention_mode") || Object.hasOwn(input, "space_reminder_bytes")) {
-    throw observationErrors.setting_invalid("Retention and alerts require a versioned preferences write", { key: "workbench.observation.error.save-preferences" });
-  }
   const readable = await resolveLiveReadableProjects(deps.env);
   await caller.beforeEffect();
   caller.assert_authority_current?.();
@@ -445,6 +444,7 @@ export async function handleSettingsSet(
       }
     }, "horizontal/observation");
     deps.writer.setPaused(nextPaused);
+    deps.onSettingsChanged?.();
     return settingsViewOf(db, readStoredSettings(db), readable, computeEvaluationHoldsSummary(db, nowIso, readable));
   });
 }
@@ -477,7 +477,10 @@ export async function handleCleanupApply(
   caller.signal?.throwIfAborted();
   const flowOwners = resolveOption(deps.flowOwners);
   const result = deps.writer.withDatabaseForAction((db) => applyCleanup(db, input, deps.env.now(), flowOwners));
-  if (result.deleted_records > 0) deps.writer.clearFolds();
+  if (result.deleted_records > 0) {
+    deps.writer.clearFolds();
+    deps.onSettingsChanged?.();
+  }
   return result;
 }
 
@@ -496,7 +499,7 @@ export async function handleHoldsPut(
   caller.signal?.throwIfAborted();
 
   deps.writer.openHolds();
-  return deps.writer.withDatabaseForAction((db) => {
+  const result = deps.writer.withDatabaseForAction((db) => {
     const now = deps.env.now();
     const nowIso = now.toISOString();
     const expiresAt = normalizeExpiresAt(input.expires_at, now);
@@ -555,6 +558,8 @@ export async function handleHoldsPut(
     const storedRow = rowsAs<StoredHoldRow>(db.prepare("SELECT * FROM evaluation_holds WHERE hold_id = ?").all(input.hold_id))[0]!;
     return { hold: buildHoldView(db, storedRow, nowIso), held_record_ids, missing_record_ids };
   });
+  deps.onSettingsChanged?.();
+  return result;
 }
 
 export async function handleHoldsRelease(
@@ -570,7 +575,7 @@ export async function handleHoldsRelease(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
   if (!deps.writer.hasDatabase()) return { released_hold_ids: [], released_record_count: 0 };
-  return deps.writer.withDatabaseForAction((db) => {
+  const result = deps.writer.withDatabaseForAction((db) => {
     if (!holdsKept(db)) return { released_hold_ids: [], released_record_count: 0 };
     const where: string[] = [];
     const params: string[] = [];
@@ -600,6 +605,8 @@ export async function handleHoldsRelease(
     }, "horizontal/observation");
     return { released_hold_ids, released_record_count };
   });
+  if (result.released_hold_ids.length > 0) deps.onSettingsChanged?.();
+  return result;
 }
 
 export async function handleHoldsList(

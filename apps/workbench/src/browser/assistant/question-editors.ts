@@ -1,9 +1,9 @@
-import { folderQuestion, type AssistantFolder, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { folderQuestion, type AssistantFolder, type AssistantNameable, type AssistantNamed, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { ComposerChip, ComposerChoiceMention, InteractionClient, InteractionClientHost, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { questionDraft } from "./drafts.js";
 import { el } from "./stage.js";
-import type { Api, Host, Problem, Question, ReadText, RecordElement, Round, Session, View } from "./types.js";
+import type { Api, Host, Problem, Question, ReadText, RecordElement, Session, Store, View } from "./types.js";
 import { workUrl } from "./work-stream.js";
 
 const readOrWrite = (folder: AssistantFolder, say: ReadText) => folder.access === "read" ? say("workbench.project-directories-section.read-only") : say("workbench.project-directories-section.read-write");
@@ -41,6 +41,48 @@ export function folderPicker(api: Api, say: ReadText, context: () => string | nu
       if (!folder) return null;
       return { kind: "folder", name: folder.name, source: accessOf(folder, say),
         remove: { label: say("common.conversation.input.remove", { name: folder.name }), run: clear } };
+    },
+  };
+}
+
+/**
+ * Whom the person names with @. The name goes in their words and is theirs to change: one that no longer stands there, taken out here or in
+ * another window, names nobody. Beside the words only who each picked name is gets kept, on this machine, so a draft that comes back still names them.
+ */
+export function namePicker(store: Store, say: ReadText, slot: () => string, list: () => Promise<AssistantNameable[]> | null) {
+  const kept = (): AssistantNamed[] => { try { return JSON.parse(store.get(slot()) ?? "[]"); } catch { return []; } };
+  const hintOf = ({ plugin, problem }: AssistantNameable) => problem ?? say(plugin ? "workbench.assistant-name.plugin" : "workbench.assistant-name.role");
+  let listed: { slot: string; rows: Promise<AssistantNameable[]> } | undefined;
+  /** Whose name that is, from now on, where it stands in their words. */
+  const keep = ({ id, title }: AssistantNamed, at = slot()) => { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { id, title }].slice(-30))); };
+  return {
+    keep: (name: AssistantNamed) => keep(name),
+    /** Those that stand in these words, in their order. A name that is the start of a longer one counts only where it stands alone. */
+    named(words: string): AssistantNamed[] {
+      let rest = words;
+      return kept().sort((one, other) => other.title.length - one.title.length).filter(({ title }) => {
+        const stands = rest.includes("@" + title);
+        rest = rest.replaceAll("@" + title, "\n");
+        return stands;
+      }).sort((one, other) => words.indexOf("@" + one.title) - words.indexOf("@" + other.title));
+    },
+    async choices(query: string, signal: AbortSignal): Promise<ComposerChoiceMention[]> {
+      const at = slot();
+      // Read again each time the menu opens; the words typed after the @ narrow that.
+      if (!query || listed?.slot !== at) {
+        const rows = list();
+        if (!rows) return [];
+        listed = { slot: at, rows };
+        rows.catch(() => { if (listed?.rows === rows) listed = undefined; });
+      }
+      const rows = await listed!.rows.catch(() => null);
+      if (signal.aborted || at !== slot()) return [];
+      // The folders and what the search finds are still there to pick.
+      if (!rows) return [{ title: say("workbench.assistant-name.unread"), hint: "", group: say("workbench.assistant-name.group"), icon: "circle-alert", disabled: true, pick() {} }];
+      return rows.filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row => ({ ...row, hint: hintOf(row) })).map(({ id, title, hint, plugin }) => ({
+        title, hint, label: "@" + title, group: say("workbench.assistant-name.group"), icon: plugin ? "package" : "user",
+        pick() { keep({ id, title }, at); },
+      }));
     },
   };
 }
@@ -86,7 +128,7 @@ interface Options {
   host: Host;
   readText: ReadText;
   drawn(card: RecordElement, html: string, handlers: InteractionClientHost, key: string): InteractionClient;
-  reaskQuestion(work: AssistantWork, round: Round, question: Question): Promise<void>;
+  reaskQuestion(work: AssistantWork, run_id: string, question: Question): Promise<void>;
   showError(error: unknown): void;
   adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
   poll(): void;
@@ -99,7 +141,7 @@ interface UnsavedQuestion {
 
 function mountQuestionCard(
   ctx: Options & { unsaved: Map<string, UnsavedQuestion>; submitDraft: Parameters<typeof questionDraft>[2] },
-  card: RecordElement, work: AssistantWork, round: Round, question: Question, id: string, key: string,
+  card: RecordElement, work: AssistantWork, run_id: string, question: Question, id: string, key: string,
 ) {
   const { session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, refresh, unsaved, submitDraft } = ctx;
   const original = question.delegated_from;
@@ -107,7 +149,7 @@ function mountQuestionCard(
   const prior = unsaved.get(id);
   const closed = question.answerable === false;
   const restored = prior?.work === work.work_id && (!closed || question.unavailable_code === "closed") ? prior : undefined;
-  const target = { run_id: original?.run_id ?? round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
+  const target = { run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
   const draft = restored?.draft ?? questionDraft(path, target, submitDraft);
   const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.ix === client;
   let timer = 0, showingLocal = false;
@@ -116,7 +158,7 @@ function mountQuestionCard(
     onAction: async (action, button) => {
       if (action !== "reask" || button.disabled || !current()) return;
       button.disabled = true;
-      try { if (await ready() && current()) await reaskQuestion(work, round, question); }
+      try { if (await ready() && current()) await reaskQuestion(work, run_id, question); }
       finally { button.disabled = showingLocal; }
     },
     // The existing card autosave pause only coalesces typing. A transition or an explicit submission saves now.
@@ -209,7 +251,7 @@ function mountQuestionCard(
     note.replaceChildren(readText("common.conversation.draft-unsaved"), " ", retry);
   }
   return {
-    card, flush, ready, run: round.run_id,
+    card, flush, ready, run: run_id,
     // The card can go while the person types (another sub-task came back): what is typed so far is saved first.
     destroy() { if (timer) flush(); stop(); client.destroy(); delete card.ix; delete card.ixKey; },
   };
@@ -238,8 +280,9 @@ export function questionEditors(options: Options) {
       editor.destroy(); questions.delete(id);
     }
   };
-  const renderQuestion = (card: RecordElement, work: AssistantWork, round: Round, question: Question) => {
-    const id = JSON.stringify([round.run_id, question.pending_id, question.pending_revision]);
+  /** `run_id`: the round that asks, a sub-task's for a question of its own. */
+  const renderQuestion = (card: RecordElement, work: AssistantWork, run_id: string, question: Question) => {
+    const id = JSON.stringify([run_id, question.pending_id, question.pending_revision]);
     const key = JSON.stringify([id, question.answerable, question.unavailable_code, work.executor.kind]);
     if (card.ixKey === key) return;
     // Closing in another window can also replace an editor before its autosave.
@@ -247,18 +290,18 @@ export function questionEditors(options: Options) {
     if (previous?.card === card) previous.flush();
     releaseQuestions(card);
     const folder = folderQuestion(question.questions);
-    if (folder && question.answerable && work.executor.kind === "assistant" && !work.delegated_by && !work.reply_target && work.scope.project_id) {
+    if (folder && question.answerable && !question.delegated_from && work.executor.kind === "assistant" && !work.delegated_by && !work.reply_target && work.scope.project_id) {
       const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.dataset.folder === key;
       void askFolder(card, key, folder.prompt, api, readText, async workspace_id => {
         if (!current()) return;
-        const next = await api("", "POST", { pending_id: question.pending_id, run_id: round.run_id,
+        const next = await api("", "POST", { pending_id: question.pending_id, run_id,
           pending_revision: question.pending_revision, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
         if (current() && adoptView(work.work_id, next, true)) poll();
       }, cause => { if (current()) showError(cause); });
       return;
     }
     delete card.dataset.folder;
-    questions.set(id, mountQuestionCard(ctx, card, work, round, question, id, key));
+    questions.set(id, mountQuestionCard(ctx, card, work, run_id, question, id, key));
   };
   return { renderQuestion, releaseQuestions, flushQuestions, saveRound, forgetQuestions };
 }

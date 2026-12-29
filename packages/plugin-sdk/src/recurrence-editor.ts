@@ -11,18 +11,22 @@ import { clockInstant, nextRecurrenceDates, recurrenceProblem, type RecurrenceDa
 import { renderInput, renderSelect } from "./ui/field.js";
 import { escapeHtml } from "./ui/html.js";
 import { icon } from "./ui/state-ring.js";
-import { activeUiIntlLocale, t } from "./ui/text.js";
+import { activeUiIntlLocale, t } from "#ui-text";
 import { dateArg, listArg } from "./ui/text-lookup.js";
 import { recurrenceMonth, recurrenceNth, recurrenceTimingText, recurrenceWeekday, zoneName } from "./ui/recurrence-text.js";
 
 /** What the editor holds. `time` null: the thing has no clock time of its own (an all-day entry). `time_zone` null follows this computer. */
 export interface RecurrenceDraft { readonly rule: RecurrenceRule; readonly start: string; readonly time: string | null; readonly time_zone: string | null }
 
+interface RecurrencePreview { readonly rule: RecurrenceRule; readonly start: string; readonly from?: string }
+
 export interface RecurrenceEditorOptions {
   readonly value: RecurrenceDraft;
   readonly signal: AbortSignal;
   /** The page has its own field for the time, so the editor shows it in the sentence only. */
   readonly timeElsewhere?: boolean;
+  /** Project the summary and dates together, leaving the draft and its original count intact for the write. */
+  readonly preview?: (rule: RecurrenceRule) => RecurrencePreview | undefined;
   /** Reads one sentence into a rule. Left out when no model is set up: the line is then not drawn. */
   readonly read?: (text: string, signal: AbortSignal) => Promise<RecurrenceReading>;
   readonly onChange?: (value: RecurrenceDraft) => void;
@@ -37,7 +41,7 @@ export interface RecurrenceEditor {
 }
 
 type Unit = RecurrenceRule["unit"];
-type End = "never" | "until" | "count";
+type End = keyof typeof END;
 interface Fields {
   unit: Unit; every: number; weekdays: number[]; month: number; on: RecurrenceDay["on"]; date: number; nth: number; weekday: number; missing: "last" | "skip";
   end: End; until: string; count: number; start: string; time: string | null; zone: string | null;
@@ -46,7 +50,7 @@ interface Fields {
 const UNITS = { day: "common.recurrence.unit-day", week: "common.recurrence.unit-week", month: "common.recurrence.unit-month", quarter: "common.recurrence.unit-quarter", year: "common.recurrence.unit-year" } as const;
 const EVERY = { day: "common.recurrence.every-days", week: "common.recurrence.every-weeks", month: "common.recurrence.every-months", quarter: "common.recurrence.every-quarters", year: "common.recurrence.every-years" } as const;
 const ON = { date: "common.recurrence.day-date", last: "common.recurrence.day-last", weekday: "common.recurrence.day-weekday" } as const;
-const END = { never: "common.recurrence.end-never", until: "common.recurrence.end-until", count: "common.recurrence.end-count" } as const;
+const END = { never: "common.recurrence.end-never", until: "common.recurrence.end-until", count: "common.recurrence.end-count", both: "common.recurrence.end-both" } as const;
 const NTHS = [1, 2, 3, 4, 5, -1] as const;
 const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const weekDaysInOrder = (): number[] => {
@@ -57,10 +61,12 @@ const weekDaysInOrder = (): number[] => {
 /** Every part the form can show, filled from the start date where the rule leaves one out, so changing the unit begins on that day. */
 function fieldsOf({ rule, start, time, time_zone }: RecurrenceDraft): Fields {
   const month = Number(start.slice(5, 7)), date = Number(start.slice(8)), weekday = new Date(`${start}T12:00:00Z`).getUTCDay() || 7, day = rule.day;
+  const end: End = rule.until !== undefined && rule.count !== undefined ? "both"
+    : rule.until !== undefined ? "until" : rule.count !== undefined ? "count" : "never";
   return {
     unit: rule.unit, every: rule.every, weekdays: [...(rule.weekdays ?? [weekday])], month: rule.month ?? month, on: day?.on ?? "date",
     date: day?.on === "date" ? day.date : date, nth: day?.on === "weekday" ? day.nth : Math.min(5, Math.ceil(date / 7)), weekday: day?.on === "weekday" ? day.weekday : weekday,
-    missing: rule.missing ?? "last", end: rule.until !== undefined ? "until" : rule.count !== undefined ? "count" : "never",
+    missing: rule.missing ?? "last", end,
     until: rule.until ?? `${Number(start.slice(0, 4)) + 1}${start.slice(4) === "-02-29" ? "-02-28" : start.slice(4)}`, count: rule.count ?? 5, start, time, zone: time_zone,
   };
 }
@@ -78,7 +84,8 @@ function ruleOf(fields: Fields): RecurrenceRule {
     ...(fields.unit === "week" ? { weekdays: [...fields.weekdays].sort((a, b) => a - b) } : {}),
     ...(monthly(fields.unit) ? { day, ...(fields.missing === "skip" && mayMiss(fields) ? { missing: "skip" as const } : {}) } : {}),
     ...(fields.unit === "year" ? { month: fields.month } : fields.unit === "quarter" ? { month: (fields.month - 1) % 3 + 1 } : {}),
-    ...(fields.end === "until" ? { until: fields.until } : fields.end === "count" ? { count: fields.count } : {}),
+    ...(fields.end === "until" || fields.end === "both" ? { until: fields.until } : {}),
+    ...(fields.end === "count" || fields.end === "both" ? { count: fields.count } : {}),
   };
 }
 
@@ -103,10 +110,11 @@ function occurrenceNote({ date, moved, skipped }: RecurrenceDate, fields: Fields
   return t.text("common.recurrence.skipped", { months: listArg(skipped.map(value => recurrenceMonth(Number(value.slice(5))))) });
 }
 
-function nextHtml(fields: Fields, rule: RecurrenceRule, usable: boolean): string {
+function nextHtml(fields: Fields, series: RecurrencePreview | undefined): string {
   const today = localDate(new Date(), fields.zone ?? undefined), { time } = fields, ahead = ({ date }: RecurrenceDate) => time === null || Date.parse(clockInstant(date, time, fields.zone)) > Date.now();
   // Today's is still ahead only until its time.
-  const next = usable ? nextRecurrenceDates(rule, fields.start, today > fields.start ? today : fields.start, 4).filter(ahead).slice(0, 3) : [];
+  const from = series?.from ?? fields.start;
+  const next = series ? nextRecurrenceDates(series.rule, series.start, today > from ? today : from, 4).filter(ahead).slice(0, 3) : [];
   if (!next.length) return `<p class="mw-rec-none">${t("common.recurrence.next-none")}</p>`;
   return `<ol class="mw-rec-next">${next.map(item => {
     const said = occurrenceNote(item, fields);
@@ -159,8 +167,8 @@ function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
       ...zones.map(zone => [zone, t.text("common.recurrence.zone-fixed", { zone: zoneName(zone) })] as const)])));
   }
   rows.push(row(text("common.recurrence.field-end"), select("end", text("common.recurrence.field-end"), fields.end, (Object.keys(END) as End[]).map(end => [end, text(END[end])]))
-    + (fields.end === "until" ? renderInput({ type: "date", size: "sm", value: fields.until, attrs: { "data-rec": "until", "data-mw-date": true, min: fields.start, "aria-label": text("common.recurrence.end-date") } }) : "")
-    + (fields.end === "count" ? renderInput({ type: "number", size: "sm", value: String(fields.count), className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, max: RECURRENCE_MAX_COUNT, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
+    + (fields.end === "until" || fields.end === "both" ? renderInput({ type: "date", size: "sm", value: fields.until, attrs: { "data-rec": "until", "data-mw-date": true, min: fields.start, "aria-label": text("common.recurrence.end-date") } }) : "")
+    + (fields.end === "count" || fields.end === "both" ? renderInput({ type: "number", size: "sm", value: String(fields.count), className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, max: RECURRENCE_MAX_COUNT, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
   return rows.join("");
 }
 
@@ -179,13 +187,14 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
 
   const paint = (): void => {
     const rule = ruleOf(fields), ok = usable(), rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule, time: fields.time });
+    const preview = ok ? options.preview?.(rule) ?? { rule, start: fields.start } : undefined;
+    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule: preview?.rule ?? rule, time: fields.time });
     part("title").textContent = words;
     if (read) part("said").innerHTML = saidHtml(said);
     rows.innerHTML = controlsHtml(fields, timeElsewhere);
     window.molisEnhanceDateInputs?.(rows);
     part("zone").innerHTML = fields.time === null ? "" : note("clock", fields.zone === null ? t.text("common.recurrence.zone-follow-note") : t.text("common.recurrence.zone-fixed-note", { zone: zoneName(fields.zone) }));
-    part("next").innerHTML = nextHtml(fields, rule, ok);
+    part("next").innerHTML = nextHtml(fields, preview);
     // The rows are drawn again under the person's hands: the control they were on keeps the focus.
     if (held?.dataset.rec && !held.isConnected) {
       const value = held.dataset.value === undefined ? "" : `[data-value="${CSS.escape(held.dataset.value)}"]`;

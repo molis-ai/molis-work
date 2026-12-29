@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialExtractors, type MaterialExtractorEntry } from "@molis-ai/molis-work-contracts/services/materials";
-import { effectivePluginManifests } from "@molis-ai/molis-work-app-local-host";
+import { effectivePluginManifests } from "@molis-ai/molis-work-app-local-host/testing";
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";

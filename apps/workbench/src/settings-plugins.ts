@@ -1,4 +1,4 @@
-import { t as uiText, escapeHtml, renderSkeleton, renderButton, renderSettingRow, renderSettingsSection, renderSwitch, t, icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, renderSkeleton, renderButton, renderObjectRow, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, t, icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scriptJson } from "./plugin-directory.js";
@@ -7,7 +7,6 @@ import { retainedWords } from "./browser/settings/plugins/retained.js";
 import type { PluginRetainedKind } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 
 interface PluginSlotsPrimitives {
-  readText(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
   /** The service's mark, drawn as the connection rows above draw it. */
   mark(serviceId: string): string;
@@ -23,33 +22,43 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
   const { escapeHtml: e } = p, slots = view.plugin_slots ?? [];
   if (!slots.length) return "";
   const rows = slots.map(slot => {
-    const service = cards.find(card => card.connector_id === slot.service_id)?.title ?? slot.service_id;
+    const card = cards.find(card => card.connector_id === slot.service_id);
+    const service = card?.title ?? slot.service_id;
+    const name = uiText.text("workbench.settings-plugin-slots.plugin-service", { plugin: slot.plugin_name, service });
     const accounts = connections.filter(connection => connection.service_id === slot.service_id && !connection.project_id
       && (connection.state !== "disconnected" || connection.connection_id === slot.connection_id));
     // A tenant's account saved before its site was pinned (BL-595) sends nothing until it is connected again: it says so, and only the
     // one already bound can stay chosen.
-    const stale = (connection: ConnectorSettingsConnection) => Boolean(connection.confirmation) || slot.tenant && !connection.target_origin;
+    const stale = (connection: ConnectorSettingsConnection) => connection.state !== "connected" || connection.enabled === false
+      || Boolean(connection.confirmation) || slot.tenant && !connection.target_origin;
     const options = accounts.map(connection => {
       const chosen = connection.connection_id === slot.connection_id, note = connection.state === "disconnected" ? uiText.text("workbench.settings-plugin-slots.disconnected") : connection.confirmation ? uiText.text("workbench.settings-connector-account.confirm-required") : stale(connection) ? uiText.text("workbench.settings-plugin-slots.needs-reconnecting") : "";
       return `<option value="${e(connection.connection_id)}"${chosen ? " selected" : stale(connection) ? " disabled" : ""}${stale(connection) ? " data-needs-reconnect" : ""}>${e(connection.display_name)}${connection.account_label ? ` · ${e(connection.account_label)}` : ""}${note ? ` · ${note}` : ""}</option>`;
     }).join("");
-    const reconnect = accounts.find(connection => connection.connection_id === slot.connection_id && stale(connection));
-    return `<div class="settings-connection-row settings-plugin-slot" data-plugin-slot="${e(JSON.stringify({ install_id: slot.install_id, plugin_id: slot.plugin_id, slot_id: slot.slot_id, service_id: slot.service_id }))}">
-      ${p.mark(slot.service_id)}
-      <div class="settings-connection-row__identity"><strong>${e(slot.plugin_name)}</strong><small>${e(service)} · ${e(slot.reason)}</small></div>
-      <div class="settings-connection-row__actions">
-        <label class="settings-connector-field"><span>${uiText("workbench.settings-plugin-slots.account-used")}</span><select class="mw-input" data-plugin-slot-account data-saved="${e(slot.connection_id ?? "")}"${slot.tenant ? " data-tenant" : ""}>
-          <option value=""${slot.connection_id ? "" : " selected"}>${slot.tenant ? uiText("workbench.settings-plugin-slots.no-account-plugin-cannot-send-requests-service") : uiText("workbench.settings-plugin-slots.no-account-requests-carry-no-credentials")}</option>${options}</select></label>
-        ${!accounts.length || reconnect ? `<button class="mw-btn mw-btn--secondary" type="button" data-connector-open="${e(slot.service_id)}">${reconnect?.confirmation ? uiText("workbench.settings-connector-account.confirm-required") : uiText(reconnect ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service })}</button>` : ""}
-      </div>
-      <div class="settings-connection-result" data-plugin-slot-result hidden></div>
+    const selected = accounts.find(connection => connection.connection_id === slot.connection_id);
+    const available = accounts.some(connection => !stale(connection));
+    const needsAccount = selected ? stale(selected) : !available;
+    const none = uiText(slot.tenant ? "workbench.settings-plugin-slots.no-account-plugin-cannot-send-requests-service" : "workbench.settings-plugin-slots.no-account-requests-carry-no-credentials");
+    const picker = selected || available ? renderSelect({
+      optionsHtml: `<option value=""${slot.connection_id ? "" : " selected"}>${none}</option>${options}`,
+      attrs: { "data-plugin-slot-account": true, "data-saved": slot.connection_id ?? "", "data-tenant": slot.tenant,
+        "aria-label": uiText.text("workbench.settings-plugin-slots.account-used", { name }) },
+    }) : "";
+    const action = !needsAccount ? "" : !card || card.availability === "placeholder"
+      ? `<span class="connection-unavailable">${uiText("workbench.settings-plugin-slots.unavailable")}</span>`
+      : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-connector-open="${e(slot.service_id)}">${selected?.confirmation ? uiText("workbench.settings-connector-account.confirm-required") : uiText(selected ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service })}</button>`;
+    const target = { install_id: slot.install_id, plugin_id: slot.plugin_id, slot_id: slot.slot_id, service_id: slot.service_id };
+    return `<div class="settings-plugin-slot" data-plugin-slot="${e(JSON.stringify(target))}">
+      ${renderObjectRow({ name, mark: p.mark(slot.service_id), hint: slot.reason, action: picker + action })}
+      <div class="settings-connection-result" role="status" data-plugin-slot-result hidden></div>
     </div>`;
   }).join("");
   const project = view.context_project;
-  return `<section class="settings-connection-section settings-plugin-slots" aria-label="${e(uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"))}" data-plugin-slots="${e("plugin-slots" + (project ? "?project=" + encodeURIComponent(project.project_id) : ""))}">
-    <header><div><h2>${uiText("workbench.settings-plugin-slots.accounts-plugins-use")}</h2><p>${uiText("workbench.settings-plugin-slots.which-account-plugin-uses-when-sends-requests-these")}${project ? "" : ` ${uiText.text("workbench.settings-plugin-slots.only-personal-plugins-listed-here-open-settings-project")}`}</p></div></header>
-    <div class="settings-connection-list">${rows}</div>
-  </section>`;
+  return renderSettingsSection({
+    title: uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"),
+    attrs: { "data-plugin-slots": "plugin-slots" + (project ? "?project=" + encodeURIComponent(project.project_id) : "") },
+    body: rows + (project ? "" : `<p class="connection-say connection-say--quiet">${uiText("workbench.settings-plugin-slots.only-personal-plugins-listed-here-open-settings-project")}</p>`),
+  });
 }
 
 /**
@@ -97,14 +106,14 @@ function runningSection(): string {
  * 设置 › 运行与更新 (运行 folded in by batch 113): the desktop's two running switches and the version in use. There is no way back to an
  * earlier version: the Home has no upgrade or rollback engine (zero migration, decision 70).
  */
-export function renderUpdateSettings(view: MolisWorkSettingsView): string {
+export function renderUpdateSettings(view: MolisWorkSettingsView, more = ""): string {
   const current = view.diagnostics.version ?? uiText.text("workbench.settings-update.unknown-version");
   const version = renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.settings-update.version") },
     body: renderSettingRow({ name: uiText.text("workbench.settings-update.current-version"), hint: "Molis Work", control: `<span class="setting-number">${escapeHtml(current)}</span>` }) });
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
     <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}</div>
-    ${runningSection()}${version}
+    ${runningSection()}${version}${more}
   </section>`;
 }
 
@@ -150,7 +159,7 @@ export function renderUsageSettings(view: Pick<MolisWorkSettingsView, "projects"
  * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
-export const PLUGIN_RETAINED_ICONS = { owner_files: "folder", network_credential: "key", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+export const PLUGIN_RETAINED_ICONS = { owner_files: "folder", network_credential: "key", declared_rule: "tune" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
 
 export const { kinds: PLUGIN_RETAINED_WORDS, reasons: PLUGIN_RETAINED_REASON_WORDS } = retainedWords(key => key);
 

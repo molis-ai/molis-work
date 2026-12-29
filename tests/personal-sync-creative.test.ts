@@ -7,7 +7,9 @@ import {personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
 import { runtimePersonalSync, syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import {openFormStore,openDatasetStore,openPptStore,openLingguangStore,openWorkflowsStore,openJellyStore,openTodoStore} from './fixtures/plugin-sync-stores.js';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {ATTENTION_OVERVIEW_SOURCE, AttentionDispositions, LocalProjectDatabase, attentionContentDigest, homeAgentDefinitions, partitionPluginScope, personalConfigRegistrations, pluginSyncDatabaseDeclaration} from '@molis-ai/molis-work-app-local-host';
+import {ATTENTION_OVERVIEW_SOURCE, LocalProjectDatabase, homeAgentDefinitions, partitionPluginScope, personalConfigRegistrations, pluginSyncDatabaseDeclaration, homeLayoutsSyncSelection, homePicture, homePiecesSyncSelection, keepHomePicture} from '@molis-ai/molis-work-app-local-host/testing';
+import type { SyncEvent, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import {AttentionDispositions, attentionContentDigest} from '@molis-ai/molis-work-service-attention';
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceSelection } from '@molis-ai/molis-work-contracts/platform/ui';
 import { bindActionClient, type ActionCallContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ActionService } from '@molis-ai/molis-work-kernel';
@@ -18,7 +20,7 @@ import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-wor
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
-import { applySqliteBaseline, ensureStorageSpace, openPartitionLibrary, openSqliteConnection } from '@molis-ai/molis-work-storage';
+import { applySqliteBaseline, ensureStorageSpace, openAssetBlobStore, openPartitionLibrary, openSqliteConnection } from '@molis-ai/molis-work-storage';
 import { openOverviewIndex } from '@molis-ai/molis-work-service-search';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -329,7 +331,7 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
     [source.home, owner, () => { throw new Error('TEST_LEASE_REVOKED'); }]] as const) {
     const registrations = personalConfigRegistrations({ home, actor, spaceId: space.spaceId, authorize, catalog: source.withCatalog,
       readCatalog: source.readCatalog, selected: () => ({ revision: 1, selections }) });
-    assert.equal(registrations.length, 8, "the six of M1-B2, the person settings of batch 106 and the home layout of batch 113");
+    assert.equal(registrations.length, 9, "the six of M1-B2, the person settings of batch 106, the home layout of batch 113 and what the person put on it");
     const refusal = authorize === noop ? { code: 'actions.forbidden', text_key: 'common.error.forbidden' } : { message: 'TEST_LEASE_REVOKED' };
     for (const registration of registrations) {
       await assert.rejects(registration.refresh(), refusal);
@@ -343,12 +345,12 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
 test('HOME-L5 the home layout goes between the person\'s own devices: only their row leaves and arrives (one row replacing another is HOME-L3)', { timeout: 120_000 }, async t => {
   const { source, target, owner, space } = await platformConfigPair(t);
   const ready = { beforeEffect: async () => undefined, current: noop };
-  const mine = { blocks: [{ kind: 'platform' as const, block: 'next' as const, count: 5 }] }, theirs = { blocks: [{ kind: 'platform' as const, block: 'since' as const, hidden: true as const }] };
+  const mine = { blocks: [{ id: 'a', kind: 'platform' as const, block: 'outline' as const, count: 5 }] }, theirs = { blocks: [{ id: 'b', kind: 'platform' as const, block: 'since' as const, hidden: true as const }] };
   const layouts = <T>(side: typeof source, run: (db: LocalProjectDatabase['db']) => T | Promise<T>) => {
     const store = new LocalProjectDatabase(side.project().database_path);
     return Promise.resolve(run(store.db)).finally(() => store.close());
   };
-  await layouts(source, async db => { await createHomeLayouts(db, { actor_id: owner }).save(mine, ready, now); await createHomeLayouts(db, { actor_id: 'someone-else' }).save(theirs, ready, now); });
+  await layouts(source, async db => { await createHomeLayouts(db, { actor_id: owner }).save({ layout: mine }, ready, now); await createHomeLayouts(db, { actor_id: 'someone-else' }).save({ layout: theirs }, ready, now); });
   const selections = source.sync.status().collections.filter(row => row.group === 'platform' && row.selection.collection_id === 'home_layouts').map(row => row.selection);
   assert.equal(selections.length, 1, 'the home layout is its own platform collection');
   const make = (side: typeof source) => personalConfigRegistrations({ home: side.home, actor: owner, spaceId: space.spaceId, authorize: noop,
@@ -359,6 +361,47 @@ test('HOME-L5 the home layout goes between the person\'s own devices: only their
   make(target).withReplica(replica => replica.receive({ ...event, revision: 1 }));
   assert.deepEqual(await layouts(target, db => createHomeLayouts(db, { actor_id: owner }).read()), { layout: mine, can_undo: true });
   assert.deepEqual(await layouts(target, db => createHomeLayouts(db, { actor_id: 'someone-else' }).read()), { layout: null, can_undo: false }, 'another person\'s row never arrives');
+});
+
+test('HOME-L6 what the person put on their home goes with its arrangement: a picture with its file, a page with its code, and one still shown there outlives its removal elsewhere', { timeout: 120_000 }, async t => {
+  const { source, target, owner, space } = await platformConfigPair(t);
+  const ready = { beforeEffect: async () => undefined, current: noop }, png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(200_000, 7)]);
+  const homeOf = <T>(side: typeof source, run: (home: ReturnType<typeof createHomeLayouts>) => T | Promise<T>) => {
+    const store = new LocalProjectDatabase(side.project().database_path);
+    return Promise.resolve(run(createHomeLayouts(store.db, { actor_id: owner }))).finally(() => store.close());
+  };
+  const person = { actor_id: owner, project_id: source.project().project_id };
+  const { asset, media_type } = await keepHomePicture(source.home, person, png, { signal: AbortSignal.timeout(10_000), beforeEffect: async () => undefined });
+  const block = (id: string) => ({ id: 'block-' + id, kind: 'piece' as const, piece_id: id }), page = { kind: 'page' as const, html: '<a href="/x/y">去</a>', css: 'a { background: url(/a/b.png) }', js: 'const at = 4 / 2, r = /a\\/b/;', asked: '一块' };
+  const pieces = [{ piece_id: 'pic', content: { kind: 'picture' as const, asset, media_type, pixel_width: 4, pixel_height: 4, alt: '门口' } }, { piece_id: 'page', content: page },
+    { piece_id: 'ink', content: { kind: 'ink' as const, view_width: 100, view_height: 100, strokes: [{ tone: 'ink' as const, size: 3, points: Array.from({ length: 60_000 }, (_, at) => at % 100) }] } },
+    { piece_id: 'key', content: { ...page, js: 'const api_key = "sk-ant-REDACTED";' } }];
+  await homeOf(source, home => home.save({ layout: { blocks: pieces.map(piece => block(piece.piece_id)) }, pieces }, ready, now));
+  const layouts = source.sync.status().collections.find(row => row.selection.collection_id === 'home_layouts')!.selection;
+  const both = async () => { await source.sync.run(); await target.sync.run(); await source.sync.run(); assert.equal(source.sync.status().error, null); assert.equal(target.sync.status().error, null); };
+  await source.sync.save({ ...source.sync.policy(), selections: [layouts] });
+  await both();
+  const there = await homeOf(target, home => home.pieces());
+  assert.deepEqual(there.map(piece => piece.piece_id).sort(), ['ink', 'page', 'pic'], 'C-02: what holds a credential does not leave; the rest comes with the arrangement, chosen once');
+  assert.deepEqual(there.find(piece => piece.piece_id === 'page')!.content, page);
+  const chunks: Uint8Array[] = []; for await (const chunk of openAssetBlobStore(target.home).stream(homePicture(target.home, person, asset).asset_uuid)) chunks.push(chunk);
+  assert.deepEqual(Buffer.concat(chunks), png);
+  // A drawing taken off and out of undo's reach goes from both.
+  const showing = (...ids: string[]) => ({ layout: { blocks: ids.map(block) } });
+  await homeOf(source, home => home.save(showing('pic', 'page', 'key'), ready, now)); await homeOf(source, home => home.save(showing('page', 'pic', 'key'), ready, now));
+  await both();
+  const ids = async (side: typeof source) => (await homeOf(side, home => home.pieces())).map(piece => piece.piece_id).sort();
+  assert.deepEqual(await ids(target), ['page', 'pic']);
+  // The arrangement that names a piece that is not here can still be changed.
+  await homeOf(target, home => home.save(showing('key', 'pic'), ready, now));
+  const selections = [homeLayoutsSyncSelection, homePiecesSyncSelection];
+  const pieces_ = <T>(run: (replica: SyncReplicaAdapter) => T) => personalConfigRegistrations({ home: target.home, actor: owner, spaceId: space.spaceId, authorize: noop, catalog: target.withCatalog, readCatalog: target.readCatalog,
+    selected: () => ({ revision: 1, selections }) }).find(row => row.selection.collection_id === 'home_pieces')!.withReplica(run);
+  const key = JSON.stringify([person.project_id, 'home_pieces', 'pic']);
+  assert.equal(pieces_(replica => replica.next()), null, 'nothing of it waits to go');
+  pieces_(replica => replica.receive({ operationId: 'gone-elsewhere', key, base: 1, value: null, revision: 9_000 } satisfies SyncEvent));
+  assert.deepEqual(await ids(target), ['page', 'pic'], 'a removal made elsewhere does not empty a block this page shows');
+  assert.equal(pieces_(replica => replica.next())?.key, key, 'and the piece goes out again for the others');
 });
 
 test('AP-04 synced attention_dispositions invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db', { timeout: 60_000 }, async t => {

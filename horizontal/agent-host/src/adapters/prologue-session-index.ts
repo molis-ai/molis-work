@@ -1,15 +1,14 @@
 import type { SupplementContext } from "../material-instructions.js";
-import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, sha256Json, errorCode, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTiming, PrologueStartInput } from "./prologue.js";
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
-import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { NodeHost } from "./prologue-node-kit.js";
 import { agentErrors } from "../errors.js";
-import type { ToldOpening } from "../rounds/openings.js";
+import type { ToldOpening } from "../rounds/going-on.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 
 /** The one number the index is written and read at: every writer takes it from here. */
@@ -78,7 +77,7 @@ export interface SessionIndex {
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; /** The pick of a role its start was made with at hand (`picked`). */ saw_pick?: string; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** The Host started this round only to tell the person something: nobody asked for it, and the session did not go on in it. */ telling?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; /** The pick of a role its start was made with at hand (`picked`). */ saw_pick?: string; task: string; subagent_errors?: Record<string, string>; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -103,8 +102,10 @@ export interface SessionIndex {
     /** What people call each capability this round used, as it was called then. */
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
     step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
+    /** Memories whose words a look-up of the round answered with itself, by id and version. */
+    memories_answered?: { memory_id: string; version: number }[];
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
-    memory_context?: { spaces: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    memory_context?: { spaces: string[]; carried?: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** What the round took of a page for the person (prologue-pictures.ts). */
     pictures?: import("./prologue-pictures.js").KeptPicture[];
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
@@ -170,6 +171,13 @@ export interface SessionIndexStore {
 export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
   index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
 
+/**
+ * A session put away, or taken up again, while it was being read refuses that reading, though it can be read before and after: it is read once
+ * more, as it stands then. One that takes no reading at all refuses again.
+ */
+export const readAsItStands = <T>(read: () => Promise<T>): Promise<T> =>
+  read().catch((error: { code?: string }) => { if (error.code !== "SESSION_NOT_ACTIVE") throw error; return read(); });
+
 /** What the cells of a conversation's confirmed plan are named under on its board: `plan-<revision>.<step>`. */
 export const planPrefix = (revision: number) => `plan-${revision}`;
 
@@ -181,7 +189,7 @@ export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan"
 
 /** Whose a record is, as its open half says it: compared, never read back. */
 const ownerMark = ({ project_id, plugin_id, install_id, actor_id }: SessionIndex["owner"]): string =>
-  createHash("sha256").update(JSON.stringify([project_id, plugin_id, install_id, actor_id])).digest("hex").slice(0, 32);
+  sha256Json([project_id, plugin_id, install_id, actor_id]).slice(0, 32);
 
 // Match without opening the histories of other conversations. The relationship itself stays in the sealed index.
 const boardMark = (board: string) => createHash("sha256").update(board).digest("hex");
@@ -194,7 +202,7 @@ export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owne
 export function createSessionIndexStore(host: NodeHost, appId: string): SessionIndexStore {
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   const indexes = new Map<string, { value: SessionIndex; version: number }>();
-  const indexUpdates = new Map<string, Promise<void>>();
+  const indexUpdates = createKeyedQueue();
   const save = async (value: SessionIndex): Promise<void> => {
     const bytes = new TextEncoder().encode(JSON.stringify(value));
     try {
@@ -206,7 +214,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     } catch (error) {
       // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
       // the caller hears the Host's own word for it rather than the SDK's.
-      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
+      if (errorCode(error) === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
       throw error;
     } finally { bytes.fill(0); }
   };
@@ -237,18 +245,12 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   // Start and control may overlap at a terminal boundary. Always update the
   // latest index under the same session queue; an old control closure must not
   // replace later attempts with the snapshot it captured when its run started.
-  const update = async (id: string, change: (index: SessionIndex) => void | Promise<void>): Promise<void> => {
-    const previous = indexUpdates.get(id) ?? Promise.resolve();
-    const next = previous.catch(() => {}).then(async () => {
-      const index = await read(id);
-      if (!index) throw new Error("Cannot update a missing session index");
-      await change(index);
-      await save(index);
-    });
-    indexUpdates.set(id, next);
-    try { await next; }
-    finally { if (indexUpdates.get(id) === next) indexUpdates.delete(id); }
-  };
+  const update = (id: string, change: (index: SessionIndex) => void | Promise<void>): Promise<void> => indexUpdates.run(id, async () => {
+    const index = await read(id);
+    if (!index) throw new Error("Cannot update a missing session index");
+    await change(index);
+    await save(index);
+  });
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
     if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}),

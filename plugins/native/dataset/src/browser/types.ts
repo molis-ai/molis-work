@@ -21,7 +21,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
+  "bindDirectoryPage" | "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -174,7 +174,7 @@ export interface DatasetPage {
   turnTo(place: Place, query?: string): Promise<boolean>;
   loadTotals(more?: boolean): Promise<void>;
   // Installed by the editor part.
-  fillEditor(record: Dataset): Promise<void>;
+  fillEditor(record: Dataset, createdVersion?: number): Promise<void>;
   closeEditor(): void;
   /** Brings a newer table into the open editor in place: what the person typed since `read` stays. `sent` is what the Host then held. */
   bringIn(record: Dataset, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;

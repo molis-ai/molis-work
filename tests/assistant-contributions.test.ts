@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantContributions } from "../apps/local-host/src/assistant/assistant-round-actions.js";
+import { assistantContributions } from "../horizontal/assistant/dist/assistant-round-actions.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const view = (provider: string, capability: string, action: Partial<ActionView["action"]>, operation: "query" | "command" = "query"): ActionView => ({
@@ -31,7 +31,7 @@ test("a plugin that follows the conventions has no gaps; one that does not is to
   assert.deepEqual(goodReport!.gaps, []);
   assert.equal(poorReport!.actions, 2, "only what agents can see counts");
   assert.deepEqual(poorReport!.gaps.map(gap => gap.area).sort(), ["capabilities", "capabilities", "context", "results"]);
-  assert.match(poorReport!.gaps.find(gap => gap.area === "context")!.text, /card.*没有配套的读取动作/);
+  assert.match(poorReport!.gaps.find(gap => gap.area === "context")!.text, /card.*缺少配套的读取操作/);
   assert.match(poorReport!.gaps.find(gap => gap.area === "results")!.text, /批量处理/);
 });
 
@@ -72,9 +72,9 @@ test("a kind left out of reference questions is named on its plugin's row, once 
   ];
   const reports = withPagePacks("zh", chinesePagePacks(), () => assistantContributions(rows));
   const poor = reports.find(row => row.provider_id === "p.poor")!, good = reports.find(row => row.provider_id === "p.good")!;
-  const told = poor.gaps.filter(gap => /对象引用题/.test(gap.text)).map(gap => gap.text);
+  const told = poor.gaps.filter(gap => /助理提问时无法引用/.test(gap.text)).map(gap => gap.text);
   assert.equal(told.length, 2, "one for the kind's shape, one for the display names");
-  assert.match(told.find(text => text.includes("Deck Kind"))!, /写法不是标识.*最长 64 个字符/);
-  assert.match(told.find(text => text.includes("card"))!, /card、pile 的显示名是空的、不止一行或超过 64 个字/);
-  assert.deepEqual(good.gaps.filter(gap => /对象引用题/.test(gap.text)), []);
+  assert.match(told.find(text => text.includes("Deck Kind"))!, /标识须以小写字母开头.*最长 64 个字符/);
+  assert.match(told.find(text => text.includes("card"))!, /card、pile。请填写单行显示名，最长 64 个字符/);
+  assert.deepEqual(good.gaps.filter(gap => /助理提问时无法引用/.test(gap.text)), []);
 });

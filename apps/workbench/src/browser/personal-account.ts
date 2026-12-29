@@ -6,9 +6,8 @@ import type { UiRequestPorts } from "@molis-ai/molis-work-ui-host";
 import { pageSessionScope, type AccountIdentity } from "../account-cache-key.js";
 import { accountCohort, accountFrameCohort, type AccountPreparation } from "./account-cohort.js";
 import { accountTransition } from "./account-transition.js";
-import { resumeLoginOpening } from "./login-arrival.js";
 import { confirmUnsavedLeave } from "./page-dialog.js";
-import { createAccountMenuController, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
+import { createAccountMenuController, element, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
 
 interface AccountStatus {
   identity: AccountIdentity | null; space?: string; teamSpace?: boolean; configured: boolean; viewScope?: string;
@@ -30,43 +29,53 @@ const REGISTRATION_RETRY_MS = [300, 1000, 2000];
 /** The installation renders editable documents inert until their first account registration succeeds. */
 function accountRegistration(retry: () => Promise<void>) {
   let pending = document.body.hasAttribute("data-account-registering");
-  let dialog: HTMLDialogElement | undefined, retries = 0;
+  let prompt: { dialog: HTMLDialogElement; message: HTMLParagraphElement; button: HTMLButtonElement } | undefined;
+  let retries = 0, timer: ReturnType<typeof setTimeout> | undefined;
   return {
     get pending() { return pending; },
     /** The check got no answer. The page stays inert meanwhile; only checks that keep failing reach the person. */
     unanswered() {
       if (!pending) return;
-      const delay = dialog ? undefined : REGISTRATION_RETRY_MS[retries++];
+      const delay = REGISTRATION_RETRY_MS[retries++];
       if (delay === undefined) { this.failure(); return; }
-      setTimeout(() => { if (pending) void retry(); }, delay);
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (pending) void retry(); }, delay);
     },
     complete() {
       if (!pending) return;
       pending = false;
+      clearTimeout(timer);
       document.body.removeAttribute("data-account-registering");
       document.body.inert = false;
-      dialog?.close(); dialog?.remove(); dialog = undefined;
+      prompt?.dialog.close(); prompt?.dialog.remove(); prompt = undefined;
     },
     failure() {
       if (!pending) return;
-      if (!dialog) {
-        dialog = document.createElement("dialog");
-        dialog.className = "mw-account-popover";
+      clearTimeout(timer);
+      retries = REGISTRATION_RETRY_MS.length;
+      if (!prompt) {
+        const dialog = element("dialog", "mw-account-popover");
         dialog.style.cssText = "inset:0;margin:auto";
-        dialog.setAttribute("aria-label", uiText.text("workbench.account-registration.request-failed-please-try-again"));
+        dialog.setAttribute("aria-label", uiText.text("workbench.account-registration.sign-in-status"));
         dialog.addEventListener("cancel", event => event.preventDefault());
-        const message = document.createElement("p"), button = document.createElement("button");
-        message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
-        button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text("common.control.retry");
+        const message = element("p", "");
+        const button = element("button", "mw-btn mw-btn--secondary", uiText.text("common.control.retry"));
+        message.setAttribute("role", "status");
+        button.type = "button";
         button.dataset.accountRegistrationRetry = "";
         button.addEventListener("click", () => {
           button.disabled = true;
-          void retry().finally(() => { button.disabled = false; });
+          message.textContent = uiText.text("workbench.account-registration.checking");
+          retries = 0;
+          void retry();
         });
+        prompt = { dialog, message, button };
         dialog.append(message, button); document.body.append(dialog);
       }
+      prompt.message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
+      prompt.button.disabled = false;
       // A modal dialog can receive input while the business document remains inert.
-      if (!dialog.open) dialog.showModal();
+      if (!prompt.dialog.open) prompt.dialog.showModal();
     },
   };
 }
@@ -81,15 +90,17 @@ function createSyncConsent() {
     try {
       const state = await molisWorkRequest<{ available: boolean; device: SyncDevicePreference }>("/api/sync");
       if (generation !== epoch || !state.available || state.device.automatic !== null) return;
-      const sheet = document.createElement("dialog"); dialog = sheet;
-      sheet.className = "mw-dialog mw-dialog--form"; sheet.dataset.syncConsent = ""; sheet.setAttribute("aria-labelledby", "sync-consent-title");
-      const shell = document.createElement("div"); shell.className = "mw-form mw-dialog__shell";
-      const header = document.createElement("header"); header.className = "mw-form__header";
-      const title = document.createElement("h2"); title.id = "sync-consent-title"; title.textContent = uiText.text("workbench.sync-consent.sync-device"); header.append(title);
-      const body = document.createElement("div"); body.className = "mw-form__body";
-      const text = document.createElement("p"); text.textContent = uiText.text("workbench.sync-consent.automatically-sync-selected-personal-space-content-local-space");
-      const error = document.createElement("p"); error.className = "settings-form-error"; error.setAttribute("role", "alert"); error.hidden = true; body.append(text, error);
-      const footer = document.createElement("footer"); footer.className = "mw-form__footer";
+      const sheet = element("dialog", "mw-dialog mw-dialog--form"); dialog = sheet;
+      sheet.dataset.syncConsent = ""; sheet.setAttribute("aria-labelledby", "sync-consent-title");
+      const shell = element("div", "mw-form mw-dialog__shell");
+      const header = element("header", "mw-form__header");
+      const title = element("h2", "", uiText.text("workbench.sync-consent.sync-device"));
+      title.id = "sync-consent-title"; header.append(title);
+      const body = element("div", "mw-form__body");
+      const text = element("p", "", uiText.text("workbench.sync-consent.automatically-sync-selected-personal-space-content-local-space"));
+      const error = element("p", "settings-form-error");
+      error.setAttribute("role", "alert"); error.hidden = true; body.append(text, error);
+      const footer = element("footer", "mw-form__footer");
       const buttons: HTMLButtonElement[] = [];
       const choose = async (automatic: boolean) => {
         if (buttons.some(button => button.disabled)) return;
@@ -101,8 +112,9 @@ function createSyncConsent() {
         finally { buttons.forEach(button => { button.disabled = false; }); }
       };
       for (const automatic of [true, false] as const) {
-        const button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--" + (automatic ? "primary" : "secondary");
-        button.textContent = automatic ? uiText.text("workbench.sync-consent.enable-auto-sync") : uiText.text("workbench.sync-consent.not-now");
+        const button = element("button", "mw-btn mw-btn--" + (automatic ? "primary" : "secondary"),
+          automatic ? uiText.text("workbench.sync-consent.enable-auto-sync") : uiText.text("workbench.sync-consent.not-now"));
+        button.type = "button";
         button.addEventListener("click", () => void choose(automatic)); buttons.push(button); footer.append(button);
       }
       sheet.addEventListener("cancel", event => { event.preventDefault(); void choose(false); });
@@ -128,7 +140,6 @@ function guardAccountRequests(transition: ReturnType<typeof accountTransition>):
 
 // Install account storage isolation before the following business scripts read browser caches.
 const transition = accountTransition();
-resumeLoginOpening();
 
 function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>, "close">, channel: BroadcastChannel | null, stopTimer: () => void, destination: string, onError: (error: unknown) => void): void {
   addEventListener("pagehide", event => { stopTimer(); channel?.close(); cohort.close(); if (event.persisted) void transition.invalidate(false).catch(onError); }); // Ordinary navigation retains the scope owner's closing actions.
@@ -276,8 +287,24 @@ const init = () => {
   watchTypedInputs();
   const native = document.documentElement.dataset.nativeDesktop === "true";
   const query = new URLSearchParams({ returnTo: location.pathname + location.search + location.hash });
+  let attemptValue = "";
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stopTimer = () => { if (timer !== undefined) { clearInterval(timer); timer = undefined; } };
+  // Initial load, menu opening and focus refresh account state; only an in-progress login needs a polling loop.
+  const syncTimer = () => {
+    if (attemptValue && document.visibilityState === "visible") {
+      timer ??= setInterval(() => { if (attemptValue && document.visibilityState === "visible") void update(); else stopTimer(); }, 3000);
+    } else {
+      stopTimer();
+    }
+  };
   // An expired login keeps its person here (BLIND-10): signing in again takes the same person's login back and this page stays.
-  const s: SessionState = { loginWindow: null, identity: null, space: "local", configured: true, loaded: false, busy: false, checking: false, attempt: "", loginNonce: "", expires: 0, revocationPending: false, refreshPending: false, expired: false, renewing: false, lastCheck: 0, generation: undefined, leaving: false, retrySpace: "personal" };
+  const s: SessionState = {
+    loginWindow: null, identity: null, space: "local", configured: true, loaded: false, busy: false, checking: false,
+    get attempt() { return attemptValue; },
+    set attempt(value: string) { attemptValue = value; syncTimer(); },
+    loginNonce: "", expires: 0, revocationPending: false, refreshPending: false, expired: false, renewing: false, lastCheck: 0, generation: undefined, leaving: false, retrySpace: "personal",
+  };
   const closeLoginWindow = () => { s.loginWindow?.close(); s.loginWindow = null; };
   const menuController = createAccountMenuController(() => ({ identity: s.identity, space: s.space, configured: s.configured, loaded: s.loaded, busy: s.busy, preparing: transition.preparing, expired: s.expired }), () => void update());
   const { menu, notice, paint, feedback } = menuController;
@@ -378,13 +405,6 @@ const init = () => {
     finally { s.checking = false; if (s.refreshPending) { s.refreshPending = false; void update(true); } }
   };
   void update(registration.pending);
-  // Initial load, menu opening and focus refresh account state; only an in-progress login needs a polling loop.
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const syncTimer = () => {
-    if (document.visibilityState === "visible") { timer ??= setInterval(() => { if (s.attempt && document.visibilityState === "visible") void update(); }, 3000); }
-    else if (timer !== undefined) { clearInterval(timer); timer = undefined; }
-  };
-  syncTimer();
   document.addEventListener("visibilitychange", syncTimer);
   // Coming back to the window checks at most once a minute (a signed-in check asks the account service). With no account service,
   // or with this device offline, it does not check at all: the network coming back, opening the account menu and the other tabs do.
@@ -395,7 +415,7 @@ const init = () => {
     if (s.attempt && event.data?.login === s.loginNonce && !s.renewing) { s.attempt = ""; leaveOldPage(); return; }
     void update(true);
   });
-  observeAccountNavigation(cohort, channel, () => clearInterval(timer), destination, reportRequestFailure);
+  observeAccountNavigation(cohort, channel, stopTimer, destination, reportRequestFailure);
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true }); else init();
 

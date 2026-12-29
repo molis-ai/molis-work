@@ -7,7 +7,7 @@ import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-a
 import {
   contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment,
 } from "../apps/local-host/dist/contextual/ranking.js";
-import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host";
+import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** W1-5 (context-program §18): destinations are candidates derived from declarations, and only ever take a recommended slot. */
 const provider = (id: string, title: string, plugin_id = id) => ({ provider_id: id, title, plugin_id }) as ActionView["provider"];
@@ -442,7 +442,7 @@ test("W1-05 AC-P05: the service keeps a person's own space out of the model and 
   assert.equal(states.length, 1); assert.equal(states[0]!.includes("SECRET"), false);
   assert.equal(recalls, 0, "recall would send the words as its query");
   assert.deepEqual(asked, [["next", "surface"]], "with no words sent, where they fit is not asked");
-  assert.ok(out.receipt.screened.includes("仅本人可见：内容不进判断，只按形状和种类"));
+  assert.ok(out.receipt.screened.includes("受保护内容的正文不参与判断。推荐仍可参考类型、结构和操作位置等信息。"));
   assert.equal(out.plan.basis, "judgment", "the shape alone is enough to rank");
 });
 

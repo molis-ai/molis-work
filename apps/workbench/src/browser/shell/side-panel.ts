@@ -1,18 +1,21 @@
 import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { composing, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./ports.js";
+import type { RestoreSide, SideShown } from "../side-tools/reviews.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
 import {
   bindSideContext,
   createSideViews,
+  duplicateFileBlock,
   foldForRoom,
   SIDE_GAP,
-  SIDE_MIN,
   sideMax,
+  sideMin,
   sideWidth,
 } from "./pane-messages.js";
 import { bindSideMessages } from "./side-messages.js";
+import { createBarTools } from "./bar-menus.js";
 import { requestTransfer } from "./spatial-transfer.js";
 
 /** A block coming into the column rises in from the right, as in the prototype. */
@@ -26,6 +29,8 @@ interface SideCtx {
   host: SideHost;
   panel: HTMLElement;
   tools: HTMLElement;
+  toolWidth: number | null;
+  needsArea: boolean;
   div: HTMLElement;
   phone: MediaQueryList;
   views: ReturnType<typeof createSideViews>;
@@ -44,21 +49,25 @@ const sideFrameOf = (c: SideCtx, key: string) =>
 const sideShows = (c: SideCtx, key: string) => c.seen.has(key);
 const sideOffered = (c: SideCtx, key: string) => {
   const tool = c.views.tool(key);
-  return Boolean(tool && (!tool.hidden || tool.hasAttribute("data-side-on-request")));
+  return Boolean(tool ? !tool.hidden || tool.hasAttribute("data-side-on-request") : c.views.block(key)?.hasAttribute("data-side-contextual"));
 };
-const sideOfferedViews = (c: SideCtx) =>
-  c.views.all().map((tool) => ({
+const sideOfferedViews = (c: SideCtx) => [
+  ...c.views.all().map((tool) => ({
     key: tool.dataset.sideTool!,
     plugin: (tool.dataset.sidePlugin || "").split("/")[0],
     title: tool.getAttribute("aria-label") || tool.dataset.sideTool!,
-  }));
+  })),
+  ...Array.from(c.panel.querySelectorAll<HTMLElement>("[data-side-contextual]"), block => ({
+    key: block.dataset.sideBlock!, plugin: "", title: block.dataset.sideContextual!,
+  })),
+];
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) cancelGiveWay();
-  const width = sideWidth(innerWidth, sideState(c).width);
+  const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea);
   document.body.style.setProperty("--side-panel-width", width + "px");
   c.div.setAttribute("aria-valuenow", String(width));
-  c.div.setAttribute("aria-valuemin", String(SIDE_MIN));
+  c.div.setAttribute("aria-valuemin", String(sideMin(c.toolWidth, c.needsArea)));
   c.div.setAttribute("aria-valuemax", String(sideMax(innerWidth)));
   return width;
 }
@@ -98,8 +107,7 @@ function giveWay(stage: HTMLElement, from: string) {
   const to = getComputedStyle(stage).marginRight;
   if (
     from === to ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches ||
-    document.documentElement.hasAttribute("data-craft-still")
+    isCraftStill()
   )
     return;
   stage.animate([{ marginRight: from }, { marginRight: to }], {
@@ -205,14 +213,23 @@ function loadSideFrame(c: SideCtx, key: string) {
   frame.src = frame.dataset.src!;
 }
 
-function saySideShown(key: string, open: boolean, target: unknown = null, restore?: () => void, follow?: true) {
-  document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore, follow } }));
+function saySideShown(key: string, open: boolean, options: Omit<SideShown<unknown>["detail"], "tab" | "open"> = {}) {
+  document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target: null, open, ...options } }));
 }
 
-function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: () => void; pressed?: boolean }, moved = false) {
+function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss" | "keep-main") {
+  const moved = change === "show" || change === "dismiss";
   const { panel, views, phone, host } = c;
   const side = sideState(c);
-  const here = side.open
+  // A restored column must not cover the editor or settings. An explicit open stays visible
+  // through redraws. Keep the desktop blocks and any moved tab intact.
+  const state = host.getState();
+  const restoring = change === "keep-main" || (!change && !c.seen.size);
+  const settings = state.exclusive === "settings" || state.exclusive === "project-settings";
+  const keepMain = phone.matches && (settings
+    ? restoring || change === "dismiss"
+    : restoring && host.ops.sideFront(state)?.kind === "side");
+  const here = side.open && !keepMain
     ? side.blocks.filter(
         (block) => block.kind === "pane" || !views.tool(block.itemId!) || sideOffered(c, block.itemId!),
       )
@@ -230,7 +247,13 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   document.body.dataset.sideOpen = String(blocks.length > 0);
   paintSideWidth(c, moved);
   if (stage && from && moved) giveWay(stage, from);
-  c.folds = phone.matches ? new Set() : foldForRoom(blocks, side.recent, panel.clientHeight || innerHeight);
+  const opener = panel.querySelector<HTMLElement>(
+    '[data-side-files-preview]:not([hidden],[data-returnable]) [data-side-files-action="open"]:not([hidden])',
+  );
+  const duplicate = duplicateFileBlock(blocks, side.recent, opener?.dataset, key => sideFrameOf(c, key)?.dataset.sideDetail);
+  const handoff = opener && document.activeElement === opener && duplicate === sideBlockOf(c, "files")?.id
+    ? host.ops.sideFront(host.getState()) : null;
+  c.folds = phone.matches ? new Set() : foldForRoom(blocks, side.recent, panel.clientHeight || innerHeight, duplicate);
   const folded = (block: Tab) => !phone.matches && (block.folded === true || c.folds.has(block.id));
   const removed = host.removed ?? (() => false),
     gone = host.gone ?? (() => false);
@@ -250,7 +273,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
         mark =
           tab.kind === "pane" && gone(tab)
             ? "record-gone"
-            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!))
+            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!) && !node.hasAttribute("data-side-contextual"))
               ? "removed"
               : "";
       const title = node.querySelector<HTMLElement>("[data-side-fold]")!;
@@ -288,7 +311,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   }
   for (const key of before) if (!c.seen.has(key)) saySideShown(key, false);
   for (const key of c.seen) {
-    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.openInSide?.(asked?.key === key && asked.pressed);
+    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.open(asked?.key === key && asked.pressed);
     loadSideFrame(c, key);
     if (key === asked?.key) {
       const frame = asked.target ? sideFrameOf(c, key) : null;
@@ -296,9 +319,11 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
         whenLoaded(frame, () =>
           frame.contentWindow?.postMessage({ type: "molis:side-target", target: asked.target }, location.origin),
         );
-      saySideShown(key, true, asked.target, asked.restore);
-    } else if (!before.has(key)) saySideShown(key, true);
+      saySideShown(key, true, { target: asked.target ?? null, restore: asked.restore });
+    } else if (!before.has(key)) saySideShown(key, true, change === "dismiss" ? { revealed: true } : {});
   }
+  if (handoff?.itemId && handoff.plugin === opener?.dataset.surface && c.seen.has(handoff.itemId))
+    focusSideBlock(c, handoff.itemId, true);
 }
 
 /** `pressed`: by its own button among the tools, or that button's keys. */
@@ -309,22 +334,24 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
   if (!c.panel.contains(document.activeElement)) c.from = document.activeElement as HTMLElement | null;
   const before = sideBlockOf(c, key),
     wasFolded = before?.folded,
-    visible = sideState(c).open,
+    wasOpen = sideState(c).open,
+    wasHidden = c.panel.hidden,
     front = ops.sideFront(getState());
   const opened = ops.openSide(getState(), key, sideOfferedViews(c));
-  const restore = () => {
+  const restore: RestoreSide = (destination) => {
     if (!opened || sideBlockOf(c, key) !== opened || !sideShows(c, key)) return;
     const stillFront = ops.sideFront(getState()) === opened;
     if (!before) ops.closeSide(getState(), opened.id);
     else if (wasFolded) ops.foldSide(getState(), key, true);
     if (stillFront) {
       if (front?.itemId) ops.touchSide(getState(), front.itemId);
-      if (!visible) ops.setSideOpen(getState(), false);
+      // On a phone the column covers the main pane. Keep the former block ready behind the toggle.
+      if (!wasOpen || (destination === "main" && c.phone.matches)) ops.setSideOpen(getState(), false);
     }
-    drawSidePanel(c, undefined, true);
+    drawSidePanel(c, undefined, stillFront && wasHidden ? "keep-main" : "dismiss");
     c.save();
   };
-  drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, true);
+  drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, "show");
   if (focus) focusSideBlock(c, key, focus === "content");
   c.save();
   if (target !== undefined && target !== null) requestTransfer({ to: { kind: "side-panel", tab: key } });
@@ -334,7 +361,7 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
 function reopenSideBlock(c: SideCtx, record: ClosedTab) {
   if (!c.host.ops.reopenSide(c.host.getState(), record)) return false;
   c.back = null;
-  drawSidePanel(c, undefined, true);
+  drawSidePanel(c, undefined, "show");
   c.save();
   return true;
 }
@@ -344,7 +371,7 @@ function closeSideBlock(c: SideCtx, key: string) {
     record = tab && c.host.ops.closeSide(c.host.getState(), tab.id);
   if (!record) return false;
   const held = c.views.block(key)?.contains(document.activeElement);
-  drawSidePanel(c, undefined, true);
+  drawSidePanel(c, undefined, "dismiss");
   if (held) giveSideFocusBack(c, key);
   else
     c.back =
@@ -360,8 +387,8 @@ function closeSideBlock(c: SideCtx, key: string) {
 function toggleAllSide(c: SideCtx) {
   const held = c.panel.contains(document.activeElement),
     front = c.host.ops.sideFront(c.host.getState())?.itemId;
-  c.host.ops.setSideOpen(c.host.getState(), !sideState(c).open);
-  drawSidePanel(c, undefined, true);
+  c.host.ops.setSideOpen(c.host.getState(), c.panel.hidden);
+  drawSidePanel(c, undefined, "show");
   if (sideState(c).open) {
     c.back = null;
     focusSideBlock(c, front!);
@@ -379,13 +406,13 @@ function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, f
   if (shut) return closeSideBlock(c, key!);
   if (follow) {
     if (!key || !sideShows(c, key)) return false;
-    saySideShown(key, true, target, undefined, true);
+    saySideShown(key, true, { target: target ?? null, follow: true });
     return true;
   }
   if (key && c.views.tool(key)?.hasAttribute("data-side-context-owner")) c.ctx.sync();
   if (key) return openSideBlock(c, key, target, focus);
   if (!sideState(c).blocks.length) return false;
-  if (!sideState(c).open) toggleAllSide(c);
+  if (c.panel.hidden) toggleAllSide(c);
   return true;
 }
 
@@ -407,6 +434,14 @@ function sideChord(c: SideCtx, keys: string) {
 
 function bindSideDivider(c: SideCtx) {
   const { div, panel, host, save } = c;
+  const resize = (requested: number) => {
+    const width = sideWidth(innerWidth, requested, c.toolWidth, c.needsArea);
+    // A blocked attempt to shrink a card must not turn its temporary minimum into a preference.
+    if (width === sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea)) return false;
+    host.ops.setSideWidth(host.getState(), width);
+    paintSideWidth(c);
+    return true;
+  };
   let drag: { id: number; from: number; width: number | null; on: boolean } | null = null;
   const endDrag = (keep: boolean) => {
     if (!drag) return;
@@ -415,7 +450,7 @@ function bindSideDivider(c: SideCtx) {
     document.body.classList.remove("is-side-resizing");
     if (!keep) host.ops.setSideWidth(host.getState(), width);
     paintSideWidth(c);
-    if (on && keep) save();
+    if (on && keep && sideState(c).width !== width) save();
   };
   div.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
@@ -428,11 +463,7 @@ function bindSideDivider(c: SideCtx) {
     if (!drag || (!drag.on && Math.abs(event.clientX - drag.from) < 4)) return;
     drag.on = true;
     document.body.classList.add("is-side-resizing");
-    host.ops.setSideWidth(
-      host.getState(),
-      sideWidth(innerWidth, panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2),
-    );
-    paintSideWidth(c);
+    resize(panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2);
   });
   div.addEventListener("pointerup", () => endDrag(true));
   div.addEventListener("pointercancel", () => endDrag(false));
@@ -443,18 +474,16 @@ function bindSideDivider(c: SideCtx) {
       endDrag(false);
       return;
     }
-    const width = sideWidth(innerWidth, sideState(c).width);
+    const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea);
     const next = (
-      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: SIDE_MIN, End: sideMax(innerWidth) } as Record<
+      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: sideMin(c.toolWidth, c.needsArea), End: sideMax(innerWidth) } as Record<
         string,
         number
       >
     )[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    host.ops.setSideWidth(host.getState(), sideWidth(innerWidth, next));
-    paintSideWidth(c);
-    save();
+    if (resize(next)) save();
   });
   div.addEventListener("dblclick", () => {
     host.ops.setSideWidth(host.getState(), null);
@@ -575,6 +604,25 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   new MutationObserver((records) => {
     if (records.some(({ target }) => (target as HTMLElement).dataset.sideTool)) drawSidePanel(c);
   }).observe(tools, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  // A file can finish opening after the layout changed. Fold only once the owner actually shows that file.
+  const opener = panel.querySelector("[data-side-files-action=open]");
+  const reading = new MutationObserver((changes) => {
+    if (!panel.hidden && sideBlockOf(c, "files") && changes.some(({ target, attributeName }) =>
+      attributeName === "data-side-detail" || target === opener || (attributeName && (target as Element).matches("[data-side-files-preview]")))) {
+      drawSidePanel(c);
+    }
+    const needsArea = !!panel.querySelector(
+      "[data-side-block]:not([hidden],[data-folded]) :is(iframe[data-needs-area],iframe[data-needs-picker],iframe[data-side-detail],[data-side-files-preview]:not([hidden]))",
+    );
+    if (needsArea === c.needsArea) return;
+    c.needsArea = needsArea;
+    paintSideWidth(c, true);
+  });
+  reading.observe(panel, {
+    subtree: true, childList: true,
+    attributeFilter: ["data-needs-area", "data-needs-picker", "data-folded", "hidden", "data-side-detail", "data-returnable"],
+  });
+  if (opener) reading.observe(opener, { attributeFilter: ["data-id", "data-surface"] });
   let height = 0;
   new ResizeObserver(() => {
     if (Math.abs(panel.clientHeight - height) < 2) return;
@@ -582,7 +630,11 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
     if (!panel.hidden) drawSidePanel(c);
   }).observe(panel);
   addEventListener("resize", () => paintSideWidth(c));
-  phone.addEventListener("change", () => drawSidePanel(c));
+  phone.addEventListener("change", () => {
+    // A maximized conversation keeps its discussion behind the material reader.
+    const keepMain = phone.matches && !panel.contains(document.activeElement) && !document.body.hasAttribute("data-assistant-max");
+    drawSidePanel(c, undefined, keepMain ? "keep-main" : undefined);
+  });
 }
 
 /**
@@ -600,6 +652,8 @@ export const createSidePane = (host: SideHost) => {
     panel,
     tools,
     div: createSideDivider(panel),
+    toolWidth: null,
+    needsArea: false,
     phone: matchMedia("(max-width: 760px)"),
     views: createSideViews(tools, panel),
     folds: new Set(),
@@ -615,10 +669,16 @@ export const createSidePane = (host: SideHost) => {
       sideOfferedViews(c),
       (tab) => tab.kind === "side" && Boolean(tab.plugin) && removed(tab.plugin),
     );
+  const workBar = tools.closest("[data-work-bar]");
+  createBarTools(tools, (width) => {
+    if (!workBar || width === c.toolWidth) return;
+    c.toolWidth = width;
+    paintSideWidth(c, true);
+  });
   bindSidePaneLifecycle(c, settle);
-  const restore = () => {
+  const restore = (change?: "keep-main") => {
     settle();
-    drawSidePanel(c);
+    drawSidePanel(c, undefined, change);
   };
   restore();
   return {

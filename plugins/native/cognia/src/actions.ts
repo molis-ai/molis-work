@@ -1,9 +1,10 @@
+import { OWN_SOURCES, ownSource, UNFILED } from "./filters.js";
 import { ActionError, actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, modelReadsAction, searchText, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import { excerptOf } from "./content.js";
@@ -67,7 +68,7 @@ export type DraftInput = (InferActionInput<typeof synthesizeInput> & { mode: "sy
 
 const read = ["cognia:read"], write = [...read, "cognia:write"];
 const pubPermissions = { read, write };
-const domainPub = definePublishedKind<{ title: string }>({ ...pubPermissions, kind: "cognia_domain", artifact_type_id: "cognia.domain", title: "知识域", title_text: { key: "cognia.domain.artifact" } });
+const domainPub = definePublishedKind<{ title: string }>({ ...pubPermissions, kind: "cognia_domain", artifact_type_id: "cognia.domain", title: "知识领域", title_text: { key: "cognia.domain.artifact" } });
 const sourcePub = definePublishedKind<{ title: string; kind: SourceKind }>({ ...pubPermissions, kind: "cognia_source", artifact_type_id: "cognia.source", title: "来源", title_text: { key: "cognia.source.artifact" } });
 const materialPub = definePublishedKind<{ title: string; body: string; attachment?: { data: string; extension: string; mime: string } }>({ ...pubPermissions, kind: "cognia_material", artifact_type_id: "cognia.material", title: "资料", title_text: { key: "cognia.material.artifact" } });
 export const cogniaPublications = [domainPub, sourcePub, materialPub];
@@ -105,7 +106,7 @@ function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaSto
   ];
 }
 
-const searchKinds = [{ kind: "cognia_material", title: "Material", surface: COGNIA_PLUGIN_ID, watchable: true } as const];
+const searchKinds = [{ kind: "cognia_material", title: "Material", title_text: { key: "cognia.material.artifact" }, surface: COGNIA_PLUGIN_ID, watchable: true } as const];
 const searchEntriesBase = defineSearchEntriesAction("cognia.search.entries", searchKinds, "Cognia materials", read, "project");
 const subjectReaderBase = defineSubjectContextAction("cognia.subject.read", "cognia_material", "Cognia material", read, "project");
 const cogniaSearchActions = {
@@ -137,7 +138,7 @@ function createCogniaSearchHandlers(withStore: <T>(run: (store: CogniaStore) => 
       let material: Material;
       try { material = store.read(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "cognia.not_found") throw cogniaErrors.not_found("Material not found", { key: "cognia.error.material-not-found" });
+        if (errorCode(error) === "cognia.not_found") throw cogniaErrors.not_found("Material not found", { key: "cognia.error.material-not-found" });
         throw error;
       }
       return subjectContextPage({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
@@ -191,7 +192,7 @@ export const cogniaActions = {
   draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "Read an unarchived review draft with its cited fixed versions, if any.", "query", object({ id }), object({ draft: draftSchema })),
   saveDraft: define<{ material: Material; version: string }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material, or as the next version of the conclusion it replaces. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema, version: text })),
   archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", object({ id }), deleted),
-  rechecks: withResultItems(define<Page<Recheck>>()("recheck.list", "列出要重看的结论", "List conclusions whose cited materials have different text now, with the version each cites and the current one. Read both versions with material.get to see what changed. Nothing is changed.", "query",
+  rechecks: withResultItems(define<Page<Recheck>>()("recheck.list", "列出待核对的结论", "List conclusions whose cited materials have different text now, with the version each cites and the current one. Read both versions with material.get to see what changed. Nothing is changed.", "query",
     object({ material_id: id, ...pageFields }, []), object({ items: array(recheckSchema), next_cursor: pageFields.cursor })), { list: "items", id: "id", title: "title" }),
   settleRecheck: define<{ settled: boolean }>()("recheck.settle", "标记结论不受影响", "Record that the person looked at these material versions and the conclusion stands, or take that back. Text changed after them asks again.", "local_write",
     object({ id, seen: { ...array(object(materialVersion)), minItems: 1 }, settled: { type: "boolean" } }), object({ settled: { type: "boolean" } }), write, false, undefined, undefined, ["user"]),
@@ -267,12 +268,26 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.archiveDraft, (input) => ports.write(store => { store.archiveDraft(input.id); return { deleted: true }; })),
     bindActionHandler(cogniaActions.rechecks, input => ports.read(store => store.rechecks(input, input))),
     bindActionHandler(cogniaActions.settleRecheck, ({ id: conclusion, seen, settled }) => ports.write(store => { store.settleRecheck(conclusion, seen as MaterialVersion[], settled); return { settled }; })),
-    bindDirectoryListHandler(cogniaActions.directoryList, () => ports.read(store => {
+    bindDirectoryListHandler(cogniaActions.directoryList, (_caller, input) => ports.read(store => {
+      const domains = store.domains(), sources = store.sources();
+      const domain = input.filters?.find(field => field.id === "domain")?.value;
+      const source = input.filters?.find(field => field.id === "source")?.value;
       const sections = new Map<string | null, DirectoryListSection>();
-      for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });
+      for (const item of domains) sections.set(item.id, { title: item.name, rows: [] });
       sections.set(null, { title_text: { key: "cognia.domain.unfiled" }, rows: [] });
-      for (const { id, title, domain_id } of store.materials()) sections.get(domain_id)!.rows.push({ id, title, kind: "cognia_material" });
-      return [...sections.values()];
+      for (const { id, title, domain_id } of store.materials(input.search, domain === UNFILED || domains.some(item => item.id === domain) ? domain : "",
+        sources.some(item => item.id === source) ? source : "")) sections.get(domain_id)!.rows.push({ id, title, kind: "cognia_material" });
+      return { sections: [...sections.values()], tools: { page: "directory", search: { key: "cognia.directory.search" }, filters: [
+        { id: "domain", label: { key: "cognia.field.domain" }, choices: [
+          { value: "all", label: { key: "cognia.filter.all-domains" } },
+          ...domains.map(item => ({ value: item.id, label: { literal: item.name } })),
+          { value: UNFILED, label: { key: "cognia.domain.unfiled" } },
+        ] },
+        { id: "source", label: { key: "cognia.field.source" }, choices: [
+          { value: "all", label: { key: "cognia.filter.all-sources" } },
+          ...sources.map(({ id, name }) => ({ value: id, label: ownSource(id) ? { key: OWN_SOURCES[id] } : { literal: name } })),
+        ] },
+      ] } };
     })),
     ...createCogniaSearchHandlers(ports.read),
   ];

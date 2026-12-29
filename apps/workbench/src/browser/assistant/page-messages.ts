@@ -1,7 +1,6 @@
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { AssistantMaterial, AssistantPluginMessage, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_HAND_EVENT, type AssistantHandTo, type AssistantMaterial, type AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { requestTransfer } from "../shell/spatial-transfer.js";
-import type { createChoosers } from "./choosers.js";
 import type { createComposer } from "./composer.js";
 import type { createHead, createInfo } from "./head.js";
 import type { createMaterials } from "./materials.js";
@@ -20,20 +19,24 @@ export const pageRequestKey = async (id: string) => {
   return "msgv1-" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 };
 
-type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
+type Incoming = AssistantPluginMessage;
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { /** Of `work_id`: the round to show it from. */ run_id?: string; new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & {
+  /** A workspace navigation still belongs to its focused pane after an asynchronous lookup. */
+  atOrigin?: () => boolean;
+  /** Of `work_id`: the round to show it from. */ run_id?: string; new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
-  getWork: () => AssistantWork | null; choices: ReturnType<typeof createChoosers>; readText: ReadText;
-  host: Host; targeting: Selection; paintAim: (sync?: boolean) => void;
+  readText: ReadText; host: Host; targeting: Selection; setWords: (text: string) => void;
   composer: ReturnType<typeof createComposer>; listing: ReturnType<typeof createWorks>;
   switchTo: (id: string | null) => Promise<void>; heading: ReturnType<typeof createHead>;
   setPanel: (open: boolean) => void; info: ReturnType<typeof createInfo>; input: HTMLTextAreaElement;
   tray: Tray; materials: ReturnType<typeof createMaterials>; reload: () => Promise<void>;
   refresh: () => Promise<void>; poll: () => void; api: Api; session: Session;
   showRound(run: string): void;
+  /** The role of the space in front, which may be another one now. */
+  readRole(): void;
   adoptView(workId: string, view: View): boolean; showWorkError(workId: string, error: unknown): void;
 }
 
@@ -59,7 +62,7 @@ function appendOpenMaterials(tray: Tray, detail: Partial<Open>, source: ReturnTy
 }
 
 export function createPageMessages(options: Options) {
-  const { threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound } = options;
+  const { threadReply, display, editorState, readText, host, targeting, setWords, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound, readRole } = options;
   const heard = new Set();
   const tidyMessage = (raw: Incoming): PageMessage | null => {
     if (!raw || typeof raw !== "object" || typeof raw.message_id !== "string" || !raw.message_id) return null;
@@ -69,7 +72,7 @@ export function createPageMessages(options: Options) {
       ? Object.assign({ kind: raw.object.kind, id: raw.object.id }, typeof raw.object.title === "string" ? { title: raw.object.title } : {}, typeof raw.object.version === "number" || typeof raw.object.version === "string" ? { version: raw.object.version } : {}) : null;
     const mats = Array.isArray(raw.materials) ? raw.materials.filter((item) => item && typeof item.title === "string" && typeof item.text === "string" && item.text).map((item) => ({ title: item.title, text: item.text, ...(webAddress(item.url) ? { url: item.url } : {}) })) : [];
     return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? raw.text.trim() : "", materials: mats,
-      work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor : null, thread: threadReply.tidyThread(raw.thread) };
+      work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, thread: threadReply.tidyThread(raw.thread) };
   };
   const carried = (message: PageMessage) => {
     const items: PageMessage["materials"] = message.materials.length || !message.object ? message.materials : [{ kind: "object", title: message.object.title || message.object.id }];
@@ -91,47 +94,67 @@ export function createPageMessages(options: Options) {
   const showOffer = (message: PageMessage, unconfirmed: boolean) => display.stepRow?.offer(message, unconfirmed);
   const samePlace = () => { const revision = tray.materialRevision, project = session.project?.id, page = editorState.boundPage; return () => !session.signal.aborted && project === session.project?.id && page === editorState.boundPage && tray.materialRevision === revision; };
   const listed = (id: string) => session.works.some(work => work.work_id === id);
-  const findWork = async (id: string) => { const current = samePlace(); await listing.loadWorks(true); if (!current()) return false; if (listed(id)) return true; host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true); return false; };
+  const findWork = async (id: string, atOrigin?: () => boolean) => {
+    const current = samePlace();
+    await listing.loadWorks(true);
+    if (!current() || (typeof atOrigin === "function" && !atOrigin())) return false;
+    if (listed(id)) return true;
+    host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true);
+    return false;
+  };
   /** Suggestions put back because the draft they would join could not be read: it is read again when one is taken again. */
   const unread = new WeakSet<PageMessage>();
   const take = async (message: PageMessage, fill: (text: string) => void, unconfirmed = false) => {
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
-    const moved = composer.toAssistant();
-    // What was sent before the discussion took the box may still be settling, its words with it.
-    if (moved && (editorState.sending || composer.checkingReceipt())) { host.showToast?.(readText("workbench.assistant-send.pending-request")); showOffer(message, unconfirmed); return; }
     if (message.work_id) { composer.askAssistant(); const opened = switchTo(message.work_id), current = samePlace(); await opened; if (!current()) return; }
-    const current = samePlace(), written = moved || message.work_id || unread.has(message) ? await composer.unsent() : input.value; if (!current()) return;
+    const current = samePlace(), written = message.work_id || unread.has(message) ? await composer.unsent() : input.value; if (!current()) return;
     if (written === null) { unread.add(message); host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); showOffer(message, unconfirmed); return; }
     bring(message); if (message.text) fill(written ? written + "\n" + message.text : message.text); setPanel(true); typeableOrCap(input, session.signal);
   };
   const delegate = async (message: PageMessage) => {
     if (editorState.sending) { showOffer(message, false); return; }
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
-    composer.toAssistant();
     if (message.work_id) composer.askAssistant();
-    let current = samePlace(); await (message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object));
+    const current = samePlace(); await (message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object));
     if (!current()) return;
     const named = message.text ? await pageRequestKey(message.message_id) : undefined; if (!current()) return;
-    const wantExecutor = Boolean(!message.work_id && message.executor);
-    if (wantExecutor) {
-      const currentWork = getWork();
-      const sameCarrier = currentWork?.executor?.kind === "plugin" && currentWork.executor.plugin_id === message.executor && (!session.project || currentWork.scope?.project_id === session.project.id);
-      if (currentWork && !sameCarrier) { const started = heading.startNew(); current = samePlace(); await started; if (!current()) return; }
-      if (session.project && targeting.nextScope !== "project") targeting.nextScope = "project";
-    }
-    await choices.ensureExecutors(wantExecutor); if (!current()) return;
-    if (wantExecutor && !choices.executorOffer(message.executor!)) { host.showToast?.(choices.executors.find((one) => one.plugin_id === message.executor)?.problem || readText("workbench.assistant-executor.executor-cannot-be-used-right-now"), true); return; }
-    if (!message.text) { if (!message.work_id && !getWork()) { targeting.nextExec = message.executor ?? "assistant"; targeting.nextMode = ""; paintAim(); info.paintSum(); } bring(message); setPanel(true); input.focus(); return; }
+    if (!message.text) { bring(message); setPanel(true); input.focus(); return; }
     if (editorState.sending || composer.checkingReceipt()) { showOffer(message, false); return; }
-    void composer.say(message.text, { named, written_by: "page", executor: message.executor, context: { source: message.source, captured_at: new Date().toISOString() }, materials: carried(message) });
+    void composer.say(message.text, { named, written_by: "page", context: { source: message.source, captured_at: new Date().toISOString() }, materials: carried(message) });
   };
+  /**
+   * A new conversation that names somebody to hand to, for the person to look over and send: naming them is no yes (decision 129 ③). What they had
+   * written there and not sent stays, before it, and so does what they had set for the next conversation: 无痕, and a role turned off in that space.
+   */
+  const hand = async ({ name, text = "", personal, about }: AssistantHandTo) => {
+    composer.askAssistant();
+    const scope = personal || !session.project ? "personal" : "project", elsewhere = scope !== targeting.nextScope;
+    if (elsewhere) { targeting.nextScope = scope; targeting.nextChar = undefined; }
+    const started = heading.startNew(true), current = samePlace();
+    if (elsewhere) readRole();
+    await started; if (!current()) return;
+    const written = await composer.unsent(); if (!current()) return;
+    if (written === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); return; }
+    composer.name(name);
+    const message = about && tidyMessage({ ...about, message_id: uuid(), purpose: "delegate" });
+    if (message) bring(message);
+    const at = "@" + name.title + " ";
+    setWords((written.trim() ? written + "\n" : "") + (written.includes(at.trim()) && !text ? "" : at) + text);
+    setPanel(true); typeableOrCap(input, session.signal);
+  };
+  document.addEventListener(ASSISTANT_HAND_EVENT, (event) => {
+    // Not taken up while a message is on its way, which would be joined by this one's words.
+    const unsure = composer.checkingReceipt();
+    if (editorState.sending || unsure) { host.showToast?.(readText(unsure ? "workbench.assistant-send.pending-request" : "workbench.assistant-send.one-at-a-time")); return; }
+    event.preventDefault(); void hand((event as CustomEvent<AssistantHandTo>).detail);
+  }, { signal: session.signal });
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail, detail: Partial<Open> = raw && typeof raw === "object" ? raw : {}, before = document.activeElement;
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     const files = Array.isArray(detail.files) ? detail.files : [];
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
-    if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
-    else { composer.toAssistant(); if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
+    if (named) { if (!listed(named) && !await findWork(named, detail.atOrigin)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
+    else { if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
     const put = tray.files.slice(held);

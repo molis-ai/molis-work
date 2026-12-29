@@ -10,12 +10,12 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { homeAgentDefinitions, homeIntegrationRegistry, IntegrationRegistry, offerProjectAutomation } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homeIntegrationRegistry, IntegrationRegistry, offerProjectAutomation } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions, type AutomationCandidate, type AutomationFitPort } from "@molis-ai/molis-work-app-local-host";
+import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions, type AutomationCandidate, type AutomationFitPort } from "@molis-ai/molis-work-app-local-host/testing";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { sceneUsesSkill } from "@molis-ai/molis-work-service-blueprints";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -466,7 +466,7 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
   assert.ok(undo);
   const after = await fixture.web.post<AssistantWorkView>(sample.path + "/undo/" + undo.undo_id, {}), current = await skills();
   assert.equal(after.undoable?.find(row => row.undo_id === undo.undo_id)?.state, "undone");
-  assert.match(after.undoable?.find(row => row.undo_id === undo.undo_id)?.detail ?? "", /改过|changed/u);
+  assert.match(after.undoable?.find(row => row.undo_id === undo.undo_id)?.detail ?? "", /修改|changed/u);
   assert.deepEqual([named(current, sample.on.label).state, named(current, sample.on.label).settings_revision], ["manual", before.settings_revision]);
   assert.deepEqual([named(current, sample.hide.label).state, named(current, sample.hide.label).settings_revision], ["manual", edited.settings_revision]);
 });

@@ -1,6 +1,6 @@
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -9,14 +9,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 
-type AccessEntry = { capability_id: string; provider_id: string; status: string; reason?: string; can_enable: boolean; can_revoke: boolean };
-type Access = { client_id: string; project_id: string | null; client_switch: boolean | null; actions: Array<{ capability_id: string; availability: { available: boolean } }>; entries: AccessEntry[] };
+type AccessEntry = { capability_id: string; provider_id: string; status: string; reason?: string; can_enable: boolean; can_revoke: boolean; everywhere?: true };
+type Access = { client_id: string; project_id: string | null; client_switch: boolean | null; actions: Array<{ capability_id: string; availability: { available: boolean }; action: { effect: string }; provider: { provider_id: string } }>; entries: AccessEntry[] };
 
 /**
  * What a client may call is the permission service's answer (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): the person turns an
@@ -67,6 +68,16 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     const homeSwitch = await turn(input.client_id, true, null);
     assert.equal(homeSwitch.status, 400, "a switch is for one space");
     assert.equal((await homeSwitch.json() as { code?: string }).code, "mcp.grant_invalid");
+    // The Host's own Agent asks at every send, deletion and program: no lasting allow answers those, so none is offered; turning one off and back on is.
+    const own = await read("agent:prologue"), asked = own.actions.filter(row => ["external_send", "destructive", "exec"].includes(row.action.effect));
+    const ofAsked = (state: Access) => asked.map(row => state.entries.find(one => one.capability_id === row.capability_id && one.provider_id === row.provider.provider_id)!);
+    assert.ok(asked.length > 1);
+    assert.deepEqual(ofAsked(own).filter(row => row.status !== "ungranted" || row.can_enable || !row.can_revoke), []);
+    const { capability_id, provider: { provider_id } } = asked[0]!, theirs = { client_id: "agent:prologue", project_id: input.project_id, capability_id, provider_id };
+    const off = await send({ ...theirs, enabled: false }); assert.equal(off.status, 200, capability_id + await off.clone().text());
+    assert.deepEqual([ofAsked(await read("agent:prologue"))[0]!].map(row => [row.status, row.can_enable]), [["disabled", true]]);
+    assert.equal((await send({ ...theirs, enabled: true })).status, 200);
+    assert.deepEqual([ofAsked(await read("agent:prologue"))[0]!].map(row => [row.status, row.can_enable, row.can_revoke]), [["ungranted", false, true]], "back on, it still asks each time and does not say otherwise");
     const agentSwitch = await turn("agent:prologue", true);
     assert.equal(agentSwitch.status, 400, "the built-in Agent has no switch");
     assert.equal((await agentSwitch.json() as { code?: string }).code, "mcp.grant_invalid");
@@ -87,6 +98,18 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     assert.equal(enabled.client_switch, true);
     assert.equal(enabled.actions.find(row => row.capability_id === id)?.availability.available, true);
     assert.deepEqual([entry(enabled).status, entry(enabled).can_revoke], ["public", true], "an ordinary write passes on the space's default once the client is on");
+    // R-12: what the client reaches beyond this space stands in the same list, marked, and is taken back there; the answer holds in every space.
+    const beyond = (state: Access) => state.entries.filter(row => row.everywhere);
+    const shelf = beyond(enabled).find(row => row.capability_id === "shelf.subject.read")!;
+    assert.deepEqual([shelf.status, shelf.can_revoke], ["public", true], "the Shelf is open to it from any space that is on");
+    assert.equal(entry(enabled).everywhere, undefined);
+    const listed = await fetch(`${endpoint}?client_id=${input.client_id}&project_id=${input.project_id}&format=html`).then(response => response.json()) as { html: string };
+    assert.ok(listed.html.indexOf(id) < listed.html.indexOf("data-mcp-everywhere-group") && listed.html.indexOf("data-mcp-everywhere-group") < listed.html.lastIndexOf("shelf.subject.read"));
+    const taken = await send({ ...input, capability_id: shelf.capability_id, provider_id: shelf.provider_id, enabled: false });
+    assert.equal(taken.status, 200, await taken.clone().text());
+    assert.deepEqual([beyond(await read()).find(row => row.capability_id === shelf.capability_id)!.status, beyond(await read(never.client_id)).find(row => row.capability_id === shelf.capability_id)!.status], ["disabled", "public"]);
+    const everywhereElse = await fetch(`${endpoint}?client_id=${input.client_id}`).then(response => response.json()) as Access;
+    assert.equal(everywhereElse.entries.find(row => row.capability_id === shelf.capability_id)!.status, "disabled");
     connected = false;
     assert.equal(entry(await read()).status, "unavailable");
     assert.equal(entry(await read()).reason, pageText("zh")("common.error.unavailable"),
@@ -145,7 +168,7 @@ test("local management discovers an unknown plugin, turns a client on in one spa
       const switchedOff = await read();
       assert.equal(switchedOff.client_switch, false);
       assert.equal(entry(switchedOff).status, "ungranted");
-      assert.equal(entry(switchedOff).reason, "先打开这个空间的开关");
+      assert.equal(entry(switchedOff).reason, "请先开启此空间的开关。");
     } finally { await external.close(); }
     assert.equal((await send({ ...input, provider_id: "replacement" })).status, 404);
     stop();

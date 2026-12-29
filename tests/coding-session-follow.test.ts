@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration, type AgentCollaborationWait, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -42,7 +42,9 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "s", "sdk", new Date().toISOString());
   const finalPhase = mode === "reconcile-required" ? "reconcile-required" : "completed";
   const finalSessionState = mode === "reconcile-required" ? "reconcile-required" : "done";
-  const phases = ["running", "awaiting-review", finalPhase];
+  const count = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
+  const questionRefreshes: number[] = [];
+  const phases = mode === "normal" ? ["running", "awaiting-input", "awaiting-input", "awaiting-input", "awaiting-input", "awaiting-review", finalPhase] : ["running", "awaiting-review", finalPhase];
   const seenStates: string[] = [];
   let waits = 0;
   let waitSignal: AbortSignal | undefined, releaseWait: (() => void) | undefined;
@@ -70,11 +72,8 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     if (definition.capability_id === agent.startRun.capability_id) {
       acceptedTasks.push((args as unknown as [string, { task: string }])[1].task);
       if (mode === "cancel-receipt") controller.abort(new ActionError("actions.cancelled", "original call cancelled after Run acceptance", { text_key: "" }));
-      return { ref: { session_id: "sdk", run_id: "r1" }, frozen: {} } as Output;
-    }
-    if (definition.capability_id === agent.readMessages.capability_id) {
       if (mode === "revoke-receipt") valid = false;
-      return [] as Output;
+      return { ref: { session_id: "sdk", run_id: "r1" }, frozen: {} } as Output;
     }
     if (definition.capability_id === agent.waitRun.capability_id) {
       const [, run, since] = args as unknown as [unknown, { run_id: string }, string | null];
@@ -82,11 +81,16 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
       assert.equal(since, waits ? `v${waits}` : null, "each wait continues from the version the last one returned");
       waitSignal = options?.signal;
       if (stop) await new Promise<void>(resolve => { releaseWait = resolve; });
-      // Each wait answers with the next phase, as the Host does when the run's view changes.
+      // Each wait answers with the next published view, even when the phase stays the same.
       await new Promise(resolve => setTimeout(resolve, 20));
       // The test looks at the record as itself, not as the Coding call this answer is for (each read is checked against its caller, BL-943).
       seenStates.push(outsidePluginAction(() => sessions.get(DEMO_PROJECT_ID, "s").state));
+      if (phases[waits - 1] === "awaiting-input") questionRefreshes.push(await count("4195638c-0ef3-4d89-9f95-e97baad5e8c8"));
       const phase = phases[Math.min(waits, phases.length - 1)]!; waits++;
+      // Same count: replace the question, revise the replacement, then grow only the live text.
+      if (phase === "awaiting-input") return { version: `v${waits}`, view: { ...view(phase),
+        awaiting_input: [{ pending_id: waits === 2 ? "first" : "second", pending_revision: waits >= 4 ? 2 : 1, kind: "questionnaire", prompt: "Which file?", options: [], allows_free_text: true }],
+        turns: [{ kind: "assistant", text: waits === 5 ? "More" : "M" }] } } as Output;
       return { version: `v${waits}`, view: view(phase) } as Output;
     }
     throw new Error(`Unexpected capability ${definition.capability_id}`);
@@ -103,7 +107,6 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     // The platform's first web route announces the project as opened (BL-521), which makes Git read again once; open it
     // before the revisions below are taken, so they measure what the follower does.
     await fetch(`http://127.0.0.1:${address.port}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`);
-    const count = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
     const beforeGit = await count("920e5488-c8d1-41dc-a336-5bcfd3581a69");
     const body = { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" };
     if (interruptedReceipt) {
@@ -149,7 +152,13 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
       if (Date.now() > deadline) throw new Error(`still ${sessions.get(DEMO_PROJECT_ID, "s").state} after ${waits} waits`);
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", "waiting-approval"], "the session follows the round through review to its final observed state");
+    if (mode === "normal") {
+      const [first, replaced, revised, streamed] = questionRefreshes;
+      assert.ok(replaced! > first!, "a replacement question tells the page to read again");
+      assert.ok(revised! > replaced!, "a new revision tells the page to read again");
+      assert.equal(streamed, revised, "only live text grew");
+    }
+    assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", ...(mode === "normal" ? Array(4).fill("waiting-answer") : []), "waiting-approval"], "the session follows the round through review to its final observed state");
     const settled = waits;
     // The session is done before the follower has checked for open waits and requested learning.
     while (mode === "normal" && learningAdmissions === 0) {
@@ -180,7 +189,7 @@ async function codingJobs() {
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "s", title: "会话", runtime_id: "prologue", at: now() });
   // `starts` counts the starts of a round as they begin; `on.start` is there while one is prepared.
   const calls = { createSession: 0, startRun: 0, starts: 0, tasks: [] as string[] };
-  const on: { readMessages?(): void; start?(signal?: AbortSignal): Promise<void> } = {};
+  const on: { accepted?(): void; start?(signal?: AbortSignal): Promise<void> } = {};
   // The person queued a round behind another session's, as the task graph keeps it; `settle` lets its step go on.
   let held: HeldWait | undefined;
   const settle = () => { held!.wait.state = "satisfied"; held!.wait.conditions[0]!.last = { status: "satisfied", at: now() }; held!.continuation.state = "eligible"; };
@@ -209,11 +218,11 @@ async function codingJobs() {
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
     if (id === agent.readRun.capability_id) return { ref: input[1], frozen: { role_id: "builder", directory: { canonical_path: root, realpath_verified: true }, directories: { default: "work", execution: { kind: "folder", workspace_id: "work" } },
       provider_id: "p", model_id: "m", skills: [], mcp_tools: [] } } as Output;
-    if (id === agent.readMessages.capability_id) { on.readMessages?.(); return [] as Output; }
     if (id === agent.createSession.capability_id) { calls.createSession++; return { runtime_id: "prologue", session_id: "sdk" } as Output; }
     if (id === agent.startRun.capability_id) {
       calls.startRun++;
       calls.tasks.push((input[1] as { task: string }).task);
+      on.accepted?.();
       // The Host takes the queued round out of the queue as it starts.
       if (held?.continuation.state === "eligible") held.continuation.state = "started";
       return { ref: { session_id: "sdk", run_id: `r${calls.startRun}` }, frozen: {} } as Output;
@@ -252,7 +261,7 @@ test("a caller refused after its Run was accepted aborts its follower with zero 
     let valid = true;
     const assertCurrent = () => { if (!valid) throw new ActionError("actions.forbidden", "original call revoked", { text_key: "" }); };
     // Refused at the receipt, once the Run was accepted (User 2026-12-08 A2 ruling: strict C-09 zero-write).
-    jobs.on.readMessages = () => { valid = false; };
+    jobs.on.accepted = () => { valid = false; };
     const result = await jobs.send({ signal: new AbortController().signal, beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent });
     assert.ok(result && result.status >= 400, "the original caller is refused");
     await new Promise(resolve => setTimeout(resolve, 300));

@@ -1,6 +1,6 @@
 # 第 36 批提前交付的角色层次公开合同
 
-状态：提前合同已随 [#1995](https://github.com/molis-ai/molis-work/pull/1995) 合入 `6e44827749`，供第 20 批消费。角色服务、持久化与执行生效随 [#2111](https://github.com/molis-ai/molis-work/pull/2111) 合入 `bdfcc36454`。本文保留提前片的设计记录，现行调用与持久化见[角色服务设计稿](role-service-design.md)，本人实物验收仍见 [BL-b36-roles-acceptance](../backlog/BL-b36-roles-acceptance.md)。
+状态：提前合同已随 [#1995](https://github.com/molis-ai/molis-work/pull/1995) 合入 `6e44827749`，供第 20 批消费。角色服务、持久化与执行生效随 [#2111](https://github.com/molis-ai/molis-work/pull/2111) 合入 `bdfcc36454`。本文保留提前片的设计记录，现行调用与持久化见[角色服务设计稿](role-service-design.md)，本人实物验收仍见 [BL-b36-roles-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md)。
 
 本片依据 [Onboarding §3.9、§3.11、§3.12 和 §10](spec.md#10-决策记录)、[角色作用范围原型](../../docs/design/archive/role-scope/README.md)及[第 36 批第 1 项](../post-anticorruption-roadmap/reference/batches/36.md#batch-36-item-1)。用户已选方案 C。第 20 批 P-2b 依赖本片的项目成员、版本、来源和回读形状。P-2a 模板内容、P-3b 场景包静态校验可独立进行。第 36 批后续角色服务的第 13 批前置照原安排，主线事项照自己的前置推进。
 

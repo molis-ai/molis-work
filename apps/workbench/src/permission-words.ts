@@ -71,6 +71,8 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
       "model:read": entry("sparkles", "accent", "workbench.permission-words.see-your-models", "workbench.permission-words.meaning-model-read"),
       "model:invoke": entry("sparkles", "accent", "workbench.permission-words.use-your-model", "workbench.permission-words.meaning-model-invoke"),
       "actions:delegate": entry("user", "amber", "workbench.permission-words.act-as-you", "workbench.permission-words.meaning-actions-delegate"),
+      "sessions:history": entry("clock", "amber", "workbench.permission-words.read-ai-conversations", "workbench.permission-words.meaning-sessions-history"),
+      "work-records:read": entry("clock", "amber", "workbench.permission-words.read-work-records", "workbench.permission-words.meaning-work-records-read"),
       "surface:browser": entry("globe", "blue", "workbench.permission-words.open-sites-in-side-browser", "workbench.permission-words.meaning-surface-browser"),
       "agent:run": entry("sparkles", "accent", "workbench.permission-words.have-ai-work-for-it"),
       "notifications:write": entry("bell", "plain", "workbench.permission-words.send-you-notifications"),
@@ -107,7 +109,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
     },
     // The kinds of the platform's own permissions (the permissions its services and modules declare in contracts): one without a name above
     // reads as the platform's, never as the plugin's. A kind with its own entry above reads by that entry; a reserved prefix
-    // (`local:`, `sessions:`, `service:`…) is never a Manifest line (`isReservedCapability`), so it has no place here.
+    // (`local:`, `sessions:`, `service:`…) is never a Manifest line but for `sessions:history`, which has its own entry above (`isReservedCapability`), so it has no place here.
     platformKinds: ["acceptance", "actions", "agent", "appearance", "artifact", "attention", "background", "capabilities", "commands", "connections",
       "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local-tools", "mainline",
       "materials", "mcp", "memory", "model", "network", "notifications", "placement", "plugin-data", "plugins", "projects", "review", "scenes", "search",

@@ -9,7 +9,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host/testing';
 import { createDesktopWebCore } from '@molis-ai/molis-work-app-desktop';
 import { ChromeHarness } from '@molis-ai/molis-work-test-kit/browser';
 const source = process.env.MOLIS_AUTH_SOURCE; assert.ok(source && isAbsolute(source));
@@ -85,7 +85,7 @@ try {
   };
   const open=async()=>{await Promise.all([browser.event('Page.domContentEventFired'),page.command('Page.navigate',{url:origin})]);await page.wait("document.readyState==='complete'");
   // A fresh Home opens in the personal space. T01-ACCOUNT-READY-01: its first card is put off once the client has shown it.
-  if(await page.evaluate("Boolean(document.querySelector('[data-first-run-later]'))")){await page.wait("document.querySelector('[data-first-run-later]').checkVisibility()");await page.click('[data-first-run-later]');await page.wait("!document.querySelector('[data-first-run]')");await Promise.all([browser.event('Page.domContentEventFired'),page.command('Page.navigate',{url:origin})]);await page.wait("document.readyState==='complete'");}await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]');await page.wait("document.querySelector('.account-form')?.textContent.includes('个人与租户')");await click('个人与租户');await page.wait("Boolean(document.querySelector('select[name=accountScope]'))");await ready();};
+  if(await page.evaluate("Boolean(document.querySelector('[data-first-run-later]'))")){await page.wait("document.querySelector('[data-first-run-later]').checkVisibility()");await page.click('[data-first-run-later]');await page.wait("!document.querySelector('[data-first-run]')");await Promise.all([browser.event('Page.domContentEventFired'),page.command('Page.navigate',{url:origin})]);await page.wait("document.readyState==='complete'");}await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]');await page.wait("document.querySelector('.account-form')?.textContent.includes('个人空间与租户空间')");await click('个人空间与租户空间');await page.wait("Boolean(document.querySelector('select[name=accountScope]'))");await ready();};
   const select=async id=>{await ready();await page.evaluate(`{const s=document.querySelector('select[name=accountScope]');s.value=${JSON.stringify(id)};s.dispatchEvent(new Event('change',{bubbles:true}));}`);await page.wait("!document.querySelector('select[name=accountScope]')");await ready();};
   await open();
   await page.evaluate("globalThis.molisWorkOpenExternalUrl = async url => { globalThis.openedAccountUrl = url; }; void 0");
@@ -99,7 +99,7 @@ try {
   await click('返回空间选择');await page.wait("Boolean(document.querySelector('select[name=accountScope]'))");await select(alpha.tenantId);
   await click('修改租户资料');await page.fill('input[name=tenantName]','Work Alpha renamed');await click('保存租户资料');await page.wait("document.querySelector('.account-message').textContent.includes('租户资料已保存')");
   await api(root,{name:'Stale',expectedVersion:alpha.version},409,'PATCH');
-  await select(alpha.tenantId);await click('邀请成员');await page.evaluate("{const s=document.querySelector('select[name=inviteKind]');s.value='PHONE';s.dispatchEvent(new Event('change',{bubbles:true}));}");await page.fill('input[name=inviteTarget]',memberPhone);await click('发送邀请');await page.wait("document.querySelector('.account-message').textContent.includes('邀请已创建')");
+  await select(alpha.tenantId);await click('邀请成员');await page.evaluate("{const s=document.querySelector('select[name=inviteKind]');s.value='PHONE';s.dispatchEvent(new Event('change',{bubbles:true}));}");await page.fill('input[name=inviteTarget]',memberPhone);await click('创建邀请');await page.wait("document.querySelector('.account-message').textContent.includes('邀请已创建')");
   assert.equal((await api(root+'/members')).items.length,1);
   // Switching from phone to account ID must clear the phone pattern and allow a valid invitation.
   await select(alpha.tenantId);await click('邀请成员');await page.evaluate("{const s=document.querySelector('select[name=inviteKind]');s.value='PHONE';s.dispatchEvent(new Event('change',{bubbles:true}));s.value='USER';s.dispatchEvent(new Event('change',{bubbles:true}));}");
@@ -115,7 +115,7 @@ try {
   assert.equal(memberMembership.role,'ADMIN');await api(root+'/leave',{expectedVersion:ownerMember.version},409);
 
   await select(alpha.tenantId);await click('所有权交接');await page.evaluate(`document.querySelector('select[name=nextOwner]').value=${JSON.stringify(memberMembership.membershipId)}`);await confirmed('发起交接');await page.wait("document.querySelector('.account-message').textContent.includes('交接已发起')");
-  await logout();await login(memberPhone);await open();await confirmed('确认接收所有权');await page.wait("document.querySelector('.account-message').textContent.includes('已完成所有权交接')");
+  await logout();await login(memberPhone);await open();await confirmed('接受所有权');await page.wait("document.querySelector('.account-message').textContent.includes('已完成所有权交接')");
   assert.equal((await central('getTenant',undefined,{tenantId:alpha.tenantId})).myRole,'MEMBER');
   await select(alpha.tenantId);
   const evidence=resolve('.impeccable/qa/review/account');await mkdir(evidence,{recursive:true});

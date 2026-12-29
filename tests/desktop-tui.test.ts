@@ -12,14 +12,15 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import test from "node:test";
+import test, { after } from "node:test";
 import { WebSocket, type RawData } from "ws";
 
 
 import { createServer } from "node:http";
-import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
 import {
@@ -29,6 +30,7 @@ import {
   resolveNvmBinDirectory,
 } from "@molis-ai/molis-work-service-runtime-host";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchClientScript,
@@ -40,6 +42,14 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { readGoalPage } from "./fixtures/goals-stage.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
+
+const temporaryDirectories: string[] = [];
+function temporaryDirectory(prefix: string): string {
+  const made = mkdtempSync(join(tmpdir(), prefix));
+  temporaryDirectories.push(made);
+  return made;
+}
+after(() => { for (const made of temporaryDirectories) rmSync(made, { recursive: true, force: true }); });
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
 
@@ -356,7 +366,7 @@ function addProjectChildRelation(
 }
 
 async function catalogFixture() {
-  const homeDirectory = mkdtempSync(join(tmpdir(), "molis-work-desktop-tui-"));
+  const homeDirectory = temporaryDirectory("molis-work-desktop-tui-");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   try {
     const created = await catalog.createProject({
@@ -431,7 +441,7 @@ test("PTY environment keeps Molis Work identity and drops host Node/editor flags
 });
 
 test("nvm major-version aliases resolve to an installed Node bin", () => {
-  const nvmDir = mkdtempSync(join(tmpdir(), "molis-work-nvm-alias-"));
+  const nvmDir = temporaryDirectory("molis-work-nvm-alias-");
   mkdirSync(join(nvmDir, "alias", "lts"), { recursive: true });
   mkdirSync(join(nvmDir, "versions", "node", "v24.9.0", "bin"), { recursive: true });
   mkdirSync(join(nvmDir, "versions", "node", "v24.14.0", "bin"), { recursive: true });
@@ -466,7 +476,7 @@ test("PTY PATH still finds node when NVM_BIN is absent", () => {
 });
 
 test("Web and Desktop share one project workbench; Desktop only adds native chrome hooks", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-work-desktop-render-"));
+  const directory = temporaryDirectory("molis-work-desktop-render-");
   const databasePath = join(directory, "demo.db");
   await seedDemoGoals(databasePath);
   const store = new LocalProjectDatabase(databasePath);
@@ -513,9 +523,14 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browser, /data-directory-open="workspaces"/);
     const pluginStrip = browserMarkup.split("data-plugin-strip")[1]?.split("</nav>")[0];
     assert.ok(pluginStrip);
-    for (const plugin of [GOALS_PLUGIN_ID, builtinPluginUuid("inbox"), builtinPluginUuid("feed"), "artifacts"]) {
+    for (const plugin of [GOALS_PLUGIN_ID, builtinPluginUuid("inbox"), builtinPluginUuid("feed")]) {
       assert.match(pluginStrip, new RegExp(`data-work-surface-open="${plugin}"`));
     }
+    // The current space opens its library from the project menu, including standalone workbenches.
+    const projects = browserMarkup.split("data-project-panel")[1]?.split("data-bar-panel=")[0];
+    assert.ok(projects);
+    assert.equal(projects.split('data-work-surface-open="artifacts"').length - 1, 1, "one artifact library in the project menu");
+    assert.doesNotMatch(pluginStrip, /data-work-surface-open="artifacts"|data-plugin-id="artifacts"/);
     assert.doesNotMatch(pluginStrip, new RegExp(String.raw`data-plugin-id="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`), "Shelf is a platform part, a tab of the side panel, not an entry of the switcher");
     assert.match(pluginStrip, new RegExp(String.raw`data-work-surface-open="${GOALS_PLUGIN_ID}"[\s\S]*data-work-surface-open="${builtinPluginUuid("inbox")}"`));
     assert.doesNotMatch(pluginStrip, /返回项目目录/);
@@ -579,8 +594,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("feed")}"`));
     assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${GOALS_PLUGIN_ID}"|data-directory-open="${builtinPluginUuid("feed")}"|data-directory-open="sources"|data-directory-open="sessions"|data-directory-open="${builtinPluginUuid("inbox")}"|data-directory-open="artifacts"|data-directory-open="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|data-feed-views`));
     assert.doesNotMatch(desktop, /data-work-surface-open="promotion"|data-work-surface-open="visual"/);
-    assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
-    assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"[^>]*hidden`));
+    assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="目标"`));
+    assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="收件箱"[^>]*hidden`));
     assert.ok(desktop.includes('data-plugin-surface="source-workbench"'));
     assert.doesNotMatch(desktop, /data-directory-panel="promotion"|data-directory-panel="visual"/);
     assert.ok(desktop.includes("data-bar-you"));
@@ -978,7 +993,7 @@ test("local executables resolve only to absolute executable files, never through
   assert.equal(resolveLocalExecutable("./sh", "/bin"), null);
   assert.equal(resolveLocalExecutable("bin/sh", "/"), null);
   assert.equal(resolveLocalExecutable("sh\0", "/bin"), null);
-  const cwdBin = mkdtempSync(join(tmpdir(), "molis-work-relative-path-"));
+  const cwdBin = temporaryDirectory("molis-work-relative-path-");
   writeFileSync(join(cwdBin, "molis-work-planted"), "#!/bin/sh\nexit 0\n");
   chmodSync(join(cwdBin, "molis-work-planted"), 0o755);
   const previousCwd = process.cwd();
@@ -993,7 +1008,7 @@ test("local executables resolve only to absolute executable files, never through
 });
 
 test("PTY host attaches live sessions and refuses to spawn without a working directory", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "molis-work-pty-host-"));
+  const cwd = temporaryDirectory("molis-work-pty-host-");
   let resolveHello: (() => void) | undefined;
   const hello = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("PTY host did not emit hello")), 8_000);
@@ -1120,7 +1135,7 @@ test("external sessions and terminals look programs up on the login shell's PATH
     chmodSync(join(loginBin, "qwen"), 0o755);
     const child = [
       `const { localSearchPath, buildPtyEnvironment } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-service-runtime-host"))});`,
-      `const { createHostSessionsPorts } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))});`,
+      `const { createHostSessionsPorts } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host/testing"))});`,
       `const ports = createHostSessionsPorts(${JSON.stringify(join(root, "molis-home"))}, () => undefined, () => {}, { homeRoot: ${JSON.stringify(root)} });`,
       `const session = await ports.commands.run("qwen-code", ["sessions", "list", "--json"], AbortSignal.any([]));`,
       `const searchPath = await localSearchPath();`,
@@ -1247,7 +1262,7 @@ test("killing a terminal on the PTY channel stops its process on the server", as
 });
 
 test("control token persists in the Molis Work home across server restarts", () => {
-  const homeDirectory = mkdtempSync(join(tmpdir(), "molis-work-web-token-"));
+  const homeDirectory = temporaryDirectory("molis-work-web-token-");
   const first = resolveWebControlToken({ homeDirectory });
   const second = resolveWebControlToken({ homeDirectory });
   assert.equal(first, second);
@@ -1259,7 +1274,7 @@ test("control token persists in the Molis Work home across server restarts", () 
 // T-114 (PG-094 ②): a plugin's work surface is its id. Goals had the one alias (`goals` → `goal`) and the four
 // functions that turned one into the other; with them gone, Goals is no different from any other plugin here.
 const surfacePages = async () => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-work-surface-id-"));
+  const directory = temporaryDirectory("molis-work-surface-id-");
   const databasePath = join(directory, "demo.db");
   await seedDemoGoals(databasePath);
   const store = new LocalProjectDatabase(databasePath);
@@ -1276,16 +1291,18 @@ test("RAC-1930 each plugin button opens its own surface and Goals displays its n
   const buttons = [...desktop.matchAll(/<button[^>]*\bdata-plugin-id="([^"]+)"[^>]*\bdata-work-surface-open="([^"]+)"/g)];
   assert.ok(buttons.some(([, id, surface]) => id === builtinPluginUuid("goals") && surface === GOALS_PLUGIN_ID), "Goals owns its link");
   for (const [, id, surface] of buttons) assert.equal(surface, id, `the button opens ${id}`);
-  assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
+  assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="目标"`));
   assert.doesNotMatch(desktop, /data-work-surface(?:-open)?="goal"/);
 });
 
 test("RAC-1931 the workbench's scripts and styles, Goals' own client parts included, say `goal` only as an object kind, never as a surface", () => {
-  const scripts = [renderMolisWorkWorkbenchClientScript(), renderMolisWorkWorkbenchStylesheet()].join("\n");
+  // Check both sides of compaction. It can turn a property access into a computed key.
+  const source = workbenchClientSource();
+  const scripts = [source, renderMolisWorkWorkbenchClientScript(), renderMolisWorkWorkbenchStylesheet()].join("\n");
   const surfaceGoal = /(?:Surface|surface|SURFACE)\b[^;\n]{0,40}"goal"(?!s)|"goal"(?!s)[^;\n]{0,25}(?:Surface|surface)|surface(?:-open)?=\\?"goal\\?"/g;
   assert.deepEqual([...scripts.matchAll(surfaceGoal)].map(([hit]) => hit), []);
   assert.doesNotMatch(scripts, /SURFACE_OVERRIDES|pluginForSurface|(?<!\.)\bpluginSurface\s*(?:\(|=)/);
-  assert.match(scripts, /dataset\.pluginSurface/, "registered surface metadata is distinct from a surface-name mapper");
+  assert.match(source, /dataset\.pluginSurface/, "registered surface metadata is distinct from a surface-name mapper");
 });
 
 test("RAC-1933 a page opened on a Goal starts on the Goals surface", async () => {

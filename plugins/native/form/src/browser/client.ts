@@ -3,12 +3,12 @@ import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { icon as stageIcon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon as stageIcon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { usesOptions } from "../pagination.js";
 import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
 import {
-  addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, listFailed,
+  addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, formList, listFailed,
   loadList, paintModel, questionsFromDom, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
@@ -84,8 +84,8 @@ const selectForm = async (page: FormPage, id: string, panel = "editor", signal =
  * typed meanwhile stays. The form may no longer be the one open; its list row is then all that changes.
  */
 const generated = async (page: FormPage, record: FormRecord, prompt: string) => {
-  if (page.aiPrompt.value === prompt) page.aiPrompt.value = "";
   if (page.sel?.id === record.id) {
+    if (page.aiPrompt.value === prompt) { page.aiPrompt.value = ""; window.molisFit?.(page.aiPrompt); }
     if (page.savePromise || page.editRev > page.savedRevision) await save(page).catch((error: unknown) => showSaveFailure(page, error));
     const read = page.sel, shown = new Set(page.questionsEl.children);
     if (read?.id === record.id && record.version > read.version) bringIn(page, read, record);
@@ -97,7 +97,7 @@ const generated = async (page: FormPage, record: FormRecord, prompt: string) => 
 const changeCollection = async (page: FormPage, tail: "/publish" | "/close", note: string, after?: (sel: FormRecord) => void) => {
   await save(page);
   const sel = open(page);
-  if (tail === "/publish" && !(sel.questions || []).length) { showNote(page, uiText.text("form.note.no-questions-collect"), true); return; }
+  if (tail === "/publish" && !(sel.questions || []).length) { showNote(page, uiText.text("form.note.no-questions-collect"), true, "empty-collection"); return; }
   const payload = await page.request<FormAnswer>("POST", formPath(sel.id, tail), {});
   if (page.sel?.id !== sel.id) return loadList(page);
   bringIn(page, sel, payload.form);
@@ -110,7 +110,7 @@ const exportFile = async (page: FormPage, tail: string, type: string, format: (f
   await save(page);
   const sel = open(page);
   const file = await page.request<FormFile>("GET", formPath(sel.id, tail));
-  await page.host.download(new Blob([file.content], { type }), file.filename);
+  if (!await page.host.download(new Blob([file.content], { type }), file.filename)) return;
   placed({ verb: "exported", title: formTitle(sel), file: { name: file.filename, format: format(file) } });
 };
 
@@ -139,6 +139,13 @@ const removeQuestion = (page: FormPage, row: HTMLElement) => {
   });
 };
 
+async function backToList(page: FormPage) {
+  page.work.unchoose();
+  if (!await leaveEditing(page)) return;
+  closeEditor(page);
+  await loadList(page);
+}
+
 const COMMANDS: readonly Command[] = [
   { find: (page, _target, button) => page.sel ? button.closest<HTMLElement>("[data-form-reload]") : null, run: page => rereadForm(page).then(() => {}) },
   {
@@ -152,6 +159,7 @@ const COMMANDS: readonly Command[] = [
       if (page.editRev !== left && !await leaveEditing(page)) return;
       setTab(page, "editor");
       fillEditor(page, payload.form);
+      page.bench.setAttribute("data-stage-new", "");
       placed({ verb: "created", title: formTitle(payload.form), object: { kind: "form", id: payload.form.id } });
     },
   },
@@ -178,16 +186,16 @@ const COMMANDS: readonly Command[] = [
   },
   {
     anywhere: true, unchoose: true, find: on("[data-form-back]", false),
-    async run(page) { page.work.unchoose(); if (!await leaveEditing(page)) return; closeEditor(page); await loadList(page); },
+    run: backToList,
   },
   { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) },
+  { find: on("[data-form-results-retry]"), run: page => loadResults(page) },
   { find: on("[data-form-tab]"), run: (page, found) => { const panel = found.dataset.formTab!; if (panel !== page.tab) return selectForm(page, open(page).id, panel); } },
   {
     when: "here", find: on("[data-form-add-question]"),
     run(page, found) {
-      const type = (found.dataset.formAddQuestion || page.typeSelect?.value || "text") as FormQuestionType;
-      if (page.typeSelect) page.typeSelect.value = type;
+      const type = found.dataset.formAddQuestion as FormQuestionType;
       const row = renderQuestion(page, { id: "q-" + crypto.randomUUID(), type, title: "", required: false, ...(usesOptions(type) ? { options: [{ label: "" }, { label: "" }] } : {}) });
       page.questionsEl.append(row);
       land(row);
@@ -221,7 +229,7 @@ const COMMANDS: readonly Command[] = [
     },
   },
   { when: "here", find: on("[data-question-remove]", false), run(page, _found, target) { removeQuestion(page, target.closest<HTMLElement>("[data-form-question]")!); } },
-  { when: "beside", find: on("[data-form-generate-ai]"), async run(page) { await save(page); await page.draft!.start(); } },
+  { when: "beside", find: on("[data-form-generate-ai]"), async run(page) { const id = page.sel?.id; await save(page); if (page.sel?.id === id) await page.draft!.start(); } },
   {
     find: on("[data-form-generate]"),
     async run(page) {
@@ -248,18 +256,27 @@ const COMMANDS: readonly Command[] = [
   { find: on("[data-form-table-fill]"), run: page => page.tables!.fill() },
   {
     find: on("[data-form-delete]"),
-    async run(page) {
+    async run(page, found) {
       const seq = page.editorSeq, id = page.sel?.id;
       if (!id) return;
-      const same = () => seq === page.editorSeq && page.sel?.id === id;
+      const discard = found.hasAttribute("data-stage-discard-new");
+      const version = open(page).version;
+      let removed = false;
+      const same = () => seq === page.editorSeq && page.sel?.id === id && (!discard || page.bench.hasAttribute("data-stage-new"));
       if (!await ask(page, uiText.text("form.dialog.delete-confirm", { title: page.titleInput.value || uiText.text("form.untitled") }), uiText.text("form.action.delete"), async () => {
-        if (!same()) return;
-        clearTimeout(page.saveTimer);
-        if (page.savePromise) await page.savePromise.catch(() => {});
-        if (!same()) return;
-        await page.request("POST", formPath(open(page).id, "/delete"), {});
-      })) return;
+        if (same()) {
+          clearTimeout(page.saveTimer);
+          if (page.savePromise) await page.savePromise.catch(() => {});
+        }
+        if (!same()) {
+          if (discard) throw new Error(uiText.text("form.error.discard-changed"));
+          return;
+        }
+        await page.request("POST", formPath(id, "/delete"), discard ? { discard_version: version } : {});
+        removed = true;
+      }) || !removed) return;
       if (same()) closeEditor(page);
+      page.draft?.forget(id);
       await loadList(page);
     },
   },
@@ -296,21 +313,18 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
 
 function mountFormWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
-    label: "Forms",
+    label: uiText.text("form.directory.name"),
     dataset: "form",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory">
-      <header class="plugin-stage-chrome form-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-form-new>${stageIcon("plus")}<span>${uiText("form.action.new")}</span></button>
-      </header>
+      ${renderPageHead({ directory: true, title: uiText.text("form.directory.name"), actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
       <div class="mw-empty" data-form-empty hidden>
         <span class="mw-empty__mark">${stageIcon("clipboard")}</span>
         <strong>${uiText("form.empty.title")}</strong>
         <p>${uiText("form.empty.hint")}</p>
         <p data-placement-target></p>
-        <button class="mw-btn mw-btn--primary" type="button" data-form-new>${stageIcon("plus")}<span>${uiText("form.action.new")}</span></button>
       </div>
-      <p class="form-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <div data-form-rows></div>
       <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-more hidden>${uiText("form.list.more")}</button>
     </div>
@@ -340,24 +354,17 @@ function mountFormWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--ghost" type="button" data-form-delete data-stage-danger>${uiText("form.action.delete")}</button>
           </div>
         </details>
+        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-form-delete data-stage-discard-new>${uiText("form.action.discard-new")}</button>
       </div>
       <p class="form-status-note" data-form-note role="status" aria-live="polite" hidden></p>
       <div class="form-workspace" data-form-pane="editor" data-form-kept data-draft-kept>
         <div class="form-identity">
-          <input class="mw-input form-title" data-form-title autocomplete="off" aria-label="${uiText("form.field.title")}" placeholder="${uiText("form.untitled")}">
+          <textarea class="mw-textarea form-title" rows="1" data-fit data-form-title autocomplete="off" aria-label="${uiText("form.field.title")}" placeholder="${uiText("form.untitled")}"></textarea>
           <textarea class="mw-textarea form-description" rows="1" data-fit data-form-description aria-label="${uiText("form.field.description")}" placeholder="${uiText("form.field.description-placeholder")}"></textarea>
         </div>
         <div data-form-questions></div>
         <div class="form-add-row" data-form-add-row role="group" aria-label="${uiText("form.question.add-type")}">
-          <button class="mw-btn mw-btn--secondary" type="button" data-form-add-question>${stageIcon("plus")}<span>${uiText("form.question.add")}</span></button>
-          <select class="mw-select" data-form-question-type hidden aria-hidden="true" tabindex="-1">
-            <option value="text">${uiText("form.type.text")}</option>
-            <option value="singleChoice">${uiText("form.type.single")}</option>
-            <option value="multiChoice">${uiText("form.type.multi")}</option>
-            <option value="dropdown">${uiText("form.type.dropdown")}</option>
-            <option value="rating">${uiText("form.type.rating")}</option>
-            <option value="date">${uiText("form.type.date")}</option>
-          </select>
+          <strong>${uiText("form.question.add")}</strong>
           <button class="form-add-type" type="button" data-form-add-question="text">${uiText("form.type.text")}</button>
           <button class="form-add-type" type="button" data-form-add-question="singleChoice">${uiText("form.type.single")}</button>
           <button class="form-add-type" type="button" data-form-add-question="multiChoice">${uiText("form.type.multi")}</button>
@@ -385,11 +392,13 @@ function mountFormWorkbench(root: HTMLElement): void {
         <div class="form-results-head">
           <p data-form-result-summary></p>
           <div class="form-results-actions">
+            <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-results-retry hidden>${uiText("form.result.retry")}</button>
             <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-import>${uiText("form.import.action")}</button>
             <input type="file" data-form-import-files accept=".json,application/json" multiple hidden>
             <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-export-csv hidden>${uiText("form.export.csv-button")}</button>
           </div>
         </div>
+        <p class="form-status-note is-error" data-form-results-error role="alert" hidden></p>
         <section class="form-table" data-form-table hidden>
           <h2>${uiText("form.table.title")}</h2>
           <div class="form-table-row">
@@ -452,7 +461,7 @@ const listen = (page: FormPage) => {
   });
   page.previewForm.addEventListener("submit", (event) => { event.preventDefault(); void submitPreview(page); });
   page.importInput?.addEventListener("change", () => void importAnswers(page, page.importInput!));
-  host.scope.own(() => { clearTimeout(page.saveTimer); page.autosave?.dispose(); });
+  host.scope.own(() => { clearTimeout(page.saveTimer); page.autosave?.dispose(); page.draft?.dispose(); });
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
   bench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; quiet?: boolean }>).detail;
@@ -461,7 +470,11 @@ const listen = (page: FormPage) => {
     const id = detail.itemId ?? (panel ? page.sel?.id : detail.itemId);
     if (id === undefined) return;
     page.work.unchoose();
-    if (id === null) { if (page.sel && !hasUnsaved(page) && !page.savePromise) closeEditor(page); return; }
+    if (id === null) {
+      if ("directory" in detail) void page.work.inTurn(() => backToList(page)).catch(error => showFailure(page, error));
+      else if (page.sel && !hasUnsaved(page) && !page.savePromise) closeEditor(page);
+      return;
+    }
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
     if (page.sel?.id === id && (!panel || page.tab === panel)) return;
@@ -489,12 +502,13 @@ const listen = (page: FormPage) => {
  * The Forms page in the workbench: the list of forms, the editor, the preview, the results and the full-screen fill page.
  */
 export function formClient(host: FormClientHost): void {
+  host.bindDirectoryPage?.({ capability_id: "form.directory.list", title: globalThis.t.text("form.directory.name"), nativeList: true });
   const { root: bench } = host;
   mountFormWorkbench(bench);
   const request = formRequest(host);
-  const page = formPage(host, request, bench);
+  const page = formPage(host, request, bench, formList);
   page.draft = formDraft({ host, request, ask: page.one("[data-form-draft-ask]")!, prompt: page.aiPrompt,
-    button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, done: (record, prompt) => generated(page, record, prompt),
+    button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, available: () => page.aiAvailable, done: (record, prompt) => generated(page, record, prompt),
     note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, { steps, scope: "draft" }),
     reread: () => rereadForm(page) });
   page.tables = createTableLink(page);

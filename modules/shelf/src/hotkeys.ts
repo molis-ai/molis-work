@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { shelfErrors, type ShelfFailure } from "./errors.js";
 import type {
   ShelfHotKeyChord,
@@ -10,10 +11,10 @@ export const CARBON_SHIFT_KEY = 1 << 9;
 export const CARBON_OPTION_KEY = 1 << 11;
 export const CARBON_CONTROL_KEY = 1 << 12;
 
-export const HOTKEY_OCCUPIED = "这个组合被占用。";
-export const HOTKEY_RECORDING = "按下…";
+export const HOTKEY_OCCUPIED = "此快捷键已被占用。";
+export const HOTKEY_RECORDING = "请按下快捷键…";
 export const HOTKEY_RESET = "默认";
-export const HOTKEY_GUIDE = "点右边的键再按下新组合。全局快捷键必须带 ⌃ ⌥ ⇧ 或 ⌘。";
+export const HOTKEY_GUIDE = "点击右侧快捷键框，然后按下新组合键。全局快捷键必须包含 ⌃、⌥、⇧ 或 ⌘。";
 
 export const SHELF_HOTKEY_SLOTS = ["toggle", "capture", "files"] as const satisfies readonly ShelfHotKeySlot[];
 
@@ -145,7 +146,7 @@ export function chordLabel(chord: ShelfHotKeyChord): string {
 }
 
 export function parseChord(raw: unknown): ShelfHotKeyChord | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!isRecord(raw)) return null;
   const record = raw as Record<string, unknown>;
   if (!Number.isInteger(record.key_code) || !Number.isInteger(record.carbon_modifiers)) return null;
   const key_code = record.key_code as number;
@@ -167,7 +168,7 @@ export function normalizeChord(raw: unknown, fallback: ShelfHotKeyChord): ShelfH
 }
 
 export function normalizeHotKeys(raw: unknown): ShelfHotKeys {
-  const record = raw && typeof raw === "object" && !Array.isArray(raw)
+  const record = isRecord(raw)
     ? raw as Record<string, unknown>
     : {};
   return {
@@ -178,7 +179,7 @@ export function normalizeHotKeys(raw: unknown): ShelfHotKeys {
 }
 
 export function parseHotkeysPatch(raw: unknown): { ok: Partial<ShelfHotKeys> } | { error: ShelfFailure } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return { error: shelfErrors.invalid("Invalid hotkey map", { key: "common.error.invalid" }) };
   }
   const record = raw as Record<string, unknown>;

@@ -4,9 +4,9 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISIO
 import { REVIEW_REFERENCE_SCHEMA, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
 import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
-import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
+import { SELF_RUNNING_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, type SelfRunning, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
 
-export { WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
+export { stoppedForPerson, taskStopped, WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its
@@ -32,6 +32,11 @@ export interface BackgroundTaskHeldReview extends Omit<BackgroundTaskDecision, "
 /** A task as a reader gets it, with its source and any reviews resolved by the Host. */
 export interface BackgroundTaskRow extends Omit<BackgroundTask, "decisions" | "held_reviews"> {
   decisions: Array<BackgroundTaskDecision | BackgroundTaskHeldReview>;
+  /**
+   * The approvals it waits for that are still open, by id, for whoever reads it: what they propose is in `decisions`, for the person at their page alone.
+   * Something put off is known again by them (`waitingMark`), wherever it is counted.
+   */
+  asks?: string[];
   /** The same for a provider's task across reads. */
   id: string;
   /** The provider that answered; each command's action is its own. */
@@ -102,14 +107,17 @@ export interface BackgroundTaskDecideRequest {
 export interface BackgroundTaskDecideResult { role: BackgroundTaskAnswer["role"]; output: unknown }
 
 /**
- * One thing that waits on the person in this project (specs/work-line §6, WLN-39): an event of the line that waits, by itself or
- * because a task behind it does, or a waiting task that serves no event of the line. Each object is counted once. The number at
- * the head of the line, the mark on an event and the task panel read this one answer.
+ * One thing that has stopped for the person in this project (specs/work-line §6, WLN-39; `stoppedForPerson`): an event of the line, by itself or
+ * because a task behind it waits, or a waiting task that serves no event of the line. Each object is counted once. The number at the head of the
+ * line, the one beside the project's name, the mark on an event and the task panel read this one answer.
  */
 export interface WaitingItem {
   /** The event, or the task when it serves no event of the line. */
   subject: ActionSubject;
-  /** `task`: a task waits (behind the event, or on its own); `event`: the event's owner says it waits. */
+  title: string;
+  /** What its owner says of it, else whose it is. */
+  summary: string;
+  /** `task`: a task waits (behind the event, or on its own); `event`: the event itself has stopped. */
   source: "event" | "task";
   /** The line's id of the event, when the item is an event. */
   event_id?: string;
@@ -168,6 +176,10 @@ export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
   subject_unreadable: "not_found",
   /** No source the caller can reach declares this kind, or it does not offer the part asked of it. */
   source_unavailable: "unavailable",
+  /** The relation no longer stands as it was shown, or the answer is none it can be given. */
+  relation_changed: "conflict",
+  /** Put before it, a matter would in the end wait for itself. */
+  relation_circular: "conflict",
 });
 
 /**
@@ -188,6 +200,12 @@ export interface MainlineGroup {
   items: Array<{ item_id: string; pinned: boolean }>;
 }
 /** One person's mainline in one project, read from the context of the call. */
+/**
+ * The person put one matter after another (`relations.decide`), and the later one is not done. `first_done`: the first one is, by the person or by
+ * its own plugin, so it is the later one's turn. Said here, so whoever puts the line in order says the same. What a plugin says is asked only where
+ * `counts` are; `first_unread`: it could not be asked just now.
+ */
+export interface MainlineOrder { first: string; then: string; first_done?: true; first_unread?: true }
 export interface Mainline {
   /** Changes with every arranging write, so a reader can tell its copy is behind; writes do not check it (batch 113: last write wins). */
   revision: string;
@@ -202,6 +220,8 @@ export interface Mainline {
   recent: string[];
   /** What the person wants to do first, before what the facts put there; it says nothing once that is no longer on the line. */
   first: ActionSubject | null;
+  /** Which matters wait for which. None is said to a call with a plugin behind it (S-plugin-context). */
+  orders: MainlineOrder[];
 }
 /** A kind the caller's directory can make items of, by its presentation declaration. `date`: making one takes its day; `complete`: one can be marked done from the line. */
 export interface MainlineItemSource { kind: string; owner: string; create: boolean; next: boolean; complete: boolean; date?: WorkItemDate }
@@ -264,7 +284,7 @@ const heldReview = { ...BACKGROUND_TASK_DECISION_SCHEMA, properties: { ...BACKGR
   answers: { type: "array", maxItems: 2, minItems: 1, items: { type: "object", properties: { role: { enum: ["approve", "reject"] } }, required: ["role"] } },
 }, required: [...BACKGROUND_TASK_DECISION_SCHEMA.required, "reference", "review_html"] };
 export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, properties: { ...taskRowProperties,
-  decisions: { type: "array", items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } },
+  decisions: { type: "array", items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } }, asks: { type: "array", items: id },
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
 const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;
@@ -310,12 +330,12 @@ export const mainlineActions = {
    * Attention entries and missed runs say reaches it through their registrants and task providers, not through a read of its own.
    */
   waiting: { capability_id: "attention.waiting.read", operation: "query", action: { ...metadata,
-    title: "View items awaiting you", description: "List events and background tasks awaiting the person in this project. Count each object once across timeline counts, event indicators and the background panel.",
+    title: "View items awaiting you", description: "List what has stopped in this project until the person acts: a question, an approval, a sign-in, a failure or an unknown outcome. Each object is listed once. Due dates, reminders and messages are not here, nor is anything the person put off.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA),
-    output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, source: { enum: ["event", "task"] },
+    output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string" }, summary: { type: "string" }, source: { enum: ["event", "task"] },
       event_id: { type: "string", minLength: 1, maxLength: 1000 }, task: ACTION_SUBJECT_SCHEMA, since: { type: "string", minLength: 1, maxLength: 64 }, open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
-      required: ["subject", "source", "since", "open"] } }, counts: { type: "object", properties: { total: count }, required: ["total"] },
+      required: ["subject", "title", "summary", "source", "since", "open"] } }, counts: { type: "object", properties: { total: count }, required: ["total"] },
       issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["items", "counts", "issues"] } } } as ActionDefinition<WorkEventWindow, WaitingReadResult>,
   /**
    * Placement and its later change: the owner of the task is found by its `serves` declaration and asked as the caller. Nothing of
@@ -377,8 +397,9 @@ const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, d
   required: ["group_id", "items"] } as const;
 export const MAINLINE_SCHEMA = { type: "object", properties: { revision, items: { type: "array", items: WORK_ITEM_SCHEMA }, groups: { type: "array", items: GROUP_SCHEMA },
   completed: { type: "array", items: ITEM_ID_SCHEMA }, completed_total: count, current: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] },
-  recent: { type: "array", items: ITEM_ID_SCHEMA }, first: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] } },
-  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent", "first"] } as const;
+  recent: { type: "array", items: ITEM_ID_SCHEMA }, first: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] },
+  orders: { type: "array", items: { type: "object", properties: { first: ITEM_ID_SCHEMA, then: ITEM_ID_SCHEMA, first_done: { const: true }, first_unread: { const: true } }, required: ["first", "then"] } } },
+  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent", "first", "orders"] } as const;
 const localDay = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 const tally = { type: "object", additionalProperties: { type: "object", properties: { waiting: count, running: count }, required: ["waiting", "running"] } } as const;
 const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { kind: id, owner: id, create: { type: "boolean" }, next: { type: "boolean" }, complete: { type: "boolean" }, date: { enum: ["optional", "required"] } },
@@ -393,6 +414,42 @@ const reads = { ...metadata, kind: "query" as const, effect: "read" as const, au
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
 const writes = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const, "mcp" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
+
+/** One thing the project does by itself (`SelfRunning`), with whose it is. */
+export interface AutomaticRow extends SelfRunning { source: Required<ActionReference>; origin: { title: string; plugin_id?: string; icon?: string } }
+export interface AutomaticReadResult {
+  items: AutomaticRow[];
+  /** The sources that could not be read. What they keep runs all the same. */
+  issues: MainlineIssue[];
+  /** Until when all of it is held back, or null. */
+  held_until: string | null;
+}
+export interface AutomaticStopRequest { source: Required<ActionReference>; id: string }
+export interface AutomaticHoldRequest { until: string | null }
+const instant = { type: "string", format: "date-time" } as const;
+/**
+ * What the project does by itself, from everyone who says so (`defineSelfRunningAction`). The platform only lists it, asks the owner to stop one, and
+ * holds the times themselves back: whether something may run at all stays its owner's and the permissions' to say.
+ */
+export const automaticActions = {
+  read: { capability_id: "automatic.read", operation: "query", action: { ...reads,
+    title: "View what runs by itself", description: "List everything this project does by itself, from every source: scheduled tasks, workflows, follow-ups in conversations and fetching. Each row says when it runs next, how it last went and whether it waits for the person. held_until says that all of it is paused.",
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+    output_schema: { type: "object", properties: { items: { type: "array", items: { ...SELF_RUNNING_SCHEMA, properties: { ...SELF_RUNNING_SCHEMA.properties, source,
+      origin: { type: "object", properties: { title: { type: "string" }, plugin_id: { type: "string" }, icon: { type: "string" } }, required: ["title"] } }, required: [...SELF_RUNNING_SCHEMA.required, "source", "origin"] } },
+      issues: { type: "array", items: ISSUE_SCHEMA }, held_until: { anyOf: [{ type: "null" }, instant] } }, required: ["items", "issues", "held_until"] } } } as ActionDefinition<Record<string, never>, AutomaticReadResult>,
+  /** The owner is asked again, and only what it still offers for this one is run, as the caller. */
+  stop: { capability_id: "automatic.stop", operation: "command", action: { ...metadata,
+    title: "Stop something from running by itself", description: "Stop one row of automatic.read from running by itself. Pass its source and id. Nothing it did or keeps is deleted; its owner turns it on again.",
+    kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow"], permissions: [MAINLINE_CONTROL_PERMISSION],
+    input_schema: inputSchemaFor<AutomaticStopRequest>()({ type: "object", properties: { source, id: { type: "string", minLength: 1, maxLength: 400 } }, required: ["source", "id"] } as const),
+    output_schema: { type: "object", properties: { stopped: { const: true } }, required: ["stopped"] } } } as ActionDefinition<AutomaticStopRequest, { stopped: true }>,
+  hold: { capability_id: "automatic.hold", operation: "command", action: { ...metadata,
+    title: "Pause everything that runs by itself", description: "Hold back all this project does by itself until a time, or let it go on now with until null. Times of a repeat rule in between are skipped, one-time work and changes wait until then. What is under way goes on, and reminders still come. Only the person holds and lets go.",
+    kind: "operation", effect: "local_write", audiences: ["user", "workflow"], permissions: [MAINLINE_CONTROL_PERMISSION],
+    input_schema: inputSchemaFor<AutomaticHoldRequest>()({ type: "object", properties: { until: { anyOf: [{ type: "null" }, instant] } }, required: ["until"] } as const),
+    output_schema: { type: "object", properties: { held_until: { anyOf: [{ type: "null" }, instant] } }, required: ["held_until"] } } } as ActionDefinition<AutomaticHoldRequest, { held_until: string | null }>,
+};
 
 /**
  * The work items of one person's mainline in one project (specs/work-mainline/contract-design.md §3), all on `system.mainline`. Writes

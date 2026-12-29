@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import test, {type TestContext} from 'node:test';
-import {NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {readWorkbenchText} from '@molis-ai/molis-work-host-base';
+import {LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
+import {changeMcpClientCredential, cliAccountUncertain, connectResidentAccount, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
+import {forwardMcpContext} from '../apps/local-host/dist/mcp-context-gateway.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {ensureStorageSpace, personalStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -158,6 +161,41 @@ test('A → B → A keeps the shared device Home separate from both personal rep
   assert.deepEqual(await projects(), [bob]);
 });
 
+test('Local settings explain shared connections and keep the platform switch and default per account', async t => {
+  const {call, json, signIn, select} = await setup(t);
+  const view = async (path: string) => {
+    const response = await call(path);
+    assert.equal(response.status, 200, path);
+    return response.text();
+  };
+  const localNotice = async (local: boolean) => {
+    const connections = await view('/settings/connections');
+    assert.ok(connections.includes('data-connectors-settings'));
+    assert.equal(connections.includes(readWorkbenchText('workbench.settings-connector-guide.local-scope')), local);
+    const models = await view('/settings/models');
+    assert.ok(models.includes('data-managed-track'));
+    assert.equal(models.includes(readWorkbenchText('workbench.settings-models.managed-enable-local-hint')), local);
+    const draft = await view('/settings/models?new=1&template=deepseek');
+    assert.ok(draft.includes('data-model-api-key'));
+    assert.equal(draft.includes(readWorkbenchText('workbench.settings-models.local-key-scope')), local);
+  };
+  const endpoint = '/api/settings/models/managed';
+  const track = async () => {
+    const {managed} = await json(endpoint);
+    return [managed.active_track, managed.selected_model_id];
+  };
+  await signIn('alice');
+  await localNotice(false);
+  await select('local');
+  await localNotice(true);
+  await json(endpoint, 'POST', {active_track:'managed', model_id:'molis/deepseek-v4-pro'});
+  await signIn('bob', {switchUser:true});
+  assert.deepEqual(await track(), ['byok', 'molis/deepseek-flash']);
+  await json(endpoint, 'POST', {active_track:'byok'});
+  await signIn('alice', {switchUser:true});
+  assert.deepEqual(await track(), ['managed', 'molis/deepseek-v4-pro']);
+});
+
 test('Discussions know the person signed in: nobody gives a name, and each account keeps its own beside the device\'s', async t => {
   const {f, proof, signIn, status, select, create, useProof} = await setup(t);
   const jar = new Map<string, string>();
@@ -279,6 +317,37 @@ test('Native login retries and the WebView attachment retain the explicitly sele
   await select('personal');
   assert.equal((await (await f.request('/api/personal/status', 'GET', native)).json()).space, 'account');
   assert.deepEqual(await projects(), []);
+});
+
+test('S-07 In the device space an outside tool and the command line reach the space that is open, and lose it with the switch', {timeout:60_000}, async t => {
+  const {f, select, signIn, create} = await setup(t), client = 'runtime:codex';
+  await signIn('alice');
+  const own = await create();
+  changeMcpClientCredential(f.home, client, 'connect');
+  // The fixture hands the server its token; a real one writes it here, where another process reads it.
+  mkdirSync(join(f.home, 'config'), {recursive:true});
+  writeFileSync(join(f.home, 'config/web-control-token'), f.rootToken, {mode:0o600});
+  const attach = async () => {
+    const at = await connectResidentAccount(f.home, f.origin, cliAccountUncertain);
+    const gateway = new LocalActionGatewayClient({url:f.origin, homeDirectory:at.homeDirectory, controlToken:at.controlToken, credentialHomeDirectory:f.home, clientId:client, projectId:null});
+    return {at, discover: () => gateway.discover({actor_id:client, project_id:null, audience:'mcp', principal:{kind:'mcp_client', client_id:client}, permissions:[]}),
+      projects: async () => (JSON.parse((await forwardMcpContext({url:f.origin, controlToken:at.controlToken, credentialHomeDirectory:f.home, operation:'tool',
+        host:{homeDirectory:at.homeDirectory, runtimeContext:{runtime_id:'codex', stable_work_context_id:'device-space', host_declares_stable:true}},
+        context:{runtimeSessionId:null, runtimeSessionIdSource:null}, tool:{name:'molis_work_v1_context_list_projects', arguments:{}},
+        signal:new AbortController().signal, checkCurrent() {}, updateCache() {}}))!) as {projects: {project_id: string}[]}).projects.map(project => project.project_id)};
+  };
+  const inAccount = await attach();
+  assert.deepEqual((await inAccount.projects()).filter(id => id !== PERSONAL_SPACE_PROJECT_ID), [own]);
+  await select('local');
+  const device = await create(), inDevice = await attach();
+  assert.equal(inDevice.at.homeDirectory, f.home, 'the device space is the installation\'s own folder');
+  assert.deepEqual((await inDevice.projects()).filter(id => id !== PERSONAL_SPACE_PROJECT_ID), [device]);
+  assert.ok((await inDevice.discover()).length > 0);
+  await assert.rejects(inAccount.projects(), {code:'host.request_refused'}, 'the space it was given is closed');
+  await select('personal');
+  await assert.rejects(inDevice.projects(), {code:'host.request_refused'}, 'nobody has the device space open');
+  await assert.rejects(inDevice.discover(), {code:'host.request_refused'});
+  assert.deepEqual((await (await attach()).projects()).filter(id => id !== PERSONAL_SPACE_PROJECT_ID), [own]);
 });
 
 test('Same-name Pages documents stay independent, only the personal edit reaches a second device', {timeout:60000}, async t => {

@@ -1,11 +1,10 @@
-import { promises as fs } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path, { dirname, join } from "node:path";
 import type { WebPartitionStorageUse, WebPluginStorageUse, WebStorageUse } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText, lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { listCatalogProjectsForUninstall, partitionRoot, projectOutputDirectoryPath } from "@molis-ai/molis-work-module-projects";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSET_BLOBS_DIRECTORY, ASSET_STAGING_DIRECTORY, LocalCatalogMetadata, LocalSqliteStorage, openAssetBlobStore, OWNER_FILES_DIRECTORY, ownerFilesBase, readProductEnv } from "@molis-ai/molis-work-storage";
@@ -142,14 +141,14 @@ export async function handleLocalRuntimeSettingsHttp(
 }
 
 /** Read-only Catalog inspection for local uninstall. */
-export function createLocalUninstallService(options: Omit<MolisWorkUninstallServiceOptions, "projects">, _withMolisWorkProjectCatalog?: LocalWebCatalogRunner): MolisWorkUninstallService {
+export function createLocalUninstallService(options: Omit<MolisWorkUninstallServiceOptions, "projects">): MolisWorkUninstallService {
   const homeDirectory = resolveConfiguredHome(options.homeDirectory);
   const projects: UninstallProjectAccess = {
     async inspect() {
       const databasePath = path.join(homeDirectory, "projects", "catalog.db");
-      try { await fs.stat(databasePath); } catch { return { projects: [], conflict: null }; }
       let storage: LocalSqliteStorage | null = null;
       try {
+        if (!await isThere(homeDirectory, databasePath, "file")) return { projects: [], conflict: null };
         storage = new LocalSqliteStorage(databasePath, { readonly: true });
         // The catalog's metadata table is storage's; only a catalog that names this product as its owner has its project list read.
         if (!isOwnedCatalogOwner(new LocalCatalogMetadata(storage.db).owner())) return { projects: [], conflict: readWorkbenchText("workbench.local.error.foreign-catalog", undefined, textArgs({ path: databasePath })) };
@@ -172,10 +171,7 @@ const LIBRARY_FILES = ["", "-wal", "-shm", "-journal"] as const;
 async function isThere(home: string, targetPath: string, kind: "folder" | "file"): Promise<boolean> {
   if (targetPath === home) return true;
   if (!await isThere(home, dirname(targetPath), "folder")) return false;
-  const info = await lstat(targetPath).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
+  const info = await lstatOrNull(targetPath);
   if (info && !(kind === "folder" ? info.isDirectory() : info.isFile())) throw new Error(`Not a ${kind}`);
   return info !== null;
 }

@@ -1,5 +1,5 @@
 import { existsSync, lstatSync } from "node:fs";
-import { type ActionCallContext, ActionError, type ActionProviderRegistration, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionProviderRegistration, bindActionHandler, defineErrorCodes, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman, isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, type PluginArtifactClient, pluginDataActions, type PluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration, pluginDataSectionsFromManifest, type PluginDataSectionSnapshot, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -14,6 +14,7 @@ import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { openPluginOwnerFiles, ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginSyncBusinessTables } from "./plugin-sync-database.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 const exportErrors = defineErrorCodes("host", {
   plugin_data_not_found: "not_found",
@@ -66,7 +67,7 @@ function readTableItems(
 ): TableItems {
   const items: TableItems = [];
   for (const table of tables) {
-    const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+    const exists = sqliteTableExists(db, table);
     if (!exists) continue;
     const cols = db.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as TableColumnInfo[];
     const hasProjectCol = projectId !== undefined && cols.some(col => col.name === "project_id");
@@ -255,8 +256,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
     handlers: [
       bindActionHandler(pluginDataActions.sections, (input, caller) => {
         assertPersonCaller(caller);
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
+        assertCallerCurrent(caller);
         resolveRequestedProjectId(caller, input.project_id);
         const manifests = exportablePluginDeclarations(ports.homeDirectory);
         const selected = input.plugin_id
@@ -273,8 +273,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
       bindActionHandler(pluginDataActions.export, async (input, caller) => {
         assertPersonCaller(caller);
         const assertCurrent = () => {
-          caller.signal?.throwIfAborted();
-          requireSynchronous(caller.assert_authority_current?.());
+          assertCallerCurrent(caller);
         };
         assertCurrent();
         const projectId = resolveRequestedProjectId(caller, input.project_id);

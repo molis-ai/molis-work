@@ -12,8 +12,11 @@ export function compactionPath(request: Request): "prefix" | "cold" | undefined 
   if (blocks.at(-1)?.text?.startsWith("<snapshot-task-") &&
       (choice === undefined || choice === "none" || (typeof choice === "object" && choice && "type" in choice && choice.type === "none"))) return "prefix";
   const data = blocks.length === 1 ? blocks[0]?.text : undefined;
-  if (data?.startsWith("<records-") || data?.startsWith("<already-kept-")) return "cold";
+  if (/^<(?:records|already-kept|said-before|current-request)-/u.test(data ?? "")) return "cold";
 }
+
+/** What is written: one stretch of the conversation, once, or the page on where things stand. The platform's words say which. */
+export const compactionOf = (request: Request): "stretch" | "page" | undefined => !compactionPath(request) ? undefined : JSON.stringify(request).includes("one stretch of a longer conversation") ? "stretch" : "page";
 
 /** Carry the requested fact only when it was present in the source supplied to the side call. */
 export function compactionAnswer(request: Request, fact?: string, { context = false }: { context?: boolean } = {}): string | undefined {

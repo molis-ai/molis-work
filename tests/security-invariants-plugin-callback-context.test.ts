@@ -1,4 +1,4 @@
-import { createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

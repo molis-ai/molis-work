@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { createFeedItemHandlers, feedItemActions, feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
+import { type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
+import { createFeedItemHandlers, feedItemActions, feedQueryActions, feedSubjectAction, promoteFeedItemToGoal } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
 import { PROJECT, afterGoalsCall, fixture, withFeedText } from "./fixtures/feed-goal-promotion.js";
+import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
 test("Feed promotion has Goals make the Goal with the item as its input, links the item and reuses a live Goal", async () => {
   const f = await fixture(["Review external input"]);
@@ -172,6 +175,78 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
   } finally { await f.done(); }
 });
 
+/** Cancel after the owner has recorded both the Goal and its input, just before Feed can record the link. */
+async function interruptedPromotion(t: TestContext, title = "Review venue change", locale: WebLocale = "zh", person = true) {
+  const f = await fixture([title]);
+  t.after(() => f.done());
+  const original = f.items[0]!, at = { item_id: original.item_id };
+  const item = async () => (await f.person.invoke(feedQueryActions.item, at)).item;
+  const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.map(goal => goal.goal_id);
+  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
+  const caller = person ? f.personContext : f.runtimeContext;
+  const stop = new AbortController();
+  afterGoalsCall(f, goalsActions.attachCreate.capability_id, () => stop.abort());
+  await assert.rejects(f.client.invoke({ ...caller, locale, signal: stop.signal }, feedItemActions.promote, at), { name: "AbortError" });
+  const live = await goals(), [first] = live, made = await receipts();
+  assert.ok(first);
+  assert.deepEqual(live, [first]);
+  assert.deepEqual(made.map(input => [input.goal_id, input.state]), [[first, person ? "confirmed" : "proposed"]]);
+  assert.equal((await item()).linked_goal_id, null);
+  return { f, caller, original, at, item, goals, receipts, first, made };
+}
+
+for (const [status, title] of [["read", "Review venue change"], ["saved", "Review venue change"], ["saved", ""]] as const) {
+  test(`retry after marking ${title ? "a titled" : "an untitled"} item ${status} finishes the same Goal and input`, async t => {
+    const { f, at, item, goals, receipts, first, made } = await interruptedPromotion(t, title);
+    if (status === "read") {
+      await f.person.invoke(feedItemActions.read, at);
+      assert.ok((await item()).read_at);
+    } else {
+      await f.person.invoke(feedItemActions.disposition, { ...at, disposition: "saved" });
+      assert.equal((await item()).disposition, "saved");
+    }
+    const retried = await f.person.invoke(feedItemActions.promote, at);
+    assert.deepEqual(await goals(), [first]);
+    assert.deepEqual(await receipts(), made);
+    assert.equal(retried.goal_id, first);
+    assert.equal((await item()).linked_goal_id, first);
+  });
+}
+
+for (const field of ["title", "body"]) test(`a source that changed the ${field} after an interrupted promotion starts a new request`, async t => {
+  const { f, original, at, item, goals, receipts, first } = await interruptedPromotion(t);
+  const title = field === "title" ? "Review the new date" : original.title;
+  const body = field === "body" ? "The hall is now closed." : original.body;
+  await f.host.withProject(f.reference, runtime => {
+    const feed = createLocalFeedApplication(runtime.store.db);
+    feed.ingestItem({ source: feed.sources.get(PROJECT, original.source_id!), externalId: original.external_id!, refresh: true,
+      title, body, summary: original.summary, priority: original.priority, occurredAt: original.source_created_at, attention: false });
+  });
+  const changed = await item();
+  assert.deepEqual([changed.title, changed.body], [title, body]);
+  const next = await f.person.invoke(feedItemActions.promote, at);
+  assert.notEqual(next.goal_id, first);
+  assert.equal((await f.person.invoke(goalsActions.contract, { goal_id: next.goal_id })).goal.title, title);
+  assert.deepEqual((await goals()).sort(), [first, next.goal_id].sort());
+  assert.deepEqual((await receipts()).map(input => input.goal_id).sort(), [first, next.goal_id].sort());
+  assert.equal((await item()).linked_goal_id, next.goal_id);
+});
+
+test("retry replaces an archived Goal without claiming the Goal the person attached the item to", async t => {
+  const { f, original, at, item, goals, receipts, first } = await interruptedPromotion(t);
+  await f.person.invoke(goalsActions.archive, { goal_id: first, archived: true, idempotency_key: "archive-interrupted" });
+  const { goal: other } = await f.person.invoke(goalsActions.create, { title: "Organize events", idempotency_key: "other" });
+  const { binding } = await f.person.invoke(goalsActions.inputsBind, { goal_id: other.goal_id, subject: { kind: "feed_item", id: at.item_id }, title: original.title });
+  assert.equal(binding.state, "confirmed");
+  const retried = await f.person.invoke(feedItemActions.promote, at);
+  assert.notEqual(retried.goal_id, first);
+  assert.notEqual(retried.goal_id, other.goal_id);
+  assert.deepEqual((await goals()).sort(), [other.goal_id, retried.goal_id].sort());
+  assert.deepEqual((await receipts()).map(input => input.goal_id).sort(), [first, other.goal_id, retried.goal_id].sort());
+  assert.equal((await item()).linked_goal_id, retried.goal_id);
+  assert.ok((await f.person.invoke(goalsActions.contract, { goal_id: first })).goal.archived_at);
+});
+
 test("a leftover Goal the person has discarded is not taken up again: promoting again makes a fresh Goal and links it", async () => {
   const f = await fixture(["Review external input"]);
   const [item] = f.items;
@@ -265,6 +340,44 @@ test("a promotion whose Feed action is withdrawn after Goals made the Goal links
   } finally { await f.done(); }
 });
 
+for (const [title, from, to, person] of [["", "zh", "en", true], ["Budget 2027", "en", "ja", true], ["", "ja", "zh", false]] as const) {
+  test(`retrying a cancelled promotion in another language (${from} to ${to}) keeps the original Goal and input`, async t => {
+    const { f, caller, at, item, goals, receipts, first, made } = await interruptedPromotion(t, title, from, person);
+    const { goal } = await f.person.invoke(goalsActions.contract, { goal_id: first });
+    const original = title || withFeedText(from, () => uiText.text("feed.ui.untitled-message"));
+    assert.deepEqual([goal.title, goal.outcome], [original, original]);
+    assert.ok(goal.why.includes(original));
+    assert.equal(made[0]!.input_name, original);
+    if (person) await f.person.invoke(feedItemActions.disposition, { ...at, disposition: "saved" });
+
+    const retry = bindActionClient(f.client, () => ({ ...caller, locale: to }));
+    assert.equal((await retry.invoke(feedItemActions.promote, at)).goal_id, first);
+    assert.deepEqual(await goals(), [first]);
+    assert.deepEqual((await f.person.invoke(goalsActions.contract, { goal_id: first })).goal, goal);
+    assert.deepEqual(await receipts(), made);
+    assert.equal((await item()).linked_goal_id, first);
+  });
+}
+
+test("an untitled promotion interrupted before binding uses the first language's label when the input is added", async t => {
+  const f = await fixture([""]);
+  t.after(() => f.done());
+  const item = { item_id: f.items[0]!.item_id };
+  const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
+  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
+  assert.deepEqual(await goals(), []);
+  await failPromotionInput(f, true);
+  await assert.rejects(f.person.invoke(feedItemActions.promote, item), /not authorized/);
+  const [first] = await goals();
+  assert.ok(first);
+  assert.deepEqual(await receipts(), []);
+  await failPromotionInput(f, false);
+  const retry = bindActionClient(f.client, () => ({ ...f.personContext, locale: "ja" }));
+  assert.equal((await retry.invoke(feedItemActions.promote, item)).goal_id, first.goal_id);
+  assert.deepEqual((await receipts()).map(row => [row.goal_id, row.input_name]), [[first.goal_id, first.title]]);
+  assert.equal((await f.person.invoke(feedQueryActions.item, item)).item.linked_goal_id, first.goal_id);
+});
+
 test("the promotion is unavailable where Feed may not delegate or the project keeps no goals, and says which", () => {
   const without = { available: false, code: "actions.plugin_disabled", reason: "Goals is off" } as const;
   const availability = (ports: Pick<Parameters<typeof createFeedItemHandlers>[2], "promotion">) => createFeedItemHandlers({} as never, PROJECT, { inboxActive: () => false, ...ports })
@@ -276,6 +389,75 @@ test("the promotion is unavailable where Feed may not delegate or the project ke
     text_key: "feed.error.goals-unavailable",
   });
   assert.deepEqual(availability({ promotion: { run: () => assert.fail("not called"), offered: async () => assert.fail("not called"), availability: () => without } }), without);
+});
+
+test("P2-14 feedDisplayTitle trims whitespace-only titles and falls back cleanly", async () => {
+  const promotedName = async (item_id: string, title: string) => {
+    let seenName = "";
+    const stubItem = { item_id, title, summary: "", body: null, body_omitted: false, url: null, author: null, attachments: [], materials: [], disposition: "inbox", linked_goal_id: null, revision: 1 };
+    await promoteFeedItemToGoal({
+      feed: {
+        getItem: () => stubItem as never,
+        attachGoal: () => stubItem as never,
+        linkGoal: () => stubItem as never,
+      } as never,
+      goalLive: async () => false,
+      createGoal: async input => { seenName = input.name; return "goal-1"; },
+      transaction: op => op(),
+      beforeEffect: async () => {},
+    }, PROJECT, item_id);
+    return seenName;
+  };
+
+  const enUntitled = withFeedText("en", () => uiText.text("feed.ui.untitled-message"));
+  assert.equal(await withFeedText("en", () => promotedName("item-ws", "   \t\n ")), enUntitled);
+  assert.equal(await promotedName("item-ws", "   \t\n "), "item-ws");
+  assert.equal(await withFeedText("en", () => promotedName("item-padded", "  Budget 2027  ")), "Budget 2027");
+});
+
+test("P2-14 whitespace-only Feed item title is treated as untitled in Feed display and Goals promotion across locale retries", async t => {
+  const f = await fixture(["placeholder"]);
+  t.after(() => f.done());
+  const original = f.items[0]!, at = { item_id: original.item_id };
+  // Simulate a stored whitespace-only title bypassing ingest-time trim.
+  await f.host.withProject(f.reference, runtime => {
+    feedDatabaseOf(runtime.store.db, PROJECT).prepare("UPDATE feed_items SET title = ? WHERE item_id = ?").run("   \t\n ", original.item_id);
+  });
+
+  const enUntitled = withFeedText("en", () => uiText.text("feed.ui.untitled-message"));
+  const zhUntitled = withFeedText("zh", () => uiText.text("feed.ui.untitled-message"));
+  const personEn = bindActionClient(f.client, () => ({ ...f.personContext, locale: "en" }));
+  const readEn = await personEn.invoke(feedSubjectAction, { subject_id: original.item_id });
+  assert.equal(readEn.title, enUntitled, "feedDisplayTitle must fall back to localized untitled label for whitespace-only title");
+
+  const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.map(goal => goal.goal_id);
+  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
+
+  // Interrupt promotion after goals.attach.create in zh; retry in en must replay the same Goal.
+  const stop = new AbortController();
+  afterGoalsCall(f, goalsActions.attachCreate.capability_id, () => stop.abort());
+  await assert.rejects(f.client.invoke({ ...f.personContext, locale: "zh", signal: stop.signal }, feedItemActions.promote, at), { name: "AbortError" });
+  const [first] = await goals();
+  assert.ok(first);
+  const { goal } = await f.person.invoke(goalsActions.contract, { goal_id: first });
+  const made = await receipts();
+  assert.deepEqual([goal.title, goal.outcome], [zhUntitled, zhUntitled]);
+  assert.ok(goal.why.includes(zhUntitled), "whitespace-only source title must use localized untitled label in why");
+  assert.equal(made[0]!.input_name, zhUntitled, "whitespace-only source title must bind input under original Goal title");
+
+  assert.equal((await personEn.invoke(feedItemActions.promote, at)).goal_id, first, "locale retry must replay same Goal for whitespace-only source title");
+  assert.deepEqual(await goals(), [first]);
+  assert.deepEqual((await f.person.invoke(goalsActions.contract, { goal_id: first })).goal, goal);
+  assert.deepEqual(await receipts(), made);
+  assert.equal((await f.person.invoke(feedQueryActions.item, at)).item.linked_goal_id, first);
+
+  // Control: direct non-promotion attachCreate with whitespace-only read.title or omitted read keeps caller's name as intent.
+  const direct = await f.person.invoke(goalsActions.attachCreate, { subject: { kind: "feed_item", id: "direct-ws" }, name: "Direct Goal", request_id: "direct-ws-req", read: { title: "   " } });
+  const directGoalId = direct.targets[0]!.id;
+  assert.equal((await f.person.invoke(goalsActions.contract, { goal_id: directGoalId })).goal.why, "");
+  await assert.rejects(f.person.invoke(goalsActions.attachCreate, { subject: { kind: "feed_item", id: "direct-ws" }, name: "Different Name", request_id: "direct-ws-req", read: { title: "   " } }), { code: "goals.request.idempotency_key_reused" });
+  const noRead = await f.person.invoke(goalsActions.attachCreate, { subject: { kind: "feed_item", id: "direct-no-read" }, name: "No Read Goal", request_id: "direct-no-read-req" });
+  assert.ok(noRead.targets[0]?.id);
 });
 
 /** Goals' own library takes no statement that fires a trigger, so the input is refused (`not authorized`) after the Goal itself was written. */

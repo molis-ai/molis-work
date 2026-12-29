@@ -67,6 +67,10 @@ export function mapReplicaSequences(value: unknown, fields: readonly string[], c
 interface BorrowedConnection {
   exec(sql: string): unknown;
   prepare(sql: string): { get(...args: ReplicaInputValue[]): unknown; all(...args: ReplicaInputValue[]): unknown[]; run(...args: ReplicaInputValue[]): unknown };
+  readonly isTransaction?: boolean;
+  readonly inTransaction?: boolean;
+  readonly isOpen?: boolean;
+  readonly open?: boolean | (() => void);
 }
 
 function checkedRow(value: unknown): Record<string, ReplicaOutputValue> {
@@ -79,6 +83,10 @@ function checkedRow(value: unknown): Record<string, ReplicaOutputValue> {
 /** One checked bridge for borrowed SQLite drivers whose result type is unknown. No owner tables are inspected. */
 export function borrowedReplicaDatabase(db: BorrowedConnection): ReplicaDatabase {
   const adapter: ReplicaDatabase = {
+    get isTransaction() { return db.isTransaction; },
+    get inTransaction() { return db.inTransaction; },
+    get isOpen() { return db.isOpen; },
+    get open() { return typeof db.open === 'boolean' ? db.open : undefined; },
     exec: sql => db.exec(sql),
     prepare(sql) {
       const s = db.prepare(sql);

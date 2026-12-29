@@ -3,9 +3,10 @@ import test from "node:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { issuePluginCaller, LocalHost, personalPromptCommands, projectPromptCommands, registerProjectCapabilities } from "@molis-ai/molis-work-app-local-host";
+import { issuePluginCaller, LocalHost, personalPromptCommands, projectPromptCommands, registerProjectCapabilities } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { personalPromptCommandsCapability, projectPromptCommandsCapability, PROMPT_COMMANDS_READ_PERMISSION, type PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 
@@ -143,6 +144,7 @@ test("S-prompt-commands: PW-4 PW-6 a project's commands go only to a plugin the 
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: ["workspace:read"], plugin_install_id: host_plugin.install_id, host_plugin };
   };
   const holding = plugin(["workspace:read"]), bare = plugin([]);
+  permissions.declares(CODING, ["workspace:read"]);
   // PW-4: the person denied plugins this read, so holding workspace:read lets none through.
   const withdraw = await permissions.deny(CODING, "project-a", projectPromptCommandsCapability.capability_id);
   await assert.rejects(client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "work" }), { code: "actions.plugin_permission" }, "a deny outweighs the permission held");
@@ -154,6 +156,10 @@ test("S-prompt-commands: PW-4 PW-6 a project's commands go only to a plugin the 
   await assert.rejects(client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "elsewhere" }), { code: "actions.forbidden" }, "a folder that is not the current project's is refused");
   const allowed = await client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "work" }) as { commands: readonly { name: string }[] };
   assert.deepEqual(allowed.commands.map(one => one.name), ["tests"]);
-  // PW-6 (batch 113 P 0a): the permission the action lists no longer decides a plugin's call; one not holding it reads by the scope default.
-  assert.deepEqual(((await client.invoke(bare, projectPromptCommandsCapability, { workspace_id: "work" })) as { commands: readonly { name: string }[] }).commands.map(one => one.name), ["tests"]);
+  const file = { kind: "text", workspace_id: "work", path: [".molis", "commands", "tests.md"] } as const;
+  assert.match(JSON.stringify(await client.invoke(holding, workspaceReadActions.file, file)), /Add tests/u, "S-15 decision 127: a file of the project, to a plugin that declares it");
+  // The project's files are the person's own (user decision 2026-12-27): a plugin whose Manifest does not declare the read is refused.
+  permissions.declares(CODING, []);
+  await assert.rejects(client.invoke(bare, projectPromptCommandsCapability, { workspace_id: "work" }), { code: "actions.plugin_permission" });
+  await assert.rejects(client.invoke(bare, workspaceReadActions.file, file), { code: "actions.plugin_permission" });
 });

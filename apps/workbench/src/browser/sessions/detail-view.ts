@@ -8,7 +8,6 @@ import {
   type ExternalSessionAttributionInput,
   type ExternalSessionAttributionSuggestInput,
   type ExternalSessionAttributionSuggestOutput,
-  type ExternalSessionControlAnswerInput,
   type ExternalSessionControlCheckInput,
   type ExternalSessionControlOpenInput,
   type ExternalSessionControlReadInput,
@@ -45,7 +44,7 @@ import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-d
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, listArg, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AssistantExecutorOffer, AssistantSendInput, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantNameable, AssistantSendInput, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { announceSessionWrite, formatActivityTime } from "./changes.js";
 import { sessionMark, sessionName } from "./list-view.js";
 
@@ -117,7 +116,6 @@ export const sessionsApi = {
   controlOpen: (input: ExternalSessionControlOpenInput) => post<ExternalSessionControlView>("/api/sessions/control/open", input),
   controlSend: (input: ExternalSessionControlSendInput) => post<ExternalSessionControlView>("/api/sessions/control/send", input),
   controlCheck: (input: ExternalSessionControlCheckInput) => post<ExternalSessionControlView>("/api/sessions/control/check", input),
-  controlAnswer: (input: ExternalSessionControlAnswerInput) => post<ExternalSessionControlView>("/api/sessions/control/answer", input),
   controlStop: (input: ExternalSessionControlStopInput) => post<ExternalSessionControlView>("/api/sessions/control/stop", input),
   handoff: (input: ExternalSessionHandoffReadInput, signal?: AbortSignal) => query<ExternalSessionHandoffReadOutput>("/api/sessions/handoff", input, signal),
   handoffPrepare: (input: ExternalSessionHandoffPrepareInput, signal?: AbortSignal) => query<ExternalSessionHandoffDraft>("/api/sessions/handoff/prepare", input, signal),
@@ -127,10 +125,9 @@ export const sessionsApi = {
   handoffCancel: (input: ExternalSessionHandoffRefInput) => post<Record<string, never>>("/api/sessions/handoff/cancel", input),
   follow: (input: ExternalSessionFollowReadInput, signal?: AbortSignal) => query<ExternalSessionFollowView>("/api/sessions/follow", input, signal),
   followSet: (input: ExternalSessionFollowSetInput) => post<ExternalSessionFollowView>("/api/sessions/follow/set", input),
-  /** Who can carry work in this project besides the Assistant, and the Assistant's own way to start one. */
-  executors: async (project: string | null, signal?: AbortSignal) => (await req()(within(project, "/api/assistant/executors"), { method: "GET", signal }) as { executors: AssistantExecutorOffer[] }).executors,
+  /** The plugins the Assistant can hand a part to in this project, and its own way to start a conversation. */
+  takers: async (project: string | null, signal?: AbortSignal) => (await req()(within(project, "/api/assistant/names"), { method: "GET", signal }) as AssistantNameable[]).filter(one => one.plugin),
   startWork: (input: AssistantSendInput, project: string | null) => req()(within(project, "/api/assistant/send"), { method: "POST", body: input }) as Promise<AssistantSendResult>,
-  work: async (workId: string, project: string | null) => (await req()(within(project, `/api/assistant/works/${encodeURIComponent(workId)}`), { method: "GET" }) as AssistantWorkView).work,
   /** What became of a start, by its request id. Only `not-sent` says nothing was started. */
   startReceipt: (requestId: string, project: string | null) => req()(within(project, `/api/assistant/requests/${encodeURIComponent(requestId)}`), { method: "GET" }) as Promise<{ state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult }>,
   toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => query<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, signal),
@@ -542,7 +539,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     <div class="sessions-origin" hidden tabindex="-1">${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}
       ${ret.quietLine}${ret.button || (ret.quietLine ? "" : uiText("workbench.sessions.no-return"))}</div>
     ${renderAttributionBanner(row)}</header>
-    <div class="sessions-detail-scroll">${stoppedBanner}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div></div>
+    <div class="sessions-detail-scroll">${stoppedBanner}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div><div class="sessions-asks" data-session-asks></div></div>
     <footer class="sessions-reader-footer"><button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
       ${state.error ? "" : `<button type="button" data-detail-cite>${icon("note")}${uiText("workbench.sessions.cite")}</button>`}</footer>
   </div>`;

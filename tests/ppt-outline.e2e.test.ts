@@ -4,8 +4,8 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, molisWorkHostProjectReference, replyLanguage } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { homePrompts, molisWorkHostProjectReference, replyLanguage } from "@molis-ai/molis-work-app-local-host/testing";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -65,7 +65,7 @@ test("PPT sends the chosen text or document to the configured model and opens it
     if (await evaluate("document.querySelector('[data-ppt-stage-workspace]').hidden")) await click(row);
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-ppt-stage-workspace]').hidden`);
     const words = pageTextForPacks(locale, [shippedPagePack("ppt", locale)]);
-    assert.equal(await evaluate("document.querySelector('.tree-create[data-ppt-new]').textContent.trim()"), words("ppt.action.new"));
+    assert.equal(await evaluate("document.querySelector('.mw-page-head [data-ppt-new]').textContent.trim()"), words("ppt.action.new"));
     assert.equal(await evaluate("document.querySelector('.ppt-meta [data-ppt-description]').placeholder"), words("ppt.field.description-placeholder"));
     assert.equal(await evaluate("document.querySelector('[data-ppt-artifact-bar]').textContent.trim()"), words("ppt.fixed.save"));
     assert.ok(await evaluate("document.querySelector('textarea.mw-textarea[data-ppt-slide-notes]').closest('label').textContent.includes(" + JSON.stringify(words("ppt.slide.notes")) + ")"));
@@ -288,6 +288,8 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   await waitFor("document.querySelectorAll('[data-slide-select]').length === 7");
   assert.equal(await evaluate(title + ".value"), "Costs and dates");
   assert.equal(await evaluate("document.activeElement === document.querySelector('.ppt-slide-row.is-selected [data-slide-select]')"), true, "the focus goes to the slide being written");
+  assert.equal(await evaluate("document.querySelector('[data-ppt-color-primary]').checkVisibility()"), false);
+  await click(".ppt-style > summary");
   await click("[data-ppt-color-primary] [data-ppt-swatch]:nth-child(3)");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-ppt-color-primary] [data-ppt-swatch]')].map(swatch => getComputedStyle(swatch.querySelector('svg')).opacity)"), ["0", "0", "1", "0", "0"]);
   const bar = await evaluate<number>("(bar => bar.scrollWidth - bar.clientWidth)(document.querySelector('[data-ppt-stage-workspace] > .plugin-stage-detail-bar'))");

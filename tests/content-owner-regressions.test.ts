@@ -11,7 +11,7 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
+import { directoryForHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDatasetActionHandlers, createDatasetContentHandlers, datasetActions, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, type DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createFormActionHandlers, formActions, formManifest, FORM_ACTION_PERMISSIONS, formResultsCsv } from "@molis-ai/molis-work-plugin-form";

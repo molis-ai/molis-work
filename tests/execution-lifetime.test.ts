@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test from "node:test";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, createKeyedQueue, readBoundedBody, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 test("execution lifetime fences late work after local cancellation and stops lease renewal", t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
@@ -104,4 +105,129 @@ test("a time limit past the longest a timer keeps waits that long instead of fir
   const plain = createExecutionLifetime({ timeout: { milliseconds: 1_000, reason: new Error("deadline") }, monitor: { intervalMs: 1_000, check: () => undefined } });
   plain.assertActive();
   plain.dispose();
+});
+
+test("untilAborted resolves cleanly, rejects on abort without unhandled rejections, and removes its listener", async () => {
+  const ok = new AbortController();
+  assert.equal(await untilAborted(Promise.resolve("done"), ok.signal), "done");
+  assert.equal(getEventListeners(ok.signal, "abort").length, 0);
+
+  const pre = new AbortController();
+  const preReason = new Error("already-aborted");
+  pre.abort(preReason);
+  let rejectLate!: (error: Error) => void;
+  const late = new Promise<string>((_resolve, reject) => { rejectLate = reject; });
+  await assert.rejects(untilAborted(late, pre.signal), error => error === preReason);
+  rejectLate(new Error("late-rejection-must-not-escape"));
+
+  const mid = new AbortController();
+  const midReason = new Error("mid-flight");
+  let rejectMid!: (error: Error) => void;
+  const pending = new Promise<string>((_resolve, reject) => { rejectMid = reject; });
+  const racing = assert.rejects(untilAborted(pending, mid.signal), error => error === midReason);
+  mid.abort(midReason);
+  await racing;
+  rejectMid(new Error("late-mid-rejection"));
+  assert.equal(getEventListeners(mid.signal, "abort").length, 0);
+
+  const mapped = new AbortController();
+  const mappedError = new Error("mapped-domain-error");
+  mapped.abort();
+  await assert.rejects(
+    untilAborted(new Promise<void>(() => {}), mapped.signal, { mapReason: () => mappedError }),
+    error => error === mappedError,
+  );
+
+  const fallback = new AbortController();
+  const fallbackError = new Error("fallback-reason");
+  fallback.abort(undefined);
+  // Node's AbortController.abort(undefined) fills DOMException; mapReason overrides it, while a function fallback is only used when signal.reason is nullish.
+  await assert.rejects(
+    untilAborted(new Promise<void>(() => {}), { aborted: true, reason: undefined } as unknown as AbortSignal, () => fallbackError),
+    error => error === fallbackError,
+  );
+});
+
+test("untilAborted rejects cleanly instead of throwing synchronously or hanging when reason or mapReason throws", async () => {
+  // 1. Pre-aborted signal with throwing mapReason rejects asynchronously rather than throwing synchronously.
+  const preMap = new AbortController();
+  preMap.abort(new Error("aborted"));
+  const mapBoom = new Error("mapReason-threw-pre");
+  let preMapPromise!: Promise<void>;
+  assert.doesNotThrow(() => {
+    preMapPromise = untilAborted(new Promise<void>(() => {}), preMap.signal, { mapReason: () => { throw mapBoom; } });
+  });
+  await assert.rejects(preMapPromise, error => error === mapBoom);
+
+  // 2. Pre-aborted signal with nullish reason and throwing fallback rejects asynchronously.
+  const fallbackBoom = new Error("fallback-threw-pre");
+  let preFallbackPromise!: Promise<void>;
+  assert.doesNotThrow(() => {
+    preFallbackPromise = untilAborted(
+      new Promise<void>(() => {}),
+      { aborted: true, reason: undefined } as unknown as AbortSignal,
+      () => { throw fallbackBoom; },
+    );
+  });
+  await assert.rejects(preFallbackPromise, error => error === fallbackBoom);
+
+  // 3. Mid-flight abort with throwing mapReason rejects the raced promise cleanly and removes its listener.
+  const midMap = new AbortController();
+  const midMapBoom = new Error("mapReason-threw-mid");
+  const racingMap = untilAborted(new Promise<void>(() => {}), midMap.signal, { mapReason: () => { throw midMapBoom; } });
+  assert.doesNotThrow(() => midMap.abort(new Error("cancel")));
+  await assert.rejects(racingMap, error => error === midMapBoom);
+  assert.equal(getEventListeners(midMap.signal, "abort").length, 0);
+
+  // 4. Mid-flight abort with nullish reason and throwing fallback rejects cleanly without hanging.
+  const midFallbackTarget = new EventTarget();
+  const midFallbackSignal = Object.assign(midFallbackTarget, { aborted: false, reason: undefined as unknown });
+  const midFallbackBoom = new Error("fallback-threw-mid");
+  const racingFallback = untilAborted(
+    new Promise<void>(() => {}),
+    midFallbackSignal as unknown as AbortSignal,
+    () => { throw midFallbackBoom; },
+  );
+  midFallbackSignal.aborted = true;
+  assert.doesNotThrow(() => midFallbackTarget.dispatchEvent(new Event("abort")));
+  await assert.rejects(racingFallback, error => error === midFallbackBoom);
+  assert.equal(getEventListeners(midFallbackTarget, "abort").length, 0);
+});
+
+test("a keyed queue runs one key in order past a failure, keeps other keys apart and forgets a key that is done", async () => {
+  const queue = createKeyedQueue(), order: string[] = [], failed = new Error("first failed");
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const first = queue.run("a", async () => { await held; order.push("a1"); throw failed; });
+  const second = queue.run("a", () => { order.push("a2"); return "second"; });
+  assert.equal(await queue.run("b", () => { order.push("b1"); return "other"; }), "other");
+  assert.deepEqual(order, ["b1"], "the other key did not wait");
+  assert.ok(queue.busy("a"));
+  const settled = queue.settled();
+  release();
+  await assert.rejects(first, error => error === failed);
+  assert.equal(await second, "second");
+  assert.equal(queue.busy("a"), false, "the key is free by the time the caller has the result");
+  await settled;
+  assert.deepEqual(order, ["b1", "a1", "a2"]);
+});
+
+test("a canonical digest ignores key order and keeps each treatment of an unsupported value apart", () => {
+  assert.equal(sha256CanonicalJson({ a: 1, b: [2, { c: 3, d: 4 }] }), sha256CanonicalJson({ b: [2, { d: 4, c: 3 }], a: 1 }));
+  assert.equal(sha256CanonicalJson({ a: undefined }, "omit"), sha256CanonicalJson({}, "omit"));
+  assert.notEqual(sha256CanonicalJson({ a: undefined }), sha256CanonicalJson({}));
+  assert.throws(() => sha256CanonicalJson(undefined, "omit"), TypeError);
+});
+
+test("a bounded body is read whole up to its limit, and past it the source is told to stop", async () => {
+  const tooLarge = new Error("too large");
+  let cancelled = false;
+  const answer = (parts: readonly string[]) => new Response(new ReadableStream<Uint8Array>({
+    start(controller) { for (const part of parts) controller.enqueue(new TextEncoder().encode(part)); if (parts.length < 3) controller.close(); },
+    cancel() { cancelled = true; },
+  }));
+  assert.equal(Buffer.from(await readBoundedBody(answer(["abc", "de"]), 5, () => tooLarge)).toString(), "abcde");
+  assert.equal((await readBoundedBody(new Response(null, { status: 204 }), 5, () => tooLarge)).byteLength, 0);
+  await assert.rejects(readBoundedBody(answer(["abc", "de", "f"]), 5, () => tooLarge), error => error === tooLarge);
+  assert.ok(cancelled);
 });

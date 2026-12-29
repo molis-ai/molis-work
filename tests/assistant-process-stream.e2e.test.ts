@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
@@ -40,8 +41,8 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
     Array.from(document.querySelectorAll('${replies}'),node=>node.textContent)]`), [1, true, false, "live", ["本周只统计了新用户。","两周的口径不同，不能计算整体增长。"]]);
   const text = () => evaluate<string>(`document.querySelector('${header}').innerText`);
   assert.match(await text(), /本周小结/, "the line says what is being done now");
-  assert.match(await text(), /2 项没读到$/, "and, before the line is opened, that two reads came to nothing (CUI-10)");
-  assert.doesNotMatch((await text()).replace(/2 项没读到$/, ""), /\d|失败|未/, "it neither counts calls nor calls a read that missed a failure");
+  assert.match(await text(), /2 项未能读取$/, "and, before the line is opened, that two reads came to nothing (CUI-10)");
+  assert.doesNotMatch((await text()).replace(/2 项未能读取$/, ""), /\d|失败|未/, "it neither counts calls nor calls a read that missed a failure");
   await browser.setViewport(320, 850, true);
   await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, browser.sessionId);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
@@ -81,7 +82,7 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
   assert.deepEqual(await evaluate(`["40:c3","300:c3"].map(key => steps().find(row => row.dataset.readingKey === key).dataset.state ?? "done")`), ["failed", "done"], "a call id used twice is two steps");
   await evaluate("roundFrame([{ type:'phase',phase:'completed' }])");
   await waitFor(`document.querySelector('${line}').dataset.state === 'ended'`);
-  assert.match(await text(), /看了 14 份资料.*2 项没/u, "what was read, and what could not be");
+  assert.match(await text(), /读取了 14 份资料.*2 项未能读取/u, "what was read, and what could not be");
   assert.equal(await evaluate("document.querySelector('[data-assistant-thread] :is(.mw-made,.mw-unsettled)')"), null, "a read that missed is the answer's to explain, not a task for the person");
   assert.equal(await evaluate("fold.isConnected && fold.open"), true, "what the person opened stays open");
   assert.equal(await evaluate("window.connections"),1);
@@ -154,7 +155,7 @@ test("an explicit retry of a failed read on a healthy stream waits for a new sna
   assert.equal(browser.model!.requests.length, requests);
 });
 
-test("a delayed page reply cannot roll the streamed answer back; an executor handover keeps this work and draft", { timeout: 90_000 }, async t => {
+test("a delayed page reply cannot roll the streamed answer back, nor a delayed read the newer one once the stream has ended, and the draft stays", { timeout: 90_000 }, async t => {
   const browser = await replayWork(t);
   if (!browser) return;
   const { evaluate, waitFor, workId } = browser;
@@ -168,7 +169,7 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
       });
       if (path.endsWith(target)) {
         const after = structuredClone(sample);
-        after.work.executor = {kind:"plugin",plugin_id:"desk",title:"新执行方",session_id:"delegated"};
+        after.work.executor = {kind:"plugin",plugin_id:"desk",title:"样例插件",session_id:"delegated"};
         return Promise.resolve(Response.json(after));
       }
       return previous(input, init);
@@ -193,14 +194,14 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
     input.value = "仍在写的补充"; input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     emitFrame({type:'end'});
   })()`);
-  await waitFor("liveConnections === 0 && document.querySelector('[data-assistant-meta]').textContent.includes('新执行方')");
+  await waitFor("liveConnections === 0");
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "仍在写的补充");
-  // The new executor uses ordinary reads. A focus read sent before a reply
+  // Work a plugin carries is read, not streamed. A focus read sent before a reply
   // reaches the page afterwards, with the same work revision and older content.
   await evaluate(`(() => {
     const previous = window.molisWorkUiTransport, target = '/api/assistant/works/' + sample.work.work_id;
     const view = structuredClone(sample);
-    view.work.executor = {kind:"plugin",plugin_id:"desk",title:"新执行方",session_id:"delegated"};
+    view.work.executor = {kind:"plugin",plugin_id:"desk",title:"样例插件",session_id:"delegated"};
     window.molisWorkUiTransport = (input, init) => {
       const path = new URL(input, location.href).pathname;
       if (path.endsWith(target)) {
@@ -209,7 +210,7 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
       }
       if (path.endsWith(target + '/results')) {
         const turn = view.rounds.at(-1).turns.at(-1);
-        turn.text = '执行方刚交回的结果'; turn.html = '<p>' + turn.text + '</p>';
+        turn.text = '插件刚交回的结果'; turn.html = '<p>' + turn.text + '</p>';
         return Promise.resolve(Response.json(view));
       }
       return previous(input, init);
@@ -218,9 +219,9 @@ test("a delayed page reply cannot roll the streamed answer back; an executor han
   })()`);
   await waitFor("window.releaseRead");
   await evaluate(`window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
-    work_id:sample.work.work_id, source:{surface:'desk'}, purpose:'reply', message_id:'after-handover', object:{kind:'note',id:'two'}
+    work_id:sample.work.work_id, source:{surface:'desk'}, purpose:'reply', message_id:'after-end', object:{kind:'note',id:'two'}
   } }))`);
-  const latest = "document.querySelector('[data-assistant-thread]').innerText.includes('执行方刚交回的结果')";
+  const latest = "document.querySelector('[data-assistant-thread]').innerText.includes('插件刚交回的结果')";
   await waitFor(latest);
   assert.equal(await evaluate(`new Promise(resolve => {
     const end = performance.now() + 500;
@@ -240,10 +241,11 @@ test("CUI-26: a change nobody saw end is said outside the folded line with its o
   const browser = await replayWork(t); if (!browser) return;
   const { evaluate, waitFor, click } = browser;
   await browser.setViewport(320, 840);
+  const target = "需要核对的本周原始材料".repeat(12) + ".txt";
   const open = "[data-assistant-thread] .mw-unsettled";
   await evaluate(`(() => {
     const round = sample.rounds.at(-1);
-    const target = "需要核对的本周原始材料".repeat(12) + ".txt";
+    const target = ${JSON.stringify(target)};
     window.operation = { call_id: "save", sequence: 3, verb: "change", target, state: "unknown" };
     sample.work.state = "running";
     Object.assign(round, { phase: "running", activity: [operation] });
@@ -259,7 +261,7 @@ test("CUI-26: a change nobody saw end is said outside the folded line with its o
   })()`), [true, true, true, true, true], "the whole name and the button are read at 320 px, and the doubt is said once");
   await evaluate(`document.querySelector('${open} [data-check-step]').focus()`);
   await click(open + " [data-check-step]");
-  await waitFor(`document.querySelector('${open}').innerText.includes('还查不到结果') && document.querySelector('${open} [data-check-step]')`);
+  await waitFor(`document.querySelector('${open}').innerText.includes(${JSON.stringify(pageText("zh")("common.reading.no-word", { what: pageText("zh")("workbench.assistant-process.change.bare") + " " + target }))}) && document.querySelector('${open} [data-check-step]')`);
   assert.equal(await evaluate(`document.querySelector('${open}').contains(document.activeElement)`), true, "asking again is one press away");
   await evaluate(`roundFrame([{type: "activity-upsert", tail: {from: 0, entries: [{...operation, settled: "not-run"}]}}])`);
   await waitFor(`document.querySelector('${open}') && !document.querySelector('${open} [data-check-step]')`);

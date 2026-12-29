@@ -37,7 +37,7 @@ import {
   type ObservationSummaryInput,
   type ObservationSummaryTotals,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { isActionCommandRecord, unknownReasonForMissingEvidence } from "./unknown-and-funnel.js";
+import { isActionCommandRecord, MISSING_EVIDENCE } from "./unknown-and-funnel.js";
 
 function obsRef(action: { readonly capability_id: string }): ActionReference {
   return { capability_id: action.capability_id, provider_id: OBSERVATION_PROVIDER_ID };
@@ -269,6 +269,24 @@ const parsedEvidence = (item: ObservationEvidenceItemView | undefined): unknown 
   try { return JSON.parse(item.text); } catch { return item.text; }
 };
 
+/**
+ * The memories whose words the model was handed, by ID, in the order they came: those in a request of its that was answered, and those whose
+ * words came back when it opened its memories itself. One only named there has its words in a request, or was never handed over.
+ */
+export function memoriesGiven({ records, evidence }: { readonly records: readonly ObservationQueriedRecord[]; readonly evidence: ReadonlyMap<string, readonly ObservationEvidenceItemView[]> }): readonly string[] {
+  const opened = (record: ObservationQueriedRecord): readonly string[] => {
+    const result = parsedEvidence(evidence.get(record.record_id)?.find(item => item.role === "result")) as { readonly items?: unknown } | undefined;
+    return Array.isArray(result?.items) ? result.items.flatMap((item: { readonly memory_id?: unknown; readonly text?: unknown }) => typeof item?.memory_id === "string" && typeof item.text === "string" ? [item.memory_id] : []) : [];
+  };
+  return [...new Set(records.filter(record => record.outcome === "succeeded").flatMap(record =>
+    record.fact === "agent.memory" && record.stage === "context" ? record.subjects.flatMap(subject => subject.kind === "memory" ? [subject.id] : [])
+      : record.fact === "agent.tool" && record.stage === "list-memories" ? opened(record) : []))];
+}
+
+/** Whether looking for memories failed for one of these rounds. One that was not to look (`skip`), or was stopped with its round, did not fail. */
+export const recallFailed = ({ records }: { readonly records: readonly ObservationQueriedRecord[] }): boolean => records.some(({ fact, stage, detail }) =>
+  fact === "agent.memory" && stage === "recalled" && (detail.retrieval === "failed" || detail.retrieval === "timeout" || detail.retrieval === "unavailable"));
+
 const recordedOf = (view: ActionView, answers: readonly EvaluationRecordedAnswer[]): EvaluationRecordedCapability => ({
   capability_id: view.capability_id, provider_id: view.provider.provider_id, provider_title: view.provider.title, title: view.action.title, description: view.action.description ?? view.action.title,
   effect: view.action.effect, input_schema: view.action.input_schema as Readonly<Record<string, unknown>>, answers,
@@ -289,7 +307,7 @@ export async function draftSample(clientFor: (caller: ActionCallContext) => Acti
     const [kind, ...rest] = item.role.split(":"), material_id = rest.join(":");
     if (!material_id) return [];
     if (kind === "material" && item.status === "available") return [{ material_id, title: material_id, text: item.text }];
-    missing.push({ what: "material", name: material_id, reason: item.status === "missing" ? unknownReasonForMissingEvidence(item.reason) : "evidence_missing" });
+    missing.push({ what: "material", name: material_id, reason: MISSING_EVIDENCE });
     return [];
   }));
 
@@ -314,7 +332,7 @@ export async function draftSample(clientFor: (caller: ActionCallContext) => Acti
       if (record.outcome !== "succeeded") return [{ ...when, failure_class: OBSERVATION_FAILURE_CLASSES.find(sort => sort === record.detail.failure_class) ?? "unclassified" }];
       const result = evidence.get(record.record_id)?.find(item => item.role === "result");
       if (result?.status === "available") return [{ ...when, output: parsedEvidence(result) }];
-      missing.push({ what: "result", name: view.action.title, reason: result?.status === "missing" ? unknownReasonForMissingEvidence(result.reason) : "evidence_missing" });
+      missing.push({ what: "result", name: view.action.title, reason: MISSING_EVIDENCE });
       return [];
     });
     capabilities.push(recordedOf(view, answers));

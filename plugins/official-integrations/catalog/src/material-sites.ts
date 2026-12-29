@@ -1,7 +1,7 @@
 import { ActionError, defineErrorCodes, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SiteReader, SiteReadPorts, SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors, type MaterialSourceContent } from "@molis-ai/molis-work-contracts/services/materials";
-import { blobFromBytes, decodeMaterialHTMLEntities } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, decodeMaterialHTMLEntities, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { rssLocales } from "./locale-files.js";
 import { serviceWords } from "./provider-words.js";
@@ -20,7 +20,7 @@ const siteErrors = defineErrorCodes("material.source", {
 // R8: third-party representation fallback used by these two public sites.
 const desktopHeaders = { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36" };
 
-function object(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+function object(value: unknown): Record<string, unknown> { return isRecord(value) ? value : {}; }
 function array(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
 function firstString(value: Record<string, unknown>, keys: string[]): string | undefined { return keys.map(key => value[key]).find((part): part is string => typeof part === "string"); }
 function domain(host: string, base: string): boolean { return host === base || host.endsWith(`.${base}`); }

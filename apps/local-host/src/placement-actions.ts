@@ -5,32 +5,32 @@ import {
   ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, READ_ONLY_EFFECTS, WORKFLOW_CONTENT_SCHEMAS,
   actionViewFor, bindActionHandler, narrowAllowedEffects, requireSynchronous,
   type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding,
-  type ActionRegistryPort, type ActionSubjectContext, type ActionView, type BoundActionClient, type WorkflowItemRef,
+  type ActionRegistryPort, type ActionSubjectContext, type ActionView, type BoundActionClient, type WorkflowItemRef, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
   PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions,
-  type PlacedObject, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
+  type PlacedObject, type PlacementConvertRequest, type PlacementConvertTargetView, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  CarrySettling, PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor,
+  CarrySettling, PLACEMENT_HOME_TABLES, PLACEMENT_LEDGER_ACCESS, PlacementService,
+  carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor, placementTitles, publisherOf,
   publishedVersionUuids as readPublishedVersionUuids,
-  type KeptVersionLibraryPort, type PlacementPorts, type PublishingService,
+  type KeptVersionLibraryPort, type PlacementEntries, type PlacementPorts, type PublishingService,
 } from "@molis-ai/molis-work-service-placement";
 import {
-  FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
+  fixedVersionRows, hasFixedVersionsTable, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
   homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase,
 } from "@molis-ai/molis-work-storage";
 import { raisePublishedNotices } from "./notifications/platform-notices.js";
-import { ledgerDatabase } from "./context-onboarding-store.js";
-import { sameReference } from "./contextual/contextual-service.js";
+import { offerFor, prepareQuery } from "./contextual/contextual-service.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-plugin-store.js";
+import { ledgerDatabase } from "./home-stores.js";
 import { homeSlot, homeTable, hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
@@ -41,11 +41,26 @@ import { receiverTitle, resolveActionLibraryWords, type ActionLocaleReaders } fr
 import type { HostHomeParts } from "./project-host-ports.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
-import { hasPersonalLibrary, onPublishingArrived, publisherOf, withPartitionLibrary } from "./publishing-record.js";
-import { homeChanged, homeReference as ref, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
+import { hasPersonalLibrary, onPublishingArrived, withPartitionLibrary } from "./publishing-record.js";
+import { homeChanged, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
-export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
+export { PLACEMENT_HOME_TABLES };
+
+// ---- Where content can go ----
+
+/** An entry a plugin declared for text is filled in by its own `prepare`, the way the bar over a selection has it filled in. */
+const placementEntries: PlacementEntries = {
+  ready: (entry, views) => prepareQuery(entry, views, "text") !== undefined,
+  async input(entry, views, { client, caller }, from) {
+    const offer = await offerFor(entry, views, { discover: () => views, invoke: (reference, input) => client.invoke(caller, reference, input) }, from);
+    return offer && !offer.missing?.length ? offer.input : undefined;
+  },
+};
+
+/** Everywhere content can go in one space, in the reader's words: what every 「转成…」 and 「放到…」 list offers. */
+export const convertTargets = (views: readonly ActionView[], words: ReturnType<typeof resolveActionLibraryWords<ActionView>>): PlacementConvertTargetView[] =>
+  discoverConvertTargets(views, { station: view => receiverTitle(words, view), intake: view => words.verbs.get(view)?.title, noun: view => words.nouns.get(view) }, placementEntries);
 
 // ---- Placement call lifetime & authority ports ----
 
@@ -53,8 +68,7 @@ export function placementCallPorts(ports: PlacementPorts, origin: ActionExecutio
   const assertAlive = () => { if (!alive()) throw new ActionError("actions.expired", "Placement service closed", { text_key: "common.error.conflict" }); };
   const assertCurrent = () => {
     assertAlive();
-    origin.signal?.throwIfAborted();
-    requireSynchronous(origin.assert_authority_current?.(), "Final authority check must be synchronous");
+    assertCallerCurrent(origin);
   };
   return { ...ports,
     beforeEffect: async () => { await origin.beforeEffect(); assertCurrent(); },
@@ -117,13 +131,13 @@ export async function withSurfacePlacementCall<Result>(bound: SurfacePlacementCa
 export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionExecutionContext, alive: () => boolean): PlacementPorts {
   const bound = selection.getStore();
   if (!bound || bound.consumed || origin.actor_id !== bound.actor || origin.project_id !== bound.project || origin.audience !== "user"
-    || !origin.current_action || !sameReference(origin.current_action, { ...placementActions[bound.effect], provider_id: PLACEMENT_PROVIDER_ID }))
+    || !origin.current_action || !sameActionReference(origin.current_action, { ...placementActions[bound.effect], provider_id: PLACEMENT_PROVIDER_ID }))
     return placementCallPorts(ports, origin, alive);
   bound.consumed = true;
   const { source, reader, receiver, client } = bound;
   let created: PlacedObject | undefined;
   const sourceRead = async (caller: ActionExecutionContext) => {
-    const read = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, ref(reader), { subject_id: source.id }) as ActionSubjectContext;
+    const read = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, actionReferenceOf(reader), { subject_id: source.id }) as ActionSubjectContext;
     if (!sameItem(read.subject, source) || bound.revision !== undefined && read.revision !== bound.revision) throw homeChanged();
     bound.checkedRevision = read.revision;
     return read;
@@ -136,10 +150,10 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
       discover: views,
       discoverOne: (_caller, reference) => actionViewFor(views(), reference),
       async invoke(caller, reference, input) {
-        if (forSource && sameReference(reference, ref(reader)) && isRecord(input) && input.subject_id === source.id)
+        if (forSource && sameActionReference(reference, actionReferenceOf(reader)) && isRecord(input) && input.subject_id === source.id)
           return sourceRead({ ...origin, ...caller });
-        if (forReceiver && sameReference(reference, ref(receiver.action))) {
-          const target = ref(receiver.action);
+        if (forReceiver && sameActionReference(reference, actionReferenceOf(receiver.action))) {
+          const target = actionReferenceOf(receiver.action);
           const observed = observeSurfaceCommand({ ...caller, async validate_authority(t) {
             await caller.validate_authority?.(t);
             await sourceRead(origin);
@@ -159,8 +173,8 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
           created = { kind: receiver.kind, id: item.subject.id, project_id: bound.project };
           return item;
         }
-        if (forReceiver && created && sameReference(reference, ref(receiver.reader)) && isRecord(input) && input.subject_id === created.id) {
-          const result = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, ref(receiver.reader), input) as ActionSubjectContext;
+        if (forReceiver && created && sameActionReference(reference, actionReferenceOf(receiver.reader)) && isRecord(input) && input.subject_id === created.id) {
+          const result = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, actionReferenceOf(receiver.reader), input) as ActionSubjectContext;
           if (!sameItem(result.subject, created)) throw homeChanged();
           return result;
         }
@@ -201,8 +215,7 @@ function withFixedVersionLibrary<T>(home: string, partitionId: string, pluginId:
       },
       remove(versionUuids) {
         homeTransaction(db, () => {
-          const remove = db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
-          for (const versionUuid of versionUuids) remove.run(versionUuid);
+          rows.remove(versionUuids);
         }, "Kept versions");
       },
     });
@@ -216,10 +229,6 @@ function libraryFile(home: string, partitionId: string, pluginId: string): strin
   const stat = lstatSync(file);
   if (stat.isSymbolicLink() || !stat.isFile()) throw new ActionError("actions.forbidden", "Plugin library is not a regular file", { text_key: "common.error.forbidden" });
   return file;
-}
-
-function hasFixedVersionsTable(db: ReturnType<typeof openHomeSqliteFile>): boolean {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE));
 }
 
 function publishedVersionUuids(home: string, versionUuids: readonly string[]): Set<string> {
@@ -252,6 +261,7 @@ export interface PlacementHost {
 export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
   registerHomeTables(CONTEXT_LEDGER_HOME_TABLES);
   const db = openHomeBlockDatabase(ports.homeDirectory, PLACEMENT_HOME_TABLES);
+  const titles = placementTitles(db);
   const ledger = createContextLedger(ledgerDatabase(db), {
     authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id && access.scope.kind === "personal" && access.scope.id === PLACEMENT_LEDGER_ACCESS.scope.id,
   });
@@ -288,14 +298,14 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     titles: {
       get: (kind, id) => {
         assertOpen();
-        return (db.prepare("SELECT title FROM placement_titles WHERE kind = ? AND id = ?").get(kind, id) as { title: string } | undefined)?.title ?? null;
+        return titles.get(kind, id);
       },
       set: (kind, id, title) => {
         assertOpen();
-        db.prepare("INSERT INTO placement_titles (kind, id, title, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET title = excluded.title, seen_at = excluded.seen_at")
-          .run(kind, id, title, new Date().toISOString());
+        titles.set(kind, id, title);
       },
     },
+    entries: placementEntries,
     text: (zh, vars) => uiText.text(zh, vars),
     noun: list => resolveActionLibraryWords([list], { homeDirectory: ports.homeDirectory }).nouns.get(list),
     publishes: kind => publisherOf(effectivePluginManifests(undefined, ports.homeDirectory), kind) !== null,
@@ -445,7 +455,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
         ...(projectReaders ? { projectReaders } : {}),
         ...(scope?.homeDirectory ? { homeDirectory: scope.homeDirectory } : {}),
       });
-      sendJson(response, 200, { targets: discoverConvertTargets(views, { station: view => receiverTitle(words, view), noun: view => words.nouns.get(view) }) });
+      sendJson(response, 200, { targets: convertTargets(views, words) });
     }
     else if (route === "convert-stop") {
       const body = await readBody(request) as Record<string, unknown>;

@@ -1,4 +1,4 @@
-import { icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installEvents } from "./events.js";
@@ -14,17 +14,14 @@ function mountDatasetWorkbench(root: HTMLElement): void {
     dataset: "dataset",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory">
-      <header class="plugin-stage-chrome dataset-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-dataset-new>${icon("plus")}<span>${uiText("dataset.action.new")}</span></button>
-      </header>
+      ${renderPageHead({ directory: true, title: uiText.text("dataset.directory.name"), actions: renderButton({ label: uiText.text("dataset.action.new"), icon: "plus", variant: "primary", attrs: { "data-dataset-new": "" } }), more: { id: "dataset-page-more", help: true } })}
       <div class="mw-empty" data-dataset-empty hidden>
         <span class="mw-empty__mark">${icon("database")}</span>
         <strong>${uiText("dataset.empty.title")}</strong>
         <p>${uiText("dataset.empty.hint")}</p>
         <p data-placement-target></p>
-        <button class="mw-btn mw-btn--primary" type="button" data-dataset-new>${icon("plus")}<span>${uiText("dataset.action.new")}</span></button>
       </div>
-      <p class="dataset-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <p class="dataset-note" data-dataset-open-error role="alert" hidden></p>
       <div data-dataset-rows></div>
     </div>
@@ -46,6 +43,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--ghost" type="button" data-dataset-delete data-stage-danger>${uiText("dataset.action.delete")}</button>
           </div>
         </details>
+        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-dataset-delete data-stage-discard-new>${uiText("dataset.action.discard-new")}</button>
       </div>
       <p class="dataset-note dataset-status-note" data-dataset-note role="status" aria-live="polite" hidden></p>
       <div class="dataset-workspace">
@@ -133,6 +131,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
 
 /** Dataset's page: tables, their columns and rows, CSV, versions. The tables themselves belong to the local host. */
 export default function mountDataset(host: DatasetHost): void {
+  host.bindDirectoryPage?.({ capability_id: "dataset.directory.list", title: globalThis.t.text("dataset.directory.name"), nativeList: true });
   const { root: bench } = host;
   const scope = host.mountPluginClient(bench);
   if (!scope) return;

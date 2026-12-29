@@ -14,9 +14,6 @@ import { GOALS_DETAIL_STYLES } from "./goal-styles.js";
 export const GOALS_BASE_STYLES = `
   .tree-chrome { position: relative; z-index: 4; display: grid; gap: 8px; }
   .tree-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; width: 100%; }
-  body.immersive-workbench .tree-create { flex: 1; min-width: 0; height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0 var(--control-pad-x, 12px); border: 1px solid transparent; border-radius: var(--radius-control, 8px); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 13px; font-weight: var(--weight-control, 500); cursor: pointer; }
-  body.immersive-workbench .tree-create span { display: inline; font: inherit; color: inherit; }
-  body.immersive-workbench .tree-create svg { width: 14px; height: 14px; flex: none; color: inherit; }
   body.immersive-workbench [data-tree-filter-trigger] { width: var(--control-h, 28px); min-width: var(--control-h, 28px); height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0; border: 1px solid transparent; border-radius: var(--radius-control, 8px); background: var(--control-fill); color: var(--ink); box-shadow: none; font-weight: var(--weight-control, 500); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
   body.immersive-workbench [data-tree-filter-trigger] > span { display: none; }
   body.immersive-workbench [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
@@ -99,6 +96,8 @@ export const GOALS_BASE_STYLES = `
   .relation-field-heading p, .relation-field > legend small { margin: 4px 0 0; color: var(--muted); font-size: 12px; font-weight: 400; }
   .relation-field > legend strong, .relation-field > legend small { display: block; }
   .relation-preview { margin: 8px 0 0; padding: 8px 8px; border-radius: 4px; color: var(--ink-soft); background: var(--nav-hover); font-size: 12px; overflow-wrap: anywhere; }
+  .create-dialog [data-form-status] { margin: 0; color: var(--muted); font-size: 12px; }
+  .create-compose + [data-form-status] { padding-inline: 8px; }
   .form-error { margin: 0; padding: 8px 12px; border-radius: 4px; color: var(--red); background: var(--red-soft); }
   .create-dialog footer { padding: 12px 24px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) { position: fixed; inset: auto; top: 50%; left: 50%; translate: -50% -50%; margin: 0; width: min(560px, calc(100vw - 48px)); max-width: calc(100vw - 48px); height: auto; max-height: min(calc(100dvh - 48px), 720px); padding: 0; border: 0; border-radius: var(--radius-surface, 12px); background: var(--paper); color: var(--ink); box-shadow: var(--lift-3, var(--control-shadow)), inset 0 1px 0 var(--edge-highlight, transparent); overflow: hidden; }
@@ -114,7 +113,7 @@ export const GOALS_BASE_STYLES = `
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose .create-compose-title { font-size: 20px; line-height: 1.4; letter-spacing: -.02em; height: auto; min-height: 0; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose .create-compose-outcome { --fit-max: 260px; min-height: 62px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose :is(.create-compose-title, .create-compose-outcome)::placeholder { color: var(--faint); }
-  body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose :is(.create-compose-title, .create-compose-outcome):is(:focus, :focus-visible) { background: color-mix(in srgb, var(--ink) 3%, transparent); box-shadow: inset 0 -2px 0 var(--focus); outline: none; }
+  body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose :is(.create-compose-title, .create-compose-outcome):is(:focus, :focus-visible) { background: color-mix(in srgb, var(--ink) 3%, transparent); box-shadow: inset 0 -1px 0 var(--control-ring); outline: none; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose-example { margin: 0 0 4px; padding: 0 8px; color: var(--faint); font-size: 11px; line-height: 1.6; transition: opacity var(--dur-hover) var(--ease-quint); }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-compose-example[hidden] { display: block; opacity: 0; height: 0; margin: 0; overflow: hidden; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .create-more { margin-top: 12px; padding: 0; border-top: 1px solid var(--line); }
@@ -214,7 +213,7 @@ export const GOALS_BASE_STYLES = `
   [data-goal-view] .child-progress header p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
   [data-goal-view] .child-progress-rule { max-width: 720px; display: grid; gap: 4px; }
   [data-goal-view] .child-progress-rule strong { color: var(--ink); font-size: 12px; }
-  [data-goal-view] .child-progress--needs_confirmation .child-progress-rule strong { color: var(--blue); }
+  [data-goal-view] .child-progress--needs_confirmation .child-progress-rule strong { color: var(--accent-strong); }
   [data-goal-view] .child-progress--conflict .child-progress-rule strong { color: var(--red); }
   [data-goal-view] .child-progress > header > strong { color: var(--muted); font-variant-numeric: tabular-nums; }
   [data-goal-view] .child-progress ul { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -250,7 +249,7 @@ export const GOALS_BASE_STYLES = `
   .archive-empty svg { width: 30px; height: 30px; margin-bottom: 12px; color: var(--faint); }
   .archive-empty h1 { margin: 0 0 4px; color: var(--ink); font-size: 20px; }
   .archive-empty p { margin: 0 0 16px; }
-  .archive-empty a { color: var(--blue); text-decoration: none; }
+  .archive-empty a { color: var(--accent-strong); text-decoration: none; }
   .placement-linked-material.goal-input-waiting:has(> .goal-input-answer) { grid-template-columns: minmax(0, 1fr) auto auto; }
   .goal-input-mode { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: var(--r-tag); background: var(--surface-soft); color: var(--muted); font-size: 11px; }
   .goal-status--clarifying, .goal-status--executing, .goal-status--reviewing, .goal-status--revalidating,
@@ -529,9 +528,6 @@ export const GOALS_OVERLAY_STYLES = `
     body[data-desktop-shell="true"] .goal-mode-switch { display: none !important; }
   }
   body[data-desktop-shell="true"] .desktop-work-surface:has(> .goal-event-document) { display: flex; }
-  body.immersive-workbench .tree-chrome .tree-create { border-color: transparent; box-shadow: none; background: var(--action); color: var(--action-ink); }
-  body.immersive-workbench .tree-chrome .tree-create svg { color: currentColor; }
-  body.immersive-workbench .tree-chrome .tree-create:hover { border-color: transparent; box-shadow: none; background: var(--action-hover, color-mix(in srgb, var(--action) 90%, var(--action-ink))); color: var(--action-ink); }
   body.immersive-workbench .goal-canvas-shell .tree-entry.is-selected :is(.tree-node, .tree-row) { background: transparent; }
   body.immersive-workbench :is(.goal-canvas-viewport, .goal-frame-canvas) { background-color: var(--paper); background-image: none; }
   body.immersive-workbench .goal-canvas-viewport.is-panning { cursor: grabbing; }

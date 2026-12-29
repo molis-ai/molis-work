@@ -15,25 +15,26 @@ export const AGENT_STUDIO_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("./studio
  */
 export const AGENT_STUDIO_STYLES = String.raw`
 .pb-surface:has(> .as-shell){padding:0!important;min-height:0;overflow:hidden}
-.as-shell{display:grid;grid-template-columns:260px minmax(0,1fr);height:100%;min-height:0;background:var(--rail);color:var(--ink);font:13px/1.6 var(--font)}
-.as-rail{display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px;border-inline-end:1px solid var(--line);background:var(--rail);overflow:auto}
+.as-shell{display:grid;grid-template-columns:260px minmax(0,1fr);height:100%;min-height:0;background:var(--paper);color:var(--ink);font:13px/1.6 var(--font)}
+.as-rail{display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px;overflow:auto}
 .as-rail-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .as-rail-title{margin:0;font-size:13px;font-weight:600;color:var(--ink)}
 .as-new-form{display:flex;gap:6px;align-items:center}
 .as-new-input{flex:1 1 auto;min-width:0}
 .as-draft-list{display:flex;flex-direction:column;gap:4px;min-height:0}
 .as-draft-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:var(--r-card,8px);background:transparent;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
-.as-draft-row:hover{background:var(--hover-wash,var(--paper))}
-.as-draft-row[aria-current="true"]{background:var(--paper);border-color:var(--line)}
+.as-draft-row:hover{background:var(--nav-hover)}
+.as-draft-row[aria-current="true"]{background:var(--nav-active)}
 .as-draft-name{font-size:13px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-.as-draft-id{font-size:11px;color:var(--muted)}
 .as-main{display:flex;flex-direction:column;min-width:0;min-height:0;padding:18px 20px;background:var(--page,var(--paper));overflow:auto}
 .as-empty{max-width:520px;margin:10vh auto 0;padding:0 16px;text-align:center;color:var(--muted);font-size:13px}
 .as-detail{display:flex;flex-direction:column;gap:14px;min-width:0}
 .as-detail-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .as-detail-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
 .as-detail-title{margin:0;font-size:17px;font-weight:600;color:var(--ink)}
-.as-detail-id{font-size:11px;color:var(--muted)}
+.as-detail-id{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.as-extra>summary{width:fit-content;cursor:pointer;color:var(--ink-soft);font-size:13px}
+.as-extra .as-actions{margin-top:8px}
 .as-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .as-feedback{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-card,8px);background:var(--paper);color:var(--ink);font-size:13px}
 .as-feedback[data-tone="warn"]{border-color:var(--amber);background:var(--amber-soft)}
@@ -76,15 +77,15 @@ export function renderAgentStudio(text: (key: string, values?: Record<string, st
     + `<div class="as-empty" data-studio-empty role="status">${w("plugin-builder.studio.select-draft")}</div>`
     + `<div class="as-detail" data-studio-detail hidden>`
     + `<header class="as-detail-head">`
-    + `<div class="as-detail-meta"><h1 class="as-detail-title" data-studio-title></h1><span class="as-detail-id mw-num" data-studio-uuid></span></div>`
+    + `<div class="as-detail-meta"><h1 class="as-detail-title" data-studio-title></h1></div>`
     + `<div class="as-actions">`
-    + `<button type="button" class="mw-btn mw-btn--sm" data-studio-build>${w("plugin-builder.studio.build")}</button>`
+    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--primary" data-studio-build>${w("plugin-builder.studio.build")}</button>`
     + `<button type="button" class="mw-btn mw-btn--sm" data-studio-preview>${w("plugin-builder.studio.preview")}</button>`
+    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--secondary" data-studio-package-install>${w("plugin-builder.studio.install")}</button>`
+    + `</div></header><details class="as-extra"><summary>${w("plugin-builder.studio.options")}</summary><div class="as-actions"><span class="as-detail-id mw-num" data-studio-uuid></span>`
     + `<button type="button" class="mw-btn mw-btn--sm" data-studio-sandbox-reset>${w("plugin-builder.studio.reset-sandbox")}</button>`
     + `<button type="button" class="mw-btn mw-btn--sm mw-btn--danger" data-studio-delete>${w("plugin-builder.studio.delete-draft")}</button>`
-    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--primary" data-studio-package-install>${w("plugin-builder.studio.install")}</button>`
-    + `</div>`
-    + `</header>`
+    + `</div></details>`
     + `<div class="as-feedback" data-studio-feedback role="status" aria-live="polite" hidden></div>`
     + `<div class="as-install-slot" data-studio-install-slot></div>`
     + `<section class="as-preview-card" data-studio-preview-pane aria-label="${w("plugin-builder.studio.preview-heading")}">`

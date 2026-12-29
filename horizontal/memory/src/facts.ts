@@ -34,7 +34,7 @@ function evidenceOf(item: NonNullable<AgentMemoryMeta["evidence"]>[number]): Mem
   if (item.ref) {
     try {
       const value: unknown = JSON.parse(item.ref);
-      if (value && typeof value === "object" && !Array.isArray(value)) {
+      if (isRecord(value)) {
         const record = value as Record<string, unknown>;
         if (typeof record.kind === "string" && typeof record.id === "string"
           && Object.keys(record).every(key => ["kind", "id", "revision", "project_id"].includes(key))
@@ -251,14 +251,16 @@ export function memoryUses(receipt: AgentMemoryUseReceipt): MemoryUseRecord[] {
   const consumer = MEMORY_CONSUMERS.find(value => value === receipt.consumer);
   if (!consumer) throw new Error("Invalid consumer on memory usage receipt");
   const work_id = receipt.usage?.work_id ?? null, title = (receipt.usage?.title ?? tryUiText("workbench.memory.usage.model-run") ?? "Model run").slice(0, 160);
-  return receipt.contexts.filter(context => context.status === "response-observed").flatMap(context => context.references)
+  // What a look-up answered with itself was asked for by the model, in an answer that came back: it counts from the look-up.
+  const observed = receipt.contexts.filter(context => context.status === "response-observed");
+  return [...observed.flatMap(context => context.references), ...observed.length ? receipt.answered ?? [] : []]
     .map(reference => ({ memory_id: reference.memory_id, memory_version: reference.version, work: work_id ?? sessionWork(receipt.run), work_id, at: receipt.started_at, consumer, title }));
 }
 
 /* ---- Export package reading ---- */
 
 function normalizeImportState(raw: unknown, position: number): MemoryExportPackage["entries"][number]["state"] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(key => key !== "disabled"))
+  if (!isRecord(raw) || Object.keys(raw).some(key => key !== "disabled"))
     throw memoryErrors.invalid("Invalid memory import state", { key: "workbench.memory.error.import-state", args: { position } });
   const mark = (raw as { disabled?: unknown }).disabled;
   if (mark === undefined) return {};
@@ -287,11 +289,11 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
     if (!MEMORY_FORMAL_KINDS.includes(item.kind)) throw memoryErrors.invalid("Unknown memory import kind", { key: "workbench.memory.error.import-kind", args: { position } });
     if (typeof item.origin !== "string") throw memoryErrors.invalid("Missing memory import origin", { key: "workbench.memory.error.import-origin", args: { position } });
     if (item.applies !== undefined) {
-      if (typeof item.applies !== "object" || item.applies === null || Array.isArray(item.applies)
+      if (!isRecord(item.applies)
         || Object.keys(item.applies).some(key => key !== "plugin_ids" && key.endsWith("_ids")))
         throw memoryErrors.invalid("Invalid memory applicability", { key: "workbench.memory.error.import-applies", args: { position } });
       if (item.applies.objects !== undefined && (!Array.isArray(item.applies.objects)
-        || item.applies.objects.some(obj => !obj || typeof obj !== "object" || Array.isArray(obj)
+        || item.applies.objects.some(obj => !isRecord(obj)
           || typeof obj.plugin_id !== "string" || !obj.plugin_id.trim()
           || typeof obj.kind !== "string" || !obj.kind.trim()
           || typeof obj.id !== "string" || !obj.id.trim())))
@@ -300,11 +302,11 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
     if (item.expires_at !== null && item.expires_at !== undefined && !isIsoTimestamp(item.expires_at))
       throw memoryErrors.invalid("Invalid memory import expiry", { key: "workbench.memory.error.import-expiry", args: { position } });
     const classification = item.classification;
-    if (!classification || typeof classification !== "object" || Array.isArray(classification)
+    if (!isRecord(classification)
       || !Array.isArray(classification.scenes) || !classification.scenes.length || !classification.scenes.every(scene => typeof scene === "string" && scene.trim())
       || typeof classification.lifecycle !== "string" || !classification.lifecycle.trim())
       throw memoryErrors.invalid("Missing memory import classification", { key: "workbench.memory.error.import-classification", args: { position } });
-    if (classification.extra !== undefined && (!classification.extra || typeof classification.extra !== "object" || Array.isArray(classification.extra)
+    if (classification.extra !== undefined && (!isRecord(classification.extra)
       || Object.values(classification.extra).some(values => !Array.isArray(values) || !values.length || values.some(entry => typeof entry !== "string" || !entry.trim()))))
       throw memoryErrors.invalid("Invalid memory classification extension", { key: "workbench.memory.error.import-classification", args: { position } });
     const session = item.session_ref;
@@ -344,7 +346,7 @@ export function readPackageCategories(pack: unknown): MemoryPackedCategory[] {
  * Not `canonicalJsonText`: this digest is stored, and `applies` and `classification.extra` take any key, so integer-shaped keys would hash differently.
  */
 export function packageFingerprint(entries: MemoryExportPackage["entries"]): string {
-  const encoded = JSON.stringify(entries, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+  const encoded = JSON.stringify(entries, (_key, value) => isRecord(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
   return createHash("sha256").update(encoded).digest("hex");
 }

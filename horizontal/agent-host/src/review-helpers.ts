@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -17,6 +18,7 @@ import type {
   AgentReviewReceipt,
   AgentReviewRecoveryInput,
   AgentReviewRecoveryView,
+  AgentReviewRemember,
   AgentReviewRequest,
   AgentReviewRow,
   ReviewDecisionRecord,
@@ -47,6 +49,8 @@ export interface DecisionOwner {
   delegationChoice?: () => AgentDelegationActionChoice | undefined;
   exactPermission?: () => ExactPermission | undefined;
   permission?: ReviewPermission;
+  /** Its owner can stop asking in this conversation: a yes may say so (`remember: "conversation"`). */
+  asksNoMore?: true;
 }
 
 export interface DecisionBoundary {
@@ -89,11 +93,10 @@ export interface ReviewAuthority {
  */
 export type ReviewSettlementListener = (request: AgentReviewRequest, receipt: AgentReviewReceipt, origin?: ReviewAuthority) => void;
 
-const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const filled = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 /** A declared kind's name, as the Manifest reader takes it: lowercase words joined by hyphens. */
 const DECLARED_KIND = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const ownedText = (value: unknown) => record(value) && (filled(value.owner) && filled(value.key) || typeof value.literal === "string");
+const ownedText = (value: unknown) => isRecord(value) && (filled(value.owner) && filled(value.key) || typeof value.literal === "string");
 const fileMode = (value: unknown) => value === null || value === "100644" || value === "100755";
 
 /**
@@ -102,21 +105,20 @@ const fileMode = (value: unknown) => value === null || value === "100644" || val
  */
 export function isPluginOperationReview(request: { run: unknown; operation?: unknown; kind: unknown; document: unknown }): boolean {
   const { operation, document } = request;
-  if (request.run !== null || !record(operation) || !record(document) || request.kind !== document.kind) return false;
+  if (request.run !== null || !isRecord(operation) || !isRecord(document) || request.kind !== document.kind) return false;
   if (!filled(operation.operation_id) || !filled(operation.workspace_id) || typeof operation.kind !== "string" || !DECLARED_KIND.test(operation.kind) || operation.kind === "checkpoint-rewind"
     || operation.session_id !== undefined || typeof operation.writes_workspace !== "boolean" || !filled(operation.directory) || !ownedText(operation.plugin_text)
     || operation.quiet_directories !== undefined && !(Array.isArray(operation.quiet_directories) && operation.quiet_directories.every(filled))
-    || operation.reconcile_action !== undefined && !(record(operation.reconcile_action) && filled(operation.reconcile_action.capability_id))
-    || operation.source_run !== undefined && !(record(operation.source_run) && filled(operation.source_run.session_id) && filled(operation.source_run.run_id)
-      && (operation.source_run.subagent_id === undefined || filled(operation.source_run.subagent_id)))) return false;
+    || operation.reconcile_action !== undefined && !(isRecord(operation.reconcile_action) && filled(operation.reconcile_action.capability_id))
+    || operation.source_run !== undefined && !(isRecord(operation.source_run) && filled(operation.source_run.session_id) && filled(operation.source_run.run_id))) return false;
   if (!ownedText(document.title_text) || !ownedText(document.action_text) || document.boundary_text !== undefined && !ownedText(document.boundary_text)) return false;
-  const fields = (value: unknown) => Array.isArray(value) && value.every(field => record(field) && ownedText(field.label_text)
+  const fields = (value: unknown) => Array.isArray(value) && value.every(field => isRecord(field) && ownedText(field.label_text)
     && (typeof field.value === "string" ? field.value_text === undefined : field.value === undefined && ownedText(field.value_text)));
   if (document.kind === "operation") return fields(document.fields);
   if (document.kind !== "file-changes") return false;
   return (document.fields === undefined || fields(document.fields))
     && [document.before_label_text, document.after_label_text].every(text => text === undefined || ownedText(text))
-    && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => record(file) && filled(file.path)
+    && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => isRecord(file) && filled(file.path)
       && (file.before_text === null ? file.before_mode === null : typeof file.before_text === "string" && fileMode(file.before_mode) && file.before_mode !== null)
       && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode) && file.after_mode !== null));
 }
@@ -143,7 +145,8 @@ export function assertPluginReviewHeld(authority: ReviewAuthority, kind: string)
 export function assertOwned(request: AgentReviewRequest): void {
   const operation = request.operation;
   const manual = operation?.operation_id && (operation.kind === "checkpoint-rewind" && operation.session_id && request.kind === "rewind"
-    || operation.kind === "hand-work" && request.kind === "tool-operation" || isPluginOperationReview(request));
+    || operation.kind === "hand-work" && request.kind === "tool-operation"
+    || operation.kind === "external-session" && operation.session_id && (request.kind === "operation" || request.kind === "file-changes") || isPluginOperationReview(request));
   if ((request.run === null) !== Boolean(operation) || operation && !manual) {
     throw agentErrors.review_unknown("Review requires a run or an explicit host operation", { key: "common.error.invalid" });
   }
@@ -274,36 +277,36 @@ export function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRec
   delete row.receipt.decision_save_error;
 }
 
+/**
+ * How a person's yes to this card may be kept for good: what every card offers, and what is checked when it is kept (`resolveKeptRule`). A
+ * command that asks for more than its sandbox, or runs in a round that keeps no rules, is answered for this once. An ordinary app's lasting
+ * yes is offered on the computer's own card (`round_allow`).
+ */
+export function keptAnswers({ kind, document }: AgentReviewRequest, { permission, asksNoMore }: Pick<DecisionOwner, "permission" | "asksNoMore"> = {}): readonly AgentReviewRemember[] {
+  if (document.kind === "step-continuation") return asksNoMore ? ["conversation"] : [];
+  if (document.kind === "command" && (document.escalate !== false || document.grants !== undefined || document.session_rule_blocked)) return [];
+  if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp) return [];
+  return [...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];
+}
+
 /** Validates standing-rule requests against proposal kind and owner permission bounds; returns the rule to persist if any. */
-export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewDecisionSource, request: AgentReviewRequest, permission: ReviewPermission | undefined): ReviewPermission | undefined {
+export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewDecisionSource, request: AgentReviewRequest, owner: Pick<DecisionOwner, "permission" | "asksNoMore">): ReviewPermission | undefined {
+  const { permission } = owner;
   if (input.lifespan === "once" && input.remember) {
     throw agentErrors.review_not_permitted("One-time approval cannot be remembered", { key: "workbench.agent-review.error.duration-conflict" });
   }
   if (input.remember === undefined) return undefined;
-  if (input.remember === "files") {
-    if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
-    const kept = permission && fileRulePermissions(permission)[0];
-    if (input.decision !== "approve" || request.kind !== "command" || !kept) {
-      throw agentErrors.capability_unavailable("This command names no single workspace file that may change", { key: "workbench.agent-review.error.remember-command" });
-    }
-    return kept;
-  }
-  const keptRule = request.kind === "command" || permission?.mcp ? permission : undefined;
   if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
-  if (input.decision !== "approve") {
+  // An ordinary app, and work handed to another plugin, are kept by the card's own owner before it goes on (`keepRule`).
+  const app = request.kind === "tool-operation" && permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface;
+  if (input.decision !== "approve" || !keptAnswers(request, owner).includes(input.remember) && !(app && input.remember === "permanent")) {
+    if (input.decision === "approve" && permission?.mcp) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
+    if (input.decision === "approve" && request.kind === "command") throw agentErrors.capability_unavailable("This command cannot be kept that way", { key: "workbench.agent-review.error.remember-command" });
+    if (input.decision === "approve" && request.kind === "tool-operation") throw agentErrors.review_not_permitted("This review does not offer standing application permission", { key: "workbench.agent-review.error.remember-app" });
     throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
   }
-  if (permission?.mcp) {
-    if (!keptRule?.lasting) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
-  } else if (request.kind === "command") {
-    if (!keptRule?.lasting) throw agentErrors.capability_unavailable("Command outside the execution boundary cannot be remembered", { key: "workbench.agent-review.error.remember-command" });
-  } else if (request.kind === "tool-operation") {
-    // Kept by the card's own owner before it goes on: an ordinary app, or handing work to another plugin (`keepRule`).
-    if (!permission?.lasting && (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface)) throw agentErrors.review_not_permitted("This review does not offer standing application approval", { key: "workbench.agent-review.error.remember-app" });
-  } else {
-    throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
-  }
-  return keptRule;
+  if (input.remember === "files") return fileRulePermissions(permission!)[0];
+  return request.kind === "command" || permission?.mcp ? permission : undefined;
 }
 
 /** Validates ownership and pinned reference invariants for an admitted review request. */
@@ -334,7 +337,7 @@ export function checkRequestForPolicy(permissions: UnifiedPermissionService, sou
     return [permission, ...fileRulePermissions(permission)].map(rule => policyCheckFor(rule, subjectCheckCaller(request)))
       .find(check => { const decision = permissions.check(check); return decision.verdict === "allow" && decision.grantId === source.id; });
   }
-  const fits = source.owner === "agent.desktop-app" ? permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface
+  const fits = source.owner === "agent.desktop-app" || source.owner === "agent.browser-site" ? permission?.subject.kind === (source.owner === "agent.desktop-app" ? "desktop_app" : "browser") && permission.capability === capability.operateSurface
     : source.owner === "agent.folder-write" ? permission?.byFolder === true
     : source.owner === "agent.mcp-trust" ? !!permission?.mcp?.trust
     : source.owner === "agent.mcp-tool" ? !!permission?.mcp && !!permission.lasting
@@ -382,8 +385,9 @@ export async function rememberRuleGrant(permissions: UnifiedPermissionService, p
   });
 }
 
-export async function matchDesktopAppGrant(permissions: UnifiedPermissionService, projectId: string, pluginId: string, bundleId: string): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
-  const scope: PermissionScope = { kind: "home" }, subject: PermissionSubject = { kind: "desktop_app", bundleId };
+/** What the person lets AI do for good in one application or on one site, for a step there: the one lasting allow of it, wherever it was given. */
+export async function matchSurfaceGrant(permissions: UnifiedPermissionService, projectId: string, pluginId: string, subject: Extract<PermissionSubject, { kind: "desktop_app" | "browser" }>): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
+  const scope: PermissionScope = { kind: "home" };
   const caller: PermissionCaller = {
     principal: pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: pluginId },
     project_id: projectId,
@@ -398,7 +402,7 @@ export async function matchDesktopAppGrant(permissions: UnifiedPermissionService
   if (still.verdict !== "allow" || still.grantId !== row.grantId) return undefined;
   const setBy = typeof row.coverage?.set_by === "string" ? row.coverage.set_by : LOCAL_PERSON_ACTOR_ID;
   const setAt = typeof row.coverage?.set_at === "string" ? row.coverage.set_at : row.createdAt;
-  const source: PolicySource = { kind: "policy", owner: "agent.desktop-app", id: row.grantId, revision: 1, set_by: setBy, set_at: setAt };
+  const source: PolicySource = { kind: "policy", owner: subject.kind === "browser" ? "agent.browser-site" : "agent.desktop-app", id: row.grantId, revision: 1, set_by: setBy, set_at: setAt };
   return { source, assertCurrent: () => assertGrantCurrent(permissions, checkRequest, row.grantId) };
 }
 
@@ -480,6 +484,7 @@ export async function projectReviewDecisions(
   if (row.receipt.status === "pending" && handler?.available) {
     try { answerable = await handler.available(); } catch { readable = false; }
   }
+  const keep = keptAnswers(row.request, handler);
   return () => {
     if (row.receipt.status !== "pending") return ended();
     if (claims.has(reviewId)) return unavailable("agent.review_decision_pending", "workbench.agent-review.decision-saving");
@@ -502,8 +507,8 @@ export async function projectReviewDecisions(
       return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } } };
     }
     // C-08: nobody can approve what cannot be read; it can still be rejected.
-    return { reject: allowed, approve: canReadDocument(row.request) ? allowed
-      : { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.unreadable" } } };
+    if (canReadDocument(row.request)) return { reject: allowed, approve: allowed, ...(keep.length ? { keep } : {}) };
+    return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.unreadable" } } };
   };
 }
 
@@ -545,7 +550,7 @@ export async function executeRespondOne(ctx: RespondOneContext) {
   if (input.folder !== undefined && !(request.document.kind === "tool-operation" && request.document.folders?.items.some(item => item.workspace_id === input.folder)))
     throw agentErrors.answer_invalid("The card offered no such folder", { key: "workbench.agent-host.error.handout-folder" });
   const permission = handler.permission;
-  const keptRule = resolveKeptRule(input, source, request, permission);
+  const keptRule = resolveKeptRule(input, source, request, handler);
   await boundary?.beforeEffect?.();
   const answerable = await handler.available?.();
   ctx.pending(input.review_id);

@@ -15,7 +15,7 @@ const ref: AgentRunRef = { run_id: "run-1", session_id: "session-1" };
 const skill: AgentRoundSkill = {
   ref: { source: { kind: "plugin", plugin_id: "io.example" }, skill_id: "release-notes",
     install_id: "install-1" },
-  origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area.",
+  name: "Release notes", tools: [], named: true, body: "Group the notes by area.",
 };
 const material: AgentTextMaterial = { material_id: "m1", title: "Release notes", text: "v2: faster sync" };
 const frozen: AgentRunView["frozen"] = {
@@ -80,6 +80,21 @@ test("OCL-01 OCL-05 OCL-06 OCL-08: a round's main event path becomes its work re
     ["started", "child-run", { kind: "agent_session", id: "child-session" }], ["ended", "child-run", { kind: "agent_session", id: "child-session" }]]);
   assert.equal(factsOf("agent.run").at(-1)!.stage, "ended");
   assert.ok(facts.every(fact => fact.work?.run_id === "run-1" && fact.subjects?.[0]?.id === "session-1"), "every record belongs to the round");
+});
+
+test("122-3 the files a turn wrote are named as the project's files, also from a worktree, and a round outside the project's folders names none", () => {
+  const directories = { directories_revision: "r", default: "main", read_write: ["main", "docs"], read: [] };
+  const named = (more: Partial<AgentRunView["frozen"]>) => {
+    const facts: ObservationFactInput[] = [];
+    observeRun({ record: fact => { facts.push(fact); } }, ref, { ...frozen, ...more }, start, model)
+      .event({ type: "turn-changes", turn: 1, changes: ["guide/notes.md", "./plan.md", "../elsewhere.md"].map((path, at) => ({ path, byteLength: 1, digest: `d${at}`, checkpointId: "c" })) });
+    const { subjects, detail } = facts.find(fact => fact.fact === "agent.changes")!;
+    return [subjects!.slice(1), detail];
+  };
+  const files = (folder: string) => [{ kind: "workspace_file", id: `${folder}:guide/notes.md`, version: "d0" }, { kind: "workspace_file", id: `${folder}:plan.md`, version: "d1" }];
+  assert.deepEqual(named({ directories: { ...directories, execution: { kind: "folder", workspace_id: "docs" } } }), [files("docs"), { files: 3 }]);
+  assert.deepEqual(named({ directories: { ...directories, execution: { kind: "worktree", worktree_id: "w1" } } }), [files("main"), { files: 3, worktree_id: "w1" }]);
+  assert.deepEqual(named({}), [[], { files: 3 }]);
 });
 
 test("OCL-08: a round's failures, cancellation, action tools and compaction variants keep their outcomes", () => {

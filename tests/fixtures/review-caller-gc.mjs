@@ -7,8 +7,11 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { homePrompts, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAgentHost, hostDependencyCheck,
-  molisWorkHostProjectReference, observeReviewSettlements } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  homePrompts, LocalProjectDatabase, PluginHostExecutor, composeAgentHost, hostDependencyCheck, molisWorkHostProjectReference,
+  observeReviewSettlements,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import "./own-home.ts";
 import { runsOutsideSupervisors } from "./outside-supervisors.ts";

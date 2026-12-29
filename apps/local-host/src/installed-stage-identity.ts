@@ -1,4 +1,4 @@
-import { ACTION_ERROR_CODE, ActionError, type ActionUserAction, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, ActionError, type ActionUserAction, isSharedRefusalTextKey, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginArtifactReadView, PluginConsentRecord, PluginInstalledView, PluginJobView, PluginPendingDefaultSource, PluginPermissionView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -29,7 +29,7 @@ export class RecoveryErrors {
   private readonly failures = new Map<string, RecoveryFailure>();
 
   set(pluginId: string, reason: unknown): void {
-    const code = reason && typeof reason === "object" && "code" in reason ? reason.code : undefined;
+    const code = errorCode(reason);
     this.failures.set(pluginId, {
       code: typeof code === "string" && ACTION_ERROR_CODE.test(code) ? code : UNREADABLE,
       ...storedPluginFailureText(reason),
@@ -67,9 +67,9 @@ export const installedStageIdentity = (scope: SurfaceInstallationRef["scope"], r
   ({ scope, ...installedPageRelease(record) });
 
 const STAGE_INSTALLATION = "installation";
-export function installedStagePath(prefix: string, pluginId: string, installation: SurfaceInstallationRef, sideView?: string): string {
+export function installedStagePath(prefix: string, pluginId: string, installation: SurfaceInstallationRef, view?: { slot: "side" | "home"; view_id: string }): string {
   return prefix + "/plugins/" + encodeURIComponent(pluginId) + "?" + FRAME_QUERY + "&" + STAGE_INSTALLATION + "=" + encodeURIComponent(JSON.stringify(installation))
-    + (sideView === undefined ? "" : "&side=" + encodeURIComponent(sideView));
+    + (view === undefined ? "" : "&" + view.slot + "=" + encodeURIComponent(view.view_id));
 }
 
 export function requestedStageInstallation(url: URL): SurfaceInstallationRef | undefined {
@@ -147,7 +147,7 @@ export function hasProtectedWebAction(action: ActionUserAction | undefined): act
   return Boolean(action && action.source === "web" && webEntries.has(action));
 }
 
-/** The protected review entry also issues a request-local immutable action to the management transport. */
+/** A review entry's own request-local immutable action: the one a decision is made under, or the management entry's read. */
 export async function withProtectedHostAction<T>(action: ActionUserAction, invoke: () => Promise<T>): Promise<T> {
   if (webEntries.has(action)) return invoke();
   webEntries.add(action);

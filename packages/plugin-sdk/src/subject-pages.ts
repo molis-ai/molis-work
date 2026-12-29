@@ -1,5 +1,6 @@
+import { actionReferenceOf } from "./actions.js";
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, ActionError, searchRevisionOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, actionErrorFromAvailability, findSubjectReader, subjectContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { DirectoryList, DirectoryListInput, DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import type { DirectoryList, DirectoryListInput, DirectoryTools, DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCaller, pageCursor } from "./pagination.js";
 import { compareCodeUnits, isRecord } from "./json-value.js";
@@ -7,21 +8,74 @@ import { pluginErrors, type PluginManifest, isUiSubjectContextKind, type UiSubje
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { settingsReadActions } from "./view-placement-declarations.js";
 
-/** Keep the first `limit` rows in the plugin's order and count the rest; a section left without rows goes with them. */
-export function directoryList(sections: readonly DirectoryListSection[], limit: number): DirectoryList {
+/** Skip `offset` rows, take `limit` in the plugin's order, then count the rest. Omit empty sections. */
+export function directoryList(sections: readonly DirectoryListSection[], limit: number, offset = 0): DirectoryList {
+  offset = Number.isSafeInteger(offset) ? Math.max(0, offset) : 0;
   let room = Math.max(0, Number.isFinite(limit) ? Math.floor(limit) : 0), more = 0;
   const shown = sections.map(section => {
-    const rows = section.rows.slice(0, room);
-    room -= rows.length; more += section.rows.length - rows.length;
+    const start = Math.min(offset, section.rows.length);
+    offset -= start;
+    const rows = section.rows.slice(start, start + room);
+    room -= rows.length; more += section.rows.length - start - rows.length;
     return { ...section, rows };
   }).filter(section => section.rows.length);
   return { sections: shown, more };
 }
 
-/** The plugin's directory: it says the sections in its own order and this keeps to the room the directory has. */
+/** For a complete collection of named rows. Owners with a paged store or richer matching can supply their own tools instead. */
+export interface TitleDirectoryOptions {
+  page?: string;
+  add?: DirectoryTools["add"];
+  states?: readonly ("waiting" | "running")[];
+}
+
+/** Shared directory controls. Each supported state has its own display label, independent of the plugin's text prefix. */
+const directoryLabels = {
+  search: "common.directory-list.search",
+  state: "common.directory-list.state",
+  all: "common.directory-list.all",
+  waiting: "common.directory-list.waiting",
+  running: "common.directory-list.running",
+} as const satisfies Record<"search" | "state" | "all" | NonNullable<TitleDirectoryOptions["states"]>[number], `common.directory-list.${string}`>;
+
+export function titleDirectory(sections: readonly DirectoryListSection[], input: DirectoryListInput, options: TitleDirectoryOptions = {}): DirectoryList {
+  const { page = "directory", add, states } = options;
+  const needle = input.search?.trim().toLowerCase();
+  const selected = input.filters?.find(field => field.id === "state")?.value;
+  const state = states?.find(value => value === selected);
+  const matching = needle || state ? sections.map(section => ({ ...section, rows: section.rows.filter(row =>
+    (!needle || row.title.toLowerCase().includes(needle)) && (!state || row.state === state)) })) : sections;
+  const tools: DirectoryTools = { page, search: { key: directoryLabels.search }, ...(add && { add }) };
+  if (states?.length) tools.filters = [{ id: "state", label: { key: directoryLabels.state }, choices: [
+    { value: "all", label: { key: directoryLabels.all } },
+    ...states.map(value => ({ value, label: { key: directoryLabels[value] } })),
+  ] }];
+  return { ...directoryList(matching, input.limit, input.offset), tools };
+}
+
+/** Use the owner's normal reads, then match before taking either a preview or a full-page window. */
+export function bindTitleDirectoryHandler(definition: ActionDefinition<DirectoryListInput, DirectoryList>,
+  list: (caller: ActionCallContext) => readonly DirectoryListSection[] | Promise<readonly DirectoryListSection[]>,
+  options?: TitleDirectoryOptions): ActionHandlerBinding {
+  return bindActionHandler(definition, async (input, caller) => titleDirectory(await list(caller), input, options));
+}
+
+/** Return sections alone or opt into group tools. Count any rows omitted by a bounded store query separately. */
+export type DirectoryContents = readonly DirectoryListSection[] | {
+  sections: readonly DirectoryListSection[];
+  tools?: DirectoryTools;
+  more?: number;
+  partial?: boolean;
+};
 export function bindDirectoryListHandler(definition: ActionDefinition<DirectoryListInput, DirectoryList>,
-  list: (caller: ActionCallContext) => readonly DirectoryListSection[] | Promise<readonly DirectoryListSection[]>): ActionHandlerBinding {
-  return bindActionHandler(definition, async (input, caller) => directoryList(await list(caller), input.limit));
+  list: (caller: ActionCallContext, input: DirectoryListInput) => DirectoryContents | Promise<DirectoryContents>): ActionHandlerBinding {
+  return bindActionHandler(definition, async (input, caller) => {
+    const result = await list(caller, input);
+    if (!("sections" in result)) return directoryList(result, input.limit);
+    const shown = directoryList(result.sections, input.limit);
+    return { sections: shown.sections, more: shown.more + (result.more ?? 0),
+      ...(result.tools && { tools: result.tools }), ...(result.partial && { partial: true }) };
+  });
 }
 
 function sourcePage<T extends SearchEntry | FileEntry>(entries: readonly T[], input: SearchEntriesInput, reader: string, source: "search" | "files") {
@@ -94,27 +148,27 @@ export function checkedSourcePresentation(value: unknown): SourcePresentation {
 // Text a plugin gives about another owner's object, for the person's own page (`ui.subject_context`, BL-911): the Manifest check,
 // the read the Host calls for one kind, and the answer the page receives. Shared by the Manifest parser and the Host, so the two agree.
 
-const READ_RULE = "本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
+const READ_RULE = "this Manifest has no such read-only, user-facing (audience user) query action";
 
 /** The refusals for `ui.subject_context`. Never throws. */
 export function subjectContextProblems(parsed: PluginManifest): string[] {
   const declared: unknown = (parsed.ui as { subject_context?: unknown }).subject_context;
   if (declared === undefined) return [];
-  if (!Array.isArray(declared) || declared.length === 0) return ["ui.subject_context 必须是非空数组"];
+  if (!Array.isArray(declared) || declared.length === 0) return ["ui.subject_context must be a non-empty array"];
   const readables = settingsReadActions(parsed), seen = new Set<string>(), problems: string[] = [];
   for (const entry of declared) {
     if (!isRecord(entry) || Object.keys(entry).some(key => key !== "subject_kind" && key !== "action")) {
-      problems.push("ui.subject_context 的每一项只写 subject_kind 与 action");
+      problems.push("Each entry of ui.subject_context only takes subject_kind and action");
       continue;
     }
     const { subject_kind: kind, action } = entry;
     if (!isUiSubjectContextKind(kind)) {
-      problems.push(`ui.subject_context 的 subject_kind 必须是合法的小写标识（如 goal），不能是 ${String(kind)}`);
+      problems.push(`subject_kind in ui.subject_context must be a valid lowercase identifier (such as goal), not ${String(kind)}`);
       continue;
     }
-    if (seen.has(kind)) problems.push(`ui.subject_context 重复声明了 ${kind}`);
+    if (seen.has(kind)) problems.push(`ui.subject_context declares ${kind} twice`);
     seen.add(kind);
-    if (typeof action !== "string" || !readables.has(action)) problems.push(`ui.subject_context 的 ${kind} 指向 ${String(action)}，${READ_RULE}`);
+    if (typeof action !== "string" || !readables.has(action)) problems.push(`ui.subject_context ${kind} points to ${String(action)}, but ${READ_RULE}`);
   }
   return problems;
 }
@@ -177,7 +231,7 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
     throw new ActionError("actions.subject_unavailable", "No reader for this subject", { text_key: "common.error.subject-unavailable" });
   }
   const selected = lookup.view;
-  const reader = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };
+  const reader = actionReferenceOf(selected);
   return { context: await readSubjectContext(client, caller, subject, reader, mode), reader };
 }
 

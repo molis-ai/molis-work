@@ -1,5 +1,6 @@
 import type { PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHELF_PLUGIN_ID, type ShelfItemKind, type ShelfMethodRecipe, type ShelfRecipeAvailability } from "./contract.js";
 
 interface ButtonInstruction {
@@ -164,9 +165,9 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     minimum_count: 1,
     choice_label: { key: "shelf.recipe.redact.choice-label" },
     choices: [
-      { id: "contact", title: { key: "shelf.recipe.redact.choice.contact" } },
-      { id: "ids", title: { key: "shelf.recipe.redact.choice.ids" } },
-      { id: "all", title: { key: "shelf.recipe.redact.choice.all" } },
+      { id: "contact", title: { key: "shelf.recipe.redact.choice.contact" }, hint: { key: "shelf.recipe.redact.scope.contact" } },
+      { id: "ids", title: { key: "shelf.recipe.redact.choice.ids" }, hint: { key: "shelf.recipe.redact.scope.ids" } },
+      { id: "all", title: { key: "shelf.recipe.redact.choice.all" }, hint: { key: "shelf.recipe.redact.scope.all" } },
     ],
     default_choice: "all",
   },
@@ -223,3 +224,9 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     default_choice: "full",
   },
 ];
+
+/** The choice an action stands on until the person picks one: a translation goes into the reader's own language, when it is on the list. */
+export function defaultChoice(button: ShelfButton): string {
+  const reader = button.recipe === "translate" ? activeUiIntlLocale()?.split("-")[0] : undefined;
+  return button.choices.find(choice => choice.id === reader)?.id ?? button.default_choice;
+}

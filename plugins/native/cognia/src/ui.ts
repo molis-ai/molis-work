@@ -31,7 +31,7 @@ export const COGNIA_STYLES = `
   strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); }
   small { font-size: 12px; line-height: 18px; color: var(--muted); }
   > :is(kbd, em) { flex: none; }
-  > em { font-size: 12px; font-style: normal; color: var(--accent); }
+  > em { font-size: 12px; font-style: normal; color: var(--accent-strong); }
 }
 .cognia-group {
   display: flex; gap: 8px; margin: 24px 0 4px; padding: 0 12px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted);
@@ -124,8 +124,13 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 /* A material on its sheet. The text keeps the list's and the input's edges; what it cites and mentions stands beside it, or under it where there is no room. */
 .cognia-workspace > .plugin-stage-detail-bar { position: relative; }
 .cognia-bar-set { display: contents; &[hidden] { display: none; } }
-.cognia-reading { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(24px, 1fr) minmax(0, 680px) minmax(24px, 1fr); align-content: start; padding-block: 32px 72px; overflow-wrap: anywhere; }
+.cognia-reading { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; --aside: 24px;
+  grid-template-columns: clamp(24px, var(--mw-page-center, 50%) - 340px, 100% - 680px - var(--aside)) minmax(0, 680px) minmax(var(--aside), 1fr); align-content: start; padding-block: 32px 72px; overflow-wrap: anywhere; }
 .cognia-page { grid-column: 2; min-width: 0; }
+.cognia-workspace > .mw-heading-index:not([hidden],[data-compact]) + .cognia-reading {
+  --aside: 52px;
+}
+.cognia-reading :is(h2,h3,h4,h5,h6)[tabindex="-1"]:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; border-radius: 3px; }
 .cognia-title { margin: 0 0 8px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; }
 .cognia-meta {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 0 0 28px; font-size: 12px; line-height: 22px; color: var(--muted);
@@ -147,7 +152,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   blockquote { padding: 12px 16px; border-radius: 10px; background: var(--surface-soft); color: var(--ink-soft); }
   pre { padding: 16px; border-radius: 10px; background: var(--surface-soft); white-space: pre-wrap; font: 13px/1.8 var(--font-mono, ui-monospace, monospace); color: var(--ink-soft); }
 }
-.cognia-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; &:hover { color: var(--accent); text-decoration-color: currentColor; } }
+.cognia-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; &:hover { color: var(--accent-strong); text-decoration-color: currentColor; } }
 .cognia-lost { color: var(--muted); border-bottom: 1px dotted var(--line-strong); }
 .cognia-cite, .cognia-beside > b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 6px; background: var(--nav-active); color: var(--ink-soft); font-size: 11px; line-height: 1; font-weight: 400; font-variant-numeric: tabular-nums; }
 .cognia-cite { margin: 0 1px 0 4px; border: 0; font-family: inherit; vertical-align: 2px; cursor: pointer; &:focus-visible { outline: var(--focus-stroke); } }
@@ -162,7 +167,10 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   .cognia-link { text-decoration-color: transparent; }
 }
 @container plugin-stage (min-width: 1160px) {
-  .cognia-aside { grid-area: 1 / 3; position: sticky; top: 0; max-width: 240px; margin: 68px 0 0 48px; padding-right: 16px; }
+  .cognia-reading { container-type: size; }
+  .cognia-workspace .cognia-reading:has(.cognia-aside:not([hidden])) { --aside: 240px; }
+  .cognia-aside { grid-area: 1 / 3; align-self: start; position: sticky; top: 0; max-width: 248px; max-height: max(44px, 100cqh - 68px); margin: 68px 0 0 40px; padding: 0 16px 0 8px; overflow: auto; }
+  .mw-heading-index:not([hidden]) + .cognia-reading .cognia-aside { padding-right: 52px; }
 }
 .cognia-note {
   display: flex; align-items: center; gap: 8px; margin: 0 0 24px; padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--surface-soft); font-size: 13px; line-height: 20px; color: var(--ink-soft);

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import {
   createEvidenceContentStore, type SecretStore,
 } from "@molis-ai/molis-work-storage";
-import { createAnySearchTransport, createSourcePullPort } from "@molis-ai/molis-work-app-local-host";
+import { createAnySearchTransport, createSourcePullPort } from "@molis-ai/molis-work-app-local-host/testing";
 import type { SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 
@@ -103,7 +103,7 @@ test("C-04 D-19 SOCKS-only refuses AnySearch and the Feed pull before dispatch a
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
   process.env.ALL_PROXY = "socks5h://proxy.example:1080";
-  const refused = { name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy" };
+  const refused = { name: "ActionError", code: "network.proxy.unavailable", text_key: "common.error.socks-proxy" };
   const call = run();
   const transport = createAnySearchTransport();
   try { await assert.rejects(transport.execute(anysearchCall(call.signal)), refused); }
@@ -124,7 +124,7 @@ test("only anysearch-transport.ts knows how to reach AnySearch", () => {
       if (entry.isDirectory()) walk(path); else if (/\.(ts|mts)$/u.test(entry.name) && !entry.name.endsWith(".d.ts")) sources.push(path);
     }
   };
-  for (const directory of ["apps/local-host/src", "horizontal/materials/src", "horizontal/connectors/src", "horizontal/models/src", "horizontal/sessions/src"]) walk(join(import.meta.dirname, "..", directory));
+  for (const directory of ["apps/local-host/src", "horizontal/materials/src", "horizontal/connectors/src", "horizontal/models/src", "horizontal/sessions/src", "horizontal/assistant/src"]) walk(join(import.meta.dirname, "..", directory));
   const owners = sources.filter(file => /api\.anysearch\.com/u.test(readFileSync(file, "utf8")));
   assert.deepEqual(owners.map(file => file.split("/").at(-1)), ["anysearch-transport.ts"],
     "the host name, path and limits of AnySearch are written once");

@@ -1,6 +1,8 @@
 import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
+import { spaceName } from "./personal-space.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, answersModel, isSearchEntriesSource, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSubject, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { excludedKnowledgeCards, isOrPart, type ExcludedKnowledgeCard } from "@molis-ai/molis-work-service-knowledge";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -39,12 +41,15 @@ export interface HomeOverviewSource {
   readable?(caller: ActionCallContext, candidates: readonly string[]): readonly string[];
   currentReach?(partitionId: string): ((pluginId: string) => boolean | undefined) | undefined;
   reach(partitionId: string): Promise<(pluginId: string) => boolean | undefined>;
+  /** Live AI-exclusion check (with `isOrPart` and `sameContent`) when the Host runs knowledge cards. */
+  keptFromAi?(partitionId: string, subject: ActionSubject): boolean;
 }
 
 /** The Home's source as this Host serves it, or undefined before its catalog is bound. */
-export function hostOverviewSource(host: Pick<HostAuthorizationAccess & HostPluginReach, "overviewHome" | "projectPluginReach"> & Partial<Pick<HostAuthorizationAccess & HostPluginReach, "overviewReadable" | "currentProjectPluginReach">>): HomeOverviewSource | undefined {
+export function hostOverviewSource(host: Pick<HostAuthorizationAccess & HostPluginReach, "overviewHome" | "projectPluginReach"> & Partial<Pick<HostAuthorizationAccess & HostPluginReach, "overviewReadable" | "currentProjectPluginReach"> & { readonly search?: { keptFromAi(projectId: string, subject: ActionSubject): boolean } }>): HomeOverviewSource | undefined {
   const home = host.overviewHome();
-  return home ? { home, currentReach: host.currentProjectPluginReach?.bind(host), readable: host.overviewReadable?.bind(host), reach: partitionId => host.projectPluginReach(partitionId) } : undefined;
+  return home ? { home, currentReach: host.currentProjectPluginReach?.bind(host), readable: host.overviewReadable?.bind(host), reach: partitionId => host.projectPluginReach(partitionId),
+    ...(host.search ? { keptFromAi: (partitionId, subject) => host.search!.keptFromAi(partitionId, subject) } : {}) } : undefined;
 }
 
 export const overviewPerson: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
@@ -90,6 +95,65 @@ export async function homeOverviewRows(source: HomeOverviewSource, partitions: r
   return overviewRowsFor(source, overviewPerson, partitions, () => [], { kinds });
 }
 
+
+function manifestSubjectKinds(manifest: PluginManifest | undefined): readonly string[] {
+  if (!manifest?.actions?.length) return [];
+  const kinds = new Set<string>();
+  for (const definition of manifest.actions) {
+    if (isSearchEntriesSource(definition.action)) {
+      for (const entry of definition.action.search_source?.kinds ?? []) kinds.add(entry.kind);
+    }
+    for (const kind of definition.action.subject_kinds) kinds.add(kind);
+  }
+  return [...kinds];
+}
+
+function overviewExcludedFilter(
+  home: string,
+  keptFromAi: HomeOverviewSource["keptFromAi"],
+  manifests: ReadonlyMap<string, PluginManifest>,
+): (row: OverviewIndexRow) => boolean {
+  const byPartition = new Map<string, readonly ExcludedKnowledgeCard[]>();
+  const kindsByPlugin = new Map<string, readonly string[]>();
+  const excludedIn = (partitionId: string): readonly ExcludedKnowledgeCard[] => {
+    let entries = byPartition.get(partitionId);
+    if (!entries) {
+      entries = excludedKnowledgeCards(home, partitionId);
+      byPartition.set(partitionId, entries);
+    }
+    return entries;
+  };
+  const pluginKinds = (pluginId: string): readonly string[] => {
+    let kinds = kindsByPlugin.get(pluginId);
+    if (!kinds) {
+      kinds = manifestSubjectKinds(manifests.get(pluginId));
+      kindsByPlugin.set(pluginId, kinds);
+    }
+    return kinds;
+  };
+  return row => {
+    const excluded = excludedIn(row.partition_id);
+    if (!excluded.length) return false;
+    const open = openOf(row);
+    const ids = open ? [row.row_id, open.id] : [row.row_id];
+    if (row.install_id === ATTENTION_OVERVIEW_SOURCE) {
+      const sourcePlugin = stringField(row, "source") ?? open?.surface;
+      if (excluded.some(card => isOrPart(row.row_id, card.id)
+        || (open !== undefined && isOrPart(open.id, card.id) && (!sourcePlugin || card.plugin_id === sourcePlugin)))) return true;
+      // Same-content check catches newly-admitted attention entries before Inbox re-indexes them.
+      if (keptFromAi?.(row.partition_id, { kind: "", id: row.row_id })) return true;
+      return false;
+    }
+    if (excluded.some(card => card.plugin_id === row.plugin_id && ids.some(id => isOrPart(id, card.id)))) return true;
+    if (keptFromAi) {
+      for (const kind of pluginKinds(row.plugin_id)) {
+        if (ids.some(id => keptFromAi(row.partition_id, { kind, id }))) return true;
+      }
+    }
+    return false;
+  };
+}
+
 /**
  * The overview rows `caller` may read now in `partitions` (`overview-readers`): the libraries of the plugins enabled in each partition, and
  * each partition's "waiting on you" entries when notifications are asked for (R13). `grants` and live partition membership are checked
@@ -105,8 +169,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const rechecked = options.recheckPartitions ? new Set((await options.recheckPartitions()).map(partition => partition.project_id)) : undefined;
   const ids = partitions.map(partition => partition.project_id).filter(id => !rechecked || rechecked.has(id));
   const readableNow = () => {
-    caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.());
+    assertCallerCurrent(caller);
     const live = source.readable?.(caller, ids) ?? ids;
     if (!options.readable) return live;
     const readable = new Set(options.readable());
@@ -135,12 +198,16 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const enabled = new Set(libraries.map(library => `${library.partition_id}\u0000${library.install_id}`));
   const access = () => ({ readable: readableNow(), grants: grants() });
   const read = services.readOverview(caller, libraries, access, query);
-  const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`);
+  const excluded = answersModel(caller) ? overviewExcludedFilter(home, source.keptFromAi, manifests) : undefined;
+  const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`) && !excluded?.(row);
   // A joined HTTP response may wait for other sources. Read the clean index and held membership again at delivery, opening no source library.
   const currentPage = (request: PageRequest = query) => {
     const reach = new Map(partitionsToRead.map(({ project_id }, index) => [project_id, source.currentReach?.(project_id) ?? fallbacks[index]!]));
     const page = services.overview.read(() => overviewReach(caller, access()), { ...query, ...request }, pageCaller(caller));
-    return { ...page, items: page.items.filter(row => planned(row) && (row.install_id === ATTENTION_OVERVIEW_SOURCE || reach.get(row.partition_id)?.(row.plugin_id) === true)) };
+    const currentExcluded = answersModel(caller) ? overviewExcludedFilter(home, source.keptFromAi, manifests) : undefined;
+    return { ...page, items: page.items.filter(row => enabled.has(`${row.partition_id}\u0000${row.install_id}`)
+      && !currentExcluded?.(row)
+      && (row.install_id === ATTENTION_OVERVIEW_SOURCE || reach.get(row.partition_id)?.(row.plugin_id) === true)) };
   };
   return { ...read, items: read.items.filter(planned), manifests, currentPage };
 }
@@ -266,7 +333,7 @@ export async function homeBackgroundTasks(source: HomeOverviewSource, partitions
 async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<CollectedBackgroundTasks> {
   const source = hostOverviewSource(host);
   if (!source) return { tasks: [], issues: [] };
-  const partitions = await host.partitions(), names = new Map(partitions.map(partition => [partition.project_id, partition.display_name]));
+  const partitions = await host.partitions(), names = new Map(partitions.map(partition => [partition.project_id, spaceName(partition)]));
   const opened = host.projects().filter(row => row.state !== "closing");
   const readable = new Set(host.overviewReadable(overviewPerson, opened.map(row => row.project_id)));
   const [overview, own] = await Promise.all([homeBackgroundTasks(source, partitions), Promise.all(opened.filter(row => readable.has(row.project_id)).map(async (reference): Promise<HomeBackgroundTasksReadResult> => {
@@ -325,41 +392,4 @@ export function backgroundTaskAttention(host: MolisWorkLocalHost) {
 export async function backgroundWorkUnderWay(source: HomeOverviewSource, partition: HomeOverviewPartition): Promise<boolean> {
   const { tasks, updating } = await homeBackgroundTasks(source, [partition]);
   return updating === true || tasks.some(task => UNDER_WAY.has(familyOf.get(task.state) ?? ""));
-}
-
-/** One owner of scheduled runs in one partition, as the runs panel names it: the plugin, and where its rows open. */
-export interface HomeRunsOwner { readonly project_id: string; readonly plugin_id: string; readonly surface: string; readonly title: string }
-export interface HomeRun { readonly run_id: string; readonly title: string; readonly due_at: string; readonly missed_at?: string; readonly needs: Array<"network" | "model">;
-  readonly open: { surface: string; id: string } | null; readonly owner: HomeRunsOwner }
-
-export interface HomeScheduledRuns { readonly current?: () => HomeScheduledRuns; readonly refreshing?: readonly string[]; readonly unavailable?: readonly string[]; readonly updating?: boolean; readonly upcoming: HomeRun[]; readonly missed: HomeRun[]; readonly expired: ReadonlyMap<HomeRunsOwner, number>; readonly owners: readonly HomeRunsOwner[] }
-
-/**
- * The partitions' scheduled runs (V17): upcoming runs before `until` (missed runs are never backfilled, User 2026-12-06 §5.3).
- */
-export async function homeScheduledRuns(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], window: { readonly now: Date; readonly until: Date }): Promise<HomeScheduledRuns | null> {
-  const read = await homeOverviewRows(source, partitions, ["scheduled_run"]);
-  if (!read) return null;
-  const summarize = (rows: readonly OverviewIndexRow[]) => ({ ...scheduledRunsOf(rows, read.manifests, window), ...(read.unavailable && { unavailable: read.unavailable }),
-    ...(read.refreshing && { updating: true, refreshing: read.refreshing }) });
-  return { ...summarize(allOverviewRows(read, read)), current: () => summarize(allOverviewRows(read, read.currentPage())) };
-}
-
-/** The same, from rows already read: each owner is a (partition, plugin), named by its Manifest. */
-export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: ReadonlyMap<string, Pick<PluginManifest, "plugin_uuid" | "name">>,
-  window: { readonly now: Date; readonly until: Date }): HomeScheduledRuns {
-  const now = window.now.getTime(), until = window.until.getTime();
-  const owners = new Map<string, HomeRunsOwner>(), upcoming: HomeRun[] = [], missed: HomeRun[] = [], expired = new Map<HomeRunsOwner, number>();
-  for (const row of rows) {
-    const manifest = manifests.get(row.plugin_id), title = stringField(row, "title"), dueAt = stringField(row, "due_at");
-    if (row.kind !== "scheduled_run" || !manifest || !title || !dueAt) continue;
-    const open = openOf(row), key = `${row.partition_id}\u0000${row.plugin_id}`;
-    let owner = owners.get(key);
-    if (!owner) owners.set(key, owner = { project_id: row.partition_id, plugin_id: row.plugin_id, surface: open?.surface ?? manifest.plugin_uuid, title: manifest.name });
-    const needs = (Array.isArray(row.fields.needs) ? row.fields.needs : []).filter((need): need is "network" | "model" => need === "network" || need === "model");
-    const run = { run_id: row.row_id, title, due_at: dueAt, needs, open: open ? { surface: open.surface, id: open.id } : null, owner };
-    const missedAt = stringField(row, "missed_at"), due = Date.parse(dueAt);
-    if (missedAt === undefined && due >= now && due < until) upcoming.push(run);
-  }
-  return { upcoming, missed, expired, owners: [...owners.values()] };
 }

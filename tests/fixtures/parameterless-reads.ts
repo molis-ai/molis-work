@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 
@@ -26,13 +27,15 @@ export const unavailableInFixture: Record<string, string> = {
   "git.results": "actions.dependency_missing",
   "git.state": "actions.dependency_missing",
   "git.summary": "actions.dependency_missing",
+  // Schedule's page asks the platform for what everybody else runs, as the person (`automatic.read`); this caller holds Schedule's permissions alone.
+  "schedule.others.read": "actions.dependency_missing",
   // The platform materials service reads the project's folders through the workspace file read, which these fixtures do not run.
   "materials.position": "actions.dependency_missing",
   // Memory V0: both answer for the memory session the caller's own entry is bound to, which comes from the call context and never from input
   // (trusted identity, AGENTS.md); a person's read from no session must name a scope, and a session clear has nothing to clear.
   "memory.operations.list": "memory.invalid",
-  // Answers a plugin that hands the person's work over (`delegated_by`, C-11), never a direct call; covered in security-invariants-executor-handed.
-  "executors.handed.takers": "actions.forbidden",
+  // The other projects' matters are read in the personal space alone (S-mainline-own-line); these are ordinary projects.
+  "mainline.elsewhere.read": "actions.forbidden",
 };
 
 // WUA-16 / WUA-26: local and restored fixtures lack central account configuration.
@@ -55,6 +58,11 @@ const protectedReads: Readonly<Record<string, (projectId: string) => { path: str
   "agent_network.read": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/agent/network`, method: "GET" }),
   "automation.recommendations.scan": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations`, method: "GET" }),
   "automation.recommendations.offers.get": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),
+  "browser.settings.read": () => ({ path: "/api/browser/search-engine", method: "GET" }),
+  "computer.settings.read": () => ({ path: "/api/computer/settings", method: "GET" }),
+  "voice.settings.read": () => ({ path: "/api/voice/settings", method: "GET" }),
+  "navigation.pins.read": () => ({ path: "/api/settings/navigation-pins", method: "GET" }),
+  "projects.list": () => ({ path: "/api/settings/projects", method: "GET" }),
 };
 
 /** Put a project dump into a Home under its own id, through the catalog table's owner; neither data nor identity is rewritten. */
@@ -64,7 +72,7 @@ export async function registerProjectCopy(host: MolisWorkLocalHost, home: string
     const storage = new LocalSqliteStorage(catalog.databasePath);
     try {
       const projects = new ProjectsModule({ db: storage.db, projects_directory: catalog.projectsDirectory, outputs_directory: join(dirname(catalog.projectsDirectory), "outputs"), plugins: BUILTIN_PLUGIN_REGISTRY });
-      const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName, data_class: "user" });
+      const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName });
       target = record.database_path;
       mkdirSync(dirname(target), { recursive: true }); copyFileSync(databasePath, target);
       projects.lifecycle.register(record, "project.created", "fixture-restore");

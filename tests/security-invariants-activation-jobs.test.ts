@@ -8,7 +8,8 @@ import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTINUE_JOB, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MolisWorkLocalHost, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { currentPluginInvocation, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { jobProbe } from "./fixtures/plugin-jobs.js";
@@ -102,14 +103,20 @@ for (const mode of ["cancelled", "revoked"] as const) {
   });
 }
 
-test("S-52 a job a call keeps, and the job that one keeps, are still for the piece of work the call was made for", async t => {
+test("S-52 a job a call keeps, and the job that one keeps, are still for the piece of work the call was made for, and for the plugins and the model given what it answers", async t => {
   const probe = jobProbe("jobforwork", "project"), over = deferred(), seen: unknown[] = [], piece = { plugin_uuid: "workflows", work: "run-1" };
-  const note = () => { seen.push((currentPluginInvocation()?.caller as ActionCallContext | undefined)?.pieces_of_work); };
+  const note = () => { const now = currentPluginInvocation()?.caller as ActionCallContext | undefined; seen.push([now?.pieces_of_work, now?.answers_plugins, now?.for_model]); };
   probe.behavior.work = async context => { note(); context.services!.background!.keep("resume", async () => { note(); over.resolve(); }); };
   const { actions, caller } = await partitionJobs(t, probe);
-  await actions.invoke({ ...caller(), pieces_of_work: [piece] }, probe.keep, { id: "worked" });
+  await actions.invoke({ ...caller(), pieces_of_work: [piece], answers_plugins: ["asker"] }, probe.keep, { id: "worked" });
   await over.promise;
-  assert.deepEqual(seen, [[piece], [piece]], "what they change is not taken for somebody else's change");
+  assert.deepEqual(seen, [[[piece], ["asker"], undefined], [[piece], ["asker"], undefined]], "what they change is not taken for somebody else's change");
+  // What the person keeps from AI stays kept in a job an AI's call left (S-52): it reads for the model that asked, however long after.
+  const later = deferred(); seen.length = 0;
+  probe.behavior.work = async context => { note(); context.services!.background!.keep("resume", async () => { note(); later.resolve(); }); };
+  await actions.invoke({ ...caller(), for_model: true }, probe.keep, { id: "for-a-model" });
+  await later.promise;
+  assert.deepEqual(seen, [[undefined, undefined, true], [undefined, undefined, true]]);
 });
 
 test("S-52 PG-038 a job stopped with its deleted project keeps no successor there, and nothing is written", async t => {
@@ -177,9 +184,9 @@ test("S-52 PG-038 only a job the Manifest declares is kept, and a declaration ma
   await assert.rejects(actions.invoke(caller(), probe.keep, { id: "other", job: "undeclared" }), { code: "plugin.background_undeclared" });
   assert.equal(probe.kept.length, 0);
   const manifest = probe.definition.manifest, job = { job_id: "follow", reason: "跟到底", permissions: ["storage:private"] };
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, permissions: ["undeclared:write"] }] } }), declarationRefusal(/未声明权限/u));
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [job, job] } }), declarationRefusal(/后台作业重复/u));
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, reason: " " }] } }), declarationRefusal(/用途/u));
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, permissions: ["undeclared:write"] }] } }), declarationRefusal(/undeclared permission/u));
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [job, job] } }), declarationRefusal(/Background job is repeated/u));
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, reason: " " }] } }), declarationRefusal(/purpose/u));
 });
 
 test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a write after that even when the job never asks", async t => {

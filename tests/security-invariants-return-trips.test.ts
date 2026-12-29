@@ -8,8 +8,9 @@ import test from "node:test";
 import {
   RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
   type ReturnOwnerEnv, type ReturnPlaceRoot, type ReturnStorage, type ReturnTrip,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { UI_RETURN_CARRY_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 
 const KEYS = RETURN_TRIP_RULES.keys;
 const SCOPE = "install-a:project-1", OTHER_SCOPE = "install-b:project-1";
@@ -131,9 +132,17 @@ test("S-return-trip-destination the way back is the workbench's own object link,
   goTrip(kept);
   assert.deepEqual(JSON.parse(kept.storage.getItem(KEYS.trips)!)["project-1"].map((trip: ReturnTrip) => trip.id), ["t-other", "go-1"]);
   // An ordinary link's need comes from its address alone and is never the platform's `setup`.
+  const models = new URL(connectionSettingsPath("model-api", "p 1"), "http://h");
+  assert.equal(models.pathname, "/settings/models");
+  assert.deepEqual(Object.fromEntries(models.searchParams), { project: "p 1" });
+  assert.deepEqual(needOfAddress(models.href, "http://h", ""), { kind: "model" });
+  const github = new URL(connectionSettingsPath("github", "p&2"), "http://h");
+  assert.equal(github.pathname, "/settings/connections");
+  assert.deepEqual(Object.fromEntries(github.searchParams), { connector: "github", project: "p&2" });
+  assert.deepEqual(needOfAddress(github.href, "http://h", ""), { kind: "connection", service_id: "github" });
   assert.deepEqual(needOfAddress("/settings/models", "http://h", ""), { kind: "model" });
   assert.deepEqual(needOfAddress("/projects/p/settings/models", "http://h", "/projects/p"), { kind: "model" });
-  assert.deepEqual(needOfAddress("/settings/connectors?connector=github", "http://h", ""), { kind: "connection", service_id: "github" });
+  assert.deepEqual(needOfAddress("/settings/connections?connector=github", "http://h", ""), { kind: "connection", service_id: "github" });
   assert.deepEqual(needOfAddress("/settings/connections?setup=abc", "http://h", ""), { kind: "none" });
   assert.deepEqual(needOfAddress("https://evil.example/settings/models", "http://h", ""), { kind: "none" });
   assert.deepEqual(needOfAddress("/settings", "http://h", ""), { kind: "none" });
@@ -217,9 +226,9 @@ test("S-return-trip-delivery a window's trips are its own", async () => {
   assert.equal(startReturnWindow(storage, 80_001, true, () => "window-landing"), "window-landing");
   const at = (path: string) => "?settingsPath=" + encodeURIComponent(path);
   // A login that needs the person's decision lands on its request (`setup`); one that ended lands on a page of its own, not on settings.
-  for (const path of ["/settings/connectors?setup=a-1", "/settings/connections?setup=a-1"])
+  for (const path of ["/settings/connections?setup=a-1", "/settings/connections?project=p1&setup=a-1"])
     assert.equal(returnLanding(at(path), "http://h"), true, path);
-  for (const search of [at("/settings/models"), at("/settings/connectors?connector=github"), at("/settings/connectors?connected=github"), "?setup=a-1", ""])
+  for (const search of [at("/settings/models"), at("/settings/connections?connector=github"), at("/settings/connections?connected=github"), "?setup=a-1", ""])
     assert.equal(returnLanding(search, "http://h"), false, search);
   // ⑫ An owner of another window does nothing with them.
   const mine = memory(), first = owner({ storage: mine, window: "window-a" }), second = owner({ storage: mine, window: "window-b" });

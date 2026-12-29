@@ -30,7 +30,20 @@ test("the directory lists active to-dos in the all view's order and never asks t
   await boundActions.invoke(actions.archive, { id: done.item.id, archived: true });
   await boundActions.invoke(actions.create, { title: "Cancelled", status: "cancelled" });
   await boundActions.invoke(actions.create, { title: "Sent", status: "done" });
-  assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 10 }), { sections: [{ rows: [
+  assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 10 }), { tools: { page: "all", search: { key: "todo.chrome.search" },
+      filters: [{ id: "view", label: { key: "todo.chrome.views-label" }, choices: [
+        { value: "all", label: { key: "todo.view.all" } }, { value: "today", label: { key: "todo.date.today" } },
+        { value: "waiting", label: { key: "todo.view.waiting" } }, { value: "unscheduled", label: { key: "todo.view.unscheduled" } },
+        { value: "upcoming", label: { key: "todo.view.upcoming" } }, { value: "closed", label: { key: "todo.view.closed" } },
+      ] }],
+      add: { label: { key: "todo.intake.todo.verb" }, target: "intake", id: "todo" } },
+    sections: [{ rows: [
     { id: first.item.id, title: "Draft", kind: "todo_item", state: "running" }, { id: later.item.id, title: "Plan", kind: "todo_item" }, { id: waiting.item.id, title: "Reply", kind: "todo_item" },
   ] }], more: 0 });
+  const preview = await boundActions.invoke(actions.directoryList, { limit: 1 });
+  assert.equal(preview.sections[0]?.rows.length, 1);
+  assert.equal(preview.more, 2);
+  const match = (view: string) => boundActions.invoke(actions.directoryList, { limit: 1, search: "Sam", filters: [{ id: "view", value: view }] });
+  assert.deepEqual((await match("waiting")).sections.flatMap(group => group.rows.map(row => row.id)), [waiting.item.id]);
+  assert.deepEqual((await match("closed")).sections, []);
 });

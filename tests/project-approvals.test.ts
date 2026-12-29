@@ -1,3 +1,4 @@
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -31,7 +32,7 @@ import {
   actionPermission, AssistantStore, charactersProvider, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins,
   type HostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, pluginReachesPersonalSpace,
   recordInstallConsent, recordProjectEnabledConsentAtHome, seedDemoBoard, servicePermission, SkillAuthoringService, webSearchActions,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { connectionsActionProvider } from "../apps/local-host/dist/connector-actions.js";
@@ -44,6 +45,8 @@ const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
   entry: { source: "web", conversation_ref: "web:approvals", message_ref: "web:click" } } } as const satisfies
   Pick<ProjectTrustedDecision, "actor_id" | "source">;
+/** What a management entry (the CLI, the management MCP) would say of itself: it never records a decision. */
+const managementEntry = { source: "management", conversation_ref: "management:p1", message_ref: "management:call" } as never;
 const original = { kind: "trusted-decision", project_id: "p1", scope: "project", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58",
   install_id: "current", installation_generation: "generation-2" } as const;
 const request: TrustedReviewCommand = { reference: { owner: original, id: "proposal-choice-1", version: "v4" },
@@ -88,6 +91,13 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   const first = sender.next()!;
   assert.ok(first);
   const sent = { ...first, revision: 1 };
+  // A decision that says it came from a management entry is not a person's, on this device or arriving from another one.
+  const elsewhere = projectLibrary(t), other = projectApprovalReplica(elsewhere, "p1", "same-space", () => undefined);
+  const claimed = structuredClone(first.value) as { decisions: Array<{ record_json: string }> }, claim = JSON.parse(claimed.decisions[0]!.record_json) as ProjectTrustedDecision;
+  claimed.decisions[0]!.record_json = JSON.stringify({ ...claim, source: { ...claim.source, entry: managementEntry } });
+  other.receive({ ...sent, value: claimed });
+  assert.equal(other.conflicts().length, 1);
+  assert.equal(projectReviewDecisions(elsewhere, "p1").read(originalRecord.decision_id), null);
   receiver.receive(sent);
   receiver.receive(sent, { retry: true });
   sender.acknowledge(first.key, first.operationId, 1);
@@ -123,6 +133,9 @@ test("APR-18/19: a decision joins the business write, rolls back on a late refus
   const note = () => db.prepare("SELECT title FROM fixture_notes").all();
   const count = () => db.prepare("SELECT COUNT(*) AS n FROM project_review_decisions").get();
   assert.throws(() => p1.commit(request, person, frozen, coverage, at, current.assertCurrent), { code: "actions.forbidden" });
+  assert.throws(() => db.transaction(() => p1.commit(request, { ...person, source: { ...person.source, entry: managementEntry } }, frozen, coverage, at, current.assertCurrent)).immediate(),
+    { code: "actions.forbidden" }, "no decision comes from a management entry");
+  assert.deepEqual(count(), { n: 0 });
   assert.throws(() => db.transaction(() => {
     p1.commit(request, person, frozen, coverage, at, current.assertCurrent);
     db.prepare("INSERT INTO fixture_notes VALUES (?, ?)").run("n1", frozen.title);
@@ -217,6 +230,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   await assert.rejects(service.invoke({ ...caller, user_action: { ...person.source.entry } }, action, input), { code: "actions.forbidden" });
   await assert.rejects(service.invoke({ ...caller, audience: "agent", principal: { kind: "assistant" } }, action, input), { code: "actions.forbidden" });
   await assert.rejects(withTrustedDecision(proof, () => service.invoke(caller, action, { title: "different input" })), { code: "actions.forbidden" });
+  await assert.rejects(withTrustedDecision({ ...proof, entry: managementEntry }, () => service.invoke({ ...caller, user_action: managementEntry }, action, input)), { code: "actions.forbidden" });
   assert.deepEqual(seen(), []);
   assert.equal(entered, 0);
   afterEnter = () => { active = false; };
@@ -2012,7 +2026,7 @@ test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce expl
   const home = hostHome(t);
   const pluginWithout = "11111111-2222-4333-8444-555555555556";
   const pluginWith = "66666666-7777-4888-8999-aaaaaaaaaaab";
-  const feedUuid = feedManifest.plugin_uuid;
+  const feedUuid = feedManifest.plugin_uuid, pluginOff = "99999999-2222-4333-8444-555555555556";
   let withGrants: readonly string[] = ["actions:delegate", "feed:read"];
   const enabled: HostEnabledPlugins = {
     partition: id => id === "p1" ? [{
@@ -2022,7 +2036,7 @@ test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce expl
           ? [{ permission: "actions:delegate", reason: "Delegate" }, { permission: "feed:read", reason: "Read feed items" }]
           : [{ permission: "actions:delegate", reason: "Delegate" }],
       }),
-      grantsOf: pid => pid === pluginWith ? withGrants : ["actions:delegate"],
+      grantsOf: pid => pid === pluginWith ? withGrants : pid === pluginOff ? undefined : ["actions:delegate"],
     }] : [],
     home: () => undefined,
   };
@@ -2073,6 +2087,16 @@ test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce expl
     { code: "actions.plugin_permission" },
   );
   assert.equal(ran, 0);
+
+  // What the person started in the Host's own surface is theirs where a plugin only hands it on, until they take the permission back from it.
+  const persons: ActionCallContext = { ...nonPageWithout, delegated_from_person: true };
+  assert.equal(permits(persons, feedRead, feedProvider), true);
+  assert.equal(permits({ ...persons, enclosing_plugins: [pluginWith] }, feedRead, feedProvider), true);
+  assert.equal(permits({ ...pageWithout, delegated_from_person: true }, feedRead, feedProvider), false, "a page is no such surface");
+  assert.equal(permits({ ...persons, delegated_by: pluginOff }, feedRead, feedProvider), false, "nor is one through a plugin that is not on (C-09)");
+  await setServiceSwitch(service, pluginWithout, "p1", "feed:read", false);
+  assert.equal(permits(persons, feedRead, feedProvider), false);
+  await setServiceSwitch(service, pluginWithout, "p1", "feed:read", true);
 
   // 3. Chained narrowing (C-11): a plugin holding `feed:read` cannot lend it to an outer plugin (`enclosing_plugins` or `pagePlugin`) lacking `feed:read`.
   const chainedOwn: ActionCallContext = {

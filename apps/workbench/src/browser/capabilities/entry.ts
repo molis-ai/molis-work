@@ -1,3 +1,4 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type {
   AutomationNext,
   AutomationPreferenceChoice,
@@ -48,9 +49,9 @@ const node = <K extends keyof HTMLElementTagNameMap>(tag: K, textContent?: strin
 const actionClass = (variant: string) => "mw-btn mw-btn--" + variant + " mw-btn--sm";
 const prefix = (id: string) => "/projects/" + encodeURIComponent(id);
 
-function actionLink(label: string, path: string, fields: Record<string, string>): HTMLAnchorElement {
+function actionLink(label: string, path: string, fields?: Record<string, string>): HTMLAnchorElement {
   return Object.assign(node("a", label, actionClass("secondary")), {
-    href: path + "?" + new URLSearchParams(fields),
+    href: fields ? path + "?" + new URLSearchParams(fields) : path,
   });
 }
 
@@ -63,7 +64,7 @@ function actionButton(label: string, call: () => void): HTMLButtonElement {
 
 function nextOf(next: AutomationNext, project: string): HTMLAnchorElement {
   if (next.kind === "connection") {
-    return actionLink(globalThis.t.text("workbench.automation.connect"), "/settings/connectors", { connector: next.service_id });
+    return actionLink(globalThis.t.text("workbench.automation.connect"), connectionSettingsPath(next.service_id, project));
   }
   const path = prefix(project) + "/settings/kit";
   if (next.kind === "skill") {

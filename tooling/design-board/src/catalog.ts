@@ -9,7 +9,7 @@ import { renderStateRingCatalog, RING_STATE_KEY } from "./status-ring-catalog.js
 import { choiceSection, composeSection, advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection, noteSection, sourceLadderSection, CATALOG_USAGE } from "./catalog-controls.js";
 import { directorySection, layoutSection, COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection, detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-layout.js";
 import { COMPOSER_BOARD_STYLES, commandsSection, composerSection, menuDescSection, micSection, LANGUAGE_BOARD_STYLES, languageSection, motionGrammarSpecimens, pairingSection, zonesSection, CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./catalog-language.js";
-import { conversationReadingSection, READING_BOARD_STYLES } from "./catalog-reading.js";
+import { conversationReadingSection, readingIndexSection, READING_BOARD_STYLES } from "./catalog-reading.js";
 import { fieldWashSection, keepEditsSections, KEEP_EDITS_BOARD_STYLES, SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection, itemChoiceSection, itemDetailsSection, listDetailSection, statusLinkSection, CAPABILITY_PACK_BOARD_STYLES, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, saveBarSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-skill-packs.js";
 import { buttonGroupSection, CATALOG_PATTERN_STYLES, dataTableSection, dropZoneSection, rowsSection, statSection, tagInputSection, WORK_RECORDS_BOARD_STYLES, categoryBarSection, kindMarkSection, HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-patterns.js";
 import { lookSections, APPEARANCE_BOARD_STYLES } from "./catalog-appearance.js";
@@ -245,10 +245,14 @@ function paletteSection(say: CatalogSay): string {
   const type = MW_TYPE_TONES.map((item) => colorSample(item.token, say(TYPE_TONE_ROLE_KEY[item.token]))).join("");
   const action = MW_ACTION_TONES.map((item) => colorSample(item.token, say(ACTION_TONE_ROLE_KEY[item.token]))).join("");
   const hues = MW_HUES.map((hue) => colorSample(`--hue-${hue.id}`, hue.label, say(HUE_ROLE_KEY[hue.id]), `--hue-${hue.id}-fill`)).join("");
+  const statuses = ([
+    ["idle", "ready"], ["progress", "doing"], ["attention", "answer"], ["hold", "waiting"],
+    ["blocked", "blocked"], ["done", "done"], ["quiet", "archived"],
+  ] as const).map(([tone, state]) => renderStatusMark({ tone, state, label: say(STATUS_TONE_ROLE_KEY[`--tone-${tone}`]) })).join("");
   const status = MW_STATUS_TONES.map((item) => colorSample(item.token, say(STATUS_TONE_ROLE_KEY[item.token]))).join("");
   const content = MW_CONTENT_SURFACES.map((item) => colorSample(item.token, say(CONTENT_SURFACE_ROLE_KEY[item.token]))).join("");
   const marks = MW_CONTENT_MARKS.map((item) => colorSample(`--mark-${item.id}`, say(CONTENT_MARK_LABEL_KEY[item.id]), say(CONTENT_MARK_ROLE_KEY[item.id]), `--mark-${item.id}-fill`)).join("");
-  return section("palette", say, `${paletteIntro(say)}<div class="mw-catalog__specimens">
+  return section("palette", say, `${paletteIntro(say, statuses)}<div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-surfaces")), `<div class="mw-swatch-row">${surfaces}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-type")), `<div class="mw-swatch-row">${type}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-action")), `<div class="mw-swatch-row">${action}</div>`)}
@@ -277,7 +281,7 @@ function typefaceSection(say: CatalogSay): string {
   </div>`);
 }
 
-/** Pure Studio (`pure-studio@1`) space, depth, corners, motion and the few moments that get one. */
+/** Garden & Pottery (`garden-pottery@1`) space, depth, corners, motion and the few moments that get one. */
 function craftSection(say: CatalogSay): string {
   const lifts = [
     ["--sheet-shadow", say("workbench.catalog-board.ds.craft-lift-sheet")],
@@ -589,7 +593,7 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     motion: () => [motionSection(say), transferSection(say), reflowSection(say), fieldWashSection(say)],
     display: () => [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, say, options.presentationPlugins) : ""],
     patterns: () => [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
-    platform: () => [renderCatalogExamples(section, say), conversationReadingSection(say), connectionCardLink()],
+    platform: () => [renderCatalogExamples(section, say), conversationReadingSection(say), readingIndexSection(say), connectionCardLink()],
     workspace: () => [workspaceFrameSection(say), taskBoardSection(say), recordTabsSection(say), textDirectorySection(say), sideColumnSection(say), residentBarSection(say)],
   };
   const directory = CATALOG_CHAPTER_IDS.map(id => {

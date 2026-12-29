@@ -1,4 +1,8 @@
 /** Shared button presentation, used by the workbench and embedded conversations. */
+/** The field being written in: one thin grey line on its own edge (DESIGN.md → Focus and accessibility). */
+export const FIELD_FOCUS = "outline: none; border-color: var(--control-ring); box-shadow: none";
+/** Forced-colors fallback for fields whose normal focus ring relies on border-color or box-shadow. */
+export const FIELD_FOCUS_FORCED_COLORS = "outline: 2px solid Highlight; outline-offset: 1px";
 export const CONTAINED_FOCUS = "outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: var(--focus-stroke-inset, 1px); box-shadow: none";
 export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   .mw-failure-actions {
@@ -44,7 +48,7 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     svg { width: 14px; height: 14px; flex: none; }
     /* Disabled reads as switched off, not as a faded live button: muted words, and the filled kinds give up their fill for a flat wash.
        A loading button keeps its own look. */
-    &:disabled:not([data-loading]) { cursor: not-allowed; color: color-mix(in srgb, var(--ink) 35%, transparent); box-shadow: none; }
+    &:disabled:not([data-loading]) { cursor: not-allowed; color: var(--muted); box-shadow: none; }
     /* With an icon the button keeps its words while it works: the spinner takes the icon's slot, so the width holds. */
     > .mw-spinner { display: inline-grid; place-items: center; width: 16px; height: 16px; }
     &[data-loading] {
@@ -62,6 +66,7 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   .mw-btn:focus-visible { ${CONTAINED_FOCUS}; }
   .mw-btn:is(.mw-btn--primary, .mw-btn--secondary, .mw-btn--danger):disabled:not([data-loading]) {
     border-color: transparent; background: color-mix(in srgb, var(--ink) 5%, transparent);
+    color: color-mix(in srgb, var(--muted) 88%, var(--ink));
   }
   body .mw-btn:active { filter: none; }
   .mw-btn--sm { min-height: 28px; }
@@ -77,11 +82,11 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     border-color: var(--action);
     background: var(--action);
     color: var(--action-ink);
-    box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent);
+    box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, var(--action-ink) 18%, transparent);
     &:is(:hover, [aria-pressed="true"]):not(:disabled) {
       background: var(--action-hover);
       border-color: var(--action-hover);
-      box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 20%, transparent);
+      box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, var(--action-ink) 20%, transparent);
     }
   }
   .mw-btn--primary:is(:active, [aria-expanded="true"]):not(:disabled) {
@@ -130,14 +135,13 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-strong);
     &:hover:not(:disabled) {
-      color: var(--accent-strong);
       text-decoration: underline;
       text-underline-offset: 3px;
       background: transparent;
     }
-    &:active:not(:disabled) { color: var(--accent-strong); }
+    &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
   @keyframes mw-loading-out { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
@@ -155,12 +159,6 @@ export const PLUGIN_COSS_CONTROL_STYLES = `
   :where(input, select, textarea) { accent-color: var(--action); }
   :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 
-  .tree-create {
-    height: var(--control-h);
-    border: 1px solid transparent; border-radius: var(--radius-control);
-    background: var(--control-fill); color: var(--ink); box-shadow: none; font-weight: var(--weight-control);
-    &:hover { background: var(--nav-hover); color: var(--ink); }
-  }
   :where(button:not(:disabled), summary):active { filter: brightness(.94); }
   :where(input, textarea, select) { transition: border-color 130ms var(--ease-quint), box-shadow 130ms var(--ease-quint); }
   :where(dialog) {
@@ -197,8 +195,7 @@ export const COSS_CONTROL_STYLES = `
   :where(input, select, textarea) { accent-color: var(--action); }
   :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 
-  /* Create and filter in a plugin toolbar are soft buttons: a wash, no outline, the control height. */
-  body.immersive-workbench .tree-create,
+  /* The filter in a plugin's head is a soft button: a wash, no outline, the control height. */
   body.immersive-workbench [data-tree-filter-trigger] {
     height: var(--control-h);
     min-height: var(--control-h);
@@ -209,7 +206,6 @@ export const COSS_CONTROL_STYLES = `
     box-shadow: none;
     font-weight: var(--weight-control, 500);
   }
-  body.immersive-workbench .tree-create:hover,
   body.immersive-workbench [data-tree-filter-trigger]:is(:hover, .is-active, [aria-expanded="true"]) {
     background: var(--nav-hover);
     color: var(--ink);
@@ -381,7 +377,7 @@ export const MARK_STYLES = `
  */
 export const COMPOSER_CHIP_STYLES = `
   .mw-cmdchip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding-inline-start: 10px; border-radius: var(--r-tag); background: var(--accent-soft); animation: craft-rise var(--dur-move) var(--ease-quint) both; }
-  .mw-cmdchip__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--weight-control) 12px/1 var(--font-mono); color: var(--accent); }
+  .mw-cmdchip__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--weight-control) 12px/1 var(--font-mono); color: var(--accent-strong); }
   .mw-cmdchip__name svg { width: 12px; height: 12px; flex: none; }
   .mw-cmdchip__source { flex: none; font-size: 11px; color: var(--muted); }
   @media (prefers-reduced-motion: reduce) { .mw-cmdchip { animation: none; } }
@@ -611,8 +607,6 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   .mw-composer__foot { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px 8px 8px; }
   .mw-composer__start, .mw-composer__end, .mw-composer__controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .mw-composer__start { flex: 1; }
-  .mw-composer__choice { display: contents; }
-  .mw-composer__choice > svg { display: none; }
   /* A scene control is as wide as its choice and gives way when the bar is crowded, the longest first; a short one stays whole. */
   .mw-composer__controls .mw-select-picker { flex: 0 1 auto; width: auto; min-width: 4.5rem; max-width: 15rem; }
   .mw-composer__controls .mw-select-picker__trigger { width: 100%; min-width: 0; }

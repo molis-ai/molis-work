@@ -1,6 +1,6 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { hostedPlaceOf } from "../apps/local-host/dist/assistant/assistant-hosted.js";
+import { hostedPlaceOf } from "../horizontal/assistant/dist/assistant-hosted.js";
 import test from "node:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
@@ -9,10 +9,12 @@ import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
 import { RUN_PROMPTS, type createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { roundMaterial } from "./fixtures/round-parts.js";
 
@@ -161,8 +163,10 @@ test("a round the person starts without naming a folder works in the project's d
 });
 
 test("what is due or handed over in a new project or the personal space is done in its default folder; a schedule only reads there", { timeout: 90_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Cinema"), { service } = await owner(home);
-  const model = await connectorAssistantModel(t, home.home, () => "Done.", home.withCatalog), PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+  // Schedule, which declares that it reads the project's files: what is done for a plugin that does not is done in no folder (S-15).
+  const PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336", home = await openTestHome(t), project = await home.createProject("Cinema", [PLUGIN]), { service } = await owner(home);
+  const model = await connectorAssistantModel(t, home.home, () => "Done.", home.withCatalog);
+  await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, PLUGIN);
   const { defaultFolder } = service["ports"], files = ["read", "list", "search", "write", "edit", "run-command"];
   const personal = await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID);
   for (const reference of [project.reference, personal]) {
@@ -247,7 +251,7 @@ test("a question asked again, a round done again and what the Host goes on with 
   await send(again({ goes_on_run: chosen.run_id }));
   assert.deepEqual((await settled(6)).rounds.at(-1)!.folder, venue);
   // What the Host goes on with by itself is there too. Once the person has spoken again, that round done again is back in the default folder.
-  await service.dispatcher.dispatch(store.get("web-user", work_id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["Done"], pending: 0 } });
+  await service.dispatcher.dispatch(store.get("web-user", work_id), "", [], null, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["Done"], pending: 0 } });
   assert.deepEqual((await settled(7)).rounds.at(-1)!.folder, venue);
   await send({ text: "Now the title" }); assert.deepEqual((await settled(8)).rounds.at(-1)!.folder, back);
   await send(again({ goes_on_run: chosen.run_id })); assert.deepEqual((await settled(9)).rounds.at(-1)!.folder, back, "and it says that the round done again was in another");

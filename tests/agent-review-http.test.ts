@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, handleAgentReviewHttp, handleUnscopedAgentReviews } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewBatchResult, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -49,7 +50,7 @@ function pending(reviewId: string, projectId = BOARD): AgentReviewRequest {
   };
 }
 
-async function fixture(observe?: import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts["observe"], entry: Pick<import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
+async function fixture(observe?: import("@molis-ai/molis-work-app-local-host/testing").AgentReviewHttpPorts["observe"], entry: Pick<import("@molis-ai/molis-work-app-local-host/testing").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
   const agentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   const server = createServer((request, response) => {
@@ -565,7 +566,11 @@ test("BL-360: GET carries current decisions and POST rechecks an owner lost afte
     const response = await fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json", "accept-language": "en" },
       body: JSON.stringify({ review_id: "availability", version: "proposal-1", decision: "approve" }) });
     assert.equal(response.status, 409);
-    assert.match(await response.text(), /original wait has ended/);
+    assert.deepEqual(await response.json(), {
+      error: "This request is no longer awaiting approval. Submit it again if needed.",
+      code: "agent.pending_not_open",
+      text_key: "workbench.agent-review.no-waiter",
+    });
     const after = await (await fetch(`${item.base}/api/agent/reviews`)).json() as { html: string };
     assert.doesNotMatch(after.html, /data-agent-review-approve|data-agent-review-reject/);
     assert.equal(calls, 0); assert.equal(queue.receipt("availability")?.status, "pending");

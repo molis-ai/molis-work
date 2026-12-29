@@ -10,7 +10,7 @@ function projectedAppearance(): AppearanceProjection | undefined {
 }
 
 /** The trusted parent supplies the initial and current appearance over the existing port. */
-export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement) {
+export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, page = false) {
   let sentRevision: string | undefined;
   // The pages around this document report whether it is shown through the scope; only this page's own elements are measured here.
   const visible = () => !frame.hidden && root.checkVisibility({ visibilityProperty: true }) && scope.visible;
@@ -23,40 +23,87 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   };
   scope.listen(window, "molis-work:ui-environment-changed", () => publish(visible()));
 
-  // A list can share the input's column without being its receiver. Send horizontal
-  // margins only. The draft, its height and the active destination stay private.
-  const input = document.querySelector<HTMLElement>("[data-work-line-slot] .work-line-input");
-  let sentInsets: string | undefined;
+  // Share only the geometry of the input slot. Its contents can temporarily
+  // narrow (e.g. the return control) without moving the reading column.
+  const directory = document.querySelector<HTMLElement>("[data-directory-pane]");
+  const workspace = directory?.closest<HTMLElement>("[data-workspace]");
+  const list = directory?.querySelector<HTMLElement>("[data-directory-list]");
+  const input = page && document.querySelector<HTMLElement>("[data-work-line-slot]");
+  let sentColumn: string | undefined;
+  let last: { left: number; right: number; axis: number } | undefined;
+  let sequence = 0, pending = 0;
+  /** Whether the child's column stands on the window's axis: moved out of the main area, it has to be told that it no longer does. */
+  let columned = false;
+  // A single page's frame has its width in pixels, against its right edge. At 100% any measurement made while the
+  // directory moves would hand the child a new size before its column is ready for it.
+  const hold = (width?: number) => {
+    frame.style.left = width === undefined ? "0" : "auto";
+    frame.style.width = width === undefined ? "100%" : `${width}px`;
+  };
+  const release = () => {
+    hold();
+    pending = 0;
+    last = undefined;
+    sentColumn = undefined;
+  };
   const align = () => {
-    if (!input || !visible()) return;
+    if (!input || !visible() || pending) return;
     const pane = frame.closest(".tab-pane");
-    const single = pane?.matches("[data-at-start][data-at-end]") || pane?.closest(".tab-workspace-panes[data-focused-only]");
-    const at = input.getBoundingClientRect(), sheet = frame.getBoundingClientRect();
+    if (!pane) {
+      // The same page moved beside the main area: the width and the axis it had there are not its own any more.
+      if (!columned) return;
+      release();
+      columned = false;
+      port.postMessage({ type: "page-column", center: null, width: 0, gap: 0, frame: 0 });
+      return;
+    }
+    const at = input.getBoundingClientRect(), sheet = (frame.offsetParent ?? root).getBoundingClientRect();
     if (!at.width || !sheet.width) return;
-    const inset = innerWidth <= 760 ? Math.max(0, at.left - sheet.left) : 12;
-    const slack = Math.max(inset * 2, sheet.width - at.width);
-    const start = Math.max(inset, Math.min(at.left - sheet.left, slack - inset));
-    const insets = single ? `${start}px ${slack - start}px` : "";
-    if (insets === sentInsets) return;
-    sentInsets = insets;
-    port.postMessage({ type: "page-column", insets });
+    const split = document.body.hasAttribute("data-assistant-paired") ||
+      pane.closest(".tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only])");
+    const axis = at.left + at.width / 2;
+    const single = !split && innerWidth > 760;
+    // The directory moves the sheet before an ordinary message can move the page's contents.
+    // The frame keeps its previous width against the unchanged right edge until the child uses that edge.
+    if (single && last && last.axis === axis && last.right === sheet.right && last.left !== sheet.left) {
+      pending = ++sequence;
+      port.postMessage({ type: "page-column-edge", id: pending, end: sheet.right - axis });
+      return;
+    }
+    last = single ? { left: sheet.left, right: sheet.right, axis } : undefined;
+    hold(single ? sheet.width : undefined);
+    const center = split ? null : axis - sheet.left;
+    const gap = innerWidth <= 760 ? Math.max(0, at.left - sheet.left) : 12;
+    const key = `${center},${at.width},${gap},${sheet.width}`;
+    if (key === sentColumn) return;
+    sentColumn = key;
+    columned = center !== null;
+    port.postMessage({ type: "page-column", center, width: at.width, gap, frame: sheet.width });
   };
   if (input) scope.whenVisible(signal => {
     const sizes = new ResizeObserver(align);
-    sizes.observe(frame);
+    sizes.observe(root);
     sizes.observe(input);
     window.addEventListener("resize", align, { signal, passive: true });
-    return () => sizes.disconnect();
+    return () => { sizes.disconnect(); release(); };
   });
 
   return {
     initial: projectedAppearance(),
     visible,
-    reset() { sentRevision = undefined; sentInsets = undefined; },
+    reset() { sentRevision = undefined; release(); },
+    columnReady(id: number) {
+      if (!pending || id !== pending) return;
+      release();
+      align();
+    },
     publishState(shown: boolean) {
       const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme", "windowActive"]
         .map(key => [key, document.documentElement.dataset[key] ?? ""]));
-      port.postMessage({ type: "state", visible: shown, theme });
+      // Tell pages only whether the shared directory occupies a column. Each page still chooses its own layout.
+      const directoryBeside = workspace?.dataset.directory === "open" && directory?.dataset.desktopDirectory === "root"
+        && !workspace.dataset.assistantDirectory && list?.hidden === false;
+      port.postMessage({ type: "state", visible: shown, theme, directoryBeside });
       if (shown) align();
       publish(shown);
     },
@@ -65,8 +112,12 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
       changes.observe(root, { attributes: true, attributeFilter: ["hidden"] });
       changes.observe(document.documentElement, { attributes: true,
         attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme", "data-window-active"] });
-      const workspace = document.querySelector("[data-tab-workspace]");
-      if (workspace) changes.observe(workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
+      changes.observe(document.body, { attributes: true, attributeFilter: ["data-assistant-paired"] });
+      if (directory) changes.observe(directory, { attributes: true, attributeFilter: ["data-desktop-directory"] });
+      if (list) changes.observe(list, { attributes: true, attributeFilter: ["hidden"] });
+      if (workspace) changes.observe(workspace, { attributes: true, attributeFilter: ["data-directory", "data-assistant-directory"] });
+      const tabs = document.querySelector("[data-tab-workspace]");
+      if (tabs) changes.observe(tabs, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split", "data-split-narrow"] });
       return changes;
     },
   };
@@ -128,7 +179,6 @@ interface BatchResult {
   readonly owners: readonly { owner: string; pages: readonly string[]; packs: readonly UiLocalePack[] }[];
 }
 interface Mounted { readonly id: string; readonly owner: string }
-export interface FrameStageWords { readonly title: string; readonly description: string }
 interface PendingLanguage {
   grant: { page_id: string };
   owner: string;
@@ -139,14 +189,6 @@ interface PendingLanguage {
 const pendingLanguages = new Map<string, PendingLanguage[]>();
 export const pageLanguage = () => document.documentElement.dataset.uiLanguageTag;
 const sameLanguage = (a: UiFrameLanguage, b: UiFrameLanguage) => a.tag === b.tag && a.html_lang === b.html_lang && a.intl === b.intl && a.direction === b.direction;
-
-/** Only this surface's already projected title and description go to the child. */
-export function frameStageWords(root: HTMLElement, fallback = root.dataset.workSurface ?? root.dataset.directoryPanel ?? ""): FrameStageWords {
-  const title = root.dataset.workSurfaceLabel ?? fallback;
-  const frame = root.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
-  if (frame && frame.title !== title) frame.title = title;
-  return { title: JSON.stringify(title), description: JSON.stringify(root.dataset.workSurfaceDescription ?? "") };
-}
 
 export function displayedLanguage(): UiFrameLanguage {
   const language = globalThis.molisWorkLanguageCatalog?.().languages.find(row => row.tag === pageLanguage());

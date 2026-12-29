@@ -3,9 +3,10 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
 import { watchSelfRefresh, homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -109,10 +110,21 @@ test("X1-07 a viewless plugin can invalidate its aggregate slices while its own 
   }));
   const aggregates = ["home", "search", "mainline", "badges", "overview"] as const;
   probe.current().invalidate({ topics: ["self", "view:missing", ...aggregates] });
+  probe.current().invalidate({ topics: [], subjects: [{ kind: "note", id: "n1" }] });
   marker.current().invalidate();
   await published.promise;
   assert.equal(await revision(probe), before);
   assert.deepEqual(frames, [[project.project_id, aggregates]]);
+});
+
+test("122-3 a viewless plugin still says which of its objects changed, though no page reads again for it", () => {
+  const told: unknown[] = [], { manifest } = viewProbe("viewlesschanges", false).definition, subjects = [{ kind: "note", id: "n1" }];
+  const { client } = createPluginUiClient(new UiHost(), { plugin_id: manifest.plugin_uuid } as PluginStartContext, manifest, { invalidate: target => { told.push(target); }, active: () => true });
+  client.invalidate({ topics: [], subjects, objects: "gone" });
+  client.invalidate({ subjects });
+  client.invalidate({ topics: ["self"] });
+  client.invalidate();
+  assert.deepEqual(told, [{ topics: [], subjects, objects: "gone" }, { topics: [], subjects }]);
 });
 
 test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision until it is stopped, and the new activation counts", { timeout: 60_000 }, async t => {

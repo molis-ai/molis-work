@@ -61,7 +61,8 @@ export function renderAskLine(page: CogniaPage): void {
 
 function emptyList(page: CogniaPage): string {
   if (!filtering(page)) {
-    return `<div class="mw-empty"><span class="mw-empty__mark">${icon("book")}</span><strong>${uiText("cognia.list.empty-title")}</strong><p>${uiText("cognia.list.empty-hint")}</p></div>`;
+    return `<div class="mw-empty"><span class="mw-empty__mark">${icon("book")}</span><strong>${uiText("cognia.list.empty-title")}</strong><p>${uiText("cognia.list.empty-hint")}</p>
+      ${renderButton({ label: uiText.text("cognia.action.add"), icon: "plus", variant: "secondary", attrs: { "data-cognia-action": "add" } })}</div>`;
   }
   const searched = Boolean(searchQuery(page));
   return `<div class="cognia-nothing"><strong>${uiText(searched ? "cognia.list.no-match" : "cognia.list.nothing-here")}</strong>${searched ? `<p>${uiText(page.state.ai_available ? "cognia.list.no-match-hint" : "cognia.list.no-match-words")}</p>` : ""}${
@@ -175,16 +176,21 @@ export const reload = (page: CogniaPage): Promise<void> => load(page).catch((err
   molisWorkRequest.show(part(slot, "p"), error, undefined, steps);
 });
 
-/** The list as it is without any filter, and the words put away. */
-export async function clearFilters(page: CogniaPage, source = ""): Promise<void> {
-  for (const name of ["search", "domain", "source"] as const) q<HTMLInputElement>(page, `[data-cognia-${name}]`).value = "";
-  if (source) {
-    const select = q<HTMLSelectElement>(page, "[data-cognia-source]");
-    if (![...select.options].some(choice => choice.value === source)) select.add(new Option("", source));
-    select.value = source;
+/** A group can open before the first page has supplied the choices. Keep selected IDs for that initial read. */
+export function setFilters(page: CogniaPage, query: string, domain: string, source: string): void {
+  clearTimeout(page.timer);
+  q<HTMLInputElement>(page, "[data-cognia-search]").value = query;
+  for (const [key, value] of Object.entries({ domain, source })) {
+    const select = q<HTMLSelectElement>(page, `[data-cognia-${key}]`);
+    if (value && ![...select.options].some(choice => choice.value === value)) select.add(new Option("", value));
+    select.value = value;
   }
   window.molisFit?.(q<HTMLTextAreaElement>(page, "[data-cognia-search]"));
   page.picks.clear();
   page.paintPicks();
+}
+
+export async function clearFilters(page: CogniaPage, source = ""): Promise<void> {
+  setFilters(page, "", "", source);
   await load(page);
 }

@@ -1,8 +1,9 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, assertCallerCurrent, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage,
+  actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage, sha256Json, errorCode
 } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration, PluginMaterialsClient, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -283,7 +284,7 @@ export class FeedAttachments {
         if (key !== null) { const { item_id, attachment_id } = parseSubject(key); await this.save(item_id, attachment_id, own, control.signal); }
         faults = 0;
       } catch (error) {
-        control.signal.throwIfAborted(); control.assert_authority_current();
+        assertCallerCurrent(control);
         // Written beside the file, for the person: the next one goes on. Whatever else went wrong, the file goes to the back of the line.
         if (key !== null && isFetchFailure(error) && !this.again.has(key)) { faults = 0; continue; }
         if (key !== null) { this.again.delete(key); this.again.add(key); }
@@ -304,7 +305,7 @@ export class FeedAttachments {
       done.then(ended, ended);
     } catch (error) {
       // The person does not let Feed use the account by itself: files are fetched when they are opened, each by the person's own press.
-      if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
+      if (errorCode(error) !== "plugin.grant_denied") throw error;
     }
   }
 
@@ -355,15 +356,15 @@ export class FeedAttachments {
           revision: `${row.item_id}:${row.byte_length ?? ""}`, title: row.name, folder: [feedDisplayTitle(row)], media_type: mediaTypeOf(row), size: row.byte_length, updated_at: row.updated_at,
           open: { surface: FEED_PLUGIN_ID, id: row.item_id } }] : []);
         return { entries, next_cursor: rows.length > page.length && last ? JSON.stringify([last.item_id, last.attachment_id]) : null,
-          collection_revision: createHash("sha256").update(JSON.stringify(entries.map(entry => [entry.subject.id, entry.revision]))).digest("hex") };
+          collection_revision: sha256Json(entries.map(entry => [entry.subject.id, entry.revision])) };
       }),
       bindActionHandler(feedAttachmentActions.content, async (input, caller) => {
         const { attachment, file, files } = await here(input.subject.id, caller.signal), media_type = mediaTypeOf(attachment);
         const size = files.open(file)?.info.size ?? 0, about = { subject: input.subject, revision: String(size), title: attachment.name, media_type };
         if (input.name_only) return fileContentOf({ ...about, bytes: new Uint8Array() });
         if (size > BESIDE_BYTES || !SHOWN_BESIDE.has(media_type)) throw feedErrors.attachment_not_shown("Attachment is not shown beside the page", { key: "feed.error.attachment-not-shown" });
-        const bytes = files.read(file)!;
-        return fileContentOf({ ...about, ...(media_type.startsWith("text/") || media_type === "application/json" ? { text: new TextDecoder().decode(bytes) } : { bytes }) });
+        const bytes = files.read(file)!, text = media_type.startsWith("text/") || media_type === "application/json" ? fileText(bytes) : null;
+        return fileContentOf({ ...about, ...(text === null ? { bytes } : { text }) });
       }),
     ];
   }

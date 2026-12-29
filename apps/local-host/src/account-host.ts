@@ -1,7 +1,8 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import { realpathSync } from "node:fs";
 import type { AccountCallControl, AccountEnvironmentConfig, AccountView } from "@molis-ai/molis-work-contracts/services/account";
@@ -24,7 +25,7 @@ export function createHostAccountStorage(home: string, config: AccountEnvironmen
   const binding = [realpathSync(home), config.environmentId, config.authOrigin, config.applicationId, config.clientId, config.productOrigin];
   const generation = localAccountGeneration();
   if (generation) binding.push(generation);
-  const reference = `molis.account.session.${createHash("sha256").update(JSON.stringify(binding)).digest("hex")}`;
+  const reference = `molis.account.session.${sha256Json(binding)}`;
   const secrets = createLazyFileSecretStore(home);
   return {
     read() {
@@ -489,6 +490,18 @@ export class AccountRefreshPages {
   cancel(pageId: string, lease: Lease, id?: string): void {
     this.page(pageId, lease);
     if (this.preparation && (id === undefined || this.preparation.id === id) && this.preparation.lease.signal === lease.signal) this.clear("cancelled");
+  }
+
+  /**
+   * A page nobody looks at and with nothing unsaved lets its stream go, so a person's other pages have the connection. Nothing of it can be
+   * lost in an account change: it is not waited for until its stream comes back, and takes part again from then. Refused while a preparation
+   * waits for it.
+   */
+  rest(pageId: string, lease: Lease): void {
+    const page = this.page(pageId, lease);
+    if (this.preparation?.required.has(pageId)) throw refused();
+    page.stale = true;
+    diagnostics.publish({ event: "resting", pageId });
   }
 
   leave(pageId: string, lease: Lease): void {

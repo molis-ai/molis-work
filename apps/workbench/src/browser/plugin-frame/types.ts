@@ -2,6 +2,7 @@ import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/s
 import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import type { InvalidateTarget, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { PlacedObject, PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiProjectReviewResponse } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -52,7 +53,6 @@ export interface FrameHost {
   openItem?(...args: unknown[]): void;
   openBeside?(...args: unknown[]): void;
   openPlugin?(...args: unknown[]): void;
-  setItemView?(plugin: string, view: string | undefined, paneId?: string): void;
   focusPane?(paneId: string): void;
   hideDirectory?(): void;
   showToast?(message: string, failureOrOptions?: boolean | UiShowToastOptions): void;
@@ -100,7 +100,6 @@ export interface FrameConfig {
   subjectSurfaces: Readonly<Record<string, string>>;
   /** Surface id → localized display title, from the shell's plugin catalog. */
   pluginTitles: Readonly<Record<string, string>>;
-  stage: { title: string; description: string };
   shortcuts: string[];
   search?: string;
   /** The page is in a workbench pane under the bar: its AI composer is a receiver of the bar's one input (composer-bridge.ts). */
@@ -118,6 +117,8 @@ export interface FrameConfig {
 }
 export interface FrameFetch {
   type: "fetch"; id: number; url: string; method: string; headers: [string, string][]; body: ArrayBuffer | null;
+  /** For a request the page says a press was for (`PAGE_PRESS_HEADER`): the shell checks it and says so to the Host itself. */
+  credential?: string;
 }
 export type FrameRequest = FrameFetch | { type: "abort" | "pull"; id: number };
 export type FrameAnswer = { type: "response"; id: number; status: number; statusText: string; headers: [string, string][] }
@@ -207,6 +208,7 @@ export type PlacementDown =
   | { type: "placement-material-created"; targetKind: string; targetId: string; kind: string; id: string; title: string };
 
 export type FrameUp =
+  | { type: "page-column-ready"; id: number }
   | VoiceUp
   | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
@@ -234,13 +236,14 @@ export type FrameUp =
   | { type: "locate-text-result"; id: number; found: boolean }
   | ConnectionNeedUp | LetterUp | SendCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
-  | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
+  | { type: "interaction"; at?: number } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
-  | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
+  | { type: "context-receipt-shown"; intake_id: string; id: string }
+  | { type: "context-intake"; receipt?: "create" | "open"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "context-new"; id: number; intake_id: string; text: string; rect: { left: number; top: number; bottom: number }; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
-  | { type: "draft"; room?: true; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedFields?: {name:string; base:string}[] }
+  | { type: "draft"; room?: true; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedJson?: true; typedFields?: {name:string; base:string}[] }
   | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
   | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[]; credential?: string }
@@ -249,9 +252,10 @@ export type FrameUp =
   | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number }; credential?: string }
   | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number; credential?: string }
   | { type: "terminal"; id: number; command: UiTerminalCommand }
-  | { type: "download"; filename: string; mime: string; bytes: ArrayBuffer; credential?: string } | { type: "print"; html: string; credential?: string }
+  | { type: "download"; id: number; files: readonly { filename: string; mime: string; bytes: ArrayBuffer }[]; credential?: string }
+  | { type: "print"; id: number; html: string; credential?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "setItemView" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
+  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
   | { type: "navigate-own"; path: string; replace?: boolean }
   | { type: "replace-own-url"; path: string; push?: boolean }
   | { type: "frame-assets-list"; id: number }
@@ -269,8 +273,7 @@ export type FrameUp =
   | { type: "transfer-send"; snapshot: unknown; to: unknown; count?: unknown; coalesceKey?: unknown; tone?: unknown }
   | { type: "transfer-pull"; id: number; from: unknown; look: unknown; thumbnail?: ImageBitmap; to: unknown; count?: unknown }
   | { type: "transfer-source-result"; id: number; snapshot: unknown }
-  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean }
-  | { type: "character-run-target"; active: boolean };
+  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean };
 export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure, "code" | "status" | "callId" | "recovery">>;
 
 export type FrameDown =
@@ -279,6 +282,7 @@ export type FrameDown =
   | { type: "task-opened"; id: number; error?: string }
   /** What the page's 「说一句就建」 control asked for was made. */
   | { type: "context-made"; id: number }
+  | { type: "context-receipts"; rows: { intake: string; source: string }[] }
   /** The person pressed 「撤销」 on a toast this page showed; `token` names the `undo` the page kept. */
   | { type: "toast-undo"; token: string }
   /** The side panel's reading this page handed it came back (返回 or closing it): the page runs the `back` it kept for it. */
@@ -294,9 +298,12 @@ export type FrameDown =
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }
+  /** What became of a `download` or `print`: `done` is false when the person closed the card that asked for one more press. */
+  | { type: "output-done"; id: number; done: boolean; error?: string }
   | ConnectionNeedDown | LetterDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
-  | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
-  | { type: "page-column"; insets: string }
+  | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; directoryBeside: boolean; theme: Record<string, string> }
+  | { type: "page-column-edge"; id: number; end: number }
+  | { type: "page-column"; center: number | null; width: number; gap: number; frame: number }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }
@@ -331,7 +338,6 @@ export type FrameDown =
   | { type: "frame-refused"; of: "context"; code: string; message: string }
   | { type: "frame-refused"; of: "storage"; code: string; message: string; area: "localStorage" | "sessionStorage"; key: string; current: string | null }
   | { type: "toolbar-action"; id: string; event?: string; action_id?: string }
-  | { type: "character-run-open"; detail: unknown }
   | { type: "collapse" } | { type: "dispose" };
 
 declare global {
@@ -341,10 +347,13 @@ declare global {
   /** Set by the bar (the one input's composer): told when the receiver in front may have changed. */
   var molisBarReceiverChanged: (() => void) | undefined;
   var molisPlacement: {
+    describe(subject: PlacedObject, fresh: boolean): Promise<PlacementDescription>;
     paintBar(slot: HTMLElement): Promise<void>;
     paintTargets(root: HTMLElement): void;
     paintMaterials?(container?: ParentNode): void;
     addTargetInput?(targetId: string, targetKind: string): Promise<void>;
+    /** The workbench's card over the page; `stay` keeps it until the person answers it. */
+    card?(title: string, detail: unknown, actions: { label: string; primary?: boolean; run(): void }[], tone?: string, onDismiss?: () => void): HTMLElement;
     createAttached?(station: string, kind: string, attachTo: { kind: string; id: string } | null): Promise<{ kind: string; id: string; title: string; targetKind: string; targetId: string } | null>;
   } | undefined;
   var molisPageTerminal: UiPageTerminal;

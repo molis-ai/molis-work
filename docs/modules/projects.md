@@ -6,9 +6,9 @@
 
 **公开面：** `ProjectsModule.query` 提供列表、读取、选择、workspace 目录、项目的文件夹与默认工作目录（`projectDirectories`、`defaultDirectory`）和删除记录；`ProjectsModule.commands` 提供重命名、关联文件夹（`addWorkspaceProject`，默认可读写）和项目目录的改动（`changeDirectories`，即 `projects.directories.*` 的改目录动作）；`openProjectGuidance` 提供项目指导的读取、新增与更新（`projects.guidance.{read,add,update}`）；本地 composition root 通过受控 `lifecycle` 端口完成文件落盘前后的注册、回滚、事件和删除收据。
 
-**不负责：** 不拥有 Session、Desktop panel、Goal、Artifact 或 Runtime binding 的业务状态；workspace membership 只表达“这个 Project 与哪个本地目录关联，该目录对它是只读还是可读写、是不是它的默认工作目录”（开关本身存在统一权限服务），不把目录路径当成 Session ID。
+**不负责：** 不拥有 Session、Desktop panel、Goal 或 Artifact 的业务状态；workspace membership 只表达“这个 Project 与哪个本地目录关联，该目录对它是只读还是可读写、是不是它的默认工作目录”（开关本身存在统一权限服务），不把目录路径当成 Session ID。Runtime 工作入口与项目的绑定语义（原独立包 `modules/private-work-context`）现归本模块 `src/runtime-bindings/` 子域，见 [Private Work Context](private-work-context.md)。
 
-**当前来源与 Goal：** AP1 已把 `projects`、`project_events`、`workspaces`、`workspace_project_memberships`（用 `is_default` 一列标出默认工作目录）、`workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹）、`project_deletions` 的 schema、Repository（按表族分三个类：项目记录、工作区、删除回执，`repository.ts` 只是把它们装在一起）和规则迁入本模块。旧 `src/projects/catalog.ts` 已删除；文件生命周期由 Local Host 装配，Runtime binding 归 Private Work Context，Desktop panel 归 Desktop。
+**当前来源与 Goal：** AP1 已把 `projects`、`project_events`、`workspaces`、`workspace_project_memberships`（用 `is_default` 一列标出默认工作目录）、`workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹）、`project_deletions` 的 schema、Repository（按表族分三个类：项目记录、工作区、删除回执，`repository.ts` 只是把它们装在一起）和规则迁入本模块。旧 `src/projects/catalog.ts` 已删除；文件生命周期由 Local Host 装配，Runtime binding 现随 B-4 并入本模块 `src/runtime-bindings/`，Desktop panel 归 Desktop。
 
 ## 当前项目设置读取
 

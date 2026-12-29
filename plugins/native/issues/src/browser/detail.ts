@@ -77,6 +77,7 @@ export function installDetail(page: IssuesPage): void {
     state.current = issue;
     state.editing = false;
     page.flag();
+    el.root.dataset.expanded = "true";
     el.home.hidden = true;
     el.detail.hidden = false;
     el.gone.hidden = true;
@@ -110,6 +111,7 @@ export function installDetail(page: IssuesPage): void {
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
       page.flag(item.note, item.missingShots, item.failure, item.kind === "question" || item.kind === "pick");
+      el.root.dataset.expanded = "true";
       el.home.hidden = true;
       el.detail.hidden = false;
       page.mode();
@@ -134,6 +136,7 @@ export function installDetail(page: IssuesPage): void {
     state.current = null;
     state.editing = false;
     el.detail.hidden = true;
+    el.root.dataset.expanded = "false";
     el.home.hidden = false;
     page.render();
     page.listSettled(() => (el.list.querySelector<HTMLElement>('[data-issue-id="' + CSS.escape(id || "") + '"]') ?? el.desc).focus());
@@ -148,7 +151,7 @@ export function installDetail(page: IssuesPage): void {
     await page.stopReview();
     const data = page.values(), focus = document.activeElement as HTMLElement | null;
     if (!data.title || !data.type) {
-      page.flag(t.text("issues.editor.need-title-type"));
+      page.flag(t.text(data.title ? "issues.editor.need-type" : data.type ? "issues.editor.need-title" : "issues.editor.need-title-type"));
       (data.title ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
       return;
     }
@@ -411,7 +414,7 @@ async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () =>
   } catch (error) {
     if (isAbort(error) || !live()) return;
     // The answer was lost on the way back: the record may be there already.
-    if (codeOf(error) === "ui_host.outcome_unknown" || codeOf(error) === "ui_host.invalid_response") {
+    if (stepOf(error) === "check_result") {
       const already = await page.read(item.id).catch(() => null);
       if (already) { showSavedCapture(page, item, already); return; }
     }

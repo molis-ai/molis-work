@@ -1,4 +1,4 @@
-import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitRequiredFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -8,16 +8,14 @@ const syncError = definePluginSyncErrors("schedule", {
   "schedule.error.sync_task_active": "schedule.error.sync-task-active",
 } as const);
 
-const TASK_COLUMNS = ["task_id", "title", "instructions", "run_at", "repeat", "subject_kind", "subject_id", "enabled", "created_at", "updated_at"] as const;
+const TASK_COLUMNS = ["task_id", "title", "instructions", "run_at", "repeat", "subject_kind", "subject_id", "set_by", "enabled", "created_at", "updated_at"] as const;
 type Row = Record<string, unknown>;
 
 function invalid(): never {
   throw syncError("invalid", "schedule.error.sync_record_invalid");
 }
 function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
-  const split = splitFields(value, fields, invalid);
-  for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid();
-  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
+  return splitRequiredFields(value, fields, invalid);
 }
 type ScheduleExtras = {
   envelope?: Record<string, unknown>;
@@ -55,7 +53,7 @@ function validateTask(value: unknown, taskId: string): { task: Row; rest: Record
     || row.enabled !== 0 && row.enabled !== 1
     || !date(row.created_at) || !date(row.updated_at)
     || !(row.repeat === null ? date(row.run_at) : row.run_at === null && isTiming(row.repeat))
-    || !str(row.subject_kind, 100, true) || !str(row.subject_id, 400, true)
+    || !str(row.subject_kind, 100, true) || !str(row.subject_id, 400, true) || !str(row.set_by, 100, true)
     || (row.subject_kind === null) !== (row.subject_id === null)) invalid();
   return { task: row, rest };
 }

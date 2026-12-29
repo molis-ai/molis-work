@@ -8,7 +8,7 @@ import { AGENT_QUESTION_ID_PATTERN, type AgentQuestion, type AgentQuestionProble
 import type { PluginActionDirectory, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, callerProject,
+  bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, callerProject,
   objectSchema as object, arraySchema as array, createActionDefinition,
   questionAnswer, questionProblems, questionSetFlaw, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -24,7 +24,7 @@ import {
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormQuestionInput, type FormQuestionType, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename, formResultsTable } from "./fillpage.js";
-import { createFormTables, type FormTable, type FormTableStatus } from "./tables.js";
+import { createFormTables, type FormTable, type FormTableNotices, type FormTableStatus } from "./tables.js";
 import { pageFields, pageResult, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, appendFormQuestion, formErrors, formTitle, indexedTopics, notify, notifyingWrite, readFixedForm, readSubmissionPage, refreshMetadata, type FormStores } from "./store.js";
 
@@ -236,7 +236,7 @@ const changed = object({ form: record });
 const read = ["form:read"], write = ["form:read", "form:write"];
 const tableFields = { provider_id: id, item_id: id, title: text };
 const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...tableFields, automatic: { type: "boolean" }, state: { enum: ["ready", "stopped", "missing"] } })] }, waiting: count,
-  tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ station: id, provider_id: id, title: text })) });
+  tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ provider_id: id, title: text })) });
 const formResult = { result_subject: { id: "form.id", revision: "form.version" } } as const;
 const recordChange = { invalidates: indexedTopics, ...formResult };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
@@ -250,7 +250,7 @@ const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "submi
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", "form", "问卷", [...write, "artifact:write"]);
-const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
+const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "Form", title_text: { key: "form.create.kind-title" }, surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
 const subjectReaderBase = defineSubjectContextAction("form.subject.read", "form", "form", read);
 
 export const formActions = {
@@ -268,8 +268,8 @@ export const formActions = {
   create: define<{ form: FormRecord }>()("create", "新建问卷", "Create and return a draft form in this project, optionally with a title. Use form.update to add questions. This does not pin an Artifact.", "local_write", createInput, changed),
   update: define<{ form: FormRecord }>()("update", "编辑问卷", "Replace selected fields or the question list. Send read_version and edited question IDs to retain concurrent changes. If both sides edited one question, both versions are kept. With read_version alone, all differences count as edits.", "local_write", updateInput, changed),
   publish: define<{ form: FormRecord }>()("publish", "开始收集答卷", "Start collecting responses locally. While collecting, the fill page, assistant, workflows, plugins and MCP can submit responses or import response files. This creates no public link or Artifact.", "local_write", object(identity, ["id"]), changed),
-  delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
-  generate: define<{ form: FormRecord }>()("questions.add", "按题目加题", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
+  delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available. For a new form, pass discard_version from creation to refuse deletion after changes.", "destructive", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true } })),
+  generate: define<{ form: FormRecord }>()("questions.add", "手动添加题目", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   /** 「AI 生成题目」(S1): several questions from the request, or first the few things it needs to know, asked in the shared question card. */
   draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "Ask the configured text model to draft questions. For needs_input, keep the original prompt and return the person's answers in interaction. After a temporary save failure, resubmit the same card and answers to retry the write. Changing answers requests a new generation. Append to the latest form even if it changed during drafting. If a follow-up returns actions.configuration_changed, stop and ask before starting a new paid request. A failed model request adds no questions. A nonempty reply outside the expected format is kept as a single editable text question and returned in raw_reply.",
     "local_write", FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema(record), [...write, "model:invoke"], { cost: "metered" }),
@@ -285,14 +285,14 @@ export const formActions = {
     object({ imported: { type: "integer", minimum: 0 }, skipped: { type: "integer", minimum: 0 }, rejected: array(object({ name: text, reason: text })) }), ["form:read", "form:submit"]),
   csv: define<{ filename: string; mime_type: "text/csv" | "application/json"; content: string; count: number }>()("results.csv", "导出答卷表格", "Export all responses with submission times and sources, one column per question. Use UTF-8 CSV by default or pass dataset=true for a JSON table.", "query",
     object({ id, dataset: { type: "boolean" } }, ["id"]), object({ filename: text, mime_type: { enum: ["text/csv", "application/json"] }, content: text, count: { type: "integer", minimum: 0 } })),
-  fillPage: define<{ filename: string; mime_type: "text/html"; content: string }>()("fillpage", "导出填写页文件", "Export a standalone HTML form for offline use. Respondents return a response file. The page uploads nothing.", "query",
+  fillPage: define<{ filename: string; mime_type: "text/html"; content: string }>()("fillpage", "导出离线填写页", "Export a standalone HTML form for offline use. Respondents return a response file. The page uploads nothing.", "query",
     object({ id }), object({ filename: text, mime_type: { const: "text/html" }, content: text })),
-  table: define<FormTableStatus>()("table.get", "答卷进表情况", "Read which table this form’s responses go to, how many it still lacks, and the tables and plugins that can take them.", "query", object({ id }), tableStatus),
-  linkTable: define<FormTableStatus>()("table.link", "选择存放答卷的表", "Choose the table this form’s responses go to by provider_id and item_id from form.table.get, or null for none. With automatic, new responses are added as they arrive. Existing responses are added by form.table.fill.", "local_write",
+  table: define<FormTableStatus>()("table.get", "查看答卷关联的数据表", "Read which table this form’s responses go to, how many it still lacks, and the tables and plugins that can take them.", "query", object({ id }), tableStatus),
+  linkTable: define<FormTableStatus>()("table.link", "关联答卷数据表", "Choose the table this form’s responses go to by provider_id and item_id from form.table.get, or null for none. Setting automatic to true immediately attempts to add missing past responses and then adds new ones as they arrive. Check waiting for any responses still missing. Use form.table.fill to add them manually.", "local_write",
     object({ id, target: { anyOf: [{ type: "null" }, object({ provider_id: id, item_id: id })] }, automatic: { type: "boolean" } }, ["id", "target"]), tableStatus),
-  makeTable: define<{ table: FormTable; kind: string; added: number }>()("table.new", "答卷另存一张新表", "Make a new table of every response so far at the plugin named by provider_id from form.table.get. The first table made this way becomes the one new responses can go to. A table already chosen stays chosen.", "local_write",
+  makeTable: define<{ table: FormTable; kind: string; added: number }>()("table.new", "将答卷另存为新数据表", "Make a new table of every response so far at the plugin named by provider_id from form.table.get. Use it for future responses if no table is selected or the selected table was deleted. Keep any other selection.", "local_write",
     object({ id, provider_id: id, title: text, request_id: { ...id, maxLength: 160 } }, ["id", "provider_id", "title"]), object({ table: object(tableFields), kind: id, added: count })),
-  fillTable: define<{ added: number }>()("table.fill", "补齐缺少的答卷", "Add the responses the chosen table still lacks. Each response is added once, however often this runs.", "local_write", object(identity, ["id"]), object({ added: count })),
+  fillTable: define<{ added: number }>()("table.fill", "补入未写入的答卷", "Add the responses the chosen table still lacks. Each response is added once, however often this runs.", "local_write", object(identity, ["id"]), object({ added: count })),
   placementExport: defineObjectExportAction("form.placement.export", ["form"], "问卷", read),
   placementPut: refreshMetadata(defineObjectPutAction("form.placement.put", ["form"], "问卷", write), afterWrite),
   placementRemove: refreshMetadata(defineObjectRemoveAction("form.placement.remove", ["form"], "问卷", write), afterWrite),
@@ -307,6 +307,8 @@ export interface FormActionPorts extends FormStores {
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
   /** The other plugins in this space, asked as the caller; absent when this one may not. */
   directory?: PluginActionDirectory;
+  /** Tells the person that answers stopped going into the table by themselves; absent when this one may not. */
+  notices?: FormTableNotices;
 }
 /**
  * Where an answer came from is the call's, not the caller's word: the fill page and the trial fill are a person at the
@@ -342,7 +344,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const changedWrite = notifyingWrite(ports), answerWrite = notifyingWrite(ports, ["self"]);
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const,
     reason: "Cannot pin a form without the fixed version service", text_key: "form.error.fixed-unavailable" };
-  const tables = createFormTables(ports, ports.directory);
+  const tables = createFormTables(ports, ports.directory, ports.notices);
   const answering = new Set<string>();
   const drafting = ports.complete ? createFormDrafting(ports.complete) : null;
   return [
@@ -363,7 +365,11 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.create, (input) => write(store => ({ form: store.create(input) }))),
     bindActionHandler(formActions.update, (input) => changedWrite(store => ({ form: store.update(input.id, input) }))),
     bindActionHandler(formActions.publish, (input) => changedWrite(store => ({ form: store.publish(input.id) }))),
-    bindActionHandler(formActions.delete, (input) => changedWrite(store => { store.delete(input.id); return { ok: true }; })),
+    bindActionHandler(formActions.delete, async (input) => {
+      const deleted = await changedWrite(store => { store.delete(input.id, input.discard_version); return { ok: true as const }; });
+      await ports.notices?.over(input.id);
+      return deleted;
+    }),
     bindActionHandler(formActions.generate, (input) => write(store => ({ form: appendFormQuestion(store, input.id, input.prompt) }))),
     bindActionHandler(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));
@@ -392,7 +398,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     }),
     bindActionHandler(formActions.table, (input, caller) => tables.status(input.id, caller)),
     bindActionHandler(formActions.linkTable, async (input, caller) => { await tables.link(input.id, input.target, input.automatic ?? false, caller); return tables.status(input.id, caller); }),
-    bindActionHandler(formActions.makeTable, input => tables.make(input.id, input)),
+    bindActionHandler(formActions.makeTable, (input, caller) => tables.make(input.id, input, caller)),
     bindActionHandler(formActions.fillTable, input => tables.fill(input.id)),
     bindActionHandler(formActions.close, (input) => changedWrite(store => ({ form: store.closeCollection(input.id) }))),
     bindActionHandler(formActions.importAnswers, async (input, caller) => {
@@ -429,7 +435,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID,
       formId => objectOrMissing(() => read(store => formContent(store.get(formId)))),
       (value, current) => sameArtifactFields(readFixedForm(value), current, ["title", "description", "questions"]), undefined, kept),
-    bindDirectoryListHandler(formActions.directoryList, () => read(store => [{ rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: formTitle(form), kind: "form" })) }])),
+    bindTitleDirectoryHandler(formActions.directoryList, () => read(store => [{ rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: formTitle(form), kind: "form" })) }])),
     bindSearchEntriesHandler(formActions.searchEntries, () => read(store => store.list().map(form => ({
       subject: { kind: "form", id: form.id }, revision: String(form.version), title: formTitle(form), summary: searchText(form.description, 400),
       updated_at: form.updated_at, content: "context" as const, open: { surface: FORM_PLUGIN_ID, id: form.id } })))),

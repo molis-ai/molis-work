@@ -681,7 +681,8 @@ export function createTabWorkspace(host: TabHost): TabWorkspaceHandle {
   const saved = loadInitialTabWorkspaceStorage(getProjectId(), HISTORY_LIMIT);
   const paneParams = new URLSearchParams(location.search);
   const goneRecords = new Set<string>();
-  const offeredPlugin = (plugin: string) =>
+  const offeredPlugin = (plugin: string): boolean =>
+    workspace.placeOf(plugin)?.platform === true ||
     Boolean(
       document.querySelector<HTMLElement>(
         '[data-global-menu] [data-plugin-id][data-work-surface-open="' +

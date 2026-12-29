@@ -14,7 +14,7 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
   AgentDelegationNarrowInput, AgentDelegationUpdateInput, AgentDelegationModeInput, AgentDelegationToken, AgentDelegationProjection,
   AgentDelegationPreparation } from "./agent-delegation-types.js";
 export type {AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
-export type { AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
+export type { AgentBoardDoneWhen, AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
   AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
 export { agentRoundOver, endedOnUnknownWrite, AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime, stoppedByPerson } from "./agent-host-runtime.js";
@@ -46,7 +46,7 @@ export type {
   AgentActionReviewAuthority,
   AgentWorkingDirectory,
   AgentWorkspace,
-  AgentTextMaterial,
+  AgentListedText, AgentTextMaterial,
   AgentOnDemandTextMaterial,
   AgentMaterialDeliveryMode, AgentMaterialUse,
   AgentMaterialChecklistItem,
@@ -74,7 +74,6 @@ export type {
   AgentSessionNext,
   AgentSessionOwner,
   AgentFrozenSubagentRole,
-  AgentSubagentWorkspace,
   AgentDelegatedWork,
   AgentPartWrite,
   AgentDelegatedRequirement,
@@ -82,7 +81,7 @@ export type {
   AgentDeliveryReport,
   AgentDelivery,
   AgentDelegation,
-  AgentHandoutInput, AgentHandoutPermit,
+  AgentHandoutInput, AgentHandoutOriginal, AgentHandoutPermit,
   AgentReportRange,
   AgentMemoryTools,
   AgentActionClient,
@@ -97,9 +96,6 @@ export type {
   AgentProjectConversationOverlap,
   AgentProjectBoardCapability,
   AgentSessionMessage,
-  AgentMessageAttachment,
-  AgentPeopleMessageInput,
-  AgentPeopleMessageAction,
   AgentSessionMessagesCapability,
   AgentBackgroundTask,
   AgentBackgroundCapability,
@@ -123,12 +119,15 @@ export type {
   AgentRecoveredOperationOutcome,
   AgentToolActivityState,
   AgentToolActivityEnd,
+  AgentStepUndo,
   AgentToolActivity,
   AgentCapabilityWords,
+  CapabilityStepReader,
   AgentActivityKind,
   AgentRunSkillRead,
   AgentTokenCount,
   AgentUsageCoverage,
+  AgentUsageCoverageField,
   AgentRunPicture,
   AgentRunUsage,
   AgentCommandOutputRef,
@@ -144,9 +143,9 @@ export type {
   AgentSessionList,
   AgentSessionListed,
 } from "./agent-host-run-view.js";
-export { AGENT_ACTIVITY_KINDS, capabilityStepName, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
+export { AGENT_ACTIVITY_KINDS, AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, capabilityStepName, combineAgentUsageCoverage, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunForOthers, agentRunPatch, applyAgentRunFrame, freezeAgentRunView, PLUGIN_RUN_PICTURE_PATH } from "./agent-host-run-view.js";
-export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords } from "./agent-host-reviews.js";
+export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords, refusedAsUnreadable } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";
 export type {
   AgentReviewKind,
@@ -212,13 +211,13 @@ export type {
 export type { AgentStartExecution, AgentRunCodeIntelligence, AgentRunInstructions } from "./agent-host-start.js";
 export type { AgentMemoryFormationSlot, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryExtractionUsage,
   AgentMemoryFormationResult, AgentMemoryDraftNote, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory.js";
-export { agentOfferActions, type AgentActionOffer, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-run-view.js";
+export { agentOfferActions, type AgentActionOffer, type AgentOfferCard, type AgentOfferItem, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-run-view.js";
 export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList, type SavedAgentWriteChecker, type AgentWriteCheckerSave, type AgentWriteCheckerStore, type AgentWriteCheckNote } from "./agent-host-reviews.js";
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export { memoryStorePlace } from "./agent-host-memory.js";
 export type { AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,
   AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotion, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
-export { agentSubagentCommandSchema, agentHostCapabilities, type AgentHostCapabilityId } from "./agent-host-capabilities.js";
+export { agentSubagentCommandSchema, agentHostCapabilities } from "./agent-host-capabilities.js";
 
 // ── agent-host-builder.ts ──
 

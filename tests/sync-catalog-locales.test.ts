@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {syncError} from '@molis-ai/molis-work-sync-journal';
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
-import { createPersonalCatalogRegistration, createPersonalEnablementRegistration, LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host';
+import { createPersonalCatalogRegistration, createPersonalEnablementRegistration, LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host/testing';
 import { runWithLocale } from '@molis-ai/molis-work-host-base';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {ensureStorageSpace, personalStorageSpace} from '@molis-ai/molis-work-storage';
@@ -25,10 +25,10 @@ test('the sync API presents catalog refusals in the request language', async () 
   for (const [code, zh, en, ja] of [
     ['catalog.sync_enablement_invalid','启用记录格式无效','enablement record is invalid','有効化記録の形式'],
     ['catalog.sync_enablement_scope','启用记录的标识无效','invalid ID','記録の識別子'],
-    ['catalog.sync_enablement_waiting','等待项目目录同步','Waiting for the project catalog','一覧の同期を待っています'],
+    ['catalog.sync_enablement_waiting','等待项目列表同步','Waiting for the project list to sync','一覧の同期を待っています'],
     ['catalog.sync_enablement_unavailable','插件启用清单暂不可用','enabled plugin list is unavailable','プラグインの一覧を利用できません'],
-    ['catalog.sync_catalog_unavailable','项目资料库暂不可用','project catalog is unavailable','プロジェクト一覧を利用できません'],
-    ['catalog.sync_project_scope','当前个人空间','this personal space','この個人スペース'],
+    ['catalog.sync_catalog_unavailable','暂时无法更新项目列表','project catalog is unavailable','プロジェクト一覧を利用できません'],
+    ['catalog.sync_project_scope','项目资料不属于当前个人空间。','The project data does not belong to this Personal Space.','プロジェクトのデータはこの個人スペースに属していません。'],
   ] as const) {
     for (const [lang, words] of [['zh',zh],['en',en],['ja',ja]] as const) {
       const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic', { text_key: "" });});
@@ -50,7 +50,7 @@ test('the same catalog registrations are named in the language of each sync sett
     authority:{assertCurrent(){},signal:new AbortController().signal,accessToken:async()=>'test'}},
     {home,check(){},available:()=>'',projectJournals:new Set()});
   t.after(()=>service.close());
-  for (const [lang,project,plugins] of [['en','Project details','Enabled plugins by partition'],['ja','プロジェクト情報','区画ごとの有効なプラグイン'],['zh','项目资料','各分区启用的插件']] as const) {
+  for (const [lang,project,plugins] of [['en','Project details','Enabled plugins by space'],['ja','プロジェクト情報','各スペースで有効なプラグイン'],['zh','项目信息','各空间启用的插件']] as const) {
     const {status,data}=await settings(lang,async()=>service);
     assert.equal(status,200);
     for(const [index,registration] of registrations.entries()){

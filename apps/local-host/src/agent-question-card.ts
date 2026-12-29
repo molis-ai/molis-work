@@ -1,8 +1,9 @@
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionPicked, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionQuestion, type InteractionQuestionView, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentQuestion, type AgentQuestionProblem, type AgentQuestionProblemReason } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, isCalendarDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "./web-locale.js";
 
 /**
@@ -26,13 +27,12 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
 const two = (part: number) => String(part).padStart(2, "0");
 /** The weekday of a real `YYYY-MM-DD`, and nothing for anything else; written as the shared client rewrites it while typing. */
 function weekday(date: string): string {
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00Z`) : null;
-  return day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === date ? format.date(date, "weekday") : "";
+  return isCalendarDate(date) ? format.date(date, "weekday") : "";
 }
 /** A moment written with an offset, as this computer's date and time; nothing when it is not one. */
 function localMoment(value: unknown): { date: string; time: string } | undefined {
   const at = typeof value === "string" && /T\d{2}:\d{2}/.test(value) ? new Date(value) : null;
-  return at && !Number.isNaN(at.getTime()) ? { date: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, time: `${two(at.getHours())}:${two(at.getMinutes())}` } : undefined;
+  return at && !Number.isNaN(at.getTime()) ? { date: formatLocalDate(at), time: `${two(at.getHours())}:${two(at.getMinutes())}` } : undefined;
 }
 /** This computer's time zone as the person reads it, with its offset on that day: 「中国标准时间（UTC+8）」. */
 function zoneLabel(date: string, say: Say): string {
@@ -109,7 +109,7 @@ export function agentQuestionView(question: AgentPendingQuestion, say: Say, draf
     ];
   return {
     ...(answered ? { layout: "answers" as const } : {}),
-    id: `q-${question.pending_id}`, kicker: say("workbench.agent-question-card.needs-your-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
+    id: `q-${question.pending_id}`, kicker: say("common.run-state.needs-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
     ...(closed ? { banner: { text: question.unavailable_code ? say(AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code]) : question.unavailable_reason || say("workbench.agent-question-card.this-question-cannot-be-answered-right-now"), tone: "quiet" as const, actions: reask ? [{ id: "reask", label: say("workbench.agent-question-card.ask-again") }] : [] } } : {}),
     footer: { note, keys: "⌘↵", actions: closed ? [] : [{ id: "answer", label: say(answered ? "workbench.agent-question-card.go-ahead" : "workbench.agent-question-card.submit-answer"), variant: "primary", type: "submit" }] },
   };

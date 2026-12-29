@@ -1,6 +1,6 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import type { Workflow, WorkflowRun } from "./run.js";
@@ -12,7 +12,7 @@ const subjectReader = defineSubjectContextAction("workflows.subject.read", "work
 /** Workflows' part in the system search: a workflow's title and what each step does. Runs are not indexed. */
 export const workflowsSearchActions = {
   directoryList: defineDirectoryListAction("workflows.directory.list", ["workflows:read"]),
-  entries: defineSearchEntriesAction("workflows.search.entries", [{ kind: "workflow", title: "工作流", surface: WORKFLOWS_PLUGIN_ID, glyph: "workflow" }], "workflows", ["workflows:read"]),
+  entries: defineSearchEntriesAction("workflows.search.entries", [{ kind: "workflow", title: "Workflow", title_text: { key: "workflows.definition.artifact" }, surface: WORKFLOWS_PLUGIN_ID, glyph: "workflow" }], "workflows", ["workflows:read"]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 
@@ -28,13 +28,13 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
   const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Workflow search requested for another project", { text_key: "common.error.forbidden" }); };
   const content = (workflow: Workflow) => flatSteps(workflow.steps).map(step => written(step).filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
   return [
-    bindDirectoryListHandler(workflowsSearchActions.directoryList, caller => {
+    bindTitleDirectoryHandler(workflowsSearchActions.directoryList, caller => {
       scoped(caller);
       return read(store => [{ rows: collectPagesSync(cursor => store.listPage({ cursor })).map(flow => {
         const state = flow.last_run ? markOf(standing(store, flow.last_run.run_id).state) : undefined;
         return { id: flow.workflow_id, title: flow.title || t.text("workflows.flow.untitled"), kind: "workflow", ...(state ? { state } : {}) };
       }) }]);
-    }),
+    }, { states: ["waiting", "running"] }),
     bindSearchEntriesHandler(workflowsSearchActions.entries, caller => {
       scoped(caller);
       return read(store => store.list()).map(workflow => ({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title, summary: "",

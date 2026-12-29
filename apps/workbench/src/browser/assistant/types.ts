@@ -1,5 +1,5 @@
 import type {
-  AssistantCard, AssistantCharacter, AssistantExecutorOffer, AssistantMaterial, AssistantObjectRef,
+  AssistantCard, AssistantCharacter, AssistantDelegatedQuestion, AssistantMaterial, AssistantObjectRef,
   AssistantPendingReview, AssistantPluginMessage, AssistantRound, AssistantWork, AssistantWorkView,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
@@ -17,13 +17,12 @@ export type WorkItem = { id: string; name: string };
 export interface ConversationKey {
   /** The assistant answered while the conversation was away. */
   unread?: true;
-  /** The bar is set to the discussion, and whether the open conversation there has something new; null when it is set to the assistant. */
-  discussion?: boolean | null;
 }
 export type Project = { id: string; title?: string };
 export interface LineEvent { subject: Subject; title: string; mark: string; owner?: string; group?: string }
 export interface WaitingRow { key: string; at: string; settled: boolean; html: string }
 export interface PositionList { clear(): void; update(force?: boolean): Promise<void>; destroy(): void }
+type PositionOptions = { source(): object; onNavigate?(): void; onChange?(): void };
 export interface Host {
   translate: ReadText;
   route(path: string): string;
@@ -41,7 +40,6 @@ export interface Host {
   spaces?(): { id: string; label: string; current: boolean }[];
   /** Turns the input to another of those spaces (`setProject`). */
   moveTo?(id: string): void;
-  onExecutors?(id: string, offers: AssistantExecutorOffer[] | null): void;
   lineEvent?(subject: Subject): LineEvent | null;
   lineEvents?(): LineEvent[];
   lineFocus?(subject: Subject | null): void;
@@ -56,13 +54,16 @@ export interface Host {
     cardChoice(work: string, card: string, revision: number, picks: string[]): void;
     watchCard(node: HTMLElement, work: string, card: string, revision: number): void;
   };
-  positions?: { mount(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: { source(): object; onNavigate?(): void }): PositionList;
-    objects?(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, source: () => object): import("../project-position.js").PositionObjects };
+  positions?: { mount(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: PositionOptions): PositionList;
+    objects?(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: PositionOptions): import("../project-position.js").PositionObjects;
+    workCard?(root: HTMLElement, port: import("../home/work-card.js").WorkCardPort): import("../home/work-card.js").WorkCardView };
+  /** The home of the space this page is of, at one of its blocks. */
+  goHome?(block: string): void;
   positionRead?(path: string, body: unknown, signal: AbortSignal): Promise<{ count: number; subjects?: Subject[]; can_restore?: boolean }>;
 }
 
 // The Local Host enriches the public work response with the markup it draws for the current language.
-export type Question = AssistantRound["awaiting_input"][number] & { html: string };
+export type Question = AssistantRound["awaiting_input"][number] & { html: string; delegated_from?: AssistantDelegatedQuestion["delegated_from"] };
 export type Review = AssistantPendingReview & { html: string };
 export type Card = AssistantCard & { html: string };
 export type StableReply = import("@molis-ai/molis-work-plugin-sdk/page-globals").StreamTextOptions["stable"];
@@ -71,9 +72,9 @@ export type Round = Omit<AssistantRound, "turns" | "awaiting_input"> & {
   awaiting_input: Question[];
   skills_html?: string;
 };
-export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" | "reviews" | "unsettled_writes"> & {
+export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" | "reviews" | "delegated_reviews" | "delegated_questions" | "unsettled_writes"> & {
   sdk_subtasks?: { children?: Extract<AssistantWorkView["sdk_subtasks"], { children: unknown }>["children"]; error?: string };
-  rounds: Round[]; cards: Card[]; reviews: Review[];
+  rounds: Round[]; cards: Card[]; reviews: Review[]; delegated_reviews?: Review[]; delegated_questions?: Question[];
   unsettled_writes?: (NonNullable<AssistantWorkView["unsettled_writes"]>[number] & { html: string })[];
   next_html?: string; next_all_html?: string; has_waiting_step?: boolean; delivery_html?: string;
 };
@@ -103,10 +104,13 @@ export interface Session {
   unseen: boolean;
 }
 export interface Selection {
-  nextScope: "personal" | "project"; nextExec: string; nextMode: string;
-  nextChar?: AssistantCharacter | null; pendingChar?: AssistantCharacter | null; talkDraft: string;
+  nextScope: "personal" | "project";
+  /** The role the next message changes to: null for none; left out, it stays as it is (`pendingChar`: the conversation in front; `nextChar`: a new one). */
+  nextChar?: null; pendingChar?: AssistantCharacter | null;
   /** 无痕 for the conversation the next message starts: from its first word on. */
   nextRemembering?: MemoryConversation;
+  /** What counts as done in it, as the person typed it. */
+  readonly nextDoneWhen: ReturnType<typeof import("./done-when.js").createNextDoneWhen>;
 }
 export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
 export interface RecordElement extends HTMLElement {
@@ -117,7 +121,7 @@ export interface PageMessage {
   source: AssistantPluginMessage["source"] & { title: string };
   object: AssistantObjectRef | null; thread: NonNullable<AssistantPluginMessage["thread"]> | null;
   materials: { kind?: "object"; title: string; text?: string; url?: string }[];
-  text: string; work_id: string | null; executor: string | null;
+  text: string; work_id: string | null;
 }
 export interface StepRowHandle {
   paint(): void;
@@ -133,7 +137,7 @@ export interface PresentationHandle {
   readonly on: boolean;
 }
 export interface Display {
-  drawerOpen: boolean; discussionMode: boolean; discussionThreadId: string;
+  drawerOpen: boolean;
   presentation?: PresentationHandle; stepRow?: StepRowHandle | null;
 }
 export type SelectedText = { text: string; surface: HTMLElement | null; externalSession: boolean };

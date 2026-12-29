@@ -11,7 +11,7 @@ import test from "node:test";
 import { HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type HostReviewSettledPayload, type HostWorkspaceChangedPayload,
   type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEventDeliveryContext, PluginEventRecord } from "@molis-ai/molis-work-contracts/platform/plugin-events";
-import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_RUN_UPDATED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import {
   GIT_PLUGIN_ID,
@@ -44,7 +44,7 @@ function porcelain(...records: string[]): string {
 test("分支名之外，没有提交和游离 HEAD 也各有一句看得懂的标签", () => withPageText("zh", ["git"], () => {
   assert.equal(headLabel(parsePorcelainStatus({ stdout: porcelain("## main...origin/main [ahead 2, behind 1]") }).head), "main");
   assert.match(headLabel(parsePorcelainStatus({ stdout: porcelain("## No commits yet on main") }).head), /还没有提交/);
-  assert.match(headLabel({ kind: "detached", commit: "0123456789abcdef" }), /^游离于 01234567$/);
+  assert.match(headLabel({ kind: "detached", commit: "0123456789abcdef" }), /^分离的 HEAD（01234567）$/);
 }));
 
 test("有冲突时不能提交，干净时也不能", () => withPageText("zh", ["git"], () => {
@@ -71,6 +71,9 @@ test("每种起不来的情况各有各的下一步", () => withPageText("zh", [
   const recoveries = phases.map((phase) => projectGit({ phase, status: null }).recovery);
   assert.equal(new Set(recoveries).size, phases.length, "四种麻烦不该给同一句建议");
   assert.equal(recoveries.every((text) => text !== undefined), true);
+  const missing = projectGit({ phase: "not-a-repository", status: null, reason: "directory_not_created" });
+  assert.ok(missing.recovery);
+  assert.notEqual(missing.recovery, recoveries[1], "a missing folder cannot be initialized as a repository");
 }));
 
 test("刷新后选中的行没了就不再报告它被选中", () => {
@@ -124,7 +127,7 @@ test("PG061-GIT-01 Git's own pages read again after a delivery or a settled oper
   assert.ok(gitManifest.events?.subscribes.some(item => item.event_type_id === HOST_REVIEW_SETTLED_EVENT && item.type_version === 1 && item.from_plugin_ids === undefined),
     "Git subscribes to the Host's settlement by type and version only");
   const contribution = await plugin.start(context);
-  const record: PluginEventRecord = { event_id: "event-1", project_id: "project", sequence: 1, event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1,
+  const record: PluginEventRecord = { event_id: "event-1", project_id: "project", sequence: 1, event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1,
     source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", source_install_id: "coding", payload: {}, correlation_id: null, occurred_at: new Date(0).toISOString() };
   const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_uuid,
     install_id: context.install_id, installation_generation: "1", actor_id: `plugin:${gitManifest.plugin_uuid}`, signal: new AbortController().signal, beforeEffect });

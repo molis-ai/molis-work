@@ -58,7 +58,7 @@ test("Word export starts from the menu's newest version or the comparison's late
       if (!file) return;
       event.preventDefault();
       window.savedFile = file.download;
-    }, { capture: true, once: true });
+    }, true);
   })()`);
 
   await frame.click("[data-pages-more]");
@@ -98,16 +98,25 @@ test("Word export starts from the menu's newest version or the comparison's late
   await frame.click("[data-pages-more]");
   await frame.click("[data-pages-word]");
   await frame.waitFor("document.querySelector('[data-pages-word-preview]')?.innerText.includes('East gate')");
-  // A file that took longer than the workbench remembers a press for is not called exported: it waits for another press.
-  await frame.evaluate(SLOW);
+  // A file that took longer than the workbench remembers a press for is not lost: the workbench asks for one more press on its own card.
+  await b.evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = async (...request) => {
+      const answer = await send(...request);
+      if (String(request[0]?.url ?? request[0]).includes("/versions/docx")) await new Promise(done => setTimeout(done, 5_500));
+      return answer;
+    };
+  })()`);
   await listenForFile();
   await frame.click("[data-pages-word-export]");
-  await frame.waitFor("document.querySelector('[data-pages-word-export]').textContent === '保存文件' && !document.querySelector('[data-pages-word-export]').disabled");
+  await b.waitFor("document.querySelector('.placement-toast--stay button')?.checkVisibility()", 20_000);
   assert.equal(await b.evaluate("window.savedFile"), null);
-  assert.equal(await text("[data-pages-word-status]"), "文件已经生成，再点一次保存到电脑。");
-  await frame.evaluate("delete performance.now");
-  await frame.click("[data-pages-word-export]");
+  assert.match(await b.evaluate<string>("document.querySelector('.placement-toast--stay').innerText"), /「Guide · 第 2 版\.docx」/u);
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-word-dialog]').open"), true, "the page does not call it exported yet");
+  await shot("word-waits");
+  await b.click(".placement-toast--stay button");
   await b.waitFor("window.savedFile");
+  await frame.waitFor("!document.querySelector('[data-pages-word-dialog]').open");
   assert.equal(await b.evaluate("window.savedFile"), "Guide · 第 2 版.docx");
 });
 
@@ -129,7 +138,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-template-store]");
   await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
   await b.click(".placement-dialog footer button:first-child");
-  await b.waitFor("document.body.innerText.includes('《Not yet》还没有存进个人空间')");
+  await b.waitFor("document.body.innerText.includes('《Not yet》还未保存到个人空间')");
   const { items: [left] } = await web.get<{ items: { id: string; title: string }[] }>(api(river, "/templates"));
   assert.equal(left!.title, "Not yet");
   await web.post(api(river, `/${left!.id}/delete`), {});
@@ -165,7 +174,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-pages-create-more]");
   await frame.click("[data-pages-create-menu] [data-pages-templates]");
   await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
-  assert.match(await text(".pages-template-group"), /^发布到这个项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
+  assert.match(await text(".pages-template-group"), /^已发布到本项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-template-publish], [data-template-edit]').length"), 0, "a published version is only used here");
   await shot("templates-project");
   await frame.evaluate("document.querySelector('[data-pages-template-dialog]').close()");
@@ -189,8 +198,8 @@ test("a personal template kept from a project is published back to it, and start
   await frame.evaluate("document.activeElement.value = 'Slow'");
   await frame.evaluate(SLOW);
   await frame.click("[data-template-store]");
-  await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移到个人空间' && !document.querySelector('[data-template-store]').disabled");
-  assert.equal(await text("[data-template-lead]"), "模板已经生成，还放在这个项目里。再点一次，把它移到个人空间。");
+  await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移至个人空间' && !document.querySelector('[data-template-store]').disabled");
+  assert.equal(await text("[data-template-lead]"), "模板已在当前项目创建，点击「移至个人空间」即可完成移动。");
   const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");

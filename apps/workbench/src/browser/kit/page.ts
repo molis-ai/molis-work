@@ -203,9 +203,14 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const skillBox = body.querySelector<HTMLElement>("[data-kit-skill]");
   if (skillBox && entry?.kind === "skill") {
     drawSkill(skillBox, entry, project, notice, () => {
-      const kept = skillBox.contains(document.activeElement) && !document.activeElement?.closest(".mw-list-detail__trail, .kit-outer");
+      const active = document.activeElement;
+      const kept = skillBox.contains(active) && !active?.closest(".mw-list-detail__trail, .kit-outer");
+      const reading = active?.matches("[data-sk-body]");
       rt.draw();
-      if (kept) body.querySelector<HTMLElement>("[data-kit-skill] input:checked")?.focus();
+      if (kept) {
+        const read = reading ? body.querySelector<HTMLElement>("[data-kit-skill] [data-sk-body]") : null;
+        (read ?? body.querySelector<HTMLElement>("[data-kit-skill] input:checked"))?.focus();
+      }
     }, writing.decorate);
   }
   const promptBox = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");
@@ -219,14 +224,16 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     }, cached?.data, cached?.undo);
   }
   writing.focus(body, focus);
-  if (focus === "detail") body.querySelector<HTMLElement>(".kit-detail h3")?.focus();
-  if (focus === "list") body.querySelector<HTMLElement>(".mw-list-detail__list [aria-current='true']")?.focus();
+  if (focus === "detail" || focus === "list") {
+    const row = focus === "list" && body.querySelector<HTMLElement>(".mw-list-detail__list [aria-current='true']");
+    (row && row.getClientRects().length ? row : body.querySelector<HTMLElement>(".kit-detail h3"))?.focus();
+  }
   if (focus === "from") (body.querySelector<HTMLElement>(`.kit-detail [data-kit-act="item"][data-kit-v="${CSS.escape(view.from ?? "")}"]`) ?? body.querySelector<HTMLElement>(".kit-detail h3"))?.focus();
 }
 
 async function runKitAction(rt: KitRuntime, name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
   const { root, search, kindSelect, groupSelect, project, pluginsHref, view } = rt;
-  if (name === "pack") { rt.open(value); return rt.draw("detail"); }
+  if (name === "pack") { rt.open(value); return rt.draw(origin.closest(".mw-list-detail__list") ? "list" : "detail"); }
   if (name === "item") { rt.open(view.pack, value); return rt.draw("detail"); }
   if (name === "up") { const from = view.item; rt.open(view.pack, undefined, from); return rt.draw("from"); }
   if (name === "unsel") { view.detail = false; return rt.draw("list"); }

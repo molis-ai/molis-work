@@ -68,7 +68,7 @@ function renderBarSpecimen(lang: WebLocale, directory: PluginDirectory): string 
   const primitives = { readText: say, escapeHtml, icon, htmlLang: () => htmlLang }, enabled = sampleProjectPlugins(directory);
   const project = { project_id: "project-demo", display_name: say("workbench.catalog-board.core.bar-demo-project") };
   const { renderProjectPanel } = createWorkbenchSettingsNavigation(primitives);
-  const bar = renderWorkbenchBar(primitives, { nav: { enabled, directory, hostSurfaces: true, rail: renderPluginRail(primitives, enabled, directory),
+  const bar = renderWorkbenchBar(primitives, { nav: { enabled, directory, hostSurfaces: true, projectId: project.project_id, rail: renderPluginRail(primitives, enabled, directory),
     projects: renderProjectPanel(project, [project], "#bar"), personal: renderPersonalMenuItems(primitives) } });
   return `<div class="immersive-workspace" data-workspace data-directory="closed" data-catalog-bar>${renderImmersiveHeader()}<div class="immersive-plugin-stage"></div>${bar}</div>`;
 }
@@ -87,9 +87,10 @@ export function renderMolisWorkBarSpecimen(appearance?: WorkbenchAppearance, lan
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-workbench.css">
   ${appearanceHead(appearance)}
-  <style>${CATALOG_FRAME_SCROLL}</style>
+  <style>${studio.css}${CATALOG_FRAME_SCROLL}</style>
 </head>
-<body class="immersive-workbench">
+<body class="immersive-workbench" data-ui-skin="${studio.scope}">
+  <script>${studio.script}</script>
   ${renderIconSprite()}
   ${renderBarSpecimen(lang, directory)}
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${BAR_SPECIMEN_SCRIPT}</script>
@@ -105,7 +106,6 @@ function renderBarSection(say: CatalogSay, lang: WebLocale): string {
 
 const BAR_SPECIMEN_SCRIPT = readFileSync(new URL("./board-bar-client.js", import.meta.url), "utf8").trim();
 const SPECIMEN_SCRIPT = readFileSync(new URL("./board-specimen-client.js", import.meta.url), "utf8").trim();
-const SKIN_SCRIPT = readFileSync(new URL("./board-skin-client.js", import.meta.url), "utf8").trim();
 
 /** The board's address for a chapter's page, and for a section on it, in a language (`/__ui/catalog?chapter=<id>&lang=<tag>#<section>`). */
 function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", section?: string): string {
@@ -138,7 +138,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   const colors = renderToggleGroup({
     label: boardSay("workbench.catalog-board.studio.skin"),
     items: [
-      { value: "studio", label: say("workbench.skin.pure-studio"), current: true, attrs: { "data-board-skin": "studio" } },
+      { value: "studio", label: say("workbench.skin.garden-pottery"), current: true, attrs: { "data-board-skin": "studio" } },
       { value: "workbench", label: boardSay("workbench.catalog-board.studio.workbench"), attrs: { "data-board-skin": "workbench" } },
     ],
   });
@@ -196,7 +196,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   <style>${MATTERS_SECTION_STYLES}${ONBOARDING_SECTION_STYLES}${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${REVIEW_DECK_SECTION_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${WORK_LINE_SECTION_STYLES}${NOTIFICATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${SEND_CARD_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}${studio.css}</style>
 </head>
 <body class="mw-catalog-page settings-page" data-studio="${studio.scope}" data-ui-skin="${studio.scope}">
-  <script>${SKIN_SCRIPT}</script>
+  <script>${studio.script}</script>
   ${renderIconSprite()}
   <header class="mw-catalog-top">
     <button type="button" data-catalog-browse aria-label="${word("workbench.catalog-board.studio.open")}">${icon("sidebar")}</button>

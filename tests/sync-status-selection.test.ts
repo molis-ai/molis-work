@@ -76,9 +76,19 @@ test('QRF-03: one decision after 100 waiting items stays visible through each ad
       const keys = [...first.conflicts,...last.conflicts].map(item=>item.key);
       assert.deepEqual([status.progress.conflicts,status.progress.waiting,keys.length,new Set(keys).size],[1,100,101,101],mode);
       assert.ok(!keys.includes('y-private'));
+      // The first decision changed while the person read it. Its position and both counts are unchanged.
+      replica.receive({key: 'z-action', operationId:'edit:'+ ++revision, base:0, revision, value:'changed'});
+      assert.notEqual(first.conflicts[0]?.reason,'sync.concurrent_edits',mode);
+      assert.equal(replica.conflicts().find(item=>item.key === 'z-action')?.reason,'sync.concurrent_edits',mode);
+      const updated = client.listConflicts(namespace,first.nextConflict);
+      assert.equal(updated.restarted,true,mode);
+      assert.equal(updated.conflicts[0]?.reason,'sync.concurrent_edits',mode);
+      assert.deepEqual([updated.decisionCount,updated.waitingCount],[1,100]);
+      assert.ok(updated.nextConflict);
+      assert.deepEqual(client.listConflicts(namespace,updated.nextConflict).conflicts,last.conflicts);
       promote = last.conflicts[0]!.key;
       replica.receive({key: promote, operationId: 'new:'+ ++revision, base:0, revision, value:'updated'});
-      const moved = client.listConflicts(namespace, first.nextConflict);
+      const moved = client.listConflicts(namespace, updated.nextConflict);
       assert.equal(moved.restarted,true);
       assert.deepEqual([moved.decisionCount,moved.waitingCount], [2,99]);
       assert.ok(moved.conflicts.slice(0,2).some(item=>item.key === promote && !item.waiting));
@@ -175,7 +185,7 @@ test('T5 SQLite conflict pages bound owner reads and restart on a committed chan
 });
 
 test('T6 merges interleaved journals with exact totals, stable cursors and partition switches', async t => {
-  const { pagedPartitionedReplica, withConflictPartition } = await import('@molis-ai/molis-work-app-local-host');
+  const { pagedPartitionedReplica, withConflictPartition } = await import('@molis-ai/molis-work-app-local-host/testing');
   const owners = new Map<string, ReturnType<typeof createSqliteReplica>>();
   const databases: DatabaseSync[] = [];
   for (const id of ['odd', 'even']) {
@@ -212,7 +222,7 @@ test('T6 merges interleaved journals with exact totals, stable cursors and parti
 });
 
 test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
-  const { syncOwnerConnection, withSyncOwnerConnections } = await import('@molis-ai/molis-work-app-local-host');
+  const { syncOwnerConnection, withSyncOwnerConnections } = await import('@molis-ai/molis-work-app-local-host/testing');
   const borrow = syncOwnerConnection<DatabaseSync>();
   const control = new AbortController();
   let opens = 0;
@@ -246,7 +256,7 @@ test('T6 warm GET /api/sync polls open zero SQLite handles with the project owne
 });
 
 test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a local mutation and says so on the page bus', async t => {
-  const { LocalPersonalSync, onPlatformChange } = await import('@molis-ai/molis-work-app-local-host');
+  const { LocalPersonalSync, onPlatformChange } = await import('@molis-ai/molis-work-app-local-host/testing');
   const home=mkdtempSync(join(tmpdir(),'sync-directory-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example','fixture','alice');

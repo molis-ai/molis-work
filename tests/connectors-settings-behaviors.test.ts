@@ -24,7 +24,7 @@ import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import {
   DEMO_PROJECT_ID, liveHostJudgmentRuleAuthoringCatalog, LocalProjectDatabase, pagePluginDirectory, pluginPackageText, PREINSTALLED_LIST, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory, listConnectorSettingsCards, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorAccountActions, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
@@ -184,7 +184,7 @@ test("Connectors settings cards distinguish account states and never echo the se
         token_placeholder: "ww…:secret",
         auth_help: "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",
         capabilities: [
-          { label: "Feed 拉企业微信通讯录", fulfillment: "live" as const },
+          { label: "订阅拉企业微信通讯录", fulfillment: "live" as const },
           { label: "Functions 可勾查看当前账号", fulfillment: "live" as const },
         ],
       },
@@ -200,7 +200,7 @@ test("Connectors settings cards distinguish account states and never echo the se
     [["gmail", "connection-line is-needed"], ["github", "connection-line"]]);
   assert.match(html, /<strong>GitHub<\/strong><span>octocat<\/span>/);
   assert.match(html, /<strong>Gmail<\/strong><span>me@example.com<\/span>/);
-  assert.match(html, /data-line-words>授权过期，用到它的地方停着；重新登录后接着跑/);
+  assert.match(html, /data-line-words>需重新验证连接，相关功能已暂停，设置仍保留/);
   assert.match(html, /<dialog class="mw-dialog connection-detail"[^>]*data-connector-item="github"/);
   assert.match(html, /<section class="connection-flow" data-connector-item="wechat" hidden>/);
   assert.match(html, /data-fulfillment="live"/);
@@ -274,14 +274,29 @@ test("RAC-2419: a card names the package that declared it, and the package name 
   assert.match(escapedHtml, /data-credential-separator="&quot;:data-xss=&quot;1"/);
   const html = renderConnectorsSettings({ connectors: [
     github,
+    HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "mcp-bearer")!,
     HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "model-api")!,
     { connector_id: "example", title: "Example", summary: "Short.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
       declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title: '<img src=x onerror="alert(1)">' } },
   ] }, primitives);
+  assert.doesNotMatch(html, /model-api/);
   assert.match(html, /data-connector-source>来自 GitHub</u, "a package's card says where it comes from");
   assert.match(html, /来自 Molis Work（内置）/, "the platform's own cards say so too, no exception for built-ins");
   assert.match(html, /来自 &lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/, "the package name is escaped");
   assert.doesNotMatch(html, /<img src=x onerror=/, "no markup of a package name reaches the page");
+});
+
+test("外部连接只列普通服务，目录缺失时也不把模型密钥列为孤立账号", () => {
+  const primitives = { readText: (text: string) => text, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
+  const account = { connection_id: "model-key-id", service_id: "model-api", display_name: "Private Model Key", account_label: null,
+    source: "managed", enabled: true, state: "connected", auth_method: "token" } as const;
+  for (const connectors of [HOST_CONNECTOR_DIRECTORY, []]) {
+    const html = renderConnectorsSettings({ connectors: [...connectors], connector_connections: [
+      account, { ...account, connection_id: "team-id", service_id: "github", display_name: "Team GitHub" },
+    ] }, primitives);
+    assert.doesNotMatch(html, /model-api|model-key-id|Private Model Key/);
+    assert.match(html, /Team GitHub/);
+  }
 });
 
 test("RAC-2440: a card's source line cuts a package name to whole characters", () => {
@@ -384,8 +399,17 @@ test("every connector detail exposes official https setup links", () => {
   assert.match(html, /https:\/\/id\.atlassian\.com\/manage-profile\/security\/api-tokens/);
   assert.match(html, /target="_blank"/);
   assert.match(html, /rel="noopener noreferrer"/);
+  const modelRequest = renderConnectorRequest({ id: "key-request", status: "prepared", connection_id: "key", expires_at: Date.now() + 60_000,
+    setup: { service_id: "model-api", method: "token", display_name: "Model" } }, HOST_CONNECTOR_DIRECTORY, primitives);
+  assert.match(modelRequest, /href="\/settings\/models"/);
   for (const row of HOST_CONNECTOR_DIRECTORY) {
-    for (const link of row.setup_links ?? []) assert.ok(html.includes(primitives.escapeHtml(link.url)), link.url);
+    for (const link of row.setup_links ?? []) {
+      const url = primitives.escapeHtml(link.url);
+      if (row.connector_id === "model-api") {
+        assert.ok(!html.includes(url), link.url);
+        assert.ok(modelRequest.includes(url), link.url);
+      } else assert.ok(html.includes(url), link.url);
+    }
   }
 
 });
@@ -403,14 +427,14 @@ test("ASC-20 ASC-23: an existing Home account offers lifecycle controls and targ
   });
   assert.match(html, /data-connection-reauthorize="33333333-3333-4333-8333-333333333333"/);
   // ASC-74: an account that was never checked says so in its 连得上吗 row, with the shared mark.
-  assert.match(html, /<span data-connection-state><span class="mw-status mw-status--quiet mw-status--plain"[^>]*>[\s\S]*?<span>还没检查过<\/span>/);
+  assert.match(html, /<span data-connection-state><span class="mw-status mw-status--quiet mw-status--plain"[^>]*>[\s\S]*?<span>还未检查<\/span>/);
   assert.match(html, /data-protocol-start="oauth"/);
   assert.doesNotMatch(html, /data-device-login/, "Gmail signs in through the web flow, not a device code");
   assert.match(html, /data-connection-disconnect="33333333-3333-4333-8333-333333333333"/);
   assert.match(html, /data-connection-manage="disable"/);
   assert.match(html, /data-connection-manage="remove"/);
   assert.doesNotMatch(html, /data-connection-manage="enable"/);
-  assert.match(html, /<summary>再加一个账号<\/summary>/);
+  assert.match(html, /<summary>添加其他账号<\/summary>/);
   const manualTokenHtml = renderConnectorsSettings({
     connectors: HOST_CONNECTOR_DIRECTORY
       .filter((row) => row.connector_id === "gmail")
@@ -470,9 +494,9 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
       active: true,
   })));
   assert.match(panel, /打开外部连接/);
-  assert.match(panel, /href="\/settings\/connectors\?connector=github&amp;project=project-test"/);
-  assert.match(panel, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
-  assert.match(panel, /凭据已保存/);
+  assert.match(panel, /href="\/settings\/connections\?connector=github&amp;project=project-test"/);
+  assert.match(panel, /href="\/settings\/connections\?connector=gmail&amp;project=project-test"/);
+  assert.match(panel, /账号已连接/);
   assert.doesNotMatch(panel, /data-feed-connector-token/);
   assert.doesNotMatch(panel, /GitHub 访问令牌/);
 });
@@ -480,7 +504,7 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
 test("Functions and judgment sources do not talk to GitHub", async () => {
   const files = [
     "modules/judgment-rules/src/service.ts",
-    "apps/local-host/src/judgment-rules-http/routes.ts",
+    "apps/local-host/src/judgment-rules-http.ts",
     "apps/workbench/src/judgment-rules/client.ts",
     ...["entry", "bootstrap", "context", "view"]
       .map(name => `apps/workbench/src/browser/settings/judgment/${name}.ts`),
@@ -553,7 +577,7 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
         "x-molis-work-control-token": CONTROL,
         "x-molis-work-idempotency-key": `connectors-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       });
-      const disconnectedPage = await (await fetch(`${origin}/settings/connectors`)).text();
+      const disconnectedPage = await (await fetch(`${origin}/settings/connections`)).text();
       assert.match(disconnectedPage, /data-connectors-settings/);
       assert.match(disconnectedPage, /<section class="connection-flow" data-connector-item="github" hidden>/);
       assert.match(disconnectedPage, /type="password"[^>]*data-connector-token="github"/);
@@ -586,7 +610,7 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
       assert.equal(createdBody.verification?.available, true);
       assert.deepEqual(githubCalls, ["https://api.github.com/user"], "the save's own check is one read of the account");
       const connectionId = createdBody.connection.connection_id;
-      const connectedPage = await (await fetch(`${origin}/settings/connectors`)).text();
+      const connectedPage = await (await fetch(`${origin}/settings/connections`)).text();
       assert.match(connectedPage, /工作 GitHub/);
       assert.doesNotMatch(connectedPage, new RegExp(TOKEN));
       assert.match(connectedPage, new RegExp(`data-connection-row="${connectionId}"`));

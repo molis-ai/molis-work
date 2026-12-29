@@ -2,16 +2,18 @@
  * One Home with the runtime and one running installation that is neither the Assistant nor Coding, whose Agent hands parts of its work out:
  * to a role of the space, or to another plugin that takes work. The model's replies are the test's.
  */
+import { cpSync, existsSync } from "node:fs";
 import { cp, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter, AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { partsOfTurnedOff, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, PluginDispatches, takenFor, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { partsOfTurnedOff, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, mayGoOnAlone, PluginDispatches, takenFor, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { agentPrompt, declaredPrompts } from "./agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
@@ -32,7 +34,7 @@ export type Body = { model?: string; system?: unknown; tools?: Array<{ name: str
 export type Reply = string | Call | Promise<string | Call>;
 
 /** One Home with the runtime and one running installation. `parent` and `part` answer the model calls of each, in order. */
-export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** The platform answers for the work this one takes. */ answered?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"] } = {}) {
+export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; /** In how many rounds in a row it goes on by itself. */ alone?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"] } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-dispatch-roles-")));
   const seen = { parent: [] as Body[], part: [] as Body[] };
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -67,17 +69,20 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   const theirs = workTaker(() => ({ host, adapter }), home, OWNER), { taker, takers, goOn: theyGoOn } = theirs;
   /** How many rounds hold the plugin that hands out up, and how often it was started for one. */
   const giver = { up: 0, woken: 0 };
-  const told = new Map<string, WorkExecutorNews>(), toldEver: Array<[string, WorkExecutorNews["what"]]> = [], since = new Map<string, string>();
+  const told = new Map<string, WorkExecutorNews>(), toldEver: Array<[string, WorkExecutorNews["what"]]> = [], passing = { by: (_id: string): void => {} }, since = new Map<string, string>();
   const onward = async <T,>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> => { worked.push(round); return takenBack ? undefined : start(); };
   const bind = () => {
     const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}),
-      onward, atWork: () => [], ...(more.chosenFor ? { chosenFor: more.chosenFor } : {}), ...(more.answered ? { answered: { changed: () => {} } } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
+      onward, changed: () => {}, passed: ({ id }) => { passing.by(id); }, ...(more.chosenFor ? { chosenFor: more.chosenFor } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
     // The plugin that takes work hands some on itself, when the person works there.
-    if (more.taker) host.bindDispatches(theirs.owner, new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
-      atWork: () => [], authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {} }));
+    if (more.taker) host.bindDispatches(theirs.owner, there = new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
+      changed: () => {}, passed: () => {}, authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {} }));
     return bound;
   };
+  // The Host closes both.
+  let there: PluginDispatches | undefined;
+  const closeScenes = () => { dispatches.close(); there?.close(); };
   let turnedOff!: () => Promise<void>;
   const startPlugin = () => { active = true; asleep = false; stop = new AbortController(); dispatches = bind(); };
   const open = async () => {
@@ -103,11 +108,12 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     });
   };
   const served = async (request: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> => {
-      if (request.stopped) return { refused: { code: "agent.stopped_by_person" } };
+      const refused = mayGoOnAlone(request, more.alone === undefined ? MANIFEST : { ...MANIFEST, conversation: { rounds_alone: more.alone } });
+      if (refused) return refused;
       const answered = active ? await dispatches.goOn(request) : undefined;
       if (answered) return answered;
       if (adapter.collaboration!.boards!.handouts.session(request.session_id)?.owner.plugin_id === TAKER) {
-        // As the platform asks for it (`goOnHanded`).
+        // As the platform asks for it (`AgentWorks.goOn`).
         const [view] = await adapter.collaboration!.read(request.project_id, request.session_id, request.wait_id), from = await takenFor(adapter.collaboration!.boards!, request.session_id, view?.wait?.run_id);
         return from?.round ? await onward(from.round, () => theyGoOn(request)) ?? { refused: { code: "agent.continuation_stopped" } } : theyGoOn(request);
       }
@@ -116,20 +122,27 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   };
   const start = async (session: AgentSessionRef, task: string) => host.start("prologue", { ...OWNER, session, role_id: "editor", task, action_gateway: true, directory: { canonical_path: home, realpath_verified: true }, ...asks }, await authority());
   await open();
-  t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { closeScenes(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
-  return { script, seen, failures, /** What was answered each time a wait was over and its conversation could go on. */ answers, taker, takers, theirs, giver, /** What the person is told of each part now, and every time they were; `since`: of what nobody was here to tell as it happened. */ told, toldEver, since, home, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, get slots() { return slots; }, session, start: (task: string, at = session) => start(at, task), parts, get queue() { return queue; },
+  return { script, seen, failures, /** How the platform takes back what it told of the round before. */ passing, /** What was answered each time a wait was over and its conversation could go on. */ answers, taker, takers, theirs, giver, /** What the person is told of each part now, and every time they were; `since`: of what nobody was here to tell as it happened. */ told, toldEver, since, home, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, get slots() { return slots; }, session, start: (task: string, at = session) => start(at, task), parts, get queue() { return queue; },
     get host() { return host; }, get adapter() { return adapter; }, get dispatches() { return dispatches; }, authority, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     /** `cards`: they are put up anew too, by what is kept. */
-    async restart(cards = false) { dispatches.close(); await adapter.close(); slots.close(); slots = placesOf(); if (cards) queue = new AgentReviewQueue({ permissions: queue.permissions }); await open(); },
-    /** Killed, not closed, and opened again: what is on disk is what was there at that moment. */
-    async kill() {
-      const runtime = join(home, "runtime"), then = join(home, "then");
-      await cp(runtime, then, { recursive: true });
-      dispatches.close(); await adapter.close(); slots.close(); slots = placesOf();
-      await rm(runtime, { recursive: true, force: true }); await rename(then, runtime);
+    async restart(cards = false) { closeScenes(); await adapter.close(); slots.close(); slots = placesOf(); if (cards) queue = new AgentReviewQueue({ permissions: queue.permissions }); await open(); },
+    /** What is on disk now is what the next `kill` finds. */
+    killedNow() { cpSync(join(home, "runtime"), join(home, "then"), { recursive: true }); },
+    /** Killed, not closed, and opened again: what is on disk is what was there at that moment. `write`: killed as it closes, right after that one of its writes; false where it made fewer. */
+    async kill(write?: number) {
+      const runtime = join(home, "runtime"), then = join(home, "then"), exec = DatabaseSync.prototype.exec;
+      let writes = 0;
+      if (write !== undefined) DatabaseSync.prototype.exec = function (this: DatabaseSync, sql: string) { exec.call(this, sql); if (sql === "COMMIT" && ++writes === write) cpSync(runtime, then, { recursive: true }); };
+      else if (!existsSync(then)) await cp(runtime, then, { recursive: true });
+      try { closeScenes(); await adapter.close(); } finally { DatabaseSync.prototype.exec = exec; }
+      slots.close(); slots = placesOf();
+      const killed = existsSync(then);
+      if (killed) { await rm(runtime, { recursive: true, force: true }); await rename(then, runtime); }
       await open();
+      return killed;
     },
     /** It is turned off, whether it is up or asleep, or it only goes to sleep. */
     stopPlugin(sleeps = false) {

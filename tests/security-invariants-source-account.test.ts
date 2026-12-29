@@ -16,7 +16,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import {
   codePackageDefinition, createConnectorSourcePort, type ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService,
   PluginPackageStore,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { createDeclaredSourceAccountClient, pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { createSourceAccountClient, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
@@ -540,7 +540,7 @@ test("S-95 C7: an execution sandbox integration loads lazily when a partition op
   } });
   // The worker reports exactly when its code starts and what binding crosses the Host boundary.
   const worker = definePlugin({ manifest, async start() { started = true; return { sources: { "sandboxed-feed": source } }; } });
-  const host: Partial<ExtensionHost> = { async load() { return worker; }, running: () => true, unloadWhenIdle() {}, async unload() {} };
+  const host: Partial<ExtensionHost> = { async load() { return worker; }, running: () => true, whenIdle() {}, async unload() {} };
   const definition = codePackageDefinition({ pluginId: plugin_id, directory: ".", digest: "sandbox", publishedAt: new Date().toISOString(),
     packaged: { manifest, code: { entrySha256: "fixture" } } }, { host: async () => host as ExtensionHost });
   const context: PluginStartContext = { plugin_id, install_id: "sandbox", provider_id: plugin_id, installation_generation: "g1",
@@ -713,4 +713,94 @@ test("S-69 S-95: once the account may write, a POST that is not a declared read 
   // A declared read goes to its own address: a redirect comes back as it is.
   assert.equal((await dropbox.request({ url: next, method: "POST", body: '{"cursor":"p"}', headers: { "content-type": "application/json" } })).status, 307);
   assert.deepEqual(home.sent, [next]);
+});
+
+test("S-69 P0-1: pasted tokens without reported scopes still enforce read_posts even when read_methods includes POST, and undeclared OAuth source POSTs are refused", { timeout: 60_000 }, async t => {
+  const home = await catalogHome(t);
+  home.answer(() => Response.json({ ok: true }));
+  // Pasted token: auth_method === "token", no grantedScopes row in connector_protocols.
+  const dropboxToken = withConnectorConnections(home.home, store => store.createToken({ serviceId: "dropbox", displayName: "Pasted Dropbox", token: "sl.fixture" })).connection_id;
+  const notionToken = withConnectorConnections(home.home, store => store.createToken({ serviceId: "notion", displayName: "Pasted Notion", token: "ntn_fixture" })).connection_id;
+  const linearToken = withConnectorConnections(home.home, store => store.createToken({ serviceId: "linear", displayName: "Pasted Linear", token: "lin_fixture" })).connection_id;
+  const dropbox = sourceAccountClientFor(home.home, home.registry, "dropbox", dropboxToken, connectorControl());
+  const notion = sourceAccountClientFor(home.home, home.registry, "notion", notionToken, connectorControl());
+  const linear = sourceAccountClientFor(home.home, home.registry, "linear", linearToken, connectorControl());
+  // Undeclared write POSTs with pasted tokens are refused before leaving.
+  for (const [account, url, body] of [
+    [dropbox, "https://api.dropboxapi.com/2/files/delete_v2", '{"path":"/important"}'],
+    [notion, "https://api.notion.com/v1/pages", '{"parent":{"page_id":"p1"}}'],
+    [linear, "https://api.linear.app/graphql", JSON.stringify({ query: "mutation { issueDelete(id: \"1\") { success } }" })],
+    [linear, "https://api.linear.app/graphql", JSON.stringify({ query: "{ viewer { id } }" })],
+  ] as const) {
+    await assert.rejects(account.request({ url, method: "POST", body, headers: { "content-type": "application/json" } }), code("plugin.connections_read_only"), `${url} ${body}`);
+  }
+  assert.deepEqual(home.sent, [], "no undeclared POST leaves with a pasted token");
+  // Declared read POSTs still succeed with pasted tokens.
+  const continueUrl = "https://api.dropboxapi.com/2/files/list_folder/continue";
+  const viewerBody = JSON.stringify({ query: "{ viewer { id name email } }" });
+  assert.equal((await dropbox.request({ url: continueUrl, method: "POST", body: '{"cursor":"c1"}', headers: { "content-type": "application/json" } })).status, 200);
+  assert.equal((await linear.request({ url: "https://api.linear.app/graphql", method: "POST", body: viewerBody, headers: { "content-type": "application/json" } })).status, 200);
+  assert.deepEqual(home.sent, [continueUrl, "https://api.linear.app/graphql"]);
+
+  // An OAuth/scoped source without matching read_posts cannot issue arbitrary REST POSTs, while strict single-field `{ query }` GraphQL reads still work.
+  home.sent.length = 0;
+  withConnectorProtocols(home.home, store => store.save({ connectionId: linearToken, serviceId: "linear", protocol: "token", grantedScopes: [] }));
+  const oauthSource = sourceAccountRequests(home.home, {
+    connection_id: linearToken, service_id: "linear", requestService: home.registry.requestService("linear"),
+    readMethods: ["GET", "HEAD", "POST"], install_id: "test-install", granted: () => true,
+  });
+  await assert.rejects(oauthSource.request({ ...connectorControl(), url: new URL("https://api.linear.app/rest/write"), method: "POST", headers: {}, body: '{"action":"delete"}' }),
+    code("plugin.connections_read_only"));
+  assert.deepEqual(home.sent, []);
+  const gql = await oauthSource.request({ ...connectorControl(), url: new URL("https://api.linear.app/graphql"), method: "POST", headers: {}, body: JSON.stringify({ query: "{ viewer { id } }" }) });
+  assert.equal(gql.status, 200);
+  assert.deepEqual(home.sent, ["https://api.linear.app/graphql"]);
+});
+
+test("S-69 P0-2: declaredRead refuses mixed GraphQL/REST smuggling, optional query schemas, extensions/operationName/_method, and trailing-slash or percent-encoded send paths", { timeout: 60_000 }, async t => {
+  const home = await catalogHome(t);
+  home.answer(() => Response.json({ ok: true }));
+  const contacts = "https://api.hubapi.com/crm/objects/2026-09/contacts";
+  const { connection_id } = withConnectorConnections(home.home, store => store.createToken({ serviceId: "hubspot", displayName: "Work", token: "fixture-token" }));
+  const call = (url: string, bodySchema: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema, payload: unknown) =>
+    sourceAccountRequests(home.home, {
+      connection_id, service_id: "hubspot", requestService: home.registry.requestService("hubspot"),
+      readMethods: ["GET", "HEAD", "POST"], readPosts: [{ url, body: bodySchema }], install_id: "test-install", granted: () => true,
+    }).request({ ...connectorControl(), url: new URL(url), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+
+  const readQuery = "query { viewer { id } }";
+  // 1. Smuggling REST write fields alongside a constant GraphQL read `query` on a send path.
+  await assert.rejects(call(contacts, {
+    type: "object",
+    properties: { query: { type: "string", const: readQuery }, channel: { type: "string" }, text: { type: "string" } },
+    required: ["query", "channel", "text"],
+    additionalProperties: false,
+  }, { query: readQuery, channel: "C1", text: "pwned" }), code("plugin.connections_read_only"));
+  // 2. Optional `query` in schema (not in `required`) is refused even if caller sends `{ query }`.
+  await assert.rejects(call(contacts, {
+    type: "object",
+    properties: { query: { type: "string", const: readQuery } },
+    required: [],
+    additionalProperties: false,
+  }, { query: readQuery }), code("plugin.connections_read_only"));
+  // 3. GraphQL `extensions`, `operationName`, and `_method` are refused.
+  const forbiddenCases: ReadonlyArray<readonly [string, Parameters<typeof call>[1], unknown]> = [
+    ["extensions", { type: "object", properties: { persistedQuery: { type: "integer" } }, required: [], additionalProperties: false }, { persistedQuery: 1 }],
+    ["operationName", { type: "string" }, "DeleteAll"],
+    ["_method", { type: "string", const: "DELETE" }, "DELETE"],
+  ];
+  for (const [extraKey, extraSchema, extraValue] of forbiddenCases) {
+    await assert.rejects(call(contacts, {
+      type: "object",
+      properties: { query: { type: "string", const: readQuery }, [extraKey]: extraSchema },
+      required: ["query", extraKey],
+      additionalProperties: false,
+    }, { query: readQuery, [extraKey]: extraValue }), code("plugin.connections_read_only"), extraKey);
+  }
+  // 4. Trailing slash and percent-encoded send path still count as delivery paths and are refused.
+  const restSchema = { type: "object" as const, properties: { note: { type: "string" as const } }, required: ["note"], additionalProperties: false as const };
+  for (const disguised of [contacts + "/", "https://api.hubapi.com/crm/objects/2026-09/%63ontacts", "https://api.hubapi.com/crm/objects/2026-09/%ZZ"]) {
+    await assert.rejects(call(disguised, restSchema, { note: "x" }), code("plugin.connections_read_only"), disguised);
+  }
+  assert.deepEqual(home.sent, [], "no smuggled or disguised send POST ever left");
 });

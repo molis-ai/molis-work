@@ -1,7 +1,7 @@
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { MOVED_SETTINGS_ADDRESSES, type WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -23,12 +23,12 @@ import { handlePluginSlotsHttp } from "./plugin-connection-slots-http.js";
 import { pagePluginDirectory } from "./plugin-directory.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { pruneProjectArrival } from "./project-arrival.js";
-import { createProjectArrivalHttp } from "./project-arrival.js";
+import { handleProjectLinesHttp, projectLinesFor } from "./project-lines.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { runningHomePluginText } from "./running-plugin-text.js";
-import { handleRuntimeOverviewHttp } from "./runtime-overview-http.js";
+import { handleOverviewReadHttp } from "./overview-read-http.js";
 import { handleSearchHttp } from "./search-actions.js";
 import { redirectSettingsAddress } from "./web-appearance.js";
 import { handleComponentBoardHttp } from "./web-catalog-board.js";
@@ -60,8 +60,6 @@ export interface CatalogRequestContext {
   readonly agentRuntimes: () => Promise<readonly AgentRuntimeDescriptor[]>;
 }
 
-const projectArrivalHttps = new WeakMap<object, ReturnType<typeof createProjectArrivalHttp>>();
-
 const settingsProjectReference = (projectSettings: { settingsProjects(home: string | undefined): Promise<ReadonlyArray<{ project_id: string; database_path: string }>> }, home: string | undefined) =>
   async (projectId: string) => {
     const project = (await projectSettings.settingsProjects(home)).find(row => row.project_id === projectId);
@@ -72,7 +70,7 @@ const homeActions = (localHost: HostPersonEntry) => bindLocalWebActions(localHos
 const noStore = { "cache-control": "no-store" };
 
 function projectPluginSetter({ localHost, composition, serverOptions }: CatalogRequestContext): SetProjectPluginFromWeb {
-  const action = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const action = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   return (projectId, input, signal, sessionCurrent) => invokeLocalWebCatalogAction(localHost, async () => {
     const project = await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.getProject(projectId));
     return molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
@@ -82,13 +80,9 @@ function projectPluginSetter({ localHost, composition, serverOptions }: CatalogR
 /** The catalog's addresses, in the order they are tried; an entry answers the request or says false and the next one tries. */
 export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "settings-address", handle: ({ request, response, url, serverOptions, composition }) => redirectSettingsAddress(request, response, url, serverOptions.homeDirectory,
-    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), MOVED_SETTINGS_ADDRESSES) },
-  { id: "project-arrival", handle: ({ request, response, url, serverOptions, localHost, composition }) => {
-    if (!serverOptions.homeDirectory) return false;
-    let arrivalHttp = projectArrivalHttps.get(localHost);
-    if (!arrivalHttp) projectArrivalHttps.set(localHost, arrivalHttp = createProjectArrivalHttp({ localHost, withCatalog: composition.withCatalog, renderBrief: composition.workbenchRenderer.renderMolisWorkProjectBrief }));
-    return arrivalHttp(request, response, url, serverOptions.homeDirectory);
-  } },
+    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory)) },
+  { id: "project-lines", handle: ({ request, response, url, serverOptions, localHost, composition }) =>
+    serverOptions.homeDirectory ? handleProjectLinesHttp(request, response, url, localHost, serverOptions.homeDirectory, composition.withCatalog) : false },
   { id: "search", handle: ({ request, response, url, localHost }) => handleSearchHttp(request, response, url,
     signal => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, { signal })) },
   ...HOME_PLATFORM_SURFACE_ROUTES,
@@ -129,7 +123,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "connector-connections", handle: async ({ request, response, url, serverOptions, localHost, composition }) =>
     await handleConnectorConnectionsHttp(request, response, url, serverOptions.homeDirectory, localHost.connectorMcp?.remember,
       bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, serverOptions.assertAccountCurrent ? { assertCurrent: serverOptions.assertAccountCurrent } : {}),
-      serverOptions.assertAccountCurrent)
+      serverOptions.assertAccountCurrent, localHost)
       || await handlePluginSlotsHttp(request, response, url, localHost, settingsProjectReference(composition.projectSettings, serverOptions.homeDirectory)) },
   { id: "web-search-settings", handle: ({ request, response, url, localHost, serverOptions }) => handleWebSearchSettingsHttp(request, response, url, localHost, serverOptions.assertAccountCurrent) },
   { id: "connector-methods", handle: ({ request, response, url, serverOptions, localHost }) => handleConnectorMethodsHttp(request, response, url, serverOptions.homeDirectory, localHost, serverOptions.assertAccountCurrent) },
@@ -152,8 +146,8 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     sendJson(response, 200, { status: "ok", process_id: process.pid, service_process_id: serviceProcessId(), project_count: projectCount, desktop_tui: true });
     return true;
   } },
-  { id: "runtime-overview", handle: ({ request, response, url, serverOptions, localHost }) => handleRuntimeOverviewHttp(request, response, url, localHost, serverOptions.homeDirectory, serverOptions.assertAccountCurrent) },
-  { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition }) => {
+  { id: "overview-read", handle: ({ request, response, url, serverOptions, localHost }) => handleOverviewReadHttp(request, response, url, localHost, serverOptions.homeDirectory, serverOptions.assertAccountCurrent) },
+  { id: "project-index", handle: async ({ request, response, url, serverOptions, localHost, projects, projectCount, controlToken, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
     if ((!serverOptions.localWorkbench && onboarding.first_run_required) || onboarding.update_required) {
@@ -167,6 +161,8 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, {
       now: new Date().toISOString(), last_project_id: remembered.last_project_id,
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
+      lines: remembered.projects,
+      live: serverOptions.homeDirectory ? projectLinesFor(localHost, serverOptions.homeDirectory).live() : new Set(),
       plugin_directory: pagePluginDirectory(serverOptions.homeDirectory),
       eventCursor,
       space_kind: serverOptions.homeDirectory ? readStorageSpace(serverOptions.homeDirectory)?.kind : undefined,

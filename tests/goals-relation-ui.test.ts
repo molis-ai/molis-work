@@ -76,13 +76,13 @@ test("FSS-36 relation form and rows preserve directions and show English control
   // BP goals relation reason optional.
   assert.match(english, /name="reason" rows="3" placeholder=/);
   assert.match(english, /另一个用户标题/);
-  assert.match(english, /data-out-label="depends on" data-in-label="depended on by" data-description="The left Goal waits for the right Goal to finish/);
+  assert.match(english, /data-out-label="depends on" data-in-label="depended on by" data-description="Closing the goal on the left checks whether the goal on the right is complete/);
   assert.match(english, /data-out-label="mitigates" data-in-label="mitigated by"/);
   assert.doesNotMatch(english, /正在修改目标关联关系/);
   const rows = withGoalLocale("en", () => renderer.renderRelations(current, view, false));
   assert.match(rows, /<span class="relation-kind">depends on<\/span>/);
   assert.match(rows, /<span class="relation-kind">contains<\/span>/);
-  assert.match(rows, /Current Goal → depends on → 另一个用户标题/);
+  assert.match(rows, /Current goal → depends on → 另一个用户标题/);
   assert.match(rows, /Keep &quot;direction&quot; &lt;safe&gt;/);
   assert.match(withGoalLocale("zh", () => renderer.renderRelationForm(current, view)), /正在修改目标关联关系/);
 });

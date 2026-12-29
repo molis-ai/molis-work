@@ -86,10 +86,14 @@ test("RAC-821: the platform no longer exports the Form, Lingguang, PPT or Datase
 });
 
 test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", () => {
-  const { todoSourceRef, ...todoConstants } = todo;
+  const { todoSourceRef, directoryView, todoQueryView, LIST_VIEWS, VIEW_KEYS, ...todoConstants } = todo;
+  // The views its directory and its page share.
+  assert.deepEqual(LIST_VIEWS.filter(view => !(view in VIEW_KEYS)), []);
+  assert.deepEqual([typeof directoryView, typeof todoQueryView], ["function", "function"]);
   assert.deepEqual(todoConstants, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_SUBJECT_KIND: "todo_item",
+    REMINDER_LATE_MINUTES: 30,
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
   });
   assert.deepEqual(todoSourceRef("todo.source.manual"), {
@@ -163,7 +167,7 @@ test("RAC-1750: Feed exposes its own public contract, and its root and store ent
   const contract = await import("@molis-ai/molis-work-plugin-feed/contract");
   const root = await import("@molis-ai/molis-work-plugin-feed");
   const store = await import("@molis-ai/molis-work-plugin-feed/store");
-  assert.deepEqual(Object.keys(contract).sort(), ["FEED_CONTENT_REPLICA_ID", "FEED_ITEM_PROVIDERS", "SIGNAL_CONTENT_REPLICA_ID", "SOURCE_CONTENT_REPLICA_ID", "feedErrors", "isAccountConnectorSyncKind", "sourceDeletedAt"], "the runtime values of Feed's contract, and nothing of the store");
+  assert.deepEqual(Object.keys(contract).sort(), ["FEED_CONTENT_REPLICA_ID", "FEED_ITEM_PROVIDERS", "SIGNAL_CONTENT_REPLICA_ID", "SOURCE_CONTENT_REPLICA_ID", "feedErrors", "isAccountConnectorSyncKind", "sourceDeletedAt", "sourceStuck"], "the runtime values of Feed's contract, and nothing of the store");
   assert.deepEqual([contract.FEED_CONTENT_REPLICA_ID, contract.SIGNAL_CONTENT_REPLICA_ID, contract.SOURCE_CONTENT_REPLICA_ID], ["feed_content", "signals_content", "sources_content"]);
   assert.equal(root.feedErrors, contract.feedErrors, "the Feed root gives the contract's own declaration");
   assert.deepEqual([contract.isAccountConnectorSyncKind("github"), contract.isAccountConnectorSyncKind("connector"), contract.isAccountConnectorSyncKind("public_source")], [true, true, false]);
@@ -209,13 +213,13 @@ test("RAC-1752: an integration's adapter and the platform's source response are 
     import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
     type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
     type Draft = { kind: string; occurred_at: string | null; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
-    import type { SourceResponse } from "@molis-ai/molis-work-contracts/services/connector-host";
+    import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
     type Response = { readonly status: number; readonly body: string; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly content_type?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
     export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
     export const bound: Exact<Awaited<ReturnType<PluginSource>>["signal_adapter"], RawEventAdapter> = true;
-    export const response: Exact<SourceResponse, Response> = true;
+    export const response: Exact<Awaited<ReturnType<NonNullable<ConnectorCallControl["request"]>>>, Response> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
   const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingSource>[0]["manifest"];
@@ -257,7 +261,7 @@ test("RAC-1753: what the RSS integration refuses, YouTube channels included (fol
 });
 
 test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract, or Feed package", () => {
-  const roots = ["apps/local-host/src", "horizontal/models/src", "horizontal/sessions/src", "plugins/official-integrations/catalog/src", "packages/plugin-runtime/src", "packages/plugin-sdk/src", "packages/contracts/src"];
+  const roots = ["apps/local-host/src", "horizontal/models/src", "horizontal/sessions/src", "horizontal/assistant/src", "plugins/official-integrations/catalog/src", "packages/plugin-runtime/src", "packages/plugin-sdk/src", "packages/contracts/src"];
   const naming: string[] = [];
   for (const root of roots) for (const [file, text] of sourcesUnder(join(REPOSITORY, root))) {
     const where = file.slice(REPOSITORY.length + 1);

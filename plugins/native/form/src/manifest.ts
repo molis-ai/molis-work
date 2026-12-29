@@ -15,6 +15,9 @@ export { FORM_PLUGIN_ID };
  * own; a request over this size is refused whole (`actions.input_too_large`) and never cut. Chunked upload waits for the platform primitive. */
 const FORM_BODY_BYTES = 1_000_000;
 
+/** The kind of notification for answers that stopped going into their table, and the kept job that tells it. */
+export const TABLE_STOPPED_CHANNEL = "table-stopped", FORM_TELL_JOB = "form-tell";
+
 const ACTION_TEXT = {
   "form.artifacts.preview": ["form.cap.artifacts-preview.title", "form.cap.artifacts-preview.description"],
   "form.artifacts.pin": ["form.cap.artifacts-pin.title", "form.cap.artifacts-pin.description"],
@@ -50,13 +53,14 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "storage:private": { reason: "在这台电脑上保存当前项目的问卷与答卷", key: "form.permission.storage-private.reason" },
-  "artifact:write": { reason: "把问卷保存为成果库里的固定版本", key: "form.permission.artifact-write.reason" },
-  "form:read": { reason: "查看当前项目的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
+  "storage:private": { reason: "在这台电脑上保存当前空间的问卷与答卷", key: "form.permission.storage-private.reason" },
+  "artifact:write": { reason: "将问卷保存为「成果」中的固定版本", key: "form.permission.artifact-write.reason" },
+  "form:read": { reason: "查看当前空间的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
   "form:write": { reason: "新建、编辑、删除问卷，以及开始或停止收集答卷", key: "form.permission.form-write.reason" },
-  "model:invoke": { reason: "在你明确触发 AI 生成题目时调用已配置的文字模型", key: "form.permission.model-invoke.reason" },
-  "actions:delegate": { reason: "把答卷存进你选的数据表，表可以来自项目里的其他插件", key: "form.permission.actions-delegate.reason" },
-  "form:submit": { reason: "向当前项目的问卷提交答卷或导入答卷文件", key: "form.permission.form-submit.reason" },
+  "model:invoke": { reason: "使用 AI 生成题目或根据工作流传入内容生成题目时，调用已配置的文字模型", key: "form.permission.model-invoke.reason" },
+  "actions:delegate": { reason: "将答卷写入你选择的数据表（可来自当前空间内的其他插件）", key: "form.permission.actions-delegate.reason" },
+  "notifications:write": { reason: "当新答卷未能自动写入你选择的数据表时通知你", key: "form.permission.notifications-write.reason" },
+  "form:submit": { reason: "向当前空间的问卷提交答卷或导入答卷文件", key: "form.permission.form-submit.reason" },
 } as const;
 
 /** Everything Form tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
@@ -158,7 +162,7 @@ export const formManifest: PluginManifest = {
   plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
   name: "Forms", name_text: { key: "form.directory.name" },
-  summary: "Create forms, collect responses, and summarize the answers to each question.", summary_text: { key: "form.directory.summary" },
+  summary: "Create forms, collect responses, view per-question summaries, and save to tables.", summary_text: { key: "form.directory.summary" },
   market: { category: "data" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -166,12 +170,17 @@ export const formManifest: PluginManifest = {
     { permission: "storage:private", reason: "本机问卷库" },
     { permission: "artifact:write", reason: "把问卷存为成果" },
     { permission: "actions:delegate", reason: "把答卷存进其他插件的数据表" },
+    { permission: "notifications:write", reason: "新答卷没能自动进表时告诉你" },
     ...FORM_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write").map(permission => ({ permission, reason: "问卷动作读取、编辑、填写或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(formActions), ...Object.values(formContentActions)], ACTION_TEXT),
   capabilities: { provides: [] },
   // Served under /api/plugins/320281a5-951e-4d88-8059-982a0578e75e in the project; each route maps the request to its action (plugin.ts).
   databases: { partition: FORM_DATABASE },
+  notifications: { channels: [
+    { channel_id: TABLE_STOPPED_CHANNEL, name: "答卷没进表", name_text: { key: "form.notification.kind-table-stopped" }, description: "开着自动追加，新答卷却放不进数据表", description_text: { key: "form.notification.kind-table-stopped-about" }, recommended: "gentle" },
+  ] },
+  background: { jobs: [{ job_id: FORM_TELL_JOB, reason: "新答卷没能自动进表时告诉你", permissions: ["notifications:write"] }] },
   routes: [
     { route_id: "form.list", method: "GET", path: "/forms" },
     { route_id: "form.create", method: "POST", path: "/forms", max_body_bytes: FORM_BODY_BYTES },
@@ -218,7 +227,7 @@ export const formManifest: PluginManifest = {
     contributions: [FORM_UI_CONTRIBUTION_ID],
     search_row: { selector: "[data-form-id]", id_dataset: "formId" },
     views: [
-      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", order: 55, group: "make", accepts_objects: true },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", title_text: { key: "form.directory.name" }, contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", order: 55, group: "make", accepts_objects: true },
     ],
   },
 };

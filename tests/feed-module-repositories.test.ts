@@ -12,9 +12,9 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import type { ContextAccess } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 
-import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** Feed's edges in the ledger, as the Host hands them to Feed: the project is the scope of every call. */
 function feedLedger(ledger: ReturnType<typeof createContextLedger>): FeedModuleOptions["ledger"] {

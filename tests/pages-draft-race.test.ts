@@ -343,7 +343,7 @@ test("Pages 切换文档和关联目标时保留未保存的编辑", async t => 
           lock(true);
           return () => {};
         },
-        confirmedForSave: async () => true,
+        confirmSave: async () => "confirmed",
       });
       await workbench.listeners.click(click("button[data-page-id]", { pageId: "B" }));
       assert.equal(titleInput.disabled, true);
@@ -564,7 +564,7 @@ test("P1-59: 只读团队文档收到外部刷新后保持锁定与只读状态�
           lock(true);
           return () => {};
         },
-        confirmedForSave: async () => true,
+        confirmSave: async () => "confirmed",
       },
     },
   });
@@ -827,7 +827,7 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
   };
   part("[data-pages-leave]").querySelector = part as unknown as FakeNode["querySelector"];
   mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined, confirmBox,
-    download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); } }));
+    download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); return true; } }));
   await flush();
   return {
     part, posts, workbench, windowEvents, unreadable, questions, downloads, options, title: part("[data-pages-title]"), body: () => editorBody,

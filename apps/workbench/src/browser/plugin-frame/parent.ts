@@ -3,7 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../account-transition.js";
 import { toastFailure } from "../browser-utils.js";
 import { clearReload, offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
-import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLanguage } from "./appearance.js";
+import { displayedLanguage, frameEnvironment, openingFrameLanguage } from "./appearance.js";
 import { pageNetwork } from "./agent-network.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
@@ -15,11 +15,11 @@ import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
 import { frameDocument, framePage, frameRequests, pageDrafts } from "./frame-io.js";
 import { pageFramedAreas } from "./framed-area.js";
 import { createFrameInteractionGate } from "./interaction-credential.js";
-import { downloadFrameFile, downloadPageBlob, printPageDocument } from "./links.js";
+import { downloadFrameFile } from "./links.js";
 import { pageMessages, pagePresentation, pageReturns } from "./messaging.js";
 import { copyFromPage, dragOutLeave, handoffPageFiles, nativeFileInvoke, pageFilePicker } from "./native-files.js";
 import { pageVoice } from "./voice.js";
-import { frameContext, pageCharacterRun, pageNavigation } from "./navigation.js";
+import { frameContext, pageNavigation } from "./navigation.js";
 import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
 import { pagePackageInstall } from "./install-loader.js";
 import {
@@ -28,7 +28,9 @@ import {
   pageToolbarActions, readShellPluginTitles, readStoredPrefix, relayFrameEvents,
   sanitizeFrameToastOptions, saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
 } from "./parent-shell.js";
+import { intakeReceipts, type FrameStoragePeer } from "./intake-receipts.js";
 import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
+import { pageOutput } from "./page-output.js";
 import { focusPaneOf } from "./port-rpc.js";
 import { pageProjectReview, pageReviews } from "./review-permission.js";
 import { pagePlacement, pageSurfaceSlots } from "./surface-slot-parent.js";
@@ -39,7 +41,7 @@ import { collapsePage, pageOpenRecords, pageRefreshTransport, pageTaskFloat, rea
 
 export { frameUi, navigate, sanitizeFrameToastOptions };
 
-const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
+const storagePeers = new Map<string, Set<FrameStoragePeer>>();
 
 function taskMessages(
   root: HTMLElement, frame: HTMLIFrameElement, host: FrameHost, pack: FramePack,
@@ -57,7 +59,7 @@ function taskMessages(
   };
 }
 
-function setupFrameStorageSync(staticFrame: boolean, storagePrefix: string, scope: FrameScope, port: MessagePort): void {
+function setupFrameStorageSync(staticFrame: boolean, storagePrefix: string, scope: FrameScope, port: MessagePort): FrameStoragePeer | undefined {
   if (staticFrame) return;
   const peer = { port };
   let peers = storagePeers.get(storagePrefix);
@@ -69,6 +71,7 @@ function setupFrameStorageSync(staticFrame: boolean, storagePrefix: string, scop
     if (storageEvent.storageArea !== window.localStorage || typeof storageEvent.key !== "string" || !storageEvent.key.startsWith(storagePrefix)) return;
     port.postMessage({ type: "storage-sync", area: "localStorage", key: storageEvent.key.slice(storagePrefix.length), newValue: storageEvent.newValue } satisfies FrameDown);
   });
+  return peer;
 }
 
 function setupFrameFocusAndSelection(
@@ -124,6 +127,7 @@ interface MessageRouterDeps {
   project: (page: UiPageData) => UiPageData;
   isDraftsPrepared: () => boolean; setDraftsPrepared: (v: boolean) => void;
   setClosing: (action: Extract<FrameUp, { type: "on-closing" }>["action"]) => void;
+  columnReady: (id: number) => void;
   setChildReady: () => void; setChildExpanded: (value: string) => void;
   setChildSubscribed: (active: boolean) => void;
   takePasted: (value: string | null) => void; getPasted: () => string | null;
@@ -132,7 +136,7 @@ interface MessageRouterDeps {
   claimReload: () => boolean; settleSlow: () => void; fail: (error: Error) => void;
   readyResolve: () => void; state: () => void; flushBridge: () => void;
   handlers: {
-    contextMessage: ReturnType<typeof frameContext>; characterRun: ReturnType<typeof pageCharacterRun>;
+    contextMessage: ReturnType<typeof frameContext>;
     toolbar: ReturnType<typeof pageToolbarActions>; drafts: ReturnType<typeof pageDrafts>;
     navigation: ReturnType<typeof pageNavigation>; pageMessage: ReturnType<typeof pageMessages>;
     interactionGate: ReturnType<typeof createFrameInteractionGate>; dragOut: ReturnType<typeof dragOutLeave>; makeIntake: ReturnType<typeof pageIntake>; makeNew: ReturnType<typeof pageNew>;
@@ -149,7 +153,7 @@ interface MessageRouterDeps {
     frameAssetsConsumer: ReturnType<typeof pageFrameAssetsConsumer>; projectReview: ReturnType<typeof pageProjectReview>;
     tasks: ReturnType<typeof taskMessages>; transfer: ReturnType<typeof pageTransfer>;
     terminal: ReturnType<typeof frameTerminal>; requests: ReturnType<typeof frameRequests>;
-    pasteDialog: ReturnType<typeof pageDialogs>;
+    pasteDialog: ReturnType<typeof pageDialogs>; output: ReturnType<typeof pageOutput>;
   };
 }
 
@@ -197,7 +201,8 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
   return event => {
     const message = event.data;
     if (!scope.alive || !message || typeof message.type !== "string") return;
-    if (slot && ["view-open", "open-behind", "navigate-own", "replace-own-url", "character-run-target"].includes(message.type)) return;
+    if (slot && ["view-open", "open-behind", "navigate-own", "replace-own-url"].includes(message.type)) return;
+    if (message.type === "page-column-ready") { d.columnReady(message.id); return; }
     if (handleEarlyFrameMessage(message, d)) return;
     if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") { void h.frameAssetsConsumer(message); return; }
     if (message.type === "project-review-request" || message.type === "project-review-decide") { void h.projectReview(message); return; }
@@ -244,15 +249,14 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
       const work = h.drafts(message); d.draftWork.add(work);
       void work.then(() => d.draftWork.delete(work), () => d.draftWork.delete(work)); return;
     }
-    if (message.type === "context-intake") { h.makeIntake(message); return; }
+    if (message.type === "context-intake" || message.type === "context-receipt-shown") { h.makeIntake(message); return; }
     if (message.type === "context-new") { h.makeNew(message); return; }
     if (message.type === "presentation") { h.presentation(message); return; }
     if (message.type.startsWith("transfer-")) { h.transfer(message); return; }
     if (message.type === "modal") { h.modal.report(message.open); return; }
-    if (message.type === "interaction") { if (scope.visible) { focusPaneOf(host, root); window.dispatchEvent(new CustomEvent("molis:surface-interaction")); } return; }
+    if (message.type === "interaction") { if (scope.visible) { focusPaneOf(host, root); window.dispatchEvent(new CustomEvent("molis:surface-interaction", { detail: message.at })); } return; }
     if (message.type === "shortcut" || message.type === "close-side") { if (scope.visible && message.type === "shortcut") focusPaneOf(host, root); h.navigation.receive(message); return; }
     if (message.type === "terminal") { void h.terminal(message); return; }
-    if (message.type === "character-run-target") { h.characterRun(message.active); return; }
     if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-landing-answer" || message.type === "context-carry" || message.type === "context-put" || message.type === "context-files" || message.type === "context-placement-flushed") {
       if (scope.visible && message.type === "context-key") focusPaneOf(host, root);
       void h.contextMessage(message); return;
@@ -275,7 +279,8 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type.startsWith("composer-")) { h.composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { h.pickMaterials(message); return; }
     if (message.type === "skill-pick") { h.pickSkill(message); return; }
-    if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
+    if (message.type === "download" || message.type === "print") { h.output(message); return; }
+    if (["ui", "link", "navigate-own", "replace-own-url"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "navigate-own") {
       if (navigatedOwn || host.side || root.closest("[data-surface-host]")) return;
       const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), d.pageRoutes) : null;
@@ -306,13 +311,7 @@ function dispatchFrameUiEffect(message: FrameUp, d: MessageRouterDeps): void {
   try {
     if (message.type === "page-message") h.pageMessage(message.message);
     else if (message.type === "side-reading-end") h.pageMessage.endReading(message.reading);
-    else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
-      if (!scope.visible || frame.hidden || !h.interactionGate.consume(message.credential)) return;
-      downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);
-    } else if (message.type === "print" && typeof message.html === "string") {
-      if (!scope.visible || frame.hidden || !h.interactionGate.consume(message.credential)) return;
-      printPageDocument(message.html, scope);
-    } else if (message.type === "ready") {
+    else if (message.type === "ready") {
       d.settleSlow(); d.setChildReady(); frame.style.removeProperty("opacity");
       if (own) setSurfaceState(root, "ready");
       const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
@@ -346,28 +345,31 @@ function dispatchFrameUiEffect(message: FrameUp, d: MessageRouterDeps): void {
 function createFrameHandlers(ctx: {
   root: HTMLElement; frame: HTMLIFrameElement; host: FrameHost; pack: FramePack; effectivePack: FramePack;
   scope: FrameScope; businessScope: FrameScope; port: MessagePort; route: (path: string) => string;
-  grant: NonNullable<FramePack["authorization"]>; storagePrefix: string; staticFrame: boolean; settingsSlot: boolean;
+  grant: NonNullable<FramePack["authorization"]>; storagePrefix: string; staticFrame: boolean;
   mount: ReturnType<typeof trustedMount>; slot: ReturnType<typeof embeddedView>; task?: TaskFrameContext;
   editor: boolean; placeKey: () => string; ready: Promise<void>; childReady: () => boolean;
   environment: ReturnType<typeof frameEnvironment>; getPasted: () => string | null; setPasted: (v: string | null) => void;
   refused?: (failure: unknown) => void;
 }) {
-  const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, mount, slot, task, environment } = ctx;
+  const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, mount, slot, task, environment } = ctx;
   const { visible } = environment;
   const pasteDialog = pageDialogs(businessScope, uiText.text, true);
-  const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
-    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused);
-  const terminal = frameTerminal(port, scope, grant.page_id);
   const interactionGate = createFrameInteractionGate({ frame, port, scope }), dragOut = dragOutLeave();
+  const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
+    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused,
+    credential => interactionGate.consume(credential, { requirePress: true }));
+  const terminal = frameTerminal(port, scope, grant.page_id);
+  const output = pageOutput(port, scope, interactionGate, () => frame.title);
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume,
     mayLeave: dragOut.give });
-  const characterRun = pageCharacterRun(port, scope, root, !staticFrame && !slot && !host.side && !settingsSlot);
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: ctx.childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body => molisWorkRequest(route("/api/host/plugin-page-drafts"), { body, scope, headers: { "x-molis-context-page": grant.page_id } }) : undefined);
   const navigation = pageNavigation(scope, port, Boolean(host.side), frame, ctx.childReady, ctx.editor);
   const pageMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root, frame);
   scope.own(pageMessage.endAll);
-  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
+  const peer = setupFrameStorageSync(staticFrame, storagePrefix, scope, port);
+  const receipts = peer && intakeReceipts(grant.storage_scope, peer, () => storagePeers.get(storagePrefix));
+  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume, receipts), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, ctx.placeKey, host.mountObject);
@@ -406,7 +408,7 @@ function createFrameHandlers(ctx: {
   return {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
-      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, dragOut, makeIntake, makeNew, placement,
+      contextMessage, toolbar, drafts, navigation, pageMessage, interactionGate, output, dragOut, makeIntake, makeNew, placement,
       presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, letter, sendCard, packageInstall, refresh,
       connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
@@ -496,9 +498,9 @@ export async function mountFrame(
     let deadline = setTimeout(slow, 10000);
     const settleSlow = () => { clearTimeout(deadline); dismissSlow?.(); };
     scope.own(() => { if (closing) collapsePage(root); settleSlow(); readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove(); });
-    const environment = frameEnvironment(port, scope, root, frame);
+    const environment = frameEnvironment(port, scope, root, frame, !staticFrame && !host.side && !slot && !settingsSlot && !task);
     const { handlers, setChildSubscribed } = createFrameHandlers({
-      root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot,
+      root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame,
       mount, slot, task, editor: Boolean(editor), placeKey, ready, childReady: () => childReady, environment, getPasted: () => pasted, setPasted: v => { pasted = v; }, ...(refused ? { refused } : {}),
     });
     const state = () => { const shown = environment.visible(); handlers.reviews.sync(shown); handlers.network.sync(); handlers.modal.sync(shown); environment.publishState(shown); handlers.refresh.setVisible(shown); };
@@ -510,7 +512,7 @@ export async function mountFrame(
     const flushBridge = relayFrameEvents(bridge?.events, scope, port, () => childReady);
     port.onmessage = createFrameMessageRouter({
       root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, pageRoutes, editor,
-      transition, visible: environment.visible, own, flushes, draftWork, pageReads, project,
+      transition, visible: environment.visible, columnReady: environment.columnReady, own, flushes, draftWork, pageReads, project,
       isDraftsPrepared: () => draftsPrepared, setDraftsPrepared: v => { draftsPrepared = v; },
       setClosing: action => { closing = action; }, setChildReady: () => { childReady = true; environment.reset(); },
       setChildExpanded: value => { childExpanded = value; }, setChildSubscribed,
@@ -518,7 +520,6 @@ export async function mountFrame(
       claimReload: () => { if (!claimShellRefresh(grant.storage_scope, shellRefreshed)) return false; shellRefreshed = true; return true; },
       settleSlow, fail, readyResolve, state, flushBridge, handlers, ...(refused ? { refused } : {}),
     }, slot);
-    setupFrameStorageSync(staticFrame, storagePrefix, scope, port);
     setupFrameFocusAndSelection(root, frame, pack, scope, port, environment.visible, state, () => stateChanges.takeRecords(), placeKey, () => childExpanded);
     bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, code.module, content, code.style), channel.port2, async () => ({
       initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request }).catch(error => { refused?.(error); throw error; })) : content?.initial,
@@ -531,7 +532,7 @@ export async function mountFrame(
       nativeFiles: Boolean(nativeFileInvoke()), shortcuts: handlers.navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)),
       ...(task ? { task: task.input() } : {}), appearance: environment.initial,
       text: staticFrame ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] } : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
-      itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
+      itemTab: ownItemTab(root, pack), placeKey: placeKey(),
       projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
       ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
       sideHelp: !host.side && !settingsSlot && Boolean(document.querySelector('[data-side-tool="help"]')),

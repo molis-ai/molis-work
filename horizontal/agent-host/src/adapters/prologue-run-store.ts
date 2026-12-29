@@ -8,7 +8,7 @@ import { applyRunEvent, runStreamState, ACTIVITY_PREVIEW_CHARS, POST_TERMINAL_EV
 import type { PrologueMemoryUsage } from "./prologue-memory-values.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import { commandEndOf } from "./prologue-common.js";
-import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-effects.js";
+import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { RunDeps } from "./prologue-node-port.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
@@ -29,7 +29,7 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
     const view: AgentRunView = { ref: saved.ref, frozen: saved.frozen, started_at: saved.started_at, ended_at: endedAt,
       phase, turns: [], activity: [], usage: state.usage, awaiting_input: [],
       ...(saved.original_input ? { original_input: structuredClone(saved.original_input) } : {}),
-      ...(saved.memory_context ? { memory_spaces: [...saved.memory_context.spaces], memory_scene: saved.memory_context.current_scene } : {}) };
+      ...(saved.memory_context ? { memory_spaces: [...saved.memory_context.spaces], memory_scene: saved.memory_context.current_scene, ...(saved.memory_context.carried ? { memory_carried: [...saved.memory_context.carried] } : {}) } : {}) };
     records.push({ view, state, control, unsubscribe: () => {}, listeners: new Set(), timingReady: true,
       ...(saved.memory_context ? { memory_context: saved.memory_context } : {}) });
     session.runs.push(saved.ref);
@@ -40,8 +40,8 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
 type SavedRun = PrologueRestoredSession["runs"][number];
 
 /** One interpretation of persisted progress for the directory, the full history, and a history read on another device (which has no setup of the round). */
-export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: Pick<SavedRun["frozen"], "model_context" | "skills" | "text_materials" | "action_tools"> }, readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
-  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
+export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: Pick<SavedRun["frozen"], "skills" | "text_materials" | "action_tools"> }, readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
+  const state = runStreamState(saved, saved.frozen);
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
   let endedAt: string | null = null;
@@ -133,7 +133,7 @@ export interface RunRecord {
   stale?: boolean;
   /** Inline internal-ID sanitizer for live person-facing replies of rounds that act through actions (`D-61` / `D18`). */
   sanitizeReply?: (text: string) => string;
-  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene">;
+  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene"> & { /** Given again because an earlier round opened them (`pinned`): this round did not look them up. */ carried?: string[] };
 }
 
 /**
@@ -260,6 +260,15 @@ export class PrologueRunStore {
   reloadSession(sessionId: string, closing = false): Promise<SessionRecord> {
     this.invalidateSession(sessionId, closing);
     return this.loadSession(sessionId);
+  }
+
+  /** An answer can close a parked child without reloading its parent. Keep the live runs and their listeners.
+   * A failed read must neither lose the accepted answer nor clear a reason to block the next round. */
+  async refreshRecovery(sessionId: string): Promise<void> {
+    const session = this.#sessions.get(sessionId);
+    if (!session?.recovery) return;
+    const saved = await this.#runtime.sessions.readStatus?.(sessionId).catch(() => undefined);
+    if (saved && this.#sessions.get(sessionId) === session && session.recovery) session.recovery = saved.recovery;
   }
 
   /** A detail restore under way, which a cold status read must wait for rather than race. */

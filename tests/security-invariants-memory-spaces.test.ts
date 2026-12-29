@@ -6,6 +6,7 @@ import type { MemoryConsumer, MemoryForgetting, MemoryPageResponse, MemorySpaces
 import type { MemoryCaller, MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // MR-15, MR-20, MR-21, MR-27, MR-30: where a memory is used is one tag on it, and it is the only thing that decides who may read it. Every read
@@ -97,9 +98,9 @@ test("nothing is stored without its spaces, and only the person chooses them", {
 test("an unknown memory that names no space is shown to no one, and a closed space is read by no one", { timeout: 60_000 }, async t => {
   const f = await home(t);
   await f.keep("到处：先写结论", ["*"]); await f.keep("甲：接口叫 atlas", ["project-a"]);
-  f.service.savePrefs(person("project-a"), "project", { enabled: false });
+  savePrefs(f.service, person("project-a"), "project", { enabled: false });
   assert.deepEqual([await f.reads(reader("project-a")), await f.reads(reader("project-b"))], [["到处：先写结论"], ["到处：先写结论"]]);
-  f.service.savePrefs(person(), "personal", { enabled: false });
+  savePrefs(f.service, person(), "personal", { enabled: false });
   assert.deepEqual([await f.reads(reader("project-a")), await f.reads(reader(PERSONAL))], [[], []]);
   assert.equal((await f.service.list(person())).items.length, 2, "the person still sees what is kept");
 });
@@ -235,6 +236,8 @@ test("project HTTP memory routes enforce project boundaries on page, export, imp
   assert.deepEqual(exported.package.entries, []);
 
   const validPack = (await f.web.post<{ package: unknown }>("/api/memory/export", { spaces: [a.project_id] })).package;
+  assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/items`, { text: "跨项目写入", kind: "convention", spaces: [b.project_id] })).status, 403);
+  assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/items`, { text: "夹带乙写入", kind: "convention", spaces: [a.project_id, b.project_id] })).status, 403);
   assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/import`, { spaces: [b.project_id], package: validPack, operation_id: randomUUID() })).status, 403);
   assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/clear`, { spaces: [b.project_id], operation_id: randomUUID() })).status, 403);
 
@@ -251,4 +254,86 @@ test("project HTTP memory routes enforce project boundaries on page, export, imp
     ["甲乙共用", [b.project_id]],
   ].sort());
   assert.ok(remaining.some(one => one.memory_id === bOnly.memory_id));
+});
+
+test("P1-14 & P2-6 project-scoped person cannot write or re-scope into another project, nor read another project's forget receipt by operation_id", { timeout: 60_000 }, async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b", "project-c", PERSONAL] });
+  const service = await f.open();
+  const pageA = person("project-a"), pageB = person("project-b");
+  const aOnly = (await service.write(pageA, { text: "甲私有约定", spaces: ["project-a"] })).memory!;
+  const bOnly = (await service.write(pageB, { text: "乙私有约定", spaces: ["project-b"] })).memory!;
+  const shared = (await service.write(person(), { text: "甲乙共享约定", spaces: ["project-a", "project-b"] })).memory!;
+
+  // P1-14 (newMemorySpaces): project-scoped writes allow own project, everywhere, and personal, never another project.
+  assert.equal((await service.write(pageA, { text: "到处可用", spaces: ["*"] })).outcome, "written");
+  assert.equal((await service.write(pageA, { text: "个人可用", spaces: [PERSONAL] })).outcome, "written");
+  await assert.rejects(service.write(pageA, { text: "写进乙", spaces: ["project-b"] }), { code: "memory.scope" });
+  await assert.rejects(service.write(pageA, { text: "夹带乙", spaces: ["project-a", "project-b"] }), { code: "memory.scope" });
+
+  // P1-14 (mutations spaces): project-scoped caller cannot add another project, while keeping pre-existing foreign spaces or removing itself still works.
+  await assert.rejects(service.change(pageA, { action: "spaces", memory_id: aOnly.memory_id, spaces: ["project-b"] }), { code: "memory.scope" });
+  await assert.rejects(service.change(pageA, { action: "spaces", memory_id: aOnly.memory_id, spaces: ["project-a", "project-b"] }), { code: "memory.scope" });
+  await assert.rejects(service.change(pageA, { action: "spaces", memory_id: shared.memory_id, spaces: ["project-a", "project-b", "project-c"] }), { code: "memory.scope" });
+  const toPersonal = await service.change(pageA, { action: "spaces", memory_id: aOnly.memory_id, spaces: [PERSONAL] });
+  assert.deepEqual(toPersonal.memory!.spaces, [PERSONAL]);
+  const removedSelf = await service.change(pageA, { action: "spaces", memory_id: shared.memory_id, spaces: ["project-b"] });
+  assert.deepEqual(removedSelf.memory!.spaces, ["project-b"]);
+
+  // P2-6 (forget-soon reachedFrom): retrying another project's operation_id must fail closed instead of returning its forget receipt.
+  const bReceipt = await service.forget({ ...pageB, operation_id: "shared-forget-op" }, [bOnly.memory_id]);
+  await assert.rejects(service.forget({ ...pageA, operation_id: "shared-forget-op" }, [aOnly.memory_id]), { code: "memory.not_found" });
+  const bRetry = await service.forget({ ...pageB, operation_id: "shared-forget-op" }, [bOnly.memory_id]);
+  assert.deepEqual(bRetry, bReceipt);
+});
+
+test("P1-4 crash recovery recordMissed records character_id so assertStands enforces character isolation after interrupted spaces change", { timeout: 60_000 }, async t => {
+  let now = Date.parse("2026-12-26T08:00:00Z");
+  const f = await memoryServiceHome(t, { projects: ["project-a", PERSONAL], now: () => new Date(now) });
+  let service = await f.open();
+  const mina = { id: "mina", title: "米娜" }, leo = { id: "leo", title: "里奥" };
+  const baseAi: MemoryCaller = { ...reader("project-a"), session_id: "round-char", spaces: ["*", "project-a"] };
+  const aiMina: MemoryCaller = { ...baseAi, character: mina }, aiLeo: MemoryCaller = { ...baseAi, character: leo };
+
+  // Start with a general (character_id: null) memory readable by every character in project-a.
+  const kept = (await service.write(person(), { text: "上线前先核对发布清单", spaces: ["project-a"], kind: "convention" })).memory!;
+  for (const who of [aiMina, aiLeo, baseAi]) service.assertStands(who, [kept.memory_id]);
+
+  // Narrow it to Mina, but interrupt after Prologue commits version 2 and before ledger.saveChange persists.
+  const cutNarrow = t.mock.method(f.ledger(), "saveChange", () => { throw new Error("stopped before the line was written"); });
+  await assert.rejects(
+    service.change({ ...person(), operation_id: "narrow-to-mina" }, { action: "spaces", memory_id: kept.memory_id, spaces: ["project-a"], character: mina }),
+    /stopped before the line/,
+  );
+  cutNarrow.mock.restore();
+
+  // Reopen on the next start so recordMissedRevisions backfills the missed version 2 change record.
+  now += 1_000;
+  await f.close();
+  service = await f.open();
+  assert.deepEqual(await service.resumeUnfinished(person()), { finished: 0, waiting: 0, failures: [] });
+
+  const narrowed = f.ledger().changesOf(kept.memory_id)[0];
+  assert.equal(narrowed?.kind, "spaces");
+  assert.equal(narrowed?.character_id, mina.id);
+  service.assertStands(aiMina, [kept.memory_id]);
+  assert.throws(() => service.assertStands(aiLeo, [kept.memory_id]), { code: "memory.forbidden" });
+  assert.throws(() => service.assertStands(baseAi, [kept.memory_id]), { code: "memory.forbidden" });
+
+  // Reverse crash-recovery: widen back to character: null, interrupted before saveChange, then backfilled.
+  const cutWiden = t.mock.method(f.ledger(), "saveChange", () => { throw new Error("stopped before the line was written"); });
+  await assert.rejects(
+    service.change({ ...person(), operation_id: "widen-to-all" }, { action: "spaces", memory_id: kept.memory_id, spaces: ["project-a"], character: null }),
+    /stopped before the line/,
+  );
+  cutWiden.mock.restore();
+
+  now += 1_000;
+  await f.close();
+  service = await f.open();
+  assert.deepEqual(await service.resumeUnfinished(person()), { finished: 0, waiting: 0, failures: [] });
+
+  const widened = f.ledger().changesOf(kept.memory_id)[0];
+  assert.equal(widened?.kind, "spaces");
+  assert.equal(widened?.character_id, null);
+  for (const who of [aiMina, aiLeo, baseAi]) service.assertStands(who, [kept.memory_id]);
 });

@@ -12,18 +12,18 @@ import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type Promp
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { isPromptEditBody, PROMPT_USES_KEPT, type PromptEditor, type PromptRegister } from "@molis-ai/molis-work-service-prompts";
-import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "../assistant/assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "@molis-ai/molis-work-service-assistant";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-installations.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
-import { builtinRegistrations } from "./builtin-agents.js";
+import { builtinAgents, builtinRegistrations } from "./builtin-agents.js";
 import { agentDisplayModel, agentSourceTitle } from "./display-words.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { homeAgentDefinitions, promptEditor } from "./instructions.js";
 
-// ── Prompt overrides export / preview / confirm (specs/capability-pack §4.9) ─
+// ── Prompt overrides export / preview / confirm (specs/archive/capability-pack §4.9) ─
 
 /** `default_changed`: written against another default than this Home ships. It can be brought back all the same, and then shows as “default updated”. */
 type OverrideStatus = "applicable" | "default_changed" | "prompt_missing" | "same";
@@ -145,7 +145,7 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
   ];
 }
 
-// ── Prompts and roles AI kit report (specs/capability-pack §4.2, §4.8) ──────
+// ── Prompts and roles AI kit report (specs/archive/capability-pack §4.2, §4.8) ──────
 
 export const agentDefinitionsKitReport = defineKitReportAction("agent-definitions.kit.report",
   "提示词与角色的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-definitions.title" } });
@@ -232,12 +232,13 @@ export function projectAgentDefinitionEntries(home: string, definitions: AgentDe
       off: role => off.has(characterRefKey({ kind: "plugin", plugin_id: owner.owner_id, role_id: role.role_id })) }, counts, say, locale));
   }
   const registered = new Map(definitions.registrations().map(owner => [owner.owner_id, owner]));
+  const builtinManifests = new Map(builtinAgents().map(agent => [agent.owner_id, agent.manifest]));
   for (const { owner_id } of builtinRegistrations()) {
     const owner = registered.get(owner_id);
     if (!owner) continue;
     const title = agentSourceTitle(owner, locale);
     entries.push(...ownerEntries(definitions, owner, { pack: "system:builtin", source: { kind: "system", module: owner_id, title }, scope: "home", available: true,
-      tools: role => owner_id === ASSISTANT_PLUGIN_ID ? manifestTools(ASSISTANT_AGENT)(role) : [] }, counts, say, locale));
+      tools: manifestTools(builtinManifests.get(owner_id)) }, counts, say, locale));
   }
   return { entries };
 }

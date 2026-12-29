@@ -1,6 +1,6 @@
 import type { WorkflowPictures, WorkflowSummaryColumn } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createElement, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, createElement, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { OutlineDocument, PptChart } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
 import { slideBoxes } from "../visuals.js";
@@ -63,17 +63,23 @@ function openPicker(page: PptPage, name: string, ready: () => boolean): Picker |
   return picker;
 }
 
+type OfferedPage = Page<OutlineDocument> & { readonly unavailable_reason: string | null };
+
 /** Everything other plugins offer for a choice, read to the end. */
 async function offered(page: PptPage, path: string, signal: AbortSignal): Promise<{ readonly items: readonly OutlineDocument[]; readonly reason: string | null }> {
-  const items: OutlineDocument[] = [];
-  let cursor: string | null = null;
-  do {
-    const payload: Page<OutlineDocument> & { unavailable_reason: string | null } = await page.request("GET", pagePath(page.api + path, DEFAULT_PAGE_SIZE, cursor), undefined, signal);
-    items.push(...payload.items);
-    if (payload.unavailable_reason) return { items: [], reason: payload.unavailable_reason };
-    cursor = payload.next_cursor;
-  } while (cursor !== null);
-  return { items, reason: null };
+  let reason: string | null = null;
+  const items = await collectPages<OutlineDocument, OfferedPage>(
+    cursor => page.request("GET", pagePath(page.api + path, DEFAULT_PAGE_SIZE, cursor), undefined, signal),
+    {
+      signal,
+      onPage: payload => {
+        if (!payload.unavailable_reason) return;
+        reason = payload.unavailable_reason;
+        return false;
+      },
+    },
+  );
+  return reason ? { items: [], reason } : { items, reason: null };
 }
 
 const option = (value: string, text: string): HTMLOptionElement => { const node = document.createElement("option"); node.value = value; node.textContent = text; return node; };
@@ -256,7 +262,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
       reading = answer;
       const chart = answer.chart!, rest = chart.points.at(-1)?.rest;
       if (!named) name.value = uiText.text("ppt.chart.default-title", { value: chart.source.value?.title ?? uiText.text("ppt.chart.rows"), group: chart.source.group.title });
-      say(!chart.points.length ? uiText.text("ppt.chart.no-rows") : rest ? uiText.text("ppt.chart.rest-note", { count: rest }) : "");
+      say(!chart.points.length ? uiText.text("ppt.chart.no-rows") : rest ? uiText.text("ppt.chart.rest-note", { count: rest, shown: chart.points.length - 1 }) : "");
       draw();
     } catch (error) { if (turn === reads) { say(""); picker.fail(error); } }
   };

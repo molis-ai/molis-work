@@ -1,12 +1,11 @@
 import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_REQUIREMENTS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDelegationDeclaration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { arraySchema as array, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, objectSchema as object, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { PAGES_AI_COMMANDS, PAGES_AI_STYLES } from "./schema-attrs.js";
 import type { PagesRecord } from "./contract.js";
 import { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./store-support.js";
-import { createHash } from "node:crypto";
 import type { DocumentDraft, PagesStore } from "./store.js";
 import { pagesErrors } from "./document.js";
 
@@ -56,7 +55,8 @@ export const generateInput = {
 export type PagesGenerate = InferActionInput<typeof generateInput>;
 
 export const aiInput = object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, pattern: "\\S" },
-  style: { enum: PAGES_AI_STYLES } }, ["id", "command", "text"]);
+  style: { enum: PAGES_AI_STYLES },
+  target_language: { ...id, description: "For translate or translate_new only, the BCP 47 language tag the person requested. Omit to use the current reply language." } }, ["id", "command", "text"]);
 export type PagesAiRequest = Omit<InferActionInput<typeof aiInput>, "id">;
 
 export const commentId = { type: "string", minLength: 1, maxLength: 160 } as const;
@@ -112,8 +112,8 @@ export interface CreatedPagesDocument {
 
 /**
  * The one way `pages.create` writes a document. With a `request_id` the same request makes one document: a retry returns it as it is
- * now, and other content under the same request is refused. That is the import ledger (`page_imports`) the import dialog already
- * keeps, so a request id here shares its namespace.
+ * now, and other content under the same request is refused. A request of the import dialog is kept under the same name, so a request id
+ * belongs to one of them.
  *
  * `creation_token` is the one-time ledger token `pages.discard` requires (Decision 88 / Ruling 28 D1, C-08): a retry returns the
  * document as it is now, possibly edited since, so a retry issues no token and offers no undo.
@@ -124,7 +124,7 @@ export interface CreatedPagesDocument {
 export function createPagesDocument(store: PagesStore, fields: DocumentDraft, requestId: string | undefined, asked: object = fields): CreatedPagesDocument {
   if (requestId === undefined) return store.createTracked(fields);
   const { folder_id, ...document } = fields;
-  const request_hash = createHash("sha256").update(JSON.stringify(asked)).digest("hex");
+  const request_hash = sha256Json(asked);
   let creation_token: string | undefined;
   const replay = {
     changed: () => pagesErrors.unavailable("Document content changed on creation replay", { key: "pages.error.creation-changed" }),

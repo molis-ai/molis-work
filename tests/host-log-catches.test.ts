@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
-import { createProjectArrivalHttp, handleBrowserHttp, installHostUiText, projectOrNull } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, logPreviewFailure, repeatingFailure, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { handleBrowserHttp, handleProjectLinesHttp, projectOrNull } from "@molis-ai/molis-work-app-local-host/testing";
+import { logPreviewFailure, repeatingFailure, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 
 /**
  * W5-13 second slice: a catch in the Host that answered every failure as "absent" now tells the answer it means (the project
@@ -83,24 +88,21 @@ async function serve(handle: (request: http.IncomingMessage, response: http.Serv
   return { origin, close: () => new Promise<void>(resolve => server.close(() => resolve())) };
 }
 
-test("D0070 W5-13-11 the project brief: a project the catalog does not have is still a 404; a catalog that cannot be read is a 500 and one record, and the next request is served", async () => {
-  let catalog: { getProject(id: string): never } = failingCatalog(projectCatalogErrors.project_not_found("找不到", { key: "" }));
-  const handle = createProjectArrivalHttp({ localHost: {} as never, renderBrief: () => "", withCatalog: (async (_options: unknown, operation: (c: never) => unknown) => operation(catalog as never)) as never });
+test("D0070 W5-13-11 the project list's lines: a catalog that cannot be read is a 500 in the page's own words, and the next request is served", async () => {
+  let failure: unknown = unreadable();
+  const catalog = { listProjects: () => { if (failure) throw failure; return []; } };
+  const host = { projects: () => [] } as never;
   installHostUiText();
-  const site = await serve((request, response, url) => runWithLocale("zh", () => handle(request, response, url, undefined)));
-  const entries: HostLogEntry[] = [];
-  const restore = captureHostLog(entries);
+  const home = mkdtempSync(join(tmpdir(), "molis-lines-catch-"));
+  const site = await serve((request, response, url) => runWithLocale("zh", () => handleProjectLinesHttp(request, response, url, host, home, (async (_options: unknown, operation: (c: never) => unknown) => operation(catalog as never)) as never)));
   try {
-    assert.equal((await fetch(`${site.origin}/api/projects/p-gone/brief`)).status, 404);
-    assert.deepEqual(entries, [] as HostLogEntry[], "absent is an answer, not a failure");
-    catalog = failingCatalog(unreadable());
-    const broken = await fetch(`${site.origin}/api/projects/p-broken/brief`);
+    const broken = await fetch(`${site.origin}/api/projects/lines`);
     assert.equal(broken.status, 500);
     assert.deepEqual(await broken.json(), { error: pageText("zh")("workbench.project-arrival-http.can-t-read-project-summary-right-now"), code: "actions.execution_failed", text_key: "workbench.project-arrival-http.can-t-read-project-summary-right-now" }, "the 500 body is the fixed dictionary wording, not the internal error");
-    assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error]), [["error", "projects", "catalog_lookup_failed", { name: "Error", code: "ERR_SQLITE_CORRUPT" }]]);
-    catalog = failingCatalog(projectCatalogErrors.project_not_found("找不到", { key: "" }));
-    assert.equal((await fetch(`${site.origin}/api/projects/p-other/brief`)).status, 404, "the service still answers");
-  } finally { restore(); await site.close(); }
+    failure = undefined;
+    const { lines } = await (await fetch(`${site.origin}/api/projects/lines`)).json() as { lines: Array<{ project_id: string }> };
+    assert.deepEqual(lines.map(line => line.project_id), ["personal"], "the service still answers");
+  } finally { await site.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
 test("W5-13-11 the side panel browser's project check: absent is a 404; a catalog that cannot be read reaches the server's 500 with one record, not a 404", async () => {

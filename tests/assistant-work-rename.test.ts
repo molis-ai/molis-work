@@ -2,8 +2,8 @@ import { personalPartition, personalSpace } from "./fixtures/assistant-partition
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { HostAssistantService as AssistantService } from "../apps/local-host/dist/assistant/assistant-host-service.js";
 
 const ACTOR = "web-user";
 

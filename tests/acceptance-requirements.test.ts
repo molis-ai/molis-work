@@ -7,7 +7,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acceptanceActions, type AcceptanceReportInput, type AcceptanceRequirementState, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { installHostUiText, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderRequirementColumn } from "../apps/workbench/dist/work-acceptance-parts.js";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
@@ -366,7 +367,7 @@ test("119-4 a requirement shows what the person attached, with the way to open a
     const shown = renderRequirementColumn(view, ui), asked = renderRequirementColumn(view, { ...ui, attaching: { id: "r1", items: ["报价单"], files: false } });
     assert.ok(shown.includes(`data-acceptance-evidence="${shot}"`) && shown.includes(`data-acceptance-detach="${evidence_id}"`) && shown.includes("&lt;现场&gt;照片") && !shown.includes("<现场>"));
     assert.equal(shown.includes("data-acceptance-attach="), false);
-    assert.ok(asked.includes("附上：报价单") && asked.includes("这条要求仍等你认可") && asked.includes("data-acceptance-attach="));
+    assert.ok(asked.includes("附上：报价单") && asked.includes("附上依据不代表认可此要求。") && asked.includes("data-acceptance-attach="));
     assert.equal(asked.includes("data-acceptance-accept"), false, "one thing is asked at a time");
     // What the person is writing is still there under it, in this requirement or as a new one, with its own way out.
     for (const [writing, field] of [[{ returning: "r1" }, "data-acceptance-note"], [{ editing: "r1" }, "data-acceptance-text"], [{ adding: true }, "data-acceptance-new"]] as const) {
@@ -411,6 +412,7 @@ test("D-35 work-acceptance-parts renders reporter, method, and observed outcome 
     subject: { provider_id: "system.assistant", subject: { kind: "assistant.work", id: "w-1" } },
     version: "v2",
     round: 2,
+    asked: null,
     changes: null,
     counts: { total: 1, verified: 1, needs_person: 1, accepted: 0, satisfied: 0 },
     complete: false,

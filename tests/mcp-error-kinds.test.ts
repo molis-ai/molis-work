@@ -6,7 +6,7 @@ import test from "node:test";
 import { dispatchMcpProjectTool, formatMcpToolError, isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { isListedPlatformMcpTool as isPlatformMcpTool, RuntimeProjectConnection, assertMcpStartInput, assertMcpToolAllowed, createPresentationError, mcpErrorKind, mcpErrors, requireMcpRuntimeContextHost, runtimeConnectionIdentity, type McpErrorReason } from "@molis-ai/molis-work-app-local-host";
+import { isListedPlatformMcpTool as isPlatformMcpTool, RuntimeProjectConnection, assertMcpStartInput, assertMcpToolAllowed, createPresentationError, mcpErrorKind, mcpErrors, requireMcpRuntimeContextHost, runtimeConnectionIdentity, type McpErrorReason } from "@molis-ai/molis-work-app-local-host/testing";
 import type { RuntimeWorkContext } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 
 // T-340 (RAC-2713, RAC-2714): every `mcp.*` code is declared once with its kind, every throw site raises through that
@@ -35,7 +35,7 @@ test("RAC-2713 every declared mcp code raises with its declared kind, and no thr
     assert.deepEqual({ code: error.code, kind: error.kind }, { code: `mcp.${reason}`, kind }, reason);
   }
   const sources: { path: string; text: string }[] = [];
-  for (const root of ["apps/local-host/src", "horizontal/models/src", "horizontal/sessions/src", "apps/mcp/src"]) {
+  for (const root of ["apps/local-host/src", "horizontal/models/src", "horizontal/sessions/src", "horizontal/assistant/src", "apps/mcp/src"]) {
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, name.name);
@@ -64,9 +64,9 @@ test("RAC-2713 every declared mcp code raises with its declared kind, and no thr
 });
 
 test("RAC-2714 authority_denied and tool_unknown carry one kind from the preflight, the authority check and the tool dispatch", async () => {
-  const preflightAuthorityDenied = kindOf(() => assertMcpStartInput("runtime", "molis_work_v1_review_decide", {}));
-  const authorityDenied = kindOf(() => assertMcpToolAllowed(RUNTIME_STATE as never, "molis_work_v1_review_decide", CALL_CONTEXT, EMPTY_CATALOG as never));
-  const dispatchedAuthorityDenied = await dispatchMcpProjectTool(null, "molis_work_v1_review_decide", {}, { audience: "runtime", createError: createPresentationError })
+  const preflightAuthorityDenied = kindOf(() => assertMcpStartInput("runtime", "molis_work_v1_review_request", {}));
+  const authorityDenied = kindOf(() => assertMcpToolAllowed(RUNTIME_STATE as never, "molis_work_v1_review_request", CALL_CONTEXT, EMPTY_CATALOG as never));
+  const dispatchedAuthorityDenied = await dispatchMcpProjectTool(null, "molis_work_v1_review_request", {}, { audience: "runtime", createError: createPresentationError })
     .then(() => "no error", (error: { kind?: unknown }) => error.kind);
   assert.deepEqual([preflightAuthorityDenied, authorityDenied, dispatchedAuthorityDenied], ["forbidden", "forbidden", "forbidden"]);
 
@@ -78,7 +78,7 @@ test("RAC-2714 authority_denied and tool_unknown carry one kind from the preflig
 });
 
 test("RAC-2761 RAC-2762 runtime is denied a platform management tool without a catalog, while management is allowed", () => {
-  const name = "molis_work_v1_review_decide";
+  const name = "molis_work_v1_review_request";
   assert.equal(isPlatformMcpTool(name), true);
   assert.equal(isRuntimeContextMcpTool(name), false);
   const state = { audience: "runtime" as const, connectionState: new RuntimeProjectConnection(), runtimeConnection: null, runtimeContextHost: null };
@@ -98,7 +98,7 @@ test("RAC-2713 the statuses the HTTP edges derive from these kinds are the ones 
   assert.equal(actionHttpStatus(kindOfError(() => requireMcpRuntimeContextHost({ runtimeContextHost: null }))), 400);
   assert.equal(actionHttpStatus(kindOfError(() => runtimeConnectionIdentity(null, CALL_CONTEXT))), 400);
   // The preflight and startup codes that already had kinds keep them.
-  assert.equal(actionHttpStatus(kindOfError(() => assertMcpStartInput("runtime", "molis_work_v1_review_decide", {}))), 403);
+  assert.equal(actionHttpStatus(kindOfError(() => assertMcpStartInput("runtime", "molis_work_v1_review_request", {}))), 403);
   assert.equal(actionHttpStatus(kindOfError(() => assertMcpStartInput("runtime", "molis_work_v1_no_such_tool", {}))), 404);
   assert.equal(actionHttpStatus(mcpErrors.startup_failed("message", { key: "" })), 503);
 });

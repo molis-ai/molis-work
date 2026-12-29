@@ -5,7 +5,7 @@ import { feedDatabaseOf } from "./feed-assembly.js";
 import {
   buildMolisWorkWebView as composeWebView, cachedMolisWorkWebView as readCachedWebView, type LocalProjectDatabase, type MolisWorkWebViewCache,
   type WebViewOptions,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { buildGoalsDocumentCollection, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";

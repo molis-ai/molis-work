@@ -2,89 +2,40 @@ import fs, { existsSync, lstatSync, realpathSync } from "node:fs";
 import pathUtil, { dirname, join, relative } from "node:path";
 import { ACCEPTANCE_SCHEMA_SQL } from "@molis-ai/molis-work-module-acceptance";
 import { artifactReplicationJournalSql, ARTIFACTS_SCHEMA_SQL, processItemReplicationJournalSql } from "@molis-ai/molis-work-module-artifacts";
-import { attentionContentReplicationDefinition, ATTENTION_SCHEMA_SQL } from "./attention-dispositions.js";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import {
   listProjectDatabasePaths, partitionDatabasePath, partitionOfDatabasePath,
-  PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, SINGLE_PROJECT_ROOT_SQL,
+  PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL, SINGLE_PROJECT_ROOT_SQL,
 } from "@molis-ai/molis-work-module-projects";
 import { shareReplicaTriggerDefinitions } from "@molis-ai/molis-work-module-sync-replication";
 import {
   PLUGIN_EVENTS_SCHEMA_SQL,
   PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_WIRING_SCHEMA_SQL,
 } from "@molis-ai/molis-work-plugin-runtime";
-import type { SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
+import { ATTENTION_SCHEMA_SQL, ATTENTION_SYNC_TRACKING_SQL } from "@molis-ai/molis-work-service-attention";
 import { PROJECT_APPROVALS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
+import { publishingLibrarySql } from "@molis-ai/molis-work-service-placement";
 import {
-  HOME_LAYOUT_JOURNAL, homeLayoutJournal, HOME_LAYOUTS_SCHEMA_SQL,
+  HOME_LAYOUT_JOURNAL, homeLayoutJournal, HOME_LAYOUTS_SCHEMA_SQL, HOME_PIECES_JOURNAL, homePiecesJournal,
   SURFACE_CONFIG_JOURNAL, surfaceConfigJournal, SURFACE_CORRECTIONS_SCHEMA_SQL,
 } from "@molis-ai/molis-work-service-surfaces";
 import {
   applySqliteBaseline, assertSqliteBaselineTriggers, bindDatabaseSpace, catalogOwner, catalogSchemaVersion,
   ensureStorageSpace, entryAt, LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteStorage, readDatabaseSpace, readSqliteStore,
   snapshotFileStat, sqliteBaselineTriggers, STORAGE_SPACE_SCHEMA_SQL, storageErrors,
-  type SqliteBaseline, type SqliteDatabase, type StorageOwner, type StorageSpace,
+  type SqliteBaseline, type StorageOwner, type StorageSpace,
 } from "@molis-ai/molis-work-storage";
 import {
-  personalConfigJournal, replicaMarkSql, replicaSchemaSql,
+  personalConfigJournal, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql,
   type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue,
 } from "@molis-ai/molis-work-sync-journal";
 import { catalogErrors } from "./catalog-lookup.js";
 import { assertCatalogOwner, CATALOG_BASELINE } from "./catalog-schema.js";
 import { MATERIAL_RECENT_USES_SCHEMA_SQL } from "@molis-ai/molis-work-service-materials";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
-import { publishingLibrarySql } from "./publishing-replica.js";
-
-const RUNTIME_SELECTION_COLUMNS = "project_id TEXT PRIMARY KEY, runtime_id TEXT";
-const REVISION_COLUMN = "revision INTEGER NOT NULL DEFAULT 0";
-export const RUNTIME_RECEIPTS_SCHEMA_SQL = `
-  CREATE TABLE project_runtime_setting_receipts (
-    project_id TEXT NOT NULL, actor_id TEXT NOT NULL, request_id TEXT NOT NULL,
-    request_json TEXT NOT NULL, result_json TEXT NOT NULL,
-    PRIMARY KEY (project_id, actor_id, request_id)
-  );
-`;
-
-/** A project with no explicit pick inherits the Home runtime. Reading never creates a selection row. */
-export const PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL = `
-  CREATE TABLE project_runtime_settings (${RUNTIME_SELECTION_COLUMNS}, ${REVISION_COLUMN});
-  ${RUNTIME_RECEIPTS_SCHEMA_SQL}
-`;
-
-export class ProjectRuntimeSettings {
-  constructor(private readonly db: SqliteDatabase) {}
-
-  selection(projectId: string) {
-    return this.db.prepare<[string], { runtime_id: string | null; revision: number }>(
-      "SELECT runtime_id, revision FROM project_runtime_settings WHERE project_id = ?",
-    ).get(projectId);
-  }
-
-  read(projectId: string): string | null {
-    return this.selection(projectId)?.runtime_id ?? null;
-  }
-
-  receipt(projectId: string, actor: string, requestId: string): SettingsWriteReceipt | undefined {
-    const found = this.db.prepare<[string, string, string], { request_json: string; result_json: string }>(
-      "SELECT request_json, result_json FROM project_runtime_setting_receipts WHERE project_id = ? AND actor_id = ? AND request_id = ?",
-    ).get(projectId, actor, requestId);
-    return found && { request: JSON.parse(found.request_json), result: JSON.parse(found.result_json) };
-  }
-
-  saveReceipt(projectId: string, actor: string, requestId: string, receipt: SettingsWriteReceipt): void {
-    this.db.prepare("INSERT INTO project_runtime_setting_receipts (project_id, actor_id, request_id, request_json, result_json) VALUES (?, ?, ?, ?, ?)")
-      .run(projectId, actor, requestId, JSON.stringify(receipt.request), JSON.stringify(receipt.result));
-  }
-
-  select(projectId: string, runtimeId: string | null): string | null {
-    this.db.prepare(`INSERT INTO project_runtime_settings (project_id, runtime_id, revision) VALUES (?, ?, 1)
-      ON CONFLICT (project_id) DO UPDATE SET runtime_id = excluded.runtime_id, revision = revision + 1`).run(projectId, runtimeId);
-    return runtimeId;
-  }
-}
 
 const replicationJournal = (namespace: string) => replicaSchemaSql(namespace)
-  + `\nINSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+  + `\n${seedReplicaStateSql(namespace)}`;
 const replicationMark = (namespace: string) => (key: string) => replicaMarkSql(key).replace(/\breplica_/gu, namespace + "_replica_");
 
 const PROCESS_ITEMS_TRIGGERS_SQL = processItemReplicationJournalSql(replicationMark("process_items"));
@@ -113,19 +64,9 @@ const SURFACE_CONFIG_TRACKING = personalConfigJournal(SURFACE_CONFIG_JOURNAL, su
 /** The person's home layout goes on the same personal-configuration channel, only between the person's own devices. */
 const homeLayoutTracking = homeLayoutJournal(SINGLE_PROJECT_ROOT_SQL);
 const HOME_LAYOUT_TRACKING = personalConfigJournal(HOME_LAYOUT_JOURNAL, homeLayoutTracking.table, homeLayoutTracking.key, homeLayoutTracking.eligible);
-
-/**
- * The journal of the person's waiting list ("等你", `system.attention`, 44B): one key per project, `[project, 'project_attention', project]`,
- * marked by every change to the attention tables. It is the platform's, so it is here whichever plugin shows the list; until 44B it was
- * the Inbox plugin's sync section and went with Inbox.
- */
-export const ATTENTION_SYNC_JOURNAL = "attention";
-const attentionKey = (row: string) => `json_array(${row}.project_id,'project_attention',${row}.project_id)`;
-const attentionTables = attentionContentReplicationDefinition().tables.map(table => table.name);
-const ATTENTION_SYNC_TRACKING_SQL = replicaSchemaSql(ATTENTION_SYNC_JOURNAL)
-  + `\nINSERT OR IGNORE INTO ${ATTENTION_SYNC_JOURNAL}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
-  + attentionTables.flatMap(table => (["INSERT", "UPDATE", "DELETE"] as const).map(change =>
-    `CREATE TRIGGER IF NOT EXISTS ${ATTENTION_SYNC_JOURNAL}_${table}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(attentionKey(change === "DELETE" ? "OLD" : "NEW"), undefined, ATTENTION_SYNC_JOURNAL)} END;`)).join("\n");
+/** What they put on it goes beside the arrangement, a piece at a time. */
+const homePiecesTracking = homePiecesJournal(SINGLE_PROJECT_ROOT_SQL);
+const HOME_PIECES_TRACKING = personalConfigJournal(HOME_PIECES_JOURNAL, homePiecesTracking.table, homePiecesTracking.key, homePiecesTracking.eligible);
 
 const PROJECT_DATABASE_SCHEMA = [
   STORAGE_SPACE_SCHEMA_SQL,
@@ -144,6 +85,7 @@ const PROJECT_DATABASE_SCHEMA = [
   SURFACE_CONFIG_TRACKING.schema,
   HOME_LAYOUTS_SCHEMA_SQL,
   HOME_LAYOUT_TRACKING.schema,
+  HOME_PIECES_TRACKING.schema,
   PROJECT_APPROVALS_SCHEMA_SQL,
   PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL,
   PROJECT_GUIDANCE_SCHEMA_SQL,
@@ -177,7 +119,13 @@ export class LocalProjectDatabase extends LocalSqliteStorage {
     const candidateHome = home && partition ? fs.realpathSync(home) : undefined;
     if (candidateHome && partition) path = partitionDatabasePath(candidateHome, partition.partitionId);
     super(inspectDatabase(path, options.existingOnly ?? false, home), { fileMustExist: options.existingOnly });
-    this.replicationDatabase = { exec: sql => this.db.exec(sql), prepare: sql => this.db.prepare<ReplicaInputValue[], Record<string, ReplicaOutputValue>>(sql) };
+    const db = this.db;
+    this.replicationDatabase = {
+      get inTransaction() { return db.inTransaction; },
+      get open() { return db.open; },
+      exec: sql => db.exec(sql),
+      prepare: sql => db.prepare<ReplicaInputValue[], Record<string, ReplicaOutputValue>>(sql),
+    };
     shareReplicaTriggerDefinitions(this.db, this.replicationDatabase);
     try {
       if (!options.existingOnly) applySqliteBaseline(this.db, path, PROJECT_DATABASE_BASELINE);

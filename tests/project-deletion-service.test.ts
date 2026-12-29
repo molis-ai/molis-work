@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { dirname, join } from "node:path";
 import test, { after, type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
@@ -15,7 +15,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectApplicationApi } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, molisWorkHostProjectReference, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
@@ -239,8 +240,8 @@ test('PCSYNC-20 permanent deletion holds the same lifecycle reservation: an open
 });
 
 /** A running Web server (the resident Host) with one live terminal on the project: a plugin's, started through `services.terminal` in the project's output
- * folder, with its work context aliased to it as an MCP client's is. RAC-2568: the Host refuses to delete the project while it runs, whichever door asks,
- * and the record and its aliases go with the project once it is closed. */
+ * folder, with its work context bound as an MCP client's is. RAC-2568: the Host refuses to delete the project while it runs, whichever door asks,
+ * and the record goes with the project once it is closed. */
 async function residentHostWithTerminal(t: TestContext, home: string, project: { project_id: string; database_path: string }, directory: string) {
   const probe = projectTerminalProbe();
   const { localHost, origin, token, stop } = await residentHost(t, home, probe);
@@ -287,7 +288,7 @@ async function residentHostWithTerminal(t: TestContext, home: string, project: {
 
 const runtimeHost = (home: string) => ({ homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: "deletion-service-session", host_declares_stable: true } });
 const callTool = async (server: LocalMcpServer, name: string, args: Record<string, unknown>) => (await server.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) as
-  { result: { isError: boolean; content: Array<{ text: string }> } }).result;
+  { result: { isError: boolean; _meta?: Record<string, string>; content: Array<{ text: string }> } }).result;
 
 // 1032: this path removes the project's library before the open runtime closes; `stopProjectPlugins` treats SQLite's
 // SQLITE_READONLY_DBMOVED (1032, the file is gone under the connection) as a stopped runtime, not a cleanup failure. The same path is
@@ -296,16 +297,8 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
   const { directory, home } = await scratchHome(t);
   let withCatalog = withMolisWorkProjectCatalog;
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "有终端的项目", actor_id: "test-user" })));
-  const { localHost, origin, closeTerminal, panelId } = await residentHostWithTerminal(t, home, project, directory);
+  const { localHost, origin, closeTerminal } = await residentHostWithTerminal(t, home, project, directory);
   withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
-  // A terminal answers to its own work context and to the runtime session it reported: two aliases; deleting the project takes both (RAC-2568).
-  const aliases = () => {
-    // The catalog's own connection, as the Host in this process opens it.
-    const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
-    try { return Number((db.prepare("SELECT COUNT(*) AS count FROM terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
-    finally { db.close(); }
-  };
-  assert.equal(aliases(), 2);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   // The forwarding process assembles protocol metadata without opening a Home or project runtime of its own.
   const mcpHost = createMolisWorkLocalHost({});
@@ -320,6 +313,7 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
   localHost.closeProject = target => { residentCloses.push(existsSync(project.database_path)); return closeResidentRuntime(target); };
   assert.equal(isOpen(localHost), true, "the resident Host has the project's runtime open");
   assert.equal(isOpen(mcpHost), false, "the forwarding MCP starts with no project runtime");
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), mcpHost, origin);
   t.after(() => mcp.close());
   const request = { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-live-terminal-delete" };
@@ -345,7 +339,6 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
   assert.equal(residentCloses[0], true, "the resident Host's service let go of the runtime while the project's directory was still in place");
   assert.equal(isOpen(mcpHost), false, "successful forwarding never opened a local project runtime");
   assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.terminalPanels.listIds(project.project_id))), [], "RAC-2568: the project's terminal records went with it");
-  assert.equal(aliases(), 0, "RAC-2568: and the aliases of its work contexts");
 
   const replay = await callTool(mcp, "molis_work_v1_project_delete", request);
   assert.equal(replay.isError, false, replay.content[0]?.text);
@@ -358,6 +351,7 @@ test("the settings page and the MCP tool refuse the same live terminal with the 
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "有终端的项目", actor_id: "test-user" })));
   const { localHost, origin, token, closeTerminal } = await residentHostWithTerminal(t, home, project, directory);
   withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, origin);
   t.after(() => mcp.close());
   let sequence = 0;
@@ -389,6 +383,7 @@ test("RAC-105-A-09: without a resident the forwarding MCP refuses deletion and p
   t.after(() => localHost.close());
   await localHost.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), () => undefined);
   // The address of a Web server that is not running: the Home has no control token either.
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, "http://127.0.0.1:9");
   t.after(() => mcp.close());
 
@@ -419,6 +414,7 @@ test("RAC-105-A-09: a stopped Host's token does not permit the forwarding MCP to
   // The normal state of a Home after Molis Work has run and stopped: the token file is there, nothing listens at the address.
   await leaveTokenBehind(home);
   const stopped = await reserveLoopbackPort(); await stopped.release();
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, stopped.origin);
   t.after(() => mcp.close());
 
@@ -439,13 +435,15 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
   t.after(stop);
   const details = { current_phase: "busy", current_version: 3 };
   const original = localHost.closeProject.bind(localHost);
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, origin);
   t.after(() => mcp.close());
   try {
     localHost.closeProject = async () => { throw new ActionError("example.runtime_busy", "运行环境尚未释放", { text_key: "", kind: "conflict", details }); };
     const reply = await fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
       origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool",
-    }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
+      "x-molis-work-client-proof": createMcpClientProof(home, "runtime:codex", home, localHost.instanceId),
+    }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(await realpath(home)).digest("hex"), instance_id: localHost.instanceId,
       metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false } },
       protocol: { runtimeSessionId: null, runtimeSessionIdSource: null }, call_id: randomUUID(),
       tool: { name: "molis_work_v1_project_delete", arguments: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-http" } } }) });
@@ -471,6 +469,7 @@ test("W3-02-G1-01 an uncoded resident deletion failure uses the common internal 
   const { localHost, origin, stop } = await residentHost(t, home);
   withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
   t.after(stop);
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, origin);
   t.after(() => mcp.close());
   // The project's directory was taken away from under the catalog, so the Host cannot move it aside.
@@ -497,6 +496,7 @@ test("a Host of another Home refuses the MCP tool at the control-token gate with
   const other = await residentHost(t, join(directory, "elsewhere"));
   t.after(other.stop);
   await leaveTokenBehind(home);
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, other.origin);
   t.after(() => mcp.close());
 
@@ -815,4 +815,32 @@ test("localhost-10 Decision 88 D2 RuntimeProjectApplicationApi omits deleteProje
   assert.equal(reply.deletion.cleanup_state, "complete");
   assert.deepEqual(deletedInputs, [{ project_id: "proj-d2", delete_confirmed: true, idempotency_key: "key-d2" }]);
   assert.equal(cleared, 1);
+});
+
+test("a forwarded deletion returns the diagnostic ID that the resident logged", async t => {
+  const { home } = await scratchHome(t);
+  const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "删除回执", actor_id: "user" }));
+  const { localHost, origin, stop } = await residentHost(t, home);
+  changeMcpClientCredential(home, "runtime:codex", "connect");
+  const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), undefined, origin);
+  t.after(async () => { await mcp.close(); await stop(); });
+  const remove = (confirmed: boolean) => callTool(mcp, "molis_work_v1_project_delete", {
+    project_id: project.project_id, delete_confirmed: confirmed, idempotency_key: "delete-with-id",
+  });
+  const bound = await mcp.handleMessage({ jsonrpc: "2.0", id: 5, method: "tools/call", params: {
+    name: "molis_work_v1_context_bind", arguments: { project_id: project.project_id, binding_scope: "session" },
+    _meta: { sessionId: "previous" },
+  } });
+  assert.equal(mcp.runtimeConnection?.projectId, project.project_id, JSON.stringify(bound));
+  const refused = await remove(false);
+  assert.equal(refused.isError, true);
+  assert.equal(JSON.parse(refused.content[0]!.text).call_id, undefined);
+  assert.equal(existsSync(project.database_path), true);
+  assert.equal(mcp.runtimeConnection?.projectId, project.project_id);
+  const deleted = await remove(true);
+  assert.equal(deleted.isError, false, deleted.content[0]?.text);
+  const record = localHost.callLog!.recent().find(row => row.operation === "command" && row.audience === "mcp");
+  assert.ok(record?.call_id);
+  assert.equal(deleted._meta?.["molis-work/callId"], record.call_id);
+  assert.equal(mcp.runtimeConnection, null);
 });

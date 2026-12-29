@@ -259,6 +259,16 @@ export async function refreshUsage(root: HTMLElement) {
   const line = root.querySelector<HTMLElement>("[data-assistant-usage-today]")!;
   try {
     const { today } = await molisWorkRequest<AssistantUsage>("/api/assistant/usage", { body: undefined });
+    if (today.rounds === 0) {
+      line.textContent = globalThis.t.text("workbench.settings-assistant.no-usage-today");
+      return;
+    }
+    const rounds = globalThis.t.text("workbench.assistant-usage.rounds", { count: today.rounds });
+    const { input, output, cached_input } = today.coverage;
+    if (input === "unknown" && output === "unknown" && cached_input === "unknown") {
+      line.textContent = [rounds, globalThis.t.text("workbench.settings-assistant.usage-not-reported")].join(" · ");
+      return;
+    }
     line.textContent = [
       subtotal(today),
       globalThis.t.text("workbench.settings-assistant.token-breakdown", {
@@ -268,7 +278,7 @@ export async function refreshUsage(root: HTMLElement) {
       globalThis.t.text("workbench.settings-assistant.cached-count", {
         count: marked(today.cached_input, today.coverage.cached_input),
       }),
-      globalThis.t.text("workbench.assistant-usage.rounds", { count: today.rounds }),
+      rounds,
       today.unreported_rounds && globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: today.unreported_rounds }),
     ]
       .filter(Boolean)
@@ -383,8 +393,6 @@ export function bindPreferences(root: HTMLElement) {
   const idleError = idleForm.querySelector<HTMLElement>("[data-model-idle-error]")!;
   const budgetForm = root.querySelector<HTMLFormElement>("[data-assistant-budgets]")!;
   const budgetError = budgetForm.querySelector<HTMLElement>("[data-budgets-error]")!;
-  const report = root.querySelector<HTMLFormElement>("[data-assistant-report]")!;
-  const reportError = root.querySelector<HTMLElement>("[data-report-error]")!;
   const load = async (path: string, errors: HTMLElement[], options?: { preserveDraft?: boolean }) => {
     try {
       for (const item of (await fetchPreferences(path)).values) fields.get(item.key)?.(item, options);
@@ -398,7 +406,7 @@ export function bindPreferences(root: HTMLElement) {
   };
   const loadPreferences = async (options?: { preserveDraft?: boolean }) => {
     await Promise.all([
-      load(ASSISTANT_PREFERENCES, [rangeError, reportError, budgetError], options),
+      load(ASSISTANT_PREFERENCES, [rangeError, budgetError], options),
       load(MODEL_PREFERENCES, [idleError], options),
     ]);
   };
@@ -422,46 +430,6 @@ export function bindPreferences(root: HTMLElement) {
     budgetForm.querySelector<HTMLElement>("[data-budgets-source]")!, budgetError,
     () => Object.fromEntries(assistantBudgetFields.map((field) => [field, (budgetForm.elements.namedItem(field) as HTMLInputElement).valueAsNumber])),
     (value) => { for (const field of assistantBudgetFields) (budgetForm.elements.namedItem(field) as HTMLInputElement).value = String(value[field]); },
-  );
-  const r = report.elements as HTMLFormControlsCollection & {
-    weekday: HTMLSelectElement;
-    frequency: HTMLSelectElement;
-    enabled: HTMLInputElement;
-    time: HTMLInputElement;
-    time_zone: HTMLInputElement;
-    month_day: HTMLInputElement;
-  };
-  const dayNames = new Intl.DateTimeFormat(document.documentElement.lang, { weekday: "long", timeZone: "UTC" });
-  for (let day = 1; day <= 7; day++) r.weekday.add(new Option(dayNames.format(Date.UTC(2024, 0, day)), String(day)));
-  const zoneList = report.querySelector("datalist")!;
-  for (const zone of new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])) zoneList.append(new Option(zone, zone));
-  const reportFields = () => {
-    r.weekday.disabled = report.querySelector<HTMLElement>("[data-report-week]")!.hidden = r.frequency.value !== "weekly";
-    r.month_day.disabled = report.querySelector<HTMLElement>("[data-report-month]")!.hidden = r.frequency.value !== "monthly";
-    r.month_day.required = !r.month_day.disabled;
-  };
-  r.frequency.addEventListener("change", reportFields);
-  bindPreferenceForm(
-    fields, loadPreferences, "assistant.report_schedule", report,
-    report.querySelector<HTMLButtonElement>("[data-inherit]")!,
-    root.querySelector<HTMLElement>("[data-report-source]")!, reportError,
-    () => ({
-      enabled: r.enabled.checked,
-      frequency: r.frequency.value,
-      time: r.time.value,
-      time_zone: r.time_zone.value.trim(),
-      ...(r.frequency.value === "weekly" && { weekday: Number(r.weekday.value) }),
-      ...(r.frequency.value === "monthly" && { month_day: Number(r.month_day.value) }),
-    }),
-    (value) => {
-      r.enabled.checked = value.enabled;
-      r.frequency.value = value.frequency;
-      r.time.value = value.time;
-      r.time_zone.value = value.time_zone;
-      r.weekday.value = String(value.weekday ?? 1);
-      r.month_day.value = String(value.month_day ?? 1);
-      reportFields();
-    },
   );
   void loadPreferences();
 }

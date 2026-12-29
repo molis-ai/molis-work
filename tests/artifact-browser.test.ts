@@ -16,11 +16,12 @@ import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/plat
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host/testing";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -40,7 +41,7 @@ function registration(overrides: Partial<LibraryVersionInput> = {}): LibraryVers
   const input = {
     project_id: DEMO_PROJECT_ID, actor_id: "report-owner", artifact_id: artifactId, version: 1,
     artifact_type_id: "io.example.report", schema_version: 1,
-    producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", binding_signature: "fixture-publisher" },
+    producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4" },
     payload: { title: "Original report", custom: ["</pre><script>attack()</script>", 7, null] },
     metadata: { origin: "plugin-owned-shape", details: { preserved: true } }, ...overrides,
   };
@@ -115,7 +116,8 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   const versions = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID);
   const root = await (await get("/")).text();
-  assert.match(root, /data-plugin-id="artifacts"/);
+  assert.match(root, /data-work-surface-open="artifacts"/);
+  assert.doesNotMatch(root, /data-plugin-id="artifacts"/);
   // Opened directly, the 成果 address and a version's address open the workbench there (specs/artifact-positioning S2).
   const directIndex = await direct("/artifacts");
   assert.equal(directIndex.status, 302);
@@ -292,7 +294,8 @@ test("Artifact navigation and export retain the selected catalog Project", async
   assert.ok(page.includes(`href="${prefix}/api${exactPath(original.version_uuid)}/export"`));
   const root = await (await fetch(origin + prefix + "/")).text();
   assert.ok(root.includes(`data-route-prefix="${prefix}"`));
-  assert.match(root, /data-plugin-id="artifacts"/);
+  assert.match(root, /data-work-surface-open="artifacts"/);
+  assert.doesNotMatch(root, /data-plugin-id="artifacts"/);
   const exported = await fetch(origin + prefix + `/api${exactPath(original.version_uuid)}/export`);
   assert.deepEqual(await exported.json(), withBody(directory, original));
   // A plugin page can read this exact frame block while granted, but cannot export it or read it in a different project.
@@ -387,7 +390,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   assert.match(page, /第 2 版 · 交付物</);
   assert.doesNotMatch(page, /第 1 版 · 输入</);
   assert.ok(page.includes(`data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(first.version_uuid)}"`), "the fixed input opens its version");
-  assert.match(page, /<strong>Original report<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 1 版<\/span>/);
+  assert.match(page, /<strong>Original report<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定版本 v1<\/span>/);
   const outputLink = (uuid: string) => `<a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(uuid)}"`;
   assert.ok(page.includes(outputLink(second.version_uuid) + ' data-workbench-item-title="Later report">Later report</a>'));
   assert.ok(page.includes(outputLink(missing) + ">找不到这个成果版本</a>"));
@@ -398,7 +401,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   assert.doesNotMatch(page, /<script>attack\(\)<\/script>|foreign-project/);
   const english = await readGoalDocument(origin, "", "V1", "en");
   assert.match(english, /<h3>Deliverable<\/h3>/);
-  assert.match(english, /Fixed version 1/);
+  assert.match(english, /Fixed version v1/);
   const opened = await surface(exactPath(first.version_uuid));
   assert.match(await opened.text(), /Original report/);
   assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: first.version_uuid }), first);
@@ -411,8 +414,8 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
     actor_id: "report-owner", reason: "Source disconnected" });
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: second.version_uuid, actor_id: "report-owner" });
   const changed = await readGoalDocument(origin, "", "V1");
-  assert.match(changed, /固定的第 1 版<\/span><small>这一版现在不可用 · Source disconnected<\/small>/);
-  assert.match(changed, /这个版本已归档/);
+  assert.match(changed, /固定版本 v1<\/span><small>这个版本暂不可用 · Source disconnected<\/small>/);
+  assert.match(changed, /此版本已归档/);
   ledger.commands.remove(access, "input", "Owner removed the input association");
   const removed = await readGoalDocument(origin, "", "V1");
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
@@ -423,9 +426,9 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
       source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
       target: { module: "artifacts", id, version: null, scope } });
   }
-  for (const [locale, version, waits, accept, acceptOutput, outputs] of [["zh", "固定的第 1 版", "待确认", "认可这条输入", "认可这份交付物", "已交付 2 份，1 份待确认"],
-    ["en", "Fixed version 1", "Pending confirmation", "Accept this input", "Accept this deliverable", "2 delivered, 1 pending confirmation"],
-    ["ja", "固定版 v1", "確認待ち", "この入力を承認", "この成果物を承認", "提出済み 2 件、1 件は確認待ち"]] as const) {
+  for (const [locale, version, waits, accept, acceptOutput, outputs] of [["zh", "固定版本 v1", "待确认", "认可这条输入", "认可这份交付物", "已交付 2 份，1 份待确认"],
+    ["en", "Fixed version v1", "Pending confirmation", "Accept this input", "Accept this deliverable", "2 delivered, 1 pending confirmation"],
+    ["ja", "固定版 v1", "確認待ち", "この入力を受け入れる", "この成果物を受け入れる", "提出済み 2 件、1 件は確認待ち"]] as const) {
     const waiting = await readGoalDocument(origin, "", "V1", locale);
     assert.match(waiting, new RegExp(`data-placement-input-mode="fixed">${version}</span><span class="goal-input-mode" data-placement-input-state="proposed">${waits}</span>`), locale);
     assert.match(waiting, new RegExp(`data-placement-input-accept[^>]*>${accept}</button>`), locale);
@@ -455,34 +458,23 @@ test("Artifact type folds use declared names and keep undeclared type IDs out of
       artifact_id: "feed-capture",
       version: 1,
       artifact_type_id: "io.molis.work.feed.capture",
-      producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", binding_signature: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
+      producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
       payload: { title: "Captured item" },
     }));
   } finally { releaseFeed(); }
   const html = await (await surface("/artifacts")).text();
   assert.match(html, /<strong>其他成果<\/strong>/);
-  assert.match(html, /<strong>捕获的消息<\/strong>/);
+  assert.match(html, /<strong>捕捉到的消息<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.goal\.delivery<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.feed\.capture<\/strong>/);
-  const releaseFeedForged = installProducers(store.db, { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", artifact_types: ["io.molis.work.feed.capture"] });
-  let forged: ReturnType<typeof library.artifacts.commands.registerVersion>["artifact"];
-  try {
-    forged = await keep(registration({
-      artifact_id: "same-plugin-different-binding", artifact_type_id: "io.molis.work.feed.capture",
-      producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", binding_signature: "different-publisher" },
-    }));
-  } finally { releaseFeedForged(); }
-  const other = await (await surface(exactPath(forged.version_uuid))).text();
-  assert.doesNotMatch(other, /捕获的消息/u, "a same-named producer from another binding cannot lend its type label");
-  assert.match(other, /<dd>其他成果<\/dd>/u);
   const original = await (await surface(exactPath(capture.version_uuid))).text();
-  assert.match(original, /<dd>捕获的消息<\/dd>/u);
+  assert.match(original, /<dd>捕捉到的消息<\/dd>/u);
 });
 
 test("FSS-35 FSS-38 the Artifact version list uses the active producer release of this project", async t => {
   const id = "0f5af56e-5d56-4b3e-b4b2-8481f1954201", artifactType = "6585578e-2fe1-4d62-923e-0d5a179a6f5a.note", word = "producer.artifacts.type-title";
   const preview = defineArtifactPreviewAction("producer.artifacts.preview", "Preview", []);
-  const start = async (name: string, schema_version: number, title: string, binding_signature: string) => {
+  const start = async (name: string, schema_version: number, title: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
       preview: { capability_id: preview.capability_id } };
     const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, name, publisher: { publisher_id: "example" },
@@ -498,12 +490,10 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
     await home.host.withProject(project.reference, async ({ artifacts, store }) => {
       const releaseWriter = installProducers(store.db, { plugin_id: id, artifact_types: [artifactType] });
       try {
-        const put = (artifact_id: string, signature: string, schema: number) => keepLibraryVersion(home.home, artifacts, registration({
-          project_id: project.project_id, artifact_id, artifact_type_id: artifactType, schema_version: schema,
-          producer: { plugin_id: id, binding_signature: signature }, title: artifact_id,
+        await keepLibraryVersion(home.home, artifacts, registration({
+          project_id: project.project_id, artifact_id: "Original from this producer", artifact_type_id: artifactType, schema_version,
+          producer: { plugin_id: id }, title: "Original from this producer",
         }));
-        await put("Original from this producer", binding_signature, schema_version);
-        if (schema_version === 1) await put("Same ID from a different publisher", "other-binding", 1);
       } finally { releaseWriter(); }
     });
     return async () => {
@@ -514,9 +504,9 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
       return versions.map(item => [item.title, item.type_title, item.version]).sort();
     };
   };
-  const first = await start("First raw label", 1, "First display label", id);
-  const second = await start("Second raw label", 2, "Second display label", id);
-  assert.deepEqual(await first(), [["Original from this producer", "First display label", 1], ["Same ID from a different publisher", artifactType, 1]]);
+  const first = await start("First raw label", 1, "First display label");
+  const second = await start("Second raw label", 2, "Second display label");
+  assert.deepEqual(await first(), [["Original from this producer", "First display label", 1]]);
   assert.deepEqual(await second(), [["Original from this producer", "Second display label", 1]]);
 });
 
@@ -524,13 +514,13 @@ test("Artifact browser distinguishes no results, unselected versions and missing
   const {keep,surface}=await fixture(t,"board");
   const empty=await (await surface("/artifacts")).text();
   assert.match(empty,/还没有项目成果/);
-  assert.doesNotMatch(empty,/<h1>选择一个结果版本<\/h1>/);
+  assert.doesNotMatch(empty,/<h1>选择成果版本<\/h1>/);
   // The way to get a first result is told where the empty list is, in the shared empty block, and only there (E-5).
-  assert.match(empty,/<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">[\s\S]*?<\/span><strong>还没有成果<\/strong><p>在插件里「存为固定版本」/);
-  assert.equal(empty.split("固定下来的版本都在这里").length - 1, 1, "the explanation is written once");
+  assert.match(empty,/<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">[\s\S]*?<\/span><strong>还没有成果<\/strong><p>在插件中保存固定版本/);
+  assert.equal(empty.split("保存的成果会显示在这里").length - 1, 1, "the explanation is written once");
   await keep(registration());
   const unselected=await (await surface("/artifacts")).text();
-  assert.match(unselected,/<h1>选择一个结果版本<\/h1>/);
+  assert.match(unselected,/<h1>选择成果版本<\/h1>/);
   const missing=await (await surface(exactPath(crypto.randomUUID()))).text();
   assert.match(missing,/找不到这个成果版本/);
   assert.match(missing,/系统不会自动替换为最新版/);
@@ -543,7 +533,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
   // A report pins its session at one round (artifact-positioning A1); Coding previews it and the link opens that session (A4).
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.report.v1",
     origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-fixed" }, revision: "run-original" },
-    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     payload: { title: "已保存的原报告", run_id: "run-original", source: { session_id: "session-fixed" },
       body_markdown: "## 原任务结果\n固定正文，不能使用后来的会话。\n\n<script>attack()</script>\n\n[危险](javascript:attack())" } });
   const writeCoding = async <T>(op: () => Promise<T>) => {
@@ -561,7 +551,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     const html = await response.text();
     assert.match(html, /data-artifact-business-preview/);
     assert.match(html, /原任务结果/);
-    assert.match(html, /在 Coding 打开原对象/);
+    assert.match(html, /在「Coding」打开原对象/);
     assert.ok(html.includes(`openPlugin=${builtinPluginUuid("coding")}`) && html.includes("openItem=session-fixed"));
     assert.doesNotMatch(html, /<script>attack\(\)<\/script>|href="javascript:/);
   }
@@ -570,14 +560,14 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
   const wrongSource = await writeCoding(() => keep({...input, artifact_id:"coding-report:session-forged:run-original",
     origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-forged" }, revision: "run-original" }}));
   const forged = await (await surface(`/artifacts/versions/${wrongSource.version_uuid}`)).text();
-  assert.doesNotMatch(forged, /data-artifact-business-preview|在 Coding 打开原对象/);
+  assert.doesNotMatch(forged, /data-artifact-business-preview|在「Coding」打开原对象/);
   library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner"});
   const archived = await (await surface(path)).text();
-  assert.match(archived, /这个版本已归档/);
+  assert.match(archived, /此版本已归档/);
   assert.match(archived, /data-artifact-business-preview/, "archiving preserves historical reading");
   library.artifacts.commands.markUnavailable({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner",reason:"正文来源失效"});
   const unavailable = await (await surface(path)).text();
-  assert.doesNotMatch(unavailable, /data-artifact-business-preview|在 Coding 打开原对象/);
+  assert.doesNotMatch(unavailable, /data-artifact-business-preview|在「Coding」打开原对象/);
 });
 
 
@@ -590,7 +580,7 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
     files: [{ path: "cart.mjs", kind: "modified", added_lines: 1, removed_lines: 1,
       review: { review_id: "review-0", before_text: "before\n", after_text: "after\n", decision: "approved", execution: "applied" } }] };
   const line = registration({ artifact_id: fixedId, artifact_type_id: "workspace.run-changeset.v1",
-    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     payload, metadata: { title: "购物车的固定变更" } });
   // A process item keeps its content inline; only a 成果 is a reference to its body (batch 111-3b).
   const { payload: _body, ...identity } = line;
@@ -614,7 +604,7 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
   await assert.rejects(keep({ ...line, artifact_id: "coding-changeset:session-fixed:in-library" }), { code: "artifacts.artifact.type_undeclared" });
   // Another producer writing the same type into the 成果库 still gets no change set preview of its own.
   const other = await keep({ ...line, artifact_id: "coding-changeset:session-fixed:in-library",
-    producer: { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", binding_signature: "installed-binding" } });
+    producer: { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14" } });
   const direct = await (await surface(`/artifacts/versions/${other.version_uuid}`)).text();
   assert.doesNotMatch(direct, /data-artifact-business-preview|在 Coding 查看固定变更并返回原任务/);
 });
@@ -645,7 +635,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
   assert.doesNotMatch(html, /artifact-content-reference|data-artifact-file-path/, "the owner’s UUID is not a file path");
   // The document has been deleted from Pages: the version stays readable, says the original is gone, and offers no way back (A4b).
   assert.match(html, /原对象已经删除，这里仍保留第 1 版/);
-  assert.doesNotMatch(html, /在 Pages 打开原对象/);
+  assert.doesNotMatch(html, /在「文档」里打开原对象/);
   assert.equal(html.includes(`openItem=${document.id}`), false);
   // A version of the type that Pages did not produce gets no Pages preview.
   const forged = await home.host.withProject(project.reference, async ({ artifacts, store }) => {

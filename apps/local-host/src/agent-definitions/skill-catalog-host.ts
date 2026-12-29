@@ -60,7 +60,8 @@ import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillDisplayWords } from "./display-words.js";
 import { HOST_METHOD_OWNERS, hostMethodInstallId, systemPackInstallId, systemSkillPacks, type SystemSkillPack } from "./host-methods.js";
 import { homeAgentDefinitions, materialPrompt, promptRequest } from "./instructions.js";
-import { categoryAvailability, homeCategoryAccounts, isOwnSkill, SkillCatalog, skillFields, type CatalogSkill, type CategoryAccounts, type SkillCatalogPorts } from "./skill-catalog.js";
+import { categoryAvailability, homeCategoryAccounts, isOwnSkill, SkillCatalog, skillFields, type CatalogSkill, type SkillCatalogPorts } from "./skill-catalog.js";
+import { type CategoryAccounts } from "@molis-ai/molis-work-service-connectors";
 import { skillCases, type SkillCaseStore } from "./skill-settings.js";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE, TRIAL_ASSISTANT } from "./system-prompts.js";
 
@@ -305,7 +306,7 @@ export class SkillWorkshop {
     for (const failure of failures) hostLog.warn("skills", "trial_cell_failed", failure);
     const arrived = settled.flatMap((result, index) => result.status === "fulfilled"
       ? [{ index, output: result.value.value.trim(), truncated: result.value.kept === "truncated" }] : []);
-    const data = { expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) };
+    const data = { expected: known.expected, results: arrived.map(({ output, truncated }, index) => ({ index, output, truncated })) };
     let judged: Array<Pick<SkillTrialCell, "verdict" | "differences">>, answer: HostTextCommitResult | undefined;
     try {
       answer = await tryOne(SKILL_TRIAL_JUDGE, data, { beforeDispatch: stillCurrent, structured: { name: "skill_trial_judge", schema: TRIAL_JUDGEMENT_SCHEMA } });
@@ -377,7 +378,7 @@ function revisedFields(fields: SkillFieldReply, before: SkillAuthoredFields, aud
 
 // ── Skill Catalog provider & host wiring ─────────────────────────────────────
 
-/** The catalog's Skills as AI kit entries (specs/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
+/** The catalog's Skills as AI kit entries (specs/archive/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
 const skillsKitReport = defineKitReportAction("skills.kit.report", "技能的能力包条目", [SKILLS_READ_PERMISSION], { title_text: { key: "workbench.kit-report.skills.title" } });
 
 export function skillCatalogProvider(ports: SkillCatalogPorts, workshop?: SkillWorkshop): ActionProviderRegistration {

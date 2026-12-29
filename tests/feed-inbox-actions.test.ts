@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { FEED_PLUGIN_ID, createFeedInboxHandlers, feedInboxActions, type FeedAdmission, type FeedAdmitted, type FeedBriefs, type FeedInboxActionPorts, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { FEED_PLUGIN_ID, createFeedContentHandlers, createFeedInboxHandlers, feedContentActions, feedInboxActions, type FeedAdmission, type FeedAdmitted, type FeedBriefs, type FeedInboxActionPorts, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
 /**
@@ -104,7 +104,7 @@ test("RAC-515: admitting opens the item's entry, reopens a closed one, records w
   });
 });
 
-test("RAC-515: a person's own admit is recorded as web_user, as Feed's 「加入 Inbox」 records it", async () => {
+test("RAC-515: a person's own admit is recorded as web_user, as Feed's 「加入收件箱」 records it", async () => {
   await withFeed(async feed => {
     const item = ingest(feed, "c1");
     const admitted = await handlers(feed).admit(item.item_id, caller("user"));
@@ -156,6 +156,14 @@ test("the material says when its source says it was published, and nothing where
     assert.equal(undated.source_created_at, fetched, "the item's own time is when it was fetched");
     const { material: read } = handlers(feed);
     assert.deepEqual(await Promise.all([dated, undated, written].map(async item => (await read(item.item_id)).published_at)), [published, null, null]);
+
+    // The list tells the same date, so a reader picks by it without opening each item; an item without one has no such field.
+    const list = createFeedContentHandlers(feed, DEMO_PROJECT_ID, item => item).find(handler => handler.capability_id === feedContentActions.list.capability_id)!;
+    const listed = await list.handle({ ...caller("agent") as object, principal: { kind: "agent", session_id: "reader" } } as never, {}) as { items: { item_id: string; at: string | null; published_at?: string }[] };
+    const row = (item: { item_id: string }) => listed.items.find(entry => entry.item_id === item.item_id)!;
+    assert.equal(row(dated).published_at, published);
+    assert.notEqual(row(dated).at, published, "the list still orders by when the item came in");
+    for (const item of [undated, written]) assert.equal("published_at" in row(item), false);
   });
 });
 

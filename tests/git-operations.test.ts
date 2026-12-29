@@ -13,7 +13,7 @@ import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platfo
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { installTextForTest, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // Git words its cards and records as keys of its own language files; the assertions read them as a Chinese viewer would.
 const gitZh = new URL("../plugins/native/git/locales/zh.json", import.meta.url);
@@ -58,6 +58,20 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   });
   assert.equal((await git("branch", "--list", "reviewed")).stdout, ""); assert.equal((await git("branch", "--show-current")).stdout.trim(), "main");
   assert.equal(await readFile(path.join(root, "note"), "utf8"), "original\n");
+});
+
+test("the branch others are merged into is the one the remote names, else a local main or master, else nobody says", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-main-branch-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => exec("git", args, { cwd: root });
+  await git("init", "-q", "-b", "trunk"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
+  await writeFile(path.join(root, "note"), "one\n"); await git("add", "note"); await git("commit", "-qm", "base");
+  const workspace = { workspace_id: "w", canonical_path: root, realpath_verified: true } as ProjectWorkspaceRef;
+  assert.equal((await readGitSummary(workspace)).main_branch, null);
+  await git("branch", "master");
+  assert.equal((await readGitSummary(workspace)).main_branch, "master");
+  await git("update-ref", "refs/remotes/origin/trunk", "HEAD"); await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  assert.equal((await readGitSummary(workspace)).main_branch, "trunk");
 });
 
 test("decision 91: a commit message goes to Git as written, however long; only its edges are trimmed", async t => {
@@ -180,14 +194,14 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   const others = async () => { const found = (await ask(["fix.txt"])).document!.fields!.find(field => labelOf(field) === "推送的提交"); return found && valueOf(found); };
   assert.equal(await others(), undefined, "all of it is there already");
   await git("commit", "-q", "--no-verify", "--allow-empty", "-m", "beside", "--", "fix.txt"); await write("fix.txt", "seven\n");
-  assert.equal(await others(), "这一个，和本机还没推送的 1 个");
+  assert.equal(await others(), uiText.text("git.review.value.commits-with", { count: 1 }));
   // What came in by a merge goes out as well, and what the remote had is not missing for being its second parent.
   const alone = await git("rev-parse", "HEAD"), tree = await git("rev-parse", "HEAD^{tree}"), on = async (...parents: string[]) => git("commit-tree", tree, ...parents.flatMap(parent => ["-p", parent]), "-m", randomUUID());
   const there = await git("rev-parse", "origin/feature"), theirs = await on(there), merged = await on(alone, await on(await on(there)));
   await git("update-ref", "refs/remotes/origin/feature", theirs); await git("update-ref", "HEAD", merged);
   await assert.rejects(others(), refused("git.error.commit-files.behind"));
   await git("update-ref", "HEAD", await on(merged, theirs));
-  assert.equal(await others(), "这一个，和本机还没推送的 5 个");
+  assert.equal(await others(), uiText.text("git.review.value.commits-with", { count: 5 }));
   await git("update-ref", "refs/remotes/origin/feature", there); await git("update-ref", "HEAD", alone);
   await git("reset", "-q", "--soft", "HEAD^"); await git("restore", "--staged", "--worktree", "fix.txt"); await git("branch", "-q", "--set-upstream-to", "origin/feature");
 
@@ -236,7 +250,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "nope" }), { code: "git.invalid", text_key: "git.error.local-branch-missing", text_args: { branch: "nope" } });
     const merge = await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic" });
     assert.equal(merge.tool, "git-merge");
-    assert.match(said(await merge.execute()), /^有 1 个文件冲突：a\.txt。在 Git 面板逐个解决并提交/, "a merge that stops on conflicts says so rather than failing");
+    assert.match(said(await merge.execute()), /^有 1 个文件存在冲突：a\.txt。请在 Git 面板逐个解决并提交/, "a merge that stops on conflicts says so rather than failing");
     summary = await readGitSummary(workspace);
     assert.equal(summary.merging, true); assert.deepEqual(summary.conflicted, ["a.txt"]);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-switch", name: "topic" }), { code: "git.invalid", text_key: "git.error.unresolved-conflicts" });
@@ -264,7 +278,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge-abort" }), { code: "git.invalid", text_key: "git.error.no-merge" });
     await (await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic2" })).execute();
     summary = await readGitSummary(workspace);
-    assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "merge-abort" })).execute()), "已放弃这次合并");
+    assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "merge-abort" })).execute()), "已中止本次合并");
     summary = await readGitSummary(workspace);
     assert.equal(summary.merging, false); assert.equal(await readFile(path.join(root, "a.txt"), "utf8"), "shared\nmain line\ntopic line\n");
 
@@ -283,7 +297,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     summary = await readGitSummary(workspace);
     const pull = await prepareGitOperation(workspace, summary.revision, { action: "pull" });
     assert.equal(pull.tool, "git-pull");
-    assert.match(said(await pull.execute()), /^有 1 个文件冲突：a\.txt/);
+    assert.match(said(await pull.execute()), /^有 1 个文件存在冲突：a\.txt/);
     assert.deepEqual((await readGitSummary(workspace)).conflicted, ["a.txt"]);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

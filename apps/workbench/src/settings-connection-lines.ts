@@ -1,14 +1,14 @@
-import { escapeHtml as e, format, renderButton, renderMenuItem, renderSelect, renderStatusMark, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as e, format, icon, renderButton, renderInputGroup, renderListToolbar, renderMenuItem, renderObjectRow, renderSelect, renderSettingRow, renderSettingsSection, renderStatusMark, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CONNECTOR_DISPLAY_GROUPS } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDoes } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { MCP_DEFAULT_WAITS } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchSourceView, type WebSearchUse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { CONNECTOR_SUMMARY_MAX_CHARS, connectorCardText, connectorName, recommendedMethod } from "./settings-connector-guide.js";
-import type { JudgmentModelOption } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { ConnectorSettingsCardView, ConnectorSettingsConnection, JudgmentSettingsView } from "./settings-view.js";
+import type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./settings-view.js";
 
 /**
- * 设置 › 外部连接 is one page (settled 2026-12-21, docs/design/whole-product/README.md#sources-124): two lines for each connection, a
- * sentence each for judgment and web search, and one box to connect another. A connection that needs the person says what happened on its
+ * 设置 › 外部连接 is one page (settled 2026-12-21, docs/design/whole-product/README.md#sources-124): two lines for each connection,
+ * search preferences and one box to find or connect a service. A connection that needs the person says what happened on its
  * own line, with the button beside it; what is rarely used waits behind 「⋯」.
  */
 export interface ConnectionLineState {
@@ -59,7 +59,7 @@ function abilityWords(connection: ConnectorSettingsConnection, card: ConnectorSe
     const count = connection.status?.capabilities.entries.length ?? 0;
     return count ? uiText.text("workbench.connection-lines.tools", { count }) : uiText.text("workbench.connection-lines.tools-unread");
   }
-  if (card.declared_by === null) return uiText.text(card.ui_kind === "models" ? "workbench.connection-lines.for-models" : "workbench.connection-lines.for-tools");
+  if (card.declared_by === null) return uiText.text("workbench.connection-lines.for-tools");
   // Signing in through the service's own client only reads (`cli.read`); its actions take an account signed in here.
   if (connection.auth_method === "cli") return uiText.text("workbench.connection-lines.own-client");
   return connectorCardText(doesWords(card.does) || card.card?.purpose || card.summary, CONNECTOR_SUMMARY_MAX_CHARS);
@@ -146,7 +146,7 @@ function renderMore(connection: ConnectorSettingsConnection, card: ConnectorSett
     </div>`;
 }
 
-export function renderConnectionLine(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined): string {
+export function renderConnectionLine(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined, mark = ""): string {
   const state = connectionLineState(connection, card);
   const custom = connection.auth_method === "mcp" && card?.declared_by === null;
   const name = custom || !card ? connection.display_name : connectorName(card);
@@ -156,7 +156,7 @@ export function renderConnectionLine(connection: ConnectorSettingsConnection, ca
   const address = custom && connection.mcp_endpoint && connection.mcp_authentication ? JSON.stringify({ endpoint: connection.mcp_endpoint, authentication: connection.mcp_authentication,
     sign_in_header: connection.mcp_sign_in_header ?? "", ...connection.mcp_waits }) : "";
   return `<li class="connection-line${state.need ? " is-needed" : ""}" data-connection-line="${e(connection.connection_id)}" data-line-service="${e(connection.service_id)}" data-line-name="${e(name)}" data-line-revision="${e(connection.revision)}"${address ? ` data-line-address="${e(address)}"` : ""}${state.stopped ? ` data-line-stopped="${e(state.stopped.time)}"` : ""}>
-    <span class="connection-line__mark">${state.need ? renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } }) : ""}</span>
+    <span class="connection-line__mark">${mark}${state.need ? renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } }) : ""}</span>
     <div class="connection-line__copy"><p class="connection-line__name"><strong>${e(name)}</strong>${account ? `<span>${e(account)}</span>` : ""}</p><p class="connection-line__words" data-line-words>${e(state.words)}</p></div>
     <div class="connection-line__side">${act ?? (at ? `<time datetime="${e(at)}">${e(shortTime(at))}</time>` : "")}${renderMore(connection, card, name)}</div>
   </li>`;
@@ -171,81 +171,106 @@ function lastSearch({ audience, used_at, source_id, title, account_label }: WebS
 const sourceName = (source: Pick<WebSearchSourceView, "title" | "account_label">) =>
   source.account_label ? uiText.text("workbench.connection-lines.source-account", { source: source.title, account: source.account_label }) : source.title;
 
-/** 网页搜索用[…]: the source is changed in the sentence; one without a key asks for it right there. */
+/** The assistant's source and the address bar's search engine are independent choices. */
 export function renderWebSearchSentence(view: WebSearchSettingsView | undefined, cards: readonly ConnectorSettingsCardView[]): string {
-  const engine = `<p class="connection-say">${withControls(uiText("workbench.connection-lines.browser-search", { engine: SLOTS[0] }), renderSelect({ className: "connection-say__pick", disabled: true, optionsHtml: `<option value="" disabled>${uiText("workbench.side-panel-browser.choose-engine")}</option>`, attrs: { "data-browser-search-engine": true, "aria-label": uiText.text("workbench.side-panel-browser.search-engine") } }))}<span role="alert" data-search-engine-error hidden></span></p>`;
-  const words = (body: string, more = "") => `<div data-web-search-settings${more}>${body}<p class="connection-say__result" role="status" aria-live="polite" data-web-search-said hidden></p><p class="connection-say__result" role="alert" data-web-search-error hidden></p>${engine}</div>`;
+  const engine = renderSettingRow({
+    name: uiText.text("workbench.connection-lines.browser-search"), hint: uiText.text("workbench.connection-lines.browser-hint"),
+    control: renderSelect({ disabled: true, optionsHtml: `<option value="" disabled>${uiText("workbench.side-panel-browser.choose-engine")}</option>`,
+      attrs: { "data-browser-search-engine": true, "aria-label": uiText.text("workbench.side-panel-browser.search-engine") } }),
+    detail: '<span role="alert" data-search-engine-error hidden></span>',
+  });
+  const words = (body: string, source?: string) => renderSettingsSection({
+    title: uiText.text("workbench.connection-lines.search-settings"), className: "connection-says",
+    attrs: { "data-web-search-settings": true, "data-web-search-default": source },
+    body: `${body}<p class="connection-say__result" role="status" data-web-search-said hidden></p><p class="connection-say__result" role="alert" data-web-search-error hidden></p>${engine}`,
+  });
   if (!view) return words(`<p class="connection-say">${uiText("workbench.connection-lines.search-unread")}</p>`);
   const option = (source: WebSearchSourceView) => `<option value="${e(source.source_id)}" data-state="${source.state}"${source.service_id ? ` data-service="${e(source.service_id)}"` : ""}${source.is_default ? " selected" : ""}>${e(source.source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text(source.state === "quota_exhausted" ? "workbench.connection-lines.builtin-search-used-up" : "workbench.connection-lines.builtin-search")
       : source.state === "needs_attention" ? uiText.text("workbench.connection-lines.source-attention", { source: sourceName(source) }) : sourceName(source))}</option>`;
   const gone = view.default_unusable && !view.sources.some(source => source.is_default) ? `<option value="" selected disabled>${uiText("workbench.connection-lines.source-gone")}</option>` : "";
-  const pick = renderSelect({ className: "connection-say__pick", optionsHtml: gone + view.sources.map(option).join(""), attrs: { "data-web-search-pick": true, "aria-label": uiText.text("workbench.settings-web-search.default-source") } });
+  const pick = renderSelect({ optionsHtml: gone + view.sources.map(option).join(""), attrs: { "data-web-search-pick": true, "aria-label": uiText.text("workbench.settings-web-search.default-source") } });
   const keys = view.sources.filter(source => source.kind === "service").map(source => {
     const card = cards.find(row => row.connector_id === source.service_id), label = uiText.text("workbench.connection-lines.key-of", { name: source.title });
     return `<form class="connection-say__key" data-web-search-key="${e(source.service_id)}" data-service-generation="${e(card?.generation ?? "")}" data-service-title="${e(source.title)}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${e(label)}" aria-label="${e(label)}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>`;
   }).join("");
   const spent = view.sources.find(source => source.is_default && source.state === "quota_exhausted");
   const broken = view.default_unusable ? `<p class="connection-say is-needed">${renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } })}${spent?.refused_at ? uiText("workbench.connection-lines.search-used-up", { time: shortTime(spent.refused_at) }) : uiText("workbench.connection-lines.search-stopped")}</p>` : "";
-  const last = view.last_use ? `<p class="connection-say connection-say--quiet">${lastSearch(view.last_use)}</p>` : "";
-  return words(`${broken}<p class="connection-say">${withControls(uiText("workbench.connection-lines.web-search", { source: SLOTS[0] }), pick)}</p>${last}${keys}`, ` data-web-search-default="${e(view.default_source)}"`);
-}
-
-const modelLabel = (option: JudgmentModelOption) => option.probabilities ? uiText.text("workbench.connection-lines.judgment-with-odds", { model: option.label }) : option.label;
-
-/** A plugin's rule and one of the person's own with its name: asked once, and after 「用我的」 there is always a way back. */
-function renderNamesake({ function_key, own_id, name, choice }: JudgmentSettingsView["namesakes"][number]): string {
-  const ids = { "data-judgment-namesake": function_key, "data-own": own_id };
-  const answer = (own: boolean, label: string, variant?: "ghost" | "primary") => renderButton({ label: uiText.text(label), size: "sm", ...(variant ? { variant } : {}), attrs: { ...ids, "data-use-own": String(own) } });
-  if (choice === "own") return `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.judgment-own-in-use", { name })}<button class="connection-say__link" type="button" data-judgment-namesake="${e(function_key)}" data-own="${e(own_id)}" data-use-own="false">${uiText("workbench.connection-lines.judgment-switch-back")}</button></p>`;
-  if (choice === "declared") return "";
-  return `<div class="connection-say is-needed">${needsYou()}<span>${uiText("workbench.connection-lines.judgment-same-name", { name })}</span><span class="connection-say__answers">${answer(false, "workbench.connection-lines.judgment-keep", "ghost")}${answer(true, "workbench.connection-lines.judgment-use-mine", "primary")}</span></div>`;
-}
-
-const needsYou = () => renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } });
-
-/**
- * 分拣、推荐和规则用[…]判断 (124-3): any connected text model, and TypeSafe is one of them; changed in the sentence like the search source.
- * One that is picked and gone gives way to the default model, and the sentence says so; with no model at all what waits is said instead.
- */
-export function renderJudgmentSentence(view: JudgmentSettingsView | undefined): string {
-  if (!view) return "";
-  const { status: { current, follows_default, default_label, unavailable }, options, typesafe } = view;
-  const words = (body: string) => `<div data-judgment-settings>${view.namesakes.map(renderNamesake).join("")}${body}<p class="connection-say__result" role="alert" data-judgment-error hidden></p></div>`;
-  const key = uiText.text("workbench.connection-lines.key-of", { name: typesafe?.display_name ?? "" });
-  const keyForm = typesafe ? `<form class="connection-say__key" data-judgment-key="${e(JSON.stringify(typesafe))}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${e(key)}" aria-label="${e(key)}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>` : "";
-  const waits = (answer: string) => words(`<div class="connection-say is-needed">${needsYou()}<span>${uiText("workbench.connection-lines.judgment-no-model")}</span><span class="connection-say__answers">${answer}</span></div>${keyForm}`);
-  if (!current && !options.length) return waits(`<a class="mw-btn mw-btn--primary mw-btn--sm" href="/settings/models">${uiText("workbench.connection-lines.judgment-choose-model")}</a>`);
-  const option = (value: string, label: string, selected: boolean, state = "") => `<option value="${e(value)}"${state ? ` data-state="${state}"` : ""}${selected ? " selected" : ""}>${e(label)}</option>`;
-  const picked = (item: JudgmentModelOption) => current !== null && !follows_default && item.provider_id === current.provider_id && item.model_id === current.model_id;
-  // Nothing judges, but there is something to pick (platform credits are on and cannot be used, so nothing of the person's is taken by itself).
-  const unpicked = current ? "" : `<option value="" disabled selected>${uiText("workbench.connection-lines.judgment-choose-model")}</option>`;
-  const optionsHtml = unpicked + (default_label === null ? "" : option("", uiText.text("workbench.connection-lines.judgment-default", { model: default_label }), follows_default))
-    + options.map(item => option(JSON.stringify([item.provider_id, item.model_id]), modelLabel(item), picked(item))).join("")
-    + (typesafe ? option("typesafe", uiText.text("workbench.connection-lines.judgment-odds-unconnected", { model: typesafe.display_name }), false, "not_connected") : "")
-    + option("connect", uiText.text("workbench.connection-lines.judgment-connect-model"), false, "connect");
-  const pick = renderSelect({ className: "connection-say__pick", optionsHtml, attrs: { "data-judgment-pick": true, "aria-label": uiText.text("workbench.connection-lines.judgment-which") } });
-  if (!current) return waits(pick);
-  return words(`<p class="connection-say">${unavailable ? withControls(uiText("workbench.connection-lines.judgment-gone", { gone: unavailable.label, model: SLOTS[0] }), pick)
-    : withControls(uiText("workbench.connection-lines.judgment-by", { model: SLOTS[0] }), pick)}</p>${keyForm}`);
+  const web = renderSettingRow({
+    name: uiText.text("workbench.connection-lines.web-search"), hint: uiText.text("workbench.connection-lines.web-hint"), control: pick,
+    detail: view.last_use ? `<span>${lastSearch(view.last_use)}</span>` : "",
+  });
+  return words(broken + web + keys, view.default_source);
 }
 
 const waitOptions = (values: readonly number[], chosen: number, unit: number, key: string) =>
   values.map(value => `<option value="${value * unit}"${value * unit === chosen ? " selected" : ""}>${uiText(key, { count: value })}</option>`).join("");
 
-/** The one box: a name finds the service, an address asks for its header and the two waits right below it. */
-export function renderConnectionBox(cards: readonly ConnectorSettingsCardView[], connected: ReadonlySet<string>, flows: string): string {
-  const free = cards.filter(card => card.availability !== "placeholder" && card.declared_by !== null && !connected.has(card.connector_id));
-  const ready = free.filter(card => { const method = recommendedMethod(card); return method?.login_ready || method?.oauth?.device?.login_ready; });
-  const common = [...ready, ...free.filter(card => !ready.includes(card))].slice(0, 3);
-  const pick = (card: ConnectorSettingsCardView, attrs = "") => `<button class="connection-say__link" type="button" data-box-pick="${e(card.connector_id)}"${attrs}>${e(connectorName(card))}</button>`;
+/** The row uses the same recommendation as the setup it opens. */
+function directoryAction(card: ConnectorSettingsCardView, connected: boolean): string {
+  if (connected) return uiText.text("workbench.connection-lines.manage");
+  if (card.availability === "placeholder") return uiText.text("workbench.connection-lines.unavailable");
+  const method = recommendedMethod(card);
+  if (method?.kind === "token") return uiText.text("workbench.connection-lines.enter-key");
+  if (method) return uiText.text("workbench.connection-lines.connect");
+  return uiText.text(card.method_options?.length ? "workbench.connection-lines.ways" : "workbench.connection-lines.unavailable");
+}
+
+/** Browsing and search share the complete set of services, including connected accounts and built-in setup paths. */
+function serviceDirectory(cards: readonly ConnectorSettingsCardView[], connected: ReadonlySet<string>, mark: (id: string) => string) {
+  const groups = new Map<string, string[]>();
+  for (const card of cards) {
+    const group = card.declared_by === null && card.ui_kind === "mcp" ? "custom"
+      : CONNECTOR_DISPLAY_GROUPS.find(row => row.directory.some(id => id === card.group_id))?.id ?? "custom";
+    const entries = groups.get(group) ?? [];
+    const name = connectorName(card), action = directoryAction(card, connected.has(card.connector_id));
+    const words = [card.title, card.connector_id, card.summary, card.card?.purpose, ...(card.capabilities ?? []).map(item => item.label)].join(" ").toLowerCase();
+    entries.push(renderObjectRow({
+      name, mark: mark(card.connector_id), className: "connection-choice",
+      hint: connectorCardText(card.card?.purpose ?? card.summary, CONNECTOR_SUMMARY_MAX_CHARS),
+      attrs: { "data-box-entry": card.connector_id, "data-box-name": card.title.toLowerCase(), "data-box-words": words },
+      action: renderButton({ label: action, variant: "ghost", icon: "chevron-right",
+        attrs: { "data-box-pick": card.connector_id, "aria-label": uiText.text("workbench.connection-lines.act-on", { action, name }) } }),
+    }));
+    groups.set(group, entries);
+  }
+  const sections: { id: string; title: string }[] = [];
+  for (const group of CONNECTOR_DISPLAY_GROUPS) {
+    if (!groups.has(group.id)) continue;
+    const key: (typeof CONNECTOR_DISPLAY_GROUPS)[number]["title"] = group.title;
+    sections.push({ id: group.id, title: uiText(key) });
+  }
+  if (groups.has("custom")) sections.push({ id: "custom", title: uiText("workbench.connection-lines.custom") });
+  const filter = sections.length > 1 ? renderSelect({
+    attrs: { "data-box-category": true, "aria-label": uiText.text("workbench.connection-lines.category") },
+    optionsHtml: `<option value="">${uiText("workbench.connection-lines.all-categories")}</option>`
+      + sections.map(group => `<option value="${group.id}">${group.title}</option>`).join(""),
+  }) : "";
+  const body = sections.map(group => `<section class="connection-category" data-box-group="${group.id}"><h3>${group.title}</h3>${groups.get(group.id)!.join("")}</section>`).join("");
+  return { filter, body };
+}
+
+/** A service's setup takes the directory's place. An address asks for its header and the two waits right below the input. */
+export function renderConnectionBox(cards: readonly ConnectorSettingsCardView[], connected: ReadonlySet<string>, flows: string, mark: (id: string) => string): string {
   const field = (key: string, label: string, secret: boolean) => `<input class="mw-input" data-protocol-field="${key}" type="${secret ? "password" : "text"}" autocomplete="off" aria-label="${uiText(label)}" placeholder="${uiText(label)}">`;
   const wait = (key: string, options: string, label: string) => renderSelect({ className: "connection-say__pick", optionsHtml: options, attrs: { "data-protocol-field": key, "aria-label": uiText.text(label) } });
   const mcp = cards.find(card => card.declared_by === null && card.ui_kind === "mcp");
-  return `<section class="connection-box" data-connection-box aria-label="${uiText("workbench.connection-lines.connect-another")}">
-    <input class="mw-input connection-box__input" type="text" autocomplete="off" spellcheck="false" data-box-input placeholder="${uiText("workbench.connection-lines.box-hint")}" aria-label="${uiText("workbench.connection-lines.connect-another")}">
-    <p class="connection-box__below" data-box-common${common.length ? "" : " hidden"}>${uiText("workbench.connection-lines.common")}${common.map(card => pick(card)).join("")}</p>
-    <p class="connection-box__below" data-box-found hidden>${cards.map(card => pick(card, ` hidden data-box-words="${e(`${card.title} ${card.connector_id} ${card.summary}`.toLocaleLowerCase())}"`)).join("")}</p>
-    <p class="connection-box__below" data-box-none hidden></p>
+  const label = uiText.text("workbench.connection-lines.connect-another");
+  const hint = uiText.text(mcp ? "workbench.connection-lines.box-hint" : "workbench.connection-lines.name-hint");
+  if (!cards.length) return renderSettingsSection({ title: label, body: `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.no-services")}</p>` });
+  const directory = serviceDirectory(cards, connected, mark);
+  const search = renderInputGroup({
+    className: "connection-box__search", start: icon("search"),
+    control: `<input class="mw-input" type="search" autocomplete="off" spellcheck="false" data-box-input placeholder="${e(hint)}" aria-label="${e(hint)}">`,
+    end: renderButton({ label: uiText.text("common.control.clear"), icon: "x", iconOnly: true, variant: "ghost", size: "icon", attrs: { "data-box-clear": true } }),
+  });
+  return renderSettingsSection({
+    title: label, className: "connection-box", attrs: { "data-connection-box": true },
+    action: `<span role="status" data-box-count>${uiText("workbench.connection-lines.count", { count: cards.length })}</span>
+      ${renderButton({ label: uiText.text("workbench.connection-lines.back"), variant: "ghost", size: "sm", icon: "back", attrs: { "data-box-back": true, hidden: true } })}`,
+    body: `${renderListToolbar({ label, search, filters: `<span data-box-filter>${directory.filter}</span>` })}
+    <div data-box-found>${directory.body}</div>
+    <div class="connection-box__below" data-box-none hidden><span data-box-message></span>
+      ${renderButton({ label: uiText.text("workbench.connection-lines.search-all"), variant: "link", attrs: { "data-box-reset": true, hidden: true } })}</div>
     ${mcp ? `<div class="connection-box__mcp" data-box-mcp hidden data-connector-detail="${e(mcp.connector_id)}"><input type="hidden" data-connector-new-name>
       <div data-protocol="mcp" data-protocol-service="${e(mcp.connector_id)}">${["endpoint", "authentication"].map(key => `<input type="hidden" data-protocol-field="${key}">`).join("")}
         <div class="connection-box__header">${field("sign_in_header", "workbench.connection-lines.header-name", false)}${field("token", "workbench.connection-lines.header-value", true)}</div>
@@ -255,6 +280,6 @@ export function renderConnectionBox(cards: readonly ConnectorSettingsCardView[],
         <div class="connection-box__go">${renderButton({ label: uiText.text("workbench.connection-lines.try"), attrs: { "data-protocol-start": "mcp" } })}
           <span data-box-trying hidden>${renderStatusMark({ label: uiText.text("workbench.connection-lines.trying"), state: "running", tone: "progress", plain: true })}${renderButton({ label: uiText.text("workbench.connection-lines.stop"), variant: "ghost", size: "sm", attrs: { "data-box-stop": true } })}</span></div>
         <div data-protocol-result hidden></div></div></div>` : ""}
-    <div class="connection-box__flows" data-box-flows>${flows}</div>
-  </section>`;
+    <div class="connection-box__flows" data-box-flows>${flows}</div>`,
+  });
 }

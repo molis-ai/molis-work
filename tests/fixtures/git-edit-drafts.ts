@@ -60,6 +60,15 @@ export async function edit(ctx: NonNullable<Awaited<ReturnType<typeof gitEditor>
   await ctx.frame.evaluate(`(() => { const editor = document.querySelector('[data-git-${field}]'); editor.value = ${JSON.stringify(text)}; editor.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   if (saved) await ctx.frame.waitFor("document.querySelector('[data-git-draft-status]').dataset.state === 'ready'");
 }
+/**
+ * The page asks by itself, with nobody pressing: what a press would have approved waits on its card, as what an AI asks for does. A press just before
+ * counts for a few seconds, so the person first turns to something outside the page, where the shell takes back what that press allowed.
+ */
+export async function askUnpressed({ browser, frame }: Pick<NonNullable<Awaited<ReturnType<typeof gitEditor>>>, "browser" | "frame">, selector: string) {
+  await browser.evaluate("document.querySelector('[data-bar-menu=projects]').focus()");
+  await browser.waitFor("document.activeElement.matches('[data-bar-menu=projects]')");
+  await frame.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+}
 export async function decide(ctx: NonNullable<Awaited<ReturnType<typeof gitEditor>>>, decision: "approve" | "reject") {
   const selector = `[data-host-review-slot] [data-agent-review-${decision}]`;
   await ctx.browser.waitFor(`(() => {

@@ -2,6 +2,8 @@ import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import {
   addLocalDays,
+  CATEGORY_COLORS,
+  CATEGORY_COLOR_IDS,
   escapeHtml as esc,
   icon,
   localDate,
@@ -20,9 +22,9 @@ import {
   dayDate,
   monthLabel,
   relativeDay,
+  repeatPreview,
+  ruleChanged,
   shortDate,
-  TONE_COLORS,
-  TONES,
   weekdayLabel,
   weekStart,
   type Draft,
@@ -36,8 +38,30 @@ const TAB_KEY = { calendar: "jelly.tab.calendar", notes: "jelly.tab.notes" } as 
 const MODE_KEY = { month: "jelly.mode.month", week: "jelly.mode.week", list: "jelly.mode.list" } as const;
 const KIND_KEY = { event: "jelly.kind.event", task: "jelly.kind.task" } as const;
 const TONE_KEY = {
-  blue: "jelly.tone.blue", green: "jelly.tone.green", amber: "jelly.tone.amber", red: "jelly.tone.red",
-  purple: "jelly.tone.purple", teal: "jelly.tone.teal", gray: "jelly.tone.gray",
+  blue: "jelly.tone.blue",
+  orange: "jelly.tone.orange",
+  green: "jelly.tone.green",
+  pink: "jelly.tone.pink",
+  cyan: "jelly.tone.cyan",
+  yellow: "jelly.tone.yellow",
+  purple: "jelly.tone.purple",
+  red: "jelly.tone.red",
+  aubergine: "jelly.tone.aubergine",
+  loquat: "jelly.tone.loquat",
+  blueberry: "jelly.tone.blueberry",
+  dianthus: "jelly.tone.dianthus",
+  olive: "jelly.tone.olive",
+  bay: "jelly.tone.bay",
+  pomegranate: "jelly.tone.pomegranate",
+  glass: "jelly.tone.glass",
+  apricot: "jelly.tone.apricot",
+  sage: "jelly.tone.sage",
+  lilac: "jelly.tone.lilac",
+  cream: "jelly.tone.cream",
+  clay: "jelly.tone.clay",
+  rain: "jelly.tone.rain",
+  hazel: "jelly.tone.hazel",
+  grey: "jelly.tone.grey",
 } as const;
 
 const uiText = globalThis.t;
@@ -54,8 +78,8 @@ export function categoryOf(state: JellyState, id: string): JellyCategory | undef
 export const categoryName = (category: JellyCategory | undefined): string =>
   !category || category.id === "uncategorized" ? uiText.text("jelly.category.uncategorized") : category.name;
 const colour = (state: JellyState, id: string): string => {
-  const value = categoryOf(state, id)?.color ?? TONE_COLORS.gray;
-  return HEX.test(value) ? value : TONE_COLORS.gray;
+  const value = categoryOf(state, id)?.color ?? CATEGORY_COLORS.grey;
+  return HEX.test(value) ? value : CATEGORY_COLORS.grey;
 };
 /** What the filters let through: the chosen categories (none chosen is all) and the search words. */
 export const shown = (state: JellyState, entry: JellyOccurrence): boolean =>
@@ -87,7 +111,7 @@ const searchInput = (attr: string, placeholder: string, className = ""): string 
   `<label class="mw-input-group${className ? ` ${className}` : ""}">${icon("search")}<input class="mw-input" type="search" ${attr} placeholder="${placeholder}" aria-label="${placeholder}"></label>`;
 const categoryChips = (state: JellyState, attr: string, pressed: (id: string) => boolean, groupAttrs = ""): string =>
   `<div class="jelly-chips"${groupAttrs}>${state.categories.map(category =>
-    `<button type="button" class="jelly-chip" style="--jelly-c:${colour(state, category.id)}" aria-pressed="${pressed(category.id)}" ${attr}="${esc(category.id)}"><i class="jelly-dot"></i>${esc(categoryName(category))}</button>`,
+    `<button type="button" class="jelly-chip mw-category" style="--category:${colour(state, category.id)}" aria-pressed="${pressed(category.id)}" ${attr}="${esc(category.id)}"><i class="jelly-dot"></i>${esc(categoryName(category))}</button>`,
   ).join("")}</div>`;
 const conflictAlert = (title: string, action: string): string => renderAlert({
   tone: "warning", state: "conflict", title, body: uiText.text("jelly.conflict.body"), role: "alert",
@@ -150,26 +174,28 @@ const opens = (entry: JellyOccurrence): string =>
   `data-jelly-open="${esc(entry.id)}"${entry.series_id ? "" : ` data-jelly-id="${esc(entry.id)}" data-frame-asset-title="${esc(entry.title)}"`}`;
 const chip = (state: JellyState, entry: JellyOccurrence): string => {
   const done = entry.completed_at !== null, task = entry.kind === "task";
-  return `<button type="button" class="jelly-ev" style="--jelly-c:${colour(state, entry.category_id)}" ${entry.start_time === null ? "data-all-day" : ""} ${done ? "data-done" : ""} ${opens(entry)} title="${esc(entry.title)}">${task ? icon(done ? "check" : "circle") : entry.start_time !== null ? `<time>${clockLabel(entry.start_time)}</time>` : ""}<span class="jelly-cut">${esc(entry.title)}</span></button>`;
+  const category = categoryOf(state, entry.category_id);
+  const hint = category && category.id !== "uncategorized" ? `${entry.title} · ${categoryName(category)}` : entry.title;
+  return `<button type="button" class="jelly-ev mw-category" style="--category:${colour(state, entry.category_id)}" ${entry.start_time === null ? "data-all-day" : ""} ${done ? "data-done" : ""} ${opens(entry)} title="${esc(hint)}">${task ? icon(done ? "check" : "circle") : entry.start_time !== null ? `<time>${clockLabel(entry.start_time)}</time>` : ""}<span class="jelly-cut">${esc(entry.title)}</span></button>`;
 };
 export const renderRow = (state: JellyState, entry: JellyOccurrence): string => {
   const done = entry.completed_at !== null;
   const mark = entry.kind === "task"
-    ? `<button type="button" class="jelly-check" role="checkbox" aria-checked="${done}" aria-label="${uiText(done ? "jelly.item.reopen" : "jelly.item.complete")}" data-jelly-toggle="${esc(entry.id)}">${done ? icon("check") : ""}</button>`
-    : `<span class="jelly-check" data-event style="--jelly-c:${colour(state, entry.category_id)}"></span>`;
+    ? `<button type="button" class="jelly-check mw-category" style="--category:${colour(state, entry.category_id)}" role="checkbox" aria-checked="${done}" aria-label="${uiText(done ? "jelly.item.reopen" : "jelly.item.complete")}" data-jelly-toggle="${esc(entry.id)}">${done ? icon("check") : ""}</button>`
+    : `<span class="jelly-check mw-category" data-event style="--category:${colour(state, entry.category_id)}"></span>`;
   const category = categoryOf(state, entry.category_id);
   const named = category && category.id !== "uncategorized"
-    ? `<small class="jelly-cat" title="${esc(categoryName(category))}" style="--jelly-c:${colour(state, category.id)}"><i class="jelly-dot"></i><span>${esc(categoryName(category))}</span></small>` : "";
+    ? `<small class="jelly-cat mw-category" title="${esc(categoryName(category))}" style="--category:${colour(state, category.id)}"><i class="jelly-dot"></i><span>${esc(categoryName(category))}</span></small>` : "";
   return `<div class="jelly-row" ${done ? "data-done" : ""}>${mark}<button type="button" class="jelly-row-open" ${opens(entry)}><time>${esc(timeOf(entry))}</time><span class="jelly-cut">${esc(entry.title)}</span>${entry.series_id ? `<small title="${uiText("jelly.item.repeats")}">${icon("refresh")}</small>` : ""}${named}</button></div>`;
 };
 /** The same entry in the list, where several can be picked: the row is the option, its circle still ticks it off. */
 const renderListRow = (state: JellyState, entry: JellyOccurrence): string => {
   const done = entry.completed_at !== null, category = categoryOf(state, entry.category_id);
   const mark = entry.kind === "task"
-    ? `<button type="button" class="jelly-check" role="checkbox" tabindex="-1" aria-checked="${done}" aria-label="${uiText(done ? "jelly.item.reopen" : "jelly.item.complete")}" data-jelly-toggle="${esc(entry.id)}">${done ? icon("check") : ""}</button>`
-    : `<span class="jelly-check" data-event style="--jelly-c:${colour(state, entry.category_id)}"></span>`;
+    ? `<button type="button" class="jelly-check mw-category" style="--category:${colour(state, entry.category_id)}" role="checkbox" tabindex="-1" aria-checked="${done}" aria-label="${uiText(done ? "jelly.item.reopen" : "jelly.item.complete")}" data-jelly-toggle="${esc(entry.id)}">${done ? icon("check") : ""}</button>`
+    : `<span class="jelly-check mw-category" data-event style="--category:${colour(state, entry.category_id)}"></span>`;
   const named = category && category.id !== "uncategorized"
-    ? `<small class="jelly-cat" title="${esc(categoryName(category))}" style="--jelly-c:${colour(state, category.id)}"><i class="jelly-dot"></i><span>${esc(categoryName(category))}</span></small>` : "";
+    ? `<small class="jelly-cat mw-category" title="${esc(categoryName(category))}" style="--category:${colour(state, category.id)}"><i class="jelly-dot"></i><span>${esc(categoryName(category))}</span></small>` : "";
   return `<div class="jelly-row" role="option" aria-selected="false" tabindex="-1" data-jelly-row="${esc(entry.id)}" ${done ? "data-done" : ""}${entry.series_id ? "" : ` data-jelly-id="${esc(entry.id)}" data-frame-asset-title="${esc(entry.title)}"`}><input type="checkbox" class="jelly-pick" tabindex="-1" data-jelly-pick aria-label="${uiText("jelly.batch.pick", { title: entry.title })}">${mark}<span class="jelly-row-open"><time>${esc(timeOf(entry))}</time><span class="jelly-cut">${esc(entry.title)}</span>${entry.series_id ? `<small title="${uiText("jelly.item.repeats")}">${icon("refresh")}</small>` : ""}${named}</span></div>`;
 };
 /** A weekday, said in full and drawn short where the column is narrow. */
@@ -298,8 +324,8 @@ export function renderNoteRows(state: JellyState): string {
 }
 
 export function renderNoteEditor(state: JellyState): string {
-  if (!noteOpen(state)) return `<p class="jelly-muted jelly-pick">${uiText("jelly.notes.pick")}</p>`;
-  return `<div class="jelly-ebar">${button(uiText.text("jelly.detail.back"), { "data-jelly-act": "note-back" }, { icon: "chevron-left", iconOnly: true, className: "jelly-narrow" })}
+  if (!noteOpen(state)) return "";
+  return `<div class="jelly-ebar">${button(uiText.text("jelly.detail.back"), { "data-jelly-act": "note-back" }, { icon: "chevron-left", iconOnly: true })}
       <label class="jelly-note-day"><span>${uiText("jelly.note.pin-day")}</span><input class="mw-input" type="date" data-mw-date data-jelly-note-day value="${esc(state.note.day ?? "")}"></label>
       <span class="jelly-grow"></span>${NOTE_STATUS}
       <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.note.mode")}"><button type="button" class="mw-toggle" aria-pressed="${!state.noteRead}" data-jelly-note-mode="write">${uiText("jelly.note.write")}</button><button type="button" class="mw-toggle" aria-pressed="${state.noteRead}" data-jelly-note-mode="read">${uiText("jelly.note.read")}</button></span>
@@ -308,8 +334,11 @@ export function renderNoteEditor(state: JellyState): string {
 }
 
 /** The entry's repeat in a line: "Every other Friday, until June 30, 2027". */
-const ruleText = (draft: Draft): string => draft.rule
-  ? recurrenceTimingText({ rule: draft.rule }) : uiText.text("jelly.field.no-repeat");
+const ruleText = (draft: Draft): string => {
+  if (!draft.rule) return uiText.text("jelly.field.no-repeat");
+  const preview = ruleChanged(draft) ? repeatPreview(draft, draft.rule) : undefined;
+  return recurrenceTimingText({ rule: preview?.rule ?? draft.rule });
+};
 
 /** The repeat editor in the form's place, in the same sheet: the platform's shared editor fills the box. */
 const renderRepeat = (draft: Draft): string => `<div class="jelly-panel">
@@ -354,12 +383,20 @@ export function renderPanel(state: JellyState, draft: Draft): string {
 export function renderCategories(state: JellyState): string {
   const rows = state.categories.map((category) => {
     const fixed = category.id === "uncategorized";
-    const swatches = TONES.map(tone =>
-      `<button type="button" class="jelly-swatch" data-tone="${tone}" style="--jelly-c:${TONE_COLORS[tone]}" aria-pressed="${category.color.toLowerCase() === TONE_COLORS[tone].toLowerCase()}" aria-label="${uiText(TONE_KEY[tone])}" data-jelly-colour="${tone}" data-jelly-category="${esc(category.id)}"></button>`).join("");
-    return `<li class="jelly-cat-row" data-jelly-category-row="${esc(category.id)}"><i class="jelly-dot" style="--jelly-c:${colour(state, category.id)}"></i>
+    const swatches = CATEGORY_COLOR_IDS.map(tone => {
+      const name = uiText(TONE_KEY[tone]);
+      const current = category.color.toUpperCase() === CATEGORY_COLORS[tone];
+      return `<button type="button" class="mw-color-dot" style="--category:var(--garden-${tone})" aria-pressed="${current}" aria-label="${name}" title="${name}" data-jelly-colour="${tone}" data-jelly-category="${esc(category.id)}"></button>`;
+    }).join("");
+    const label = uiText("jelly.category.color", { name: categoryName(category) });
+    return `<li class="jelly-cat-row" data-jelly-category-row="${esc(category.id)}">
+      <details name="jelly-colors" data-jelly-palette="${esc(category.id)}">
+        <summary class="mw-category" style="--category:${colour(state, category.id)}" title="${label}" aria-label="${label}"><i class="jelly-dot"></i>${icon("chevron-down")}</summary>
+        <div class="mw-color-grid" role="group" aria-label="${label}">${swatches}</div>
+      </details>
       ${fixed ? `<span class="jelly-grow">${esc(categoryName(category))}</span>` : `<input class="mw-input jelly-grow" value="${esc(category.name)}" data-jelly-category-name="${esc(category.id)}" aria-label="${uiText("jelly.category.name")}">`}
-      <span class="jelly-swatches">${swatches}</span>${fixed ? "" : button(uiText.text("jelly.category.delete"), { "data-jelly-category-delete": category.id }, { icon: "trash", iconOnly: true })}${
+      ${fixed ? "" : button(uiText.text("jelly.category.delete"), { "data-jelly-category-delete": category.id }, { icon: "trash", iconOnly: true })}${
         category.other_name ? renderNote({ text: uiText.text("jelly.category.other-edit", { name: category.other_name }), className: "jelly-other-edit jelly-cat-other" }) : ""}</li>`;
   }).join("");
-  return `<ul class="jelly-cats">${rows}</ul>`;
+  return `<ul class="jelly-cats" data-jelly-scroll>${rows}</ul>`;
 }

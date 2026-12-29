@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { PERSON_ONLY_ITEM, type ArtifactsApplicationApi, type ArtifactVersionRecord, type ProcessItemRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionRegistryPort, type ActionSchema, type InferActionInput, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -39,23 +40,22 @@ function consumptionIssue(
   value: ProcessItemRecord,
   kind: PluginConsumableVersion["kind"],
 ) {
-  // Personal 成果 belongs to the Home's person; personal process items still belong to the recording actor.
-  if (kind === "process_item" && value.scope === "personal" && value.owner_actor_id !== input.actor_id) return "denied";
+  // A 成果 belongs to the Home's person; a process item still belongs to the recording actor.
+  if (kind === "process_item" && value.owner_actor_id !== input.actor_id) return "denied";
   const compatibility = versionConsumptionCompatibility(value, kind === "artifact" ? manifest.artifacts.consumes : manifest.process_items?.consumes ?? []);
   return compatibility.reason === "compatible_consumer" ? null : compatibility.reason;
 }
 
 /**
- * Whether a stored version is the caller's own: plugin ID and producer binding both match (PG-107).
- * Pass `null` for `actor` on the 成果库, whose personal versions belong to the Home's person.
+ * Whether a stored version is the caller's own: the producer the Host stamped on it is this plugin (PG-107).
+ * Pass `null` for `actor` on the 成果库, whose versions belong to the Home's person.
  */
 function ownsRecord(
-  value: Pick<ProcessItemRecord, "producer_plugin_id" | "producer_binding_signature" | "scope" | "owner_actor_id">,
+  value: Pick<ProcessItemRecord, "producer_plugin_id" | "owner_actor_id">,
   manifest: Pick<PluginManifest, "plugin_uuid">,
   actor: string | null,
 ): boolean {
-  return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.plugin_uuid
-    && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
+  return value.producer_plugin_id === manifest.plugin_uuid && (actor === null || value.owner_actor_id === actor);
 }
 
 function summary(value: ProcessItemRecord | ArtifactVersionRecord, kind: PluginConsumableVersion["kind"], title: unknown): PluginConsumableVersion {
@@ -86,7 +86,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     assertInput(pluginArtifactContracts[operation].input, value);
   }
   const declares = (list: PluginManifest["artifacts"]["produces"] | undefined, value: Pick<PluginArtifactActionInput<"record">, "artifact_type_id" | "schema_version">) =>
-    (list ?? []).some(type => type.artifact_type_id === value.artifact_type_id && type.schema_version === value.schema_version);
+    (list ?? []).some(type => sameArtifactType(type, value));
   const ownProcess = (value: ProcessItemRecord | null) => {
     if (value && !ownsRecord(value, manifest, actor_id)) throw pluginArtifactErrors.plugin_denied("Process item owner or producer mismatch", { key: "common.error.forbidden" });
     return value;
@@ -146,11 +146,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       const normalized = normalizeConsumableFilter(value);
       checkInput("list", normalized);
       const filter = filterInput(normalized), listed: PluginConsumableVersion[] = [];
-      const walk = (query: ArtifactsApplicationApi["query"] | ProcessItemsApplicationApi["query"], types: PluginManifest["artifacts"]["consumes"], consume: (page: Array<ArtifactVersionRecord | ProcessItemRecord>) => void, personalOwner?: string) => {
+      const walk = (query: ArtifactsApplicationApi["query"] | ProcessItemsApplicationApi["query"], types: PluginManifest["artifacts"]["consumes"], consume: (page: Array<ArtifactVersionRecord | ProcessItemRecord>) => void, owner?: string) => {
         if (!types.length) return;
         for (let offset = 0;; offset += 200) {
           requirePermission("artifact:read");
-          const page = query.listArtifacts(project_id, { ...filter, supported_types: types, personal_owner_actor_id: personalOwner, lifecycle_state: "active", availability: "available", limit: 200, offset });
+          const page = query.listArtifacts(project_id, { ...filter, supported_types: types, owner_actor_id: owner, lifecycle_state: "active", availability: "available", limit: 200, offset });
           consume(page);
           if (page.length < 200) return;
         }
@@ -178,7 +178,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       ) => ReturnType<typeof process.commands.registerVersion>;
       return register.call(process.commands, {
         ...projected, project_id, actor_id: author?.() ?? actor_id,
-        producer: { plugin_id: manifest.plugin_uuid, binding_signature: manifest.plugin_uuid }, scope: "personal" as const,
+        producer: { plugin_id: manifest.plugin_uuid },
       }, { beforeCommit: assertCallerCurrent });
     },
     head(artifactId) {

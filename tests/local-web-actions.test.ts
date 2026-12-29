@@ -5,13 +5,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
-import { LocalHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
+import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import type { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, actionViewFor, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions, type VersionedPartitionPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -48,11 +49,11 @@ test("SPC-C08 S-15 the Web Catalog caller refuses foreign providers, missing rou
   const project = await f.project("Catalog authority");
   const client = f.host.actionClient(project.reference, false);
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
-  const read = () => client.invoke(caller, projectPluginActions.get, {});
-  const initial = await read() as VersionedProjectPluginMembership;
+  const read = () => client.invoke(caller, partitionPluginActions.get, {});
+  const initial = await read() as VersionedPartitionPluginMembership;
   assert.ok(initial.plugins.includes(builtinPluginUuid("schedule")));
-  const input = { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: initial.revision };
-  const membership = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const input = { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision };
+  const membership = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   const authority = { signal: new AbortController().signal, sessionCurrent() {} };
   let lookups = 0;
   const resolveProject = async () => { lookups++; return project.reference; };
@@ -88,7 +89,7 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
   const readIndex = async () => {
     const response = await f.request("/api/settings/project-plugins");
     assert.equal(response.status, 200);
-    const { projects } = await response.json() as { projects: Array<VersionedProjectPluginMembership & { project_id: string }> };
+    const { projects } = await response.json() as { projects: Array<{ project_id: string; plugins: string[]; revision: string }> };
     const row = projects.find(row => row.project_id === project.project_id);
     assert.ok(row);
     return row;
@@ -97,9 +98,9 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
   assert.ok(retire && shelf);
   const ready = shelf.ready.bind(shelf), entered = deferred(), release = deferred();
   t.mock.method(shelf, "ready", async () => { entered.resolve(); await release.promise; return ready(); });
-  const action = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const action = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   const refused = assert.rejects(invokeLocalWebCatalogAction(f.host, async () => project.reference, action,
-    { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: initial.revision },
+    { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision },
     { signal: new AbortController().signal, sessionCurrent() {} }), { code: "actions.forbidden" });
   let replacementCalls = 0;
   try {
@@ -214,7 +215,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     await assert.rejects(async () => local.validate_authority!({ ...definition, provider_id: plugin.manifest.plugin_uuid }), { code: "actions.forbidden" });
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 1);
     const revoked = await (await fetch(`${origin}/settings/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
-    assert.ok(revoked.includes("引用的能力或版本已不可访问"));
+    assert.ok(revoked.includes("所选能力或版本当前不可用"));
     await runtime.stop(installId); await runtime.uninstall(installId);
     const previousId = installId;
     installId = runtime.install({ definition: replacementPlugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
@@ -487,7 +488,7 @@ test("S-15 with images:read revoked from its installation, the Images jobs route
   await regrant(install.grants.filter(permission => permission !== "images:read"));
   const refused = await request(jobs);
   assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [403, "actions.forbidden"]);
-  assert.equal((await request(`/projects/${project_id}/api/plugins/${plugin}/connections`)).status, 200, "the connections read it still holds keeps working");
+  assert.equal((await request(`/projects/${project_id}/api/plugins/${plugin}/models`)).status, 200, "the models read it still holds keeps working");
 });
 
 // PG-008 (RAC-651): the routes that bound a hand-written client (the 成果库's owner previews, project references, the Shelf settings,
@@ -624,4 +625,119 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   await wait.entered.promise; const { platform: sourcePlatform, install: sourceInstall } = await partitionInstallation(host, one, sourceId);
   await sourcePlatform.runtime.stop(sourceInstall.install_id); await sourcePlatform.supervisor.restart(sourceId); wait.release.resolve(); await refused;
   assert.equal(counts.source, 2, "the original in-flight source ran once and its replacement did not run");
+});
+
+test("C4-1 bindLocalWebAction uses single-action lookup without scanning the full catalog, preserves authority/beforeEffect/call_id, and falls back on ambiguity", { timeout: 60_000 }, async t => {
+  const pluginId = "6e33c63f-8b88-4e64-a355-3911ef906469";
+  const readDef: ActionDefinition<Record<string, never>, { ok: true; call_id: string | undefined }> = {
+    capability_id: "singlepath.items.read",
+    operation: "query",
+    action: {
+      title: "Single path read",
+      description: "Verifies single-action fast-path",
+      scope: "project",
+      kind: "query",
+      effect: "read",
+      audiences: ["user"],
+      permissions: ["singlepath:read"],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+      output_schema: { type: "object" },
+    },
+  };
+  const seenCallers: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionContext[] = [];
+  const plugin = definePlugin({
+    manifest: {
+      plugin_uuid: pluginId,
+      name: "Single path fixture",
+      publisher: { publisher_id: "example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "singlepath:read", reason: "Read single path" }],
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+      actions: [readDef],
+    },
+    async start() {
+      return {
+        actions: [{
+          ...readDef,
+          async handle(caller) {
+            await caller.beforeEffect();
+            seenCallers.push(caller);
+            return { ok: true as const, call_id: caller.call_id };
+          },
+        }],
+      };
+    },
+  });
+  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin] } });
+  const space = await project("Single action fast path");
+  await grantPartitionFixture(host, space, pluginId, ["singlepath:read"]);
+
+  let fullCatalogCalls = 0;
+  let oneLookupCalls = 0;
+  const origFull = host.inspectPreparedActionMetadata.bind(host);
+  const origOne = host.inspectPreparedOneActionMetadata.bind(host);
+  const fullSpy = t.mock.method(host, "inspectPreparedActionMetadata", (...args: Parameters<typeof origFull>) => {
+    fullCatalogCalls++;
+    return origFull(...args);
+  });
+  const oneSpy = t.mock.method(host, "inspectPreparedOneActionMetadata", (...args: Parameters<typeof origOne>) => {
+    oneLookupCalls++;
+    return origOne(...args);
+  });
+  try {
+    // 1. Standard single-action binding uses O(1) lookup without full catalog scan, preserving exact context, control/beforeEffect, and call_id.
+    const bound = bindLocalWebAction(host, space.reference, readDef);
+    const result = await bound.invoke(readDef, {});
+    assert.equal(result.ok, true);
+    assert.ok(typeof result.call_id === "string" && result.call_id.length > 0, "call_id propagates through single-action fast path");
+    assert.equal(oneLookupCalls, 1, "single-action path uses inspectPreparedOneActionMetadata");
+    assert.equal(fullCatalogCalls, 0, "single-action path avoids full catalog scan");
+    assert.deepEqual(seenCallers[0]!.permissions, ["singlepath:read"]);
+    assert.deepEqual(seenCallers[0]!.allowed_actions, [{ capability_id: readDef.capability_id, provider_id: pluginId }]);
+
+    // 2. Control beforeEffect refusal stops execution before the handler runs.
+    const gone = () => new ActionError("actions.cancelled", "cancelled before effect", { text_key: "" });
+    await assert.rejects(bound.invoke(readDef, {}, { beforeEffect: async () => { throw gone(); } }), { code: "actions.cancelled" });
+    assert.equal(seenCallers.length, 1);
+
+    // 3. Revoking the installation grant still refuses subsequent calls on the already-bound client.
+    await grantPartitionFixture(host, space, pluginId, []);
+    await assert.rejects(bound.invoke(readDef, {}), { code: "actions.forbidden" });
+    assert.equal(seenCallers.length, 1);
+    await grantPartitionFixture(host, space, pluginId, ["singlepath:read"]);
+
+    // 4. Unregistered action avoids full catalog scan and refuses invocation.
+    const missingDef: ActionDefinition = { ...readDef, capability_id: "singlepath.items.missing" };
+    const missingBound = bindLocalWebAction(host, space.reference, missingDef);
+    assert.deepEqual(await missingBound.discover(), []);
+    await assert.rejects(missingBound.invoke(missingDef, {}), { code: "actions.missing" });
+    assert.equal(oneLookupCalls, 2);
+    assert.equal(fullCatalogCalls, 0);
+
+    // 5. Ambiguous multi-provider capability falls back cleanly to full catalog scan so ungranted imposters do not shadow the granted provider.
+    const withdrawImposter = host.actionRegistry(space.reference).registerProvider({
+      provider: { provider_id: "ungranted-imposter", plugin_id: "d878f5fd-6f8b-4729-b2d1-62bb7f48f951", title: "Imposter", kind: "plugin", project_id: space.reference.project_id },
+      definitions: [readDef],
+      handlers: [{ ...readDef, handle: () => { throw new Error("imposter must never run"); } }],
+    });
+    try {
+      const ambiguousBound = bindLocalWebAction(host, space.reference, readDef);
+      const listed = await ambiguousBound.discover();
+      assert.deepEqual(listed.map(view => view.provider.provider_id), [pluginId]);
+      assert.equal(oneLookupCalls, 3);
+      assert.equal(fullCatalogCalls, 1, "ambiguous lookup falls back to full catalog scan");
+      const answered = await ambiguousBound.invoke({ ...readDef, provider_id: pluginId }, {});
+      assert.equal(answered.ok, true);
+      assert.equal(seenCallers.length, 2);
+      await assert.rejects(ambiguousBound.invoke({ ...readDef, provider_id: "ungranted-imposter" }, {}), { code: "actions.forbidden" });
+    } finally {
+      withdrawImposter();
+    }
+  } finally {
+    fullSpy.mock.restore();
+    oneSpy.mock.restore();
+  }
 });

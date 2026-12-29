@@ -1,3 +1,5 @@
+import { openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { CODING_ON_SHOW } from "./fixtures/coding-composer.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -5,9 +7,10 @@ import test from "node:test";
 import { writeFile } from "node:fs/promises";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
+import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -15,6 +18,73 @@ import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+
+test("CUI-29: Home recent opens the chosen assistant conversation with its own draft", { timeout: 120_000 }, async t => {
+  const page = await sendBrowser(t);
+  if (!page) return;
+  const question = "核对书店交接单的到场时间", draft = "另核对样书";
+  const work = await seedWork(page, question);
+  await openWork(page, work);
+  await putInput(page, draft);
+  const original = await waitWork(page, work, view => view.work.draft === draft);
+  const other = await seedWork(page, "列出周末的活动");
+  assert.notEqual(work, other);
+  await openWork(page, other);
+  await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
+  const entry = `[...document.querySelectorAll('[data-home-recent] button[data-home-control]')].find(b => b.textContent.includes(${JSON.stringify(question)}))`;
+  await page.waitFor(`(${entry})?.checkVisibility()`);
+  const control = await page.evaluate<string>(`(${entry}).dataset.homeControl`);
+  await page.click(`[data-home-recent] [data-home-control=${JSON.stringify(control)}]`);
+  const removed = "document.querySelector('[data-tab-removed-stage]')?.checkVisibility()";
+  const thread = `document.querySelector('[data-assistant-thread] [data-round="${original.rounds[0]!.run_id}"]')`;
+  await page.waitFor(`${removed} || ${thread}?.checkVisibility()`);
+  assert.equal(await page.evaluate(`!!${removed}`), false, "an assistant work is not a removed plugin");
+  await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work}'
+    && document.querySelector('[data-assistant-composer] textarea')?.value === ${JSON.stringify(draft)}`);
+  assert.ok((await page.evaluate<string>(`${thread}.innerText`)).includes(question));
+});
+
+test("CUI-29: an uncached Home conversation cannot reopen over a document after leaving Home", { timeout: 120_000 }, async t => {
+  const page = await sendBrowser(t);
+  if (!page) return;
+  const work = await seedWork(page, "核对书店交接单");
+  const plugin = builtinPluginUuid("pages");
+  const pending = await sendBarrier(page, [{ urlPattern: "*/api/assistant/works", requestStage: "Response" }]);
+  await page.command("Network.enable", {}, page.sessionId);
+  try {
+    const url = page.origin + "/projects/" + page.projectId + "/?openPlugin=" + plugin;
+    await page.navigate(() => page.command("Page.navigate", { url }, page.sessionId));
+    await page.surfaceReady(plugin);
+    const initial = await pending.next(20_000);
+    assert.equal(initial.responseStatusCode, 200);
+    const tab = await page.evaluate<string>('document.querySelector("[data-tab-id][aria-current]").dataset.tabId');
+    await page.click("[data-tab-home] .tab-item-trigger");
+    const recent = "[data-home-recent] button[data-home-control]";
+    await page.waitFor(`[...document.querySelectorAll('${recent}')].some(b => b.checkVisibility() && b.textContent.includes("核对书店交接单"))`);
+    const target = await page.evaluate<string>(`[...document.querySelectorAll('${recent}')].find(b => b.textContent.includes("核对书店交接单")).dataset.homeControl`);
+    const entry = `[data-home-recent] [data-home-control=${JSON.stringify(target)}]`;
+    // Leave after the Host has resolved the event but while the conversation is still missing from the list.
+    await page.evaluate(`document.addEventListener("molis:assistant-open", e => { if (e.detail.work_id === "${work}") window.openingRecent = true; })`);
+    await page.click(entry);
+    await page.waitFor("window.openingRecent");
+    await page.click(`[data-tab-id="${tab}"] .tab-item-trigger`);
+    await page.surfaceReady(plugin);
+    await pending.release(initial);
+    const fresh = await pending.next(20_000);
+    assert.equal(fresh.responseStatusCode, 200);
+    assert.ok(fresh.networkId);
+    const finished = Promise.withResolvers<void>();
+    const off = page.on("Network.loadingFinished", event => { if (event.requestId === fresh.networkId) finished.resolve(); });
+    try { await pending.release(fresh); await finished.promise; } finally { off(); }
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    assert.equal(await page.evaluate(`document.querySelector('[data-tab-id="${tab}"]').hasAttribute("aria-current")`), true);
+    assert.equal(await page.evaluate("document.querySelector('[data-assistant-panel]').checkVisibility()"), false);
+    await page.click("[data-tab-home] .tab-item-trigger");
+    await page.waitFor(`document.querySelector(${JSON.stringify(entry)})?.checkVisibility()`);
+    await page.click(entry);
+    await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === "${work}" && document.querySelector('[data-assistant-panel]').checkVisibility()`);
+  } finally { await pending.close(); }
+});
 
 // Actual Home -> Host event revalidation -> installed Coding stage, using only the isolated test browser/profile.
 test("BL-home-recent-coverage Home shows a completed Coding round at desktop and phone widths and opens its original session", { timeout: 120_000 }, async t => {
@@ -57,12 +127,64 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   }
   await b.setViewport(1440, 950);
   await b.evaluate(`[...document.querySelectorAll("[data-home-recent] [data-home-control]")].find(button => button.textContent.includes("首页最近验收")).click()`);
-  await child.waitFor(`document.querySelector('[data-coding-session="recent-session"]')?.getAttribute("aria-current") === "true"`);
+  await child.waitFor(`${CODING_ON_SHOW} === "recent-session"`);
   await child.waitFor("document.body.innerText.includes('打开并核实这一轮原文')");
   assert.equal(await child.evaluate("document.body.innerText.includes('HOST_ONLY_CONTEXT')"), false);
   assert.equal(await child.evaluate("document.body.innerText.includes('这是用来排除的会话')"), false);
   await b.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]'))`, 20_000);
   assert.equal(await b.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]')?.getClientRects().length)`), true);
+});
+
+test("Home keeps the current pickup when another part of the same plugin finishes late", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  if (!b) return;
+  const project = b.projectId!, plugin = builtinPluginUuid("todo");
+  const pages = pluginPagesFor(b.homeDirectory), bus = pages.events;
+  const connected = Promise.withResolvers<AbortSignal>(), subscribe = bus.subscribe.bind(bus);
+  t.mock.method(bus, "subscribe", (...args: Parameters<typeof subscribe>) => {
+    if (args[2]) connected.resolve(args[2]);
+    return subscribe(...args);
+  });
+  const store = openTodoStore(b.homeDirectory, undefined, project);
+  t.after(() => store.close());
+  const add = (title: string) => store.create({ title }, { actor: "user", actorId: "test" });
+  add("Check the guest list");
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project }, b.sessionId));
+  const rows = `[...document.querySelectorAll('[data-home-group="plugin:${plugin}"] [data-home-row]')].filter(row => row.checkVisibility())`;
+  await b.waitFor(`${rows}.some(row => row.textContent.includes("Check the guest list"))`, 25_000);
+  const session = await connected.promise, live = pages.refreshOwner(plugin, project);
+  assert.ok(live);
+  // Hold the first real HTTP answer. A second completion for the same reader must wait its turn.
+  await b.evaluate(`(() => {
+    const request = window.fetch.bind(window);
+    window.pickups = 0;
+    window.deliver = Promise.withResolvers();
+    window.fetch = async (input, init) => {
+      if (typeof init?.body !== "string" || !String(input).endsWith("/api/host/surface-home") || JSON.parse(init.body).slice !== "${plugin}") return request(input, init);
+      const hold = ++window.pickups === 1;
+      const reply = await request(input, init);
+      if (hold) {
+        window.received = init.signal;
+        await window.deliver.promise;
+      }
+      return reply;
+    };
+  })()`);
+  add("Collect the passes");
+  bus.invalidate(live.owner, { topics: ["home"] });
+  await b.waitFor("!!window.received", 25_000);
+  bus.late(live.owner, "home", session, project);
+  const [epoch, seq] = bus.cursor.split(":");
+  try {
+    await b.waitFor(`[...window.molisShellStreams.keys()].some(key => {
+      const [epoch, seq] = (localStorage.getItem(key) || '').split(':');
+      return epoch === "${epoch}" && Number(seq) >= ${Number(seq)};
+    })`, 20_000);
+    assert.deepEqual(await b.evaluate("[window.pickups, window.received.aborted]"), [1, false]);
+  } finally {
+    await b.evaluate("window.deliver.resolve()");
+  }
+  await b.waitFor(`window.pickups >= 2 && ${rows}.some(row => row.textContent.includes("Collect the passes"))`, 25_000);
 });
 
 test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {

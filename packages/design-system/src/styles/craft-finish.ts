@@ -1,4 +1,5 @@
 import { ASSISTANT_STAGE_STYLES, DROPDOWN, MOTION_STYLES, TOUCH_TARGET_STYLES, renderMenuMotion } from "./motion-finish.js";
+import { FIELD_FOCUS, FIELD_FOCUS_FORCED_COLORS } from "./controls.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
 import { TIP_STYLES } from "./micro-interactions.js";
 
@@ -141,7 +142,7 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} [data-mark] .assistant-tab-mark { display: inline-block; }
   ${ASSIST} .assistant-more { position: absolute; z-index: 6; top: 40px; right: 8px; min-width: 168px; }
   ${ASSIST} .assistant-more[hidden] { display: none; }
-  ${ASSIST} .assistant-side-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--tone-attention, var(--amber, #c27c0e)); }
+  ${ASSIST} .assistant-side-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--tone-attention); }
   ${ASSIST} .assistant-side-dot[hidden], ${ASSIST} .assistant-panel[data-side="open"] .assistant-side-dot { display: none; }
   /* The information column is always there on a window; a phone opens it over the conversation from this key, and has no maximise. */
   ${ASSIST} .assistant-panel[data-layout="split"] [data-assistant-side-toggle], ${ASSIST} .assistant-panel[data-layout="drawer"] :is([data-assistant-expand], [data-assistant-retract]) { display: none; }
@@ -196,6 +197,22 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .info-pane > * { flex: none; }
   ${ASSIST} .assistant-side:is(:not([data-info="info"]), [data-details]) .info-pane { display: none; }
   ${ASSIST} .assistant-event-card[hidden] { display: none; }
+  /* 完成条件: what the person may write as done, on the column's ground like 上下文 under it. */
+  ${ASSIST} .info-done-when { padding: 4px 12px 0; }
+  ${ASSIST} .info-done-when[hidden] { display: none; }
+  ${ASSIST} .info-done-when > label { display: block; margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 16px; }
+  ${ASSIST} .info-done-when > .mw-textarea { --fit-max: 200px; width: 100%; min-height: 0; padding: 8px 10px; font-size: 13px; line-height: 20px; resize: none; }
+  /* The board's own first line while there are such words: them, how far it is, and what holds it up. It leads back to where they are written. */
+  ${ASSIST} .assistant-board-done-when {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; margin: 0 0 10px; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 12px; line-height: 18px; text-align: start; cursor: pointer;
+    > :is(.assistant-board-done-when__words, .assistant-board-done-when__note, .mw-progress) { grid-column: 1 / -1; }
+    > .assistant-board-done-when__words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink); font-size: 13px; line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; }
+    > .mw-progress { margin-top: 6px; }
+    > .assistant-board-done-when__note { margin-top: 4px; }
+    &[data-state="stalled"] > .assistant-board-done-when__note { color: var(--ink); }
+    &:hover > .assistant-board-done-when__words { text-decoration: underline; text-decoration-color: var(--line-strong, var(--line)); text-underline-offset: 3px; }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; border-radius: var(--r-tag); }
+  }
   /* 上下文 (.zc.ctx): four quiet rows on the column's ground — the name, then its value at the right. */
   ${ASSIST} .info-context { padding: 4px 12px 0; }
   ${ASSIST} .info-context > h4 { margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 16px; }
@@ -204,6 +221,9 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .info-context-row[hidden] { display: none; }
   ${ASSIST} .info-context-row > dt { flex: none; color: var(--muted); }
   ${ASSIST} .info-context-row > dd { min-width: 0; margin: 0; overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  ${ASSIST} .info-context-row[data-context-role] > dd { display: flex; align-items: center; gap: 8px; }
+  ${ASSIST} [data-context-role] > dd > span { display: flex; flex: none; }
+  ${ASSIST} [data-context-role] > dd > span:first-child { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* 「⋯ › 详情」: the rest of what is known about the work, in the column's place, with the way back. */
   ${ASSIST} .info-details { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; background: var(--popover); box-shadow: 0 0 0 1px var(--line), var(--shadow-raised, var(--lift-1)); overflow: hidden; }
   ${ASSIST} .info-details[hidden] { display: none; }
@@ -219,7 +239,7 @@ const CRAFT_BAR_STYLES = `
   /* The conversation's top line, shown only while the side pane is out of sight and something needs a hand. */
   ${ASSIST} .assistant-strip { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px 6px 12px; background: var(--paper); box-shadow: inset 0 -1px 0 var(--line); }
   ${ASSIST} .assistant-strip[hidden] { display: none; }
-  ${ASSIST} .assistant-strip[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention, #c27c0e) 11%, var(--paper)); }
+  ${ASSIST} .assistant-strip[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention) 11%, var(--paper)); }
   ${ASSIST} .assistant-strip[data-tone="running"] { background: color-mix(in srgb, var(--tone-done) 8%, var(--paper)); }
   ${ASSIST} .assistant-strip .assistant-state { flex: none; }
   ${ASSIST} .assistant-strip-now { flex: 1; min-width: 0; overflow: hidden; color: var(--ink-soft); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -250,7 +270,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-control:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   /* The work's state retains its label beside the shared ring. */
   ${ASSIST} :is(.assistant-summary, .assistant-strip) .assistant-state { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 7px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
-  ${ASSIST} :is(.assistant-summary, .assistant-strip) .assistant-state:is([data-state="waiting-input"], [data-state="waiting-review"], [data-state="needs-check"]) { background: color-mix(in srgb, var(--tone-attention, #c27c0e) 13%, transparent); color: var(--ink); }
+  ${ASSIST} :is(.assistant-summary, .assistant-strip) .assistant-state:is([data-state="waiting-input"], [data-state="waiting-review"], [data-state="needs-check"]) { background: color-mix(in srgb, var(--tone-attention) 13%, transparent); color: var(--ink); }
   /* One row of equal parts, however many choices: five Coding modes fit the side pane without wrapping. */
   ${ASSIST} .assistant-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: var(--wash); }
   ${ASSIST} .assistant-segment { min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
@@ -297,24 +317,24 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
      cards with their buttons; the path is a line with markers; materials drop into a zone and sit as tiles; results are
      cards you open or take back. Colour only says state: amber waits on you, green is done, copper is a suggestion. */
   ${ASSIST} .assistant-summary { padding: 12px; border-radius: 12px; background: var(--wash); transition: background-color var(--dur-move) var(--ease-quint); }
-  ${ASSIST} .assistant-summary[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention, #c27c0e) 11%, var(--paper)); }
+  ${ASSIST} .assistant-summary[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention) 11%, var(--paper)); }
   ${ASSIST} .assistant-summary[data-tone="running"] { background: color-mix(in srgb, var(--tone-done) 8%, var(--paper)); }
-  ${ASSIST} .assistant-summary[data-tone="failed"] { background: color-mix(in srgb, var(--tone-blocked, #c53030) 8%, var(--paper)); }
+  ${ASSIST} .assistant-summary[data-tone="failed"] { background: color-mix(in srgb, var(--tone-blocked) 8%, var(--paper)); }
   ${ASSIST} :is(.assistant-summary, .assistant-strip) .assistant-state { background: var(--paper); }
   ${ASSIST} .assistant-summary .assistant-summary-meta { margin-top: 12px; padding-top: 10px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent); }
   ${ASSIST} .assistant-glyph-icon { display: inline-grid; place-items: center; flex: none; }
   ${ASSIST} .assistant-glyph-icon svg { width: 15px; height: 15px; }
   ${ASSIST} .assistant-glyph { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
-  ${ASSIST} .assistant-glyph.is-attention { background: color-mix(in srgb, var(--tone-attention, #c27c0e) 15%, transparent); color: var(--tone-attention, #c27c0e); }
+  ${ASSIST} .assistant-glyph.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
   ${ASSIST} .assistant-glyph.is-done { background: color-mix(in srgb, var(--tone-done) 14%, transparent); color: var(--tone-done); }
   ${ASSIST} .assistant-glyph.is-suggest { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
-  ${ASSIST} .assistant-glyph.is-blocked { background: color-mix(in srgb, var(--tone-blocked, #c53030) 12%, transparent); color: var(--tone-blocked, #c53030); }
+  ${ASSIST} .assistant-glyph.is-blocked { background: color-mix(in srgb, var(--tone-blocked) 12%, transparent); color: var(--tone-blocked); }
   /* Block headings carry a glyph and a badge; the one that waits on you does not fold. */
   ${ASSIST} .assistant-block-head .assistant-glyph-icon { color: var(--muted); }
   ${ASSIST} .assistant-block-head.is-fixed { cursor: default; }
-  ${ASSIST} .assistant-block-head.is-fixed .assistant-glyph-icon { color: var(--tone-attention, #c27c0e); }
+  ${ASSIST} .assistant-block-head.is-fixed .assistant-glyph-icon { color: var(--tone-attention); }
   ${ASSIST} .assistant-block-badge { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--muted); font-size: 11px; font-weight: 400; line-height: 18px; white-space: nowrap; }
-  ${ASSIST} .assistant-block-badge.is-attention { background: color-mix(in srgb, var(--tone-attention, #c27c0e) 15%, transparent); color: var(--tone-attention, #c27c0e); }
+  ${ASSIST} .assistant-block-badge.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
   ${ASSIST} .assistant-block--attention .assistant-block-head { box-shadow: none; padding-top: 2px; }
   /* The fold is a grid item and a grid: min-width 0 and a minmax(0, 1fr) column keep one long unwrapped card title from widening it past the side panel, where its actions slid under the thread. */
   ${ASSIST} .assistant-block-body { min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: clip; overflow-clip-margin: 6px; } ${ASSIST} .assistant-block-body::before { /* the space under the head is content, so the row clips it as it folds; nothing but the row moves */ content: ""; display: block; height: 6px; }
@@ -339,13 +359,13 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-item[role="group"]:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   ${ASSIST} .assistant-item[aria-current="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
   ${ASSIST} .assistant-item-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
-  ${ASSIST} .assistant-item-sub.is-attention { color: var(--tone-attention, #b7791f); }
+  ${ASSIST} .assistant-item-sub.is-attention { color: var(--tone-attention); }
   ${ASSIST} .assistant-item-sub.is-blocked { color: var(--tone-blocked, var(--danger)); }
   ${ASSIST} .assistant-item-actions { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; }
   ${ASSIST} .assistant-item.is-done .assistant-item-title { color: var(--muted); font-weight: 400; text-decoration: line-through; }
   ${ASSIST} .assistant-item.is-done .assistant-glyph { opacity: .6; }
   /* A card that waits on you: its words wrap, its buttons sit under them, and its edge is amber. */
-  ${ASSIST} .assistant-item--ask { flex-wrap: wrap; align-items: flex-start; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention, #c27c0e) 38%, var(--line)); }
+  ${ASSIST} .assistant-item--ask { flex-wrap: wrap; align-items: flex-start; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
   ${ASSIST} .assistant-item--ask:has(.assistant-glyph.is-suggest) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, var(--line)); }
   ${ASSIST} .assistant-item--ask :is(.assistant-item-title, .assistant-item-sub) { white-space: normal; overflow-wrap: anywhere; }
   ${ASSIST} .assistant-item--ask .assistant-item-actions { flex-basis: 100%; padding-left: 38px; }
@@ -364,7 +384,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-step-marker { position: absolute; left: -28px; top: -1px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--paper);
     box-shadow: 0 0 0 1.5px var(--line-strong); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
   ${ASSIST} .assistant-step-marker .assistant-glyph-icon svg { width: 12px; height: 12px; }
-  ${ASSIST} .assistant-step-marker.is-attention { box-shadow: 0 0 0 1.5px var(--tone-attention, #c27c0e); color: var(--tone-attention, #c27c0e); }
+  ${ASSIST} .assistant-step-marker.is-attention { box-shadow: 0 0 0 1.5px var(--tone-attention); color: var(--tone-attention); }
   ${ASSIST} .assistant-step-marker.is-done { background: var(--tone-done); box-shadow: none; color: var(--paper); }
   ${ASSIST} .assistant-step-marker.is-later { box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
   ${ASSIST} .assistant-step-label { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 18px; }
@@ -372,17 +392,17 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--tone-done); }
   ${ASSIST} .assistant-subtask { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 -6px; padding: 2px 6px; border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint); }
   ${ASSIST} .assistant-subtask:hover { background: var(--nav-hover); }
-  ${ASSIST} .assistant-subtask.is-attention { background: color-mix(in srgb, var(--tone-attention, #c27c0e) 9%, transparent); }
+  ${ASSIST} .assistant-subtask.is-attention { background: color-mix(in srgb, var(--tone-attention) 9%, transparent); }
   ${ASSIST} .assistant-subtask-mark { flex: none; display: inline-grid; place-items: center; width: 16px; color: var(--muted); }
   ${ASSIST} .assistant-subtask-mark.is-done { color: var(--tone-done); }
-  ${ASSIST} .assistant-subtask-mark.is-attention { color: var(--tone-attention, #c27c0e); }
-  ${ASSIST} .assistant-subtask-mark.is-blocked { color: var(--tone-blocked, #c53030); }
+  ${ASSIST} .assistant-subtask-mark.is-attention { color: var(--tone-attention); }
+  ${ASSIST} .assistant-subtask-mark.is-blocked { color: var(--tone-blocked); }
   ${ASSIST} .assistant-subtask-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
   ${ASSIST} .assistant-subtask-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
   ${ASSIST} .assistant-subtask-name:focus-visible { outline: none; }
   ${ASSIST} .assistant-subtask:has(> .assistant-subtask-name:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
   ${ASSIST} .assistant-subtask-state { flex: none; color: var(--muted); font-size: 11px; }
-  ${ASSIST} .assistant-subtask.is-attention .assistant-subtask-state { color: var(--tone-attention, #b7791f); }
+  ${ASSIST} .assistant-subtask.is-attention .assistant-subtask-state { color: var(--tone-attention); }
   ${ASSIST} .assistant-subtask .assistant-side-action { position: relative; z-index: 1; }
   /* 步骤: a checklist on the path; the step in hand reads stronger, one set aside is struck through. */
   ${ASSIST} span.assistant-subtask-name { cursor: default; }
@@ -405,7 +425,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     transition: background-color var(--dur-hover) var(--ease-quint); }
   ${ASSIST} .assistant-tile > :is(.assistant-item-title, .assistant-item-sub) { max-width: 100%; }
   ${ASSIST} .assistant-tile.is-openable:hover { background: var(--nav-hover); }
-  ${ASSIST} .assistant-tile.is-attention { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention, #c27c0e) 38%, var(--line)); }
+  ${ASSIST} .assistant-tile.is-attention { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
   /* The conversation reads like a document: headings, lists (nested, checklists), tables, quotes, rules and links from
      Markdown, code with its language, length, colours and a copy button. Nothing a model wrote becomes markup. */
   ${ASSIST} .assistant-rich :is(h3, h4, h5) { margin: 14px 0 6px; color: var(--ink); line-height: 1.4; }
@@ -426,7 +446,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-rich blockquote > :last-child { margin-bottom: 0; }
   ${ASSIST} .assistant-rich hr { height: 1px; margin: 12px 0; border: 0; background: var(--line); }
   ${ASSIST} .assistant-rich s { color: var(--muted); }
-  ${ASSIST} .assistant-link { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+  ${ASSIST} .assistant-link { color: var(--accent-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
   ${ASSIST} .assistant-link:hover { text-decoration-color: currentColor; }
   ${ASSIST} .assistant-inline-object { display: inline-flex; align-items: center; gap: 4px; margin: 0 1px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--wash); color: var(--ink); font: inherit;
     line-height: 1.5; vertical-align: baseline; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
@@ -455,13 +475,13 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
   ${ASSIST} .assistant-card-kicker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
   ${ASSIST} .assistant-card-kicker .assistant-glyph-icon svg { width: 14px; height: 14px; }
-  ${ASSIST} .assistant-card-kicker.is-attention { color: var(--tone-attention, #b7791f); }
+  ${ASSIST} .assistant-card-kicker.is-attention { color: var(--tone-attention); }
   ${ASSIST} .assistant-card-kicker.is-blocked { color: var(--tone-blocked, var(--danger)); }
   ${ASSIST} .assistant-card-badge { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 20px; white-space: nowrap; }
   ${ASSIST} .assistant-card-badge .assistant-glyph-icon svg { width: 12px; height: 12px; }
   ${ASSIST} .assistant-card .assistant-card-title { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; }
   ${ASSIST} .assistant-card-hint { margin: -2px 0 0; color: var(--faint); font-size: 11px; }
-  ${ASSIST} .assistant-card:has(.assistant-card-kicker.is-attention) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention, #c27c0e) 40%, var(--line)); }
+  ${ASSIST} .assistant-card:has(.assistant-card-kicker.is-attention) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, var(--line)); }
   ${ASSIST} .assistant-field-label { margin: 0 0 4px; color: var(--muted); font-size: 11px; }
   ${ASSIST} .assistant-field-code .assistant-code { margin: 0; }
   ${ASSIST} .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
@@ -515,7 +535,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-attachment-pair { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
   ${ASSIST} .assistant-attachment-pair > .assistant-attachment { flex: 0 1 auto; min-width: 0; }
   ${ASSIST} .assistant-attachment-again { flex: none; min-height: 24px; padding: 0 4px; font-size: 11px; }
-  ${ASSIST} .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention, #c27c0e) 40%, transparent); }
+  ${ASSIST} .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, transparent); }
   ${ASSIST} .assistant-attachment.is-expired { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
   /* Each step of the process with the glyph of what it did; one still running turns. */
   ${ASSIST} .assistant-activity { display: flex; align-items: center; gap: 6px; }
@@ -610,6 +630,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
   ${ASSIST} .assistant-card p { margin: 0; }
   ${ASSIST} .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  @media (hover: hover) { ${ASSIST} .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } ${ASSIST} .assistant-card-actions { counter-reset: assistant-answer; } }
   ${ASSIST} .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
   ${ASSIST} .assistant-fields dt { color: var(--muted); }
   ${ASSIST} .assistant-fields dd { margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -693,7 +714,6 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px;
     background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0;
   }
-  html[data-resolved-theme="dark"] .project-monogram { background: color-mix(in srgb, var(--accent) 62%, var(--desk)); }
 
   ${TIP_STYLES}
   ${SHELL} .tree-resizer::after { transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); }
@@ -707,19 +727,11 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
       transform var(--dur-move) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
     will-change: auto;
   }
-  ${PAGES} :is(.mw-btn, .mw-toggle, .tree-create, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
+  ${PAGES} :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
     transform: scale(.97); filter: none; transition-duration: var(--dur-press);
   }
   /* Buttons: graphite primary keeps a flat fill; secondary keeps its paper border and lift from BUTTON_STYLES. */
   ${PAGES} .mw-btn--primary { background-image: none; }
-  ${WORKBENCH} .plugin-stage-chrome .tree-create {
-    border-color: transparent; background: var(--control-fill); box-shadow: none;
-  }
-  ${WORKBENCH} .plugin-stage-chrome .tree-create:hover { border-color: transparent; background: var(--nav-hover); box-shadow: none; }
-  /* The Goals directory's create action is that page's one graphite button, like every other list page's first create. */
-  ${WORKBENCH} .tree-chrome .tree-create { border-color: transparent; box-shadow: none; background: var(--action); color: var(--action-ink); }
-  ${WORKBENCH} .tree-chrome .tree-create svg { color: currentColor; }
-  ${WORKBENCH} .tree-chrome .tree-create:hover { background: var(--action-hover, color-mix(in srgb, var(--action) 90%, var(--action-ink))); }
   ${PAGES} .mw-btn:disabled, ${PAGES} .mw-btn[aria-disabled="true"] { box-shadow: none; background-image: none; }
 
   /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
@@ -727,16 +739,20 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   ${PAGES} .mw-toggle-group > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
   ${PAGES} .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
 
-  /* Fields: the edge darkens and a soft copper halo sits around the one you are writing in. */
+  /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */
   ${PAGES} :is(.mw-input, .mw-textarea, .mw-select, .mw-input-group) {
     transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
   }
-  ${PAGES} :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], .mw-input-group *):focus-visible,
-  ${PAGES} .mw-input-group:focus-within {
-    /* The edge is full copper so the focused field reads at 3:1 or better against its surface; the halo only softens it; a grouped field gets it on its group. */
-    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  ${PAGES} :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], [aria-invalid="true"], .mw-input-group *, .mw-number *):focus-visible,
+  ${PAGES} .mw-input-group:not(:has([aria-invalid="true"])):focus-within {
+    ${FIELD_FOCUS};
   }
-  ${PAGES} [data-plain-field]:focus-visible { box-shadow: inset 0 -2px 0 var(--focus); }
+  @media (forced-colors: active) {
+    ${PAGES} :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger, .mw-otp__cell):not([data-plain-field], .mw-input-group *, .mw-number *):focus-visible,
+    ${PAGES} :is(.mw-input-group, .mw-number):not([data-plain-field]):focus-within {
+      ${FIELD_FOCUS_FORCED_COLORS};
+    }
+  }
 
   /* Check and switch: the tick draws itself; the knob lands on a spring. */
   ${PAGES} .mw-check, ${PAGES} .mw-radio { transition: background-color var(--dur-hover) var(--ease-quint), border-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
@@ -759,7 +775,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint);
   }
   :root ${WORKBENCH} dialog[data-create-dialog] .create-compose :is(.create-compose-title, .create-compose-outcome):is(:focus, :focus-visible) {
-    background: color-mix(in srgb, var(--ink) 3%, transparent); box-shadow: inset 0 -2px 0 var(--focus); outline: none;
+    background: color-mix(in srgb, var(--ink) 3%, transparent); box-shadow: inset 0 -1px 0 var(--control-ring); outline: none;
   }
   ${PAGES} dialog.mw-dialog:not(.mw-sheet) { border-radius: var(--r-dialog); box-shadow: var(--lift-3); }
   ${PAGES} dialog.mw-sheet[open] { animation: craft-sheet-in 420ms var(--ease-quint); }
@@ -781,7 +797,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   ${PAGES} :is(.mw-menu, .plugin-market-project-popover) { border: 0; border-radius: var(--r-card); box-shadow: var(--lift-3); }
   /* The Assistant's two floating surfaces each carry their own lift.
      Leave the gap between them and their rounded corners transparent. */
-  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, ${CENTRED_DIALOG}, dialog.mw-sheet) { background-color: var(--popover); }
+  ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, ${CENTRED_DIALOG}, dialog.mw-sheet) { background-color: var(--popover); }
   html[data-resolved-theme="dark"] ${ASSIST} .assistant-panel :is(.assistant-msg--user, .mw-record-tab[data-current]) { background: var(--nav-active); }
   ${PAGES} .mw-menu :is([role="menuitem"], [role="option"], button) { transition: background-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
 
@@ -913,35 +929,12 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   /* ─── Feed: a lone source tab is not a choice (the column itself lives in the Feed plugin stylesheet) ─── */
 
   /* ─── Plugin list pages (Pure Studio): a page heading, one centred column, rows that breathe ───
-     The heading is the surface's own label, set once as --stage-title on the shell, so a plugin that re-renders
-     its list keeps it. It is drawn text only (the tab and the surface label already name the page for assistive tech). */
+     The heading is the page's own head (renderPageHead). */
   @media (min-width: 761px) {
     ${STAGE_LIST} {
       padding: 32px max(32px, calc((100% - 960px) / 2)) 56px;
     }
-    /* One header on every page: the title and one sentence on the left, the page's actions on the right, on the title's line. */
-    ${STAGE_LIST} > .plugin-stage-chrome {
-      position: relative; inset: auto; z-index: 5; display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr);
-      grid-auto-columns: auto; grid-template-rows: auto auto; align-items: center; column-gap: 8px; row-gap: 4px;
-      width: auto; max-width: none; height: auto; min-height: 40px; flex: none; margin: 0 0 24px; padding: 0;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome > * { grid-row: 1; }
-    ${STAGE_LIST} > .plugin-stage-chrome::before {
-      content: var(--stage-title, "") / ""; grid-row: 1; grid-column: 1; min-width: 0;
-      font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; line-height: 1.3; color: var(--ink);
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome::after {
-      content: var(--stage-desc, "") / ""; grid-row: 2; grid-column: 1; min-width: 0;
-      font-size: 13px; line-height: 1.5; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create { min-height: var(--control-h, 32px); padding: 0 12px; border-radius: 8px; font-size: 13px; }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create:first-of-type { background: var(--action); color: var(--action-ink); }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create:first-of-type svg { color: currentColor; }
-    ${STAGE_LIST} > .plugin-stage-chrome .tree-create:first-of-type:hover { background: var(--action-hover, color-mix(in srgb, var(--action) 90%, var(--action-ink))); }
-    /* That create is the page's one primary action; an empty state repeating it steps down to secondary. */
-    ${STAGE_LIST}:has(> .plugin-stage-chrome .tree-create) .mw-empty .mw-btn--primary { border-color: transparent; background: var(--control-fill); color: var(--ink); }
-    ${STAGE_LIST}:has(> .plugin-stage-chrome .tree-create) .mw-empty .mw-btn--primary:hover:not(:disabled) { background: var(--nav-hover); }
+    ${STAGE_LIST} > .mw-page-head { flex: none; margin-block-end: 16px; }
     /* Rows: one comfortable line with a wash on hover; groups read as quiet section labels. */
     ${STAGE_LIST} .mw-stage-entry {
       height: auto; min-height: 44px; grid-template-rows: auto; padding: 8px 12px; border-radius: 8px;
@@ -965,20 +958,9 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     /* The open item: the list becomes a soft side column, as in the Feed and Goals columns. */
     ${STAGE_OPEN} > .plugin-stage-list { background: var(--surface-soft); }
   }
-  /* Phones keep the stacked header: the title and its sentence above the actions. */
   @media (max-width: 760px) {
     ${STAGE_LIST} { padding-top: 16px; }
-    ${STAGE_LIST} > .plugin-stage-chrome {
-      position: relative; inset: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-      width: auto; max-width: none; height: auto; min-height: 0; flex: none; margin: 0 0 16px; padding: 0;
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome::before {
-      content: var(--stage-title, "") / ""; order: -2; flex: 1 0 100%;
-      font-size: 20px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; line-height: 1.3; color: var(--ink);
-    }
-    ${STAGE_LIST} > .plugin-stage-chrome::after {
-      content: var(--stage-desc, "") / ""; order: -1; flex: 1 0 100%; margin: -4px 0 4px; font-size: 13px; line-height: 1.5; color: var(--muted);
-    }
+    ${STAGE_LIST} > .mw-page-head { flex: none; margin-block-end: 16px; }
     ${STAGE_LIST} .mw-stage-entry { height: auto; min-height: 48px; grid-template-rows: auto; }
   }
 
@@ -1031,7 +1013,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     /* State still changes and focus still moves; only the movement goes. Transitions stop too, not just animations:
        a 0s duration (not 1ms) so a new size or position is there the moment the state changes. */
     ${PAGES} *, ${PAGES} *::before, ${PAGES} *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
-    ${PAGES} :is(.mw-btn, .mw-toggle, .tree-create, .tab-item, .tab-view-chip, .home-day, [data-kanban-card], .mw-check, .mw-radio):is(:active, :hover) { transform: none !important; }
+    ${PAGES} :is(.mw-btn, .mw-toggle, .tab-item, .tab-view-chip, .home-day, [data-kanban-card], .mw-check, .mw-radio):is(:active, :hover) { transform: none !important; }
     ${PAGES} :is(.mw-btn, .tab-item, [data-kanban-card], .plugin-market-body .mw-card, .plugin-market-installed-row > *):hover { transform: none !important; }
     ${PAGES} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .info-tab, .assistant-control, .assistant-start, .assistant-copy, .assistant-jump):active { transform: none !important; }
     .craft-burst { transition: none; }

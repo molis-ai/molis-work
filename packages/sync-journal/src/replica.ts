@@ -3,10 +3,11 @@ import type { SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import { ActionError, defineErrorCodes, platformErrorKind, type ActionErrorText } from '@molis-ai/molis-work-contracts/platform/actions';
 import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
-import type { SyncConflictState, SyncEvent, SyncLocalProtection, SyncMutation, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { SYNC_ERROR_TEXT_KEYS, syncErrorTextKey, type SyncConflictState, type SyncErrorCode, type SyncEvent, type SyncLocalProtection, type SyncMutation, type SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { canonicalJsonValue, createSyncConflictIndex, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
 import { rollbackPreservingError, sqliteErrorName } from '@molis-ai/molis-work-storage';
 import { rememberScopedConflictJournal, registerProtectedConflictPages, registerReplicaConflictPage } from './replica-conflict-page.js';
+import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
 
 export type ReplicaInputValue=SQLInputValue;
 export type ReplicaOutputValue=SQLOutputValue;
@@ -23,49 +24,15 @@ const shared = {
   unavailable: 'common.error.unavailable',
 } as const satisfies Record<(typeof SYNC_ERROR_KINDS)[keyof typeof SYNC_ERROR_KINDS], string>;
 
-const journalKeys: Readonly<Record<string, string>> = {
-  'sync.asset_unavailable': 'workbench.sync-error.asset-unavailable',
-  'sync.comparison_changed': 'workbench.sync-error.comparison-changed',
-  'sync.conflict_version_changed': 'workbench.sync-error.conflict-version-changed',
-  'sync.copy_space_changed': 'workbench.sync-error.copy-space-changed',
-  'sync.copy_target_changed': 'workbench.sync-error.copy-target-changed',
-  'sync.copy_target_history': 'workbench.sync-error.copy-target-history',
-  'sync.copy_target_personal': 'workbench.sync-error.copy-target-personal',
-  'sync.deletion_snapshot_too_large': 'workbench.sync-error.deletion-snapshot-too-large',
-  'sync.dependency_pending': 'workbench.sync-error.dependency-pending',
-  'sync.project_copy_unsupported': 'workbench.sync-error.project-copy-unsupported',
-  'sync.publication_pending': 'workbench.sync-error.publication-pending',
-  'sync.recovery_choice_invalid': 'workbench.sync-error.recovery-choice-invalid',
-  'sync.recovery_pending_changes': 'workbench.sync-error.recovery-pending-changes',
-  'sync.remote_rollback': 'workbench.sync-error.remote-rollback',
-  'sync.state_changed': 'workbench.sync-error.state-changed',
-};
-
 export function syncError(kind: SyncFailureReason, reason: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText): ActionError {
   const code = `sync_${kind}` as const;
-  const key = Object.hasOwn(journalKeys, reason) ? journalKeys[reason]! : shared[SYNC_ERROR_KINDS[code]];
+  const key = syncErrorTextKey(reason) ?? shared[SYNC_ERROR_KINDS[code]];
   return errors[code]('Sync journal operation refused: ' + reason, text ?? { key },
     { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) });
 }
 
-const actionKeys = {
-  'sync.config_content_invalid': 'workbench.sync-error.config-content-invalid',
-  'sync.config_space_mismatch': 'workbench.sync-error.config-space-mismatch',
-  'sync.config_too_large': 'workbench.sync-error.config-too-large',
-  'sync.declaration_outside_plugin': 'common.error.invalid',
-  'sync.installation_changed': 'workbench.sync-error.installation-changed',
-  'sync.installation_revoked': 'workbench.sync-error.installation-revoked',
-  'sync.instance_replaced': 'workbench.sync-error.instance-replaced',
-  'sync.key_check_missing': 'common.error.forbidden',
-  'sync.read_permission_changed': 'workbench.sync-error.read-permission-changed',
-  'sync.reference_id_invalid': 'common.error.invalid',
-  'sync.reference_result_invalid': 'common.error.invalid',
-  'sync.sections_outside_plugin': 'common.error.invalid',
-  'sync.tracking_outside_plugin': 'common.error.invalid',
-} as const;
-
-export function syncActionError(code: string, reason: keyof typeof actionKeys): ActionError {
-  return new ActionError(code, 'Sync validation failed: ' + reason, { details: { reason }, text_key: actionKeys[reason] });
+export function syncActionError(code: string, reason: SyncErrorCode): ActionError {
+  return new ActionError(code, 'Sync validation failed: ' + reason, { details: { reason }, text_key: SYNC_ERROR_TEXT_KEYS[reason] });
 }
 
 interface ReplicaScopeOwner {
@@ -146,26 +113,35 @@ function replicaRecovery(db:ReplicaDatabase,owner:ReplicaScopeOwner&{read(key:st
     const row=db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions WHERE id=?').get(Number(id));
     if(row)authorizeReplicaValue(owner,String(row.key));return row;
   };
+  const retainedEvent=(input:unknown,key:string):SyncEvent|null=>{
+    const event=serial.read(input,key,'recovery_remote') as SyncEvent|null;
+    // Local snapshots and restores of them have no remote side. Only a recorded event can carry a deletion.
+    if(event!==null&&(event.key!==key||!Object.hasOwn(event,'value')||!Number.isSafeInteger(event.revision)||event.revision<1)){
+      throw syncError('invalid','sync.recovery_record_invalid');
+    }
+    return event;
+  };
   return {
     inspectConflict(key){
       authorizeReplicaValue(owner,key);const row=db.prepare('SELECT key,event,reason FROM replica_conflicts WHERE key=?').get(key);if(!row)return null;
       const event=serial.read(row.event,key,'conflict') as SyncEvent;
       authorizeReplicaValue(owner,key,event.value);const local=owner.read(key);authorizeReplicaValue(held,key,local);
       return {key,revision:event.revision,state:comparison(key,event,local),reason:String(row.reason),local,remote:event?.value??null,
+        ...(local===null&&hasUnsentReplicaChange(db,key)?{local_deletion:true as const}:{}),
         ...(unsendable(key,local)?{local_unsendable:true as const}:{})};
     },
     recoveries(){
       owner.authorize();return db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions ORDER BY id DESC').all().filter(row=>{
         const key=String(row.key);if(!replicaKeyVisible(owner,key))return false;
         if(!replicaKeyVisible(held,key,serial.read(row.local_json,key,'recovery_local')))return false;
-        const event=serial.read(row.remote_json,key,'recovery_remote') as SyncEvent|null;
+        const event=retainedEvent(row.remote_json,key);
         return replicaKeyVisible(owner,key,event?.value??null);
       }).map(row=>({id:String(row.id),key:String(row.key),choice:String(row.choice),revision:head(String(row.key))}));
     },
     inspectRecovery(id){
-      const row=recovery(id);if(!row)return null;const key=String(row.key),event=serial.read(row.remote_json,key,'recovery_remote') as SyncEvent|null;
+      const row=recovery(id);if(!row)return null;const key=String(row.key),event=retainedEvent(row.remote_json,key);
       const local=serial.read(row.local_json,key,'recovery_local');authorizeReplicaValue(held,key,local);authorizeReplicaValue(owner,key,event?.value??null);
-      return {id,key,choice:String(row.choice),revision:head(key),local,remote:event?.value??null};
+      return {id,key,choice:String(row.choice),revision:head(key),local,hasRemote:event!==null,remote:event?.value??null};
     },
     restoreRecovery(id,choice,expectedRevision){transaction(()=>{
       const row=recovery(id);if(!row||!['local','remote'].includes(choice)||!Number.isSafeInteger(expectedRevision))throw syncError('invalid','sync.recovery_choice_invalid');
@@ -174,8 +150,10 @@ function replicaRecovery(db:ReplicaDatabase,owner:ReplicaScopeOwner&{read(key:st
       // A change that may never be sent is not one to wait for; the copy it left is kept below like any other.
       const waiting=!localUndo&&!!db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(key)&&!(owner.authorizeHeld&&unsendable(key,owner.read(key)));
       if(head(key)!==expectedRevision||waiting||db.prepare('SELECT 1 FROM replica_outbox WHERE key=?').get(key)||db.prepare('SELECT 1 FROM replica_conflicts WHERE key=?').get(key))throw syncError('conflict','sync.recovery_pending_changes');
-      const event=serial.read(row.remote_json,String(row.key),'recovery_remote') as SyncEvent|null,value=choice==='local'?serial.read(row.local_json,String(row.key),'recovery_local'):event?.value??null;
-      authorizeReplicaValue(held,key,serial.read(row.local_json,key,'recovery_local'));authorizeReplicaValue(owner,key,event?.value??null);
+      const event=retainedEvent(row.remote_json,key),local=serial.read(row.local_json,key,'recovery_local');
+      authorizeReplicaValue(held,key,local);authorizeReplicaValue(owner,key,event?.value??null);
+      if(choice==='remote'&&event===null)throw syncError('invalid','sync.recovery_choice_invalid');
+      const value=choice==='local'?local:event!.value;
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,'restore_'+choice,serial.write(owner.read(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
       // Nothing here put back as nothing: no change of this device, so no deletion to send.
       if(value===null&&owner.read(key)===null)return;
@@ -199,10 +177,23 @@ export function hasReplicaBodies(db:ReplicaDatabase):boolean {
   return !!db.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM replica_outbox) OR
     EXISTS(SELECT 1 FROM replica_conflicts) OR EXISTS(SELECT 1 FROM replica_resolutions)`).get();
 }
+function assertReplicaNamespace(namespace: string): void {
+  if (!/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) {
+    throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  }
+}
+
 export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
-  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  assertReplicaNamespace(namespace);
   const sql=(text:string)=>text.replace(/\breplica_/g,namespace+'_replica_');
-  return {exec:text=>db.exec(sql(text)),prepare:text=>db.prepare(sql(text))};
+  return {
+    get isTransaction() { return db.isTransaction; },
+    get inTransaction() { return db.inTransaction; },
+    get isOpen() { return db.isOpen; },
+    get open() { return typeof db.open === 'boolean' ? db.open : undefined; },
+    exec:text=>db.exec(sql(text)),
+    prepare:text=>db.prepare(sql(text)),
+  };
 }
 
 const REPLICA_SCHEMA_SQL = `
@@ -218,8 +209,22 @@ const REPLICA_SCHEMA_SQL = `
   `;
 /** Complete journal fragment, included in its owner's versioned baseline. */
 export function replicaSchemaSql(namespace?:string):string {
- if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+ if(namespace)assertReplicaNamespace(namespace);
  return namespace?REPLICA_SCHEMA_SQL.replace(/\breplica_/g,namespace+'_replica_'):REPLICA_SCHEMA_SQL;
+}
+
+/** Idempotent seed statement for a replica journal's singleton state row, using the same namespace guard as `replicaSchemaSql`. */
+export function seedReplicaStateSql(namespace?: string): string {
+  if (namespace !== undefined) assertReplicaNamespace(namespace);
+  const prefix = namespace ? `${namespace}_` : '';
+  return `INSERT OR IGNORE INTO ${prefix}replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+}
+
+/** Read-only check that a replica journal's singleton state row has been initialized. */
+export function hasReplicaStateRow(db: ReplicaDatabase, namespace?: string): boolean {
+  if (namespace !== undefined) assertReplicaNamespace(namespace);
+  const prefix = namespace ? `${namespace}_` : '';
+  return !!db.prepare(`SELECT device FROM ${prefix}replica_state WHERE id=1`).get();
 }
 
 /** How long the original of a record the person deleted stays on this device (user decision 2026-12-21). */
@@ -243,7 +248,7 @@ export function replicaDeletionSchemaSql(namespace:string):string {
 const DELETION_JOURNAL = /^(sync_[a-f0-9]{28})_replica_resolutions$/;
 /** The journals of one library that hold a deleted original without a time, or one kept long enough. Read-only. */
 export function dueLocalDeletions(db:ReplicaDatabase,now:number):string[] {
-  const named=(name:string)=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name);
+  const named=(name:string)=>sqliteTableExists(db, name);
   return db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE '%replica_resolutions'").all().flatMap(row=>{
     const namespace=DELETION_JOURNAL.exec(String(row.name))?.[1];
     if(!namespace)return [];
@@ -695,10 +700,13 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
         const event=serial.read(row.event,String(row.key),'conflict') as SyncEvent;
         if(!replicaKeyVisible(owner,event.key,event.value))continue;
         const sending=!!db.prepare('SELECT 1 FROM replica_outbox WHERE key=?').get(event.key);
-        if(sending||(!owner.mergesConcurrent&&db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(event.key))){
+        if(!owner.mergesConcurrent&&(sending||db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(event.key))){
           conflict(event,'sync.concurrent_edits');continue;
         }
-        try{replicaTransaction(db,()=>{apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);owner.authorize();});}
+        try{replicaTransaction(db,()=>{
+          if(owner.mergesConcurrent)db.prepare('DELETE FROM replica_outbox WHERE key=?').run(event.key);
+          apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);owner.authorize();
+        });}
         catch(error){owner.authorize();conflict(event,syncFailureCode(error,'sync.apply_failed'),missingDependency(error));}
       }
       owner.authorize();

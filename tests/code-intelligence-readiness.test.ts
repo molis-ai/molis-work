@@ -122,13 +122,13 @@ test("CLS-03 A4 scheme A: what each language uses is among what the round was pr
   ] });
   // The round's one line of preparation names it without being opened (prep-fold.ts; conversation-execution-ui 91-4).
   assert.deepEqual(missingLanguages({ languages: [{ language: "python", command: "pyright-langserver", state: "missing" }, { language: "elixir", command: "x", state: "missing" }] }), ["Python", "elixir"]);
-  assert.match(missing, /代码理解 · Python 没准备好/);
-  assert.match(missing, /本机没有 pyright-langserver/);
-  assert.match(missing, /这轮不查/);
+  assert.match(missing, /代码理解 · Python 未就绪/);
+  assert.match(missing, /本机未找到 pyright-langserver/);
+  assert.match(missing, /本轮未检查/);
   assert.match(missing, /data-slot="env-recovery"/);
-  assert.match(missing, /写完不会说成「没有错误」/, "not checked is never said as no errors");
+  assert.match(missing, /未检查不代表没有错误/, "not checked is never said as no errors");
 
   const broken = buildCodeIntelligenceHtml({ problem: "language-servers.json 读不了：Unexpected token", languages: [] });
-  assert.match(broken, /语言服务器设置读不了/);
+  assert.match(broken, /语言服务器配置无法读取/);
   assert.match(broken, /Unexpected token/);
 });

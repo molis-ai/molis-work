@@ -6,7 +6,7 @@ import type { ActionDefinition, ActionSchema } from "./actions.js";
 import { defineFileContentAction, defineFileEntriesAction } from "./intake-file-types.js";
 import { defineSubjectContextAction } from "./action-presentation.js";
 import type { SystemOutputSource } from "./plugin-wiring.js";
-import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE, WORKSPACE_FILE_SUBJECT_KIND, workspaceReadActions, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "../modules/workspace-artifacts.js";
+import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, workspaceReadActions, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "../modules/workspace-artifacts.js";
 import { fileResult, integer as offset, nullable, path as filePath, snapshot as snapshotShape, workspace as workspaceShape } from "../modules/workspace-action-schemas.js";
 
 // ── material-ref.ts ──
@@ -126,7 +126,6 @@ export const MATERIALS_PORTS = /* @__PURE__ */ Object.freeze({ files: "files", b
 export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = /* @__PURE__ */ (() => Object.freeze({
   plugin_id: MATERIALS_PROVIDER_ID,
   name: "Materials",
-  signature: "molis-work:system.materials",
   process_items: Object.freeze([
     Object.freeze({ artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION }),
     Object.freeze({ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }),
@@ -194,10 +193,12 @@ export interface MaterialsReadResult {
   /** Only for a file read in windows. */
   window?: MaterialsReadWindow;
   /**
-   * Only for a folder (`WORKSPACE_FOLDER_SUBJECT_KIND`), which reads as its one-level listing (one name a line, folders first, each with a
-   * trailing "/"): the workspace read stopped listing it before the folder ended (its own `truncated`), so the text is not all of it.
+   * The text is not all of it. A folder (`WORKSPACE_FOLDER_SUBJECT_KIND`) reads as its one-level listing (one name a line, folders first, each
+   * with a trailing "/"), and the workspace read stopped before the folder ended; a document says more than its reader took in.
    */
   truncated?: true;
+  /** Only for a document (a PDF, an Office file): how its words were read, and which of them are missing. */
+  issues?: readonly string[];
 }
 
 /**
@@ -210,10 +211,17 @@ export interface MaterialsPinnedResult { items: Array<{ version: ArtifactReferen
 /** Where a person was last reading in this project: a folder of it and a path in it, never an absolute path. */
 export interface MaterialsPosition { workspace_id: string; path: readonly string[] }
 
-// Reading a folder needs the one workspace read action and the project's folders; the callers hold `workspace:read` for it.
-const materialsReading = { permissions: ["workspace:read"], required_actions: [
+/** A directory list for the picker. Only the name and reference cross the boundary. */
+export interface MaterialsFolderPage {
+  entries: { title: string; subject: ActionSubject }[];
+  truncated: boolean;
+}
+const folderPage = /* @__PURE__ */ closed({ entries: { type: "array", items: closed({ title: text, subject }) }, truncated: { type: "boolean" } });
+// Names come from the project catalog alone. Opening any folder additionally requires the workspace file reader.
+const directoryReading = { permissions: ["workspace:read"], required_actions: [{ capability_id: "projects.directories.get" }] };
+const materialsReading = { ...directoryReading, required_actions: [
   { capability_id: workspaceReadActions.file.capability_id },
-  { capability_id: "projects.directories.get" },
+  ...directoryReading.required_actions,
 ] };
 const capturePort = { enum: ["before", "after", "selection"] } as const;
 const cursorShape = { type: "string", minLength: 1 } as const;
@@ -227,6 +235,18 @@ const cursorShape = { type: "string", minLength: 1 } as const;
  * project's folders, fix what was seen as a process item, and read a reference back. Project, person and calling plugin come from the call.
  */
 export const materialsActions = /* @__PURE__ */ (() => ({
+  roots: {
+    capability_id: "materials.folder.roots", operation: "query",
+    action: { title: "List project folders", description: "List the current project's folder names and references for the person without reading their contents.",
+      kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], subject_kinds: ["project"], ...directoryReading,
+      input_schema: inputSchemaFor<Record<string, never>>()(closed({})), output_schema: folderPage },
+  } as ActionDefinition<Record<string, never>, MaterialsFolderPage>,
+  browse: {
+    capability_id: "materials.folder.browse", operation: "query",
+    action: { title: "Browse a project folder", description: "List one level of a linked folder for the person. No file is opened.",
+      kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], subject_kinds: [WORKSPACE_FOLDER_SUBJECT_KIND], ...materialsReading,
+      input_schema: inputSchemaFor<{ folder_id: string }>()(closed({ folder_id: text })), output_schema: folderPage },
+  } as ActionDefinition<{ folder_id: string }, MaterialsFolderPage>,
   open: {
     capability_id: "materials.open",
     operation: "command",
@@ -254,7 +274,7 @@ export const materialsActions = /* @__PURE__ */ (() => ({
       input_schema: inputSchemaFor<MaterialsReadInput>()(closed({ ref: MATERIAL_REF_SCHEMA, mode: { enum: ["head", "text"] }, cursor: cursorShape }, ["ref", "mode"])),
       output_schema: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" }, read_revision: { type: "string", minLength: 1 }, comparable: { type: "boolean" },
         state: { enum: ["ok", "changed"] }, text: { type: "string" }, selection: closed({ start: offset, end: offset }),
-        window: closed({ start: offset, cursor: cursorShape, next_cursor: nullable(cursorShape) }), truncated: { const: true } }, ["ref", "title", "read_revision", "comparable", "state"]),
+        window: closed({ start: offset, cursor: cursorShape, next_cursor: nullable(cursorShape) }), truncated: { const: true }, issues: { type: "array", items: { type: "string" } } }, ["ref", "title", "read_revision", "comparable", "state"]),
       output_type: "materials.read" },
   } as ActionDefinition<MaterialsReadInput, MaterialsReadResult>,
   position: {
@@ -287,6 +307,7 @@ export const MATERIALS_SURFACE = "materials";
 const projectFileKinds = [{ kind: WORKSPACE_FILE_SUBJECT_KIND, title: "Project folder files", surface: MATERIALS_SURFACE }];
 const readingFolders = <Definition extends ActionDefinition>(definition: Definition): Definition => ({ ...definition, action: { ...definition.action, ...materialsReading } });
 export const materialsFileSource = {
+  folder: /* @__PURE__ */ readingFolders(defineSubjectContextAction("materials.folder.subject", WORKSPACE_FOLDER_SUBJECT_KIND, "project folder", [])),
   entries: /* @__PURE__ */ readingFolders(defineFileEntriesAction("materials.files.entries", projectFileKinds, "List project folder files", [])),
   content: /* @__PURE__ */ readingFolders(defineFileContentAction("materials.files.content", projectFileKinds, "Read a project folder file", [])),
   /** The one reader of a project-folder file's context (`isSubjectReader`): what Placement and the other subject readers find for `workspace_file`. */

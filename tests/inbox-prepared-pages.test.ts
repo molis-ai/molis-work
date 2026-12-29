@@ -14,7 +14,7 @@ import { createInboxActionHandlers, inboxActions, INBOX_ACTIONS, INBOX_ACTION_PE
 import { INBOX_PLUGIN_ID, createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "@molis-ai/molis-work-plugin-inbox";
 import { createPagesActionHandlers, pagesActions, preparePagesImport, PAGES_ACTIONS } from "@molis-ai/molis-work-plugin-pages";
 import { createFeedInboxHandlers, feedInboxActions } from "@molis-ai/molis-work-plugin-feed";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers, type HomeOfferExecutionInput } from "../apps/local-host/dist/home-actions.js";

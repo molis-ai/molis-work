@@ -69,7 +69,7 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   // A key held down answers once: what opens next is not answered by it (C-08).
   await page.evaluate(press(head("pay"), "1"));
   await open("mail");
-  assert.match(await page.evaluate<string>("document.querySelector('.work-stack-done').textContent"), /付定金.*已同意/u);
+  assert.match(await page.evaluate<string>("document.querySelector('.work-stack-done').textContent"), /付定金.*已批准/u);
   await page.evaluate(press(head("mail"), "1", true));
   await new Promise(done => setTimeout(done, 150));
   assert.equal(await page.evaluate("decided.length"), 2);

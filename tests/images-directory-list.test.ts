@@ -9,8 +9,7 @@ test("the directory opens jobs newest first and marks only a live generation as 
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema);
   const projectId = "images-test", prompt = "Mountain light\n" + "mist ".repeat(24) + "at dawn";
   const service = new ImagesService({
-    projectId, installationGeneration: "test", database,
-    get connections() { return assert.fail("listing does not need a connection"); },
+    projectId, database,
     get imageGeneration() { return assert.fail("listing must not start a generation"); },
     get files() { return assert.fail("listing does not read image files"); },
     get background() { return assert.fail("listing must not start a job"); },
@@ -36,10 +35,17 @@ test("the directory opens jobs newest first and marks only a live generation as 
         .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input),
     }],
   });
+  const tools = { page: "directory", search: { key: "common.directory-list.search" },
+    filters: [{ id: "state", label: { key: "common.directory-list.state" }, choices: [
+      { value: "all", label: { key: "common.directory-list.all" } },
+      { value: "running", label: { key: "common.directory-list.running" } },
+    ] }] };
   const list = () => boundActions.invoke(imagesActions.directoryList, { limit: 2 });
-  assert.deepEqual(await list(), { sections: [{ rows: [
+  assert.deepEqual(await list(), { tools,
+    sections: [{ rows: [
     { id: "new", title: prompt, kind: "image_job", state: "running" }, { id: "old", title: "Lake", kind: "image_job" },
   ] }], more: 0 });
   await service.recover({ beforeEffect: async () => {} });
-  assert.deepEqual(await list(), { sections: [{ rows: [{ id: "new", title: prompt, kind: "image_job" }, { id: "old", title: "Lake", kind: "image_job" }] }], more: 0 });
+  assert.deepEqual(await list(), { tools,
+    sections: [{ rows: [{ id: "new", title: prompt, kind: "image_job" }, { id: "old", title: "Lake", kind: "image_job" }] }], more: 0 });
 });

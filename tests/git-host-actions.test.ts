@@ -2,14 +2,42 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
-import { writeFile } from "node:fs/promises";
+import { rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { gitActions, GIT_ACTIONS } from "@molis-ai/molis-work-plugin-git";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
+
+test("Git distinguishes a moved repository from an unmade output and follows a restored folder", { timeout: 60_000 }, async t => {
+  const f = await gitHomeHost(t);
+  const read = async (project: Pick<typeof f, "reference" | "person">) => {
+    const caller = { ...project.person, permissions: gitActions.state.action.permissions };
+    const page = bindActionClient(f.host.actionClient(project.reference), () => caller);
+    return (await page.invoke(gitActions.state, {})).view;
+  };
+  const empty = await f.project("unmade", { output: false });
+  await startProjectPlugins(f.host, empty.reference);
+  const unmade = await read(empty);
+  assert.equal(unmade.phase, "not-a-repository");
+  assert.equal(unmade.reason, "directory_not_created");
+  assert.ok(unmade.recovery);
+  await assert.rejects(stat(empty.output.canonical_path), { code: "ENOENT" });
+
+  await startProjectPlugins(f.host, f.reference);
+  const moved = join(f.root, "moved");
+  await rename(f.repo, moved);
+  const missing = await read(f);
+  assert.equal(missing.phase, "unavailable");
+  assert.equal(missing.reason, undefined);
+  assert.ok(missing.recovery);
+  assert.notEqual(missing.recovery, unmade.recovery);
+  await assert.rejects(stat(f.repo), { code: "ENOENT" });
+  await rename(moved, f.repo);
+  assert.equal((await read(f)).phase, "ready");
+});
 
 test("Git's actions keep fixed ownership and reject impersonation", { timeout: 30_000 }, async t => {
   let reads = 0;

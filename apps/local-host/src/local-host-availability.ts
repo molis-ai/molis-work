@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { actionDirectoryLookup, callerSees, inDirectoryPassAsync, sampleRetainedActionDirectoryAsync } from "@molis-ai/molis-work-kernel";
@@ -86,7 +87,7 @@ export class HostAvailability {
     if (!state.available) return state;
     if (collector) {
       const descriptor = this.capabilities.descriptor(
-        { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+        actionReferenceOf(view),
         caller.project_id,
       );
       const token = descriptor && this.capabilities.registrationToken(descriptor);
@@ -151,7 +152,7 @@ export class HostAvailability {
     if (caller.project_id) this.options.assertProjectAvailable?.(caller.project_id);
     const definition = this.capabilities.descriptor(capability, caller.project_id, callerSees(caller));
     if (!definition?.action || !definition.action_provider) return;
-    admitPluginCall(caller, definition.action);
+    admitPluginCall(caller);
     const availability = await this.capabilities.availabilityAsync(caller, definition);
     if (!availability.available) {
       // A disabled plugin has no directory entry. Its saved reference still gets the project's own refusal before dispatch (decision 92 ②).
@@ -241,7 +242,7 @@ function collectRequiredRoles(views: readonly ActionView[]): RequiredRole[] {
 
 /**
  * Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. A reference
- * is resolved as the registry resolves it (`actionDirectoryLookup`, `discoverForProviderCheck`): by its provider, or as the only one of its
+ * is resolved as the registry resolves it (`actionDirectoryLookup`, `discoverForProviderCheckAsync`): by its provider, or as the only one of its
  * identity; a named provider that is gone gets the row that now has the identity, so the check says the provider changed.
  */
 function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[], plannedRoles?: readonly RequiredRole[]): DiscoveryPass {

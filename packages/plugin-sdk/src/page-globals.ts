@@ -60,14 +60,16 @@ export type ShowMoreOptions = {
  * the one place fresh text starts, and its styles.
  */
 export type StreamTextOptions = {
-  /** Whether text that arrived with this update is shown arriving. Only a reply still being written; never a restore, a redraw or history. */
+  /** Treat the entire string as literal text, preserving line breaks and markup characters without HTML parsing. */
+  plain?: boolean;
+  /** Pace and reveal new words in a live AI reply. Omit for history, restores and the final frame to settle immediately. */
   reveal?: boolean;
   /** For one wrapped reply, only reparse HTML after a sealed prefix of complete
    * blocks. `open` ends the wrapper's opening tag, `from` ends the prefix and
    * `keep` counts its direct child nodes. Offsets are UTF-16 code units.
    * Supply only when those blocks are already on screen. */
   stable?: { open: number; from: number; keep: number };
-  /** Coalesce burst mid-stream updates to at most one DOM patch per animation frame; final (`reveal: false`) flushes immediately. */
+  /** Also defer the DOM patch to coalesce updates within one frame. The visual pacing of `reveal` works either way. */
   pace?: boolean;
   /**
    * A block with the same tag that changed and would otherwise be put in again whole (a code block the page has coloured and
@@ -213,6 +215,12 @@ export interface ComposerCommonOptions {
    * `prompt` is the whole prompt that will be sent, drawn folded under the box; `remove` takes the command off. Null draws none.
    */
   chip?: () => ComposerChip | null;
+  /**
+   * What the person could say here, each sent as their own words with one press: the first line inside the box, only while nothing is
+   * written or attached and no turn runs (user 2026-12-14: in the box, never a row over it). Up to three short ones, about what is on the
+   * page now. A send that fails leaves the words in the input. Call `refresh("lines")` when they change.
+   */
+  suggestions?: () => readonly string[];
   /** A named group alongside system search. Only choosing a row invokes it, with no text insertion. */
   mentionChoices?: (query: string, signal: AbortSignal) => Promise<readonly ComposerChoiceMention[]>;
   /**
@@ -271,6 +279,10 @@ export interface ComposerDraftAdapter {
   read(signal: AbortSignal): Promise<string>;
   /** Throttled as the person writes; a rejection is told in the status line and the text stays. */
   write(text: string): Promise<void>;
+  /** On reconnect or confirmation of a preceding Send, retry only a still-current failed edit. Protect newer writes in other windows. */
+  retryWrite?(): Promise<void> | undefined;
+  /** Notify the mounted editor when this draft's own service reconnects without a browser online event. Unsubscribe on abort. */
+  onReconnect?(retry: () => void, signal: AbortSignal): void;
   /** Settle a successful send when the owner already clears its persistent draft atomically. Otherwise the composer writes an empty draft. */
   sent?(): Promise<void>;
   /**
@@ -287,13 +299,14 @@ export interface ComposerHeldMessage { readonly id: string; readonly text: strin
 export type ComposerDelivery = { readonly [Mode in AgentSteerMode]: { available: true } | { available: false; reason: string } };
 
 /**
- * A select's value is one of its options; a toggle's is `"on"` or `"off"`; a button only runs. `disabled` holds a control while
+ * A select's value is one of its options; a toggle's is `"on"` or `"off"`; a button only runs. In the workbench's bar a page's controls stand
+ * over the box, beside who it goes to, always in sight: so few of them, and short. `disabled` holds a control while
  * the page cannot take its change (a send on its way); an option that is `disabled` is listed but cannot be chosen, its label
  * saying why (a way of working this runtime does not offer yet).
  */
 export type ComposerControl =
-  | { kind: "select"; id: string; label: string; icon?: PluginIconName; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
-  | { kind: "toggle"; id: string; label: string; on: boolean; disabled?: boolean; change?(on: boolean): void }
+  | { kind: "select"; id: string; label: string; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
+  | { kind: "toggle"; id: string; label: string; icon?: PluginIconName; on: boolean; disabled?: boolean; change?(on: boolean): void }
   | { kind: "button"; id: string; label: string; icon?: PluginIconName; title?: string; disabled?: boolean; run(): void };
 
 /**
@@ -317,8 +330,8 @@ export interface ComposerCommandMenu { groups?: readonly { label: string; empty?
  */
 export interface ComposerChip { kind?: "command" | "folder"; name: string; source: string; remove: { label: string; run(): void }; prompt?: { label: string; text: string } }
 
-/** A named group's row beside the system search (`mentionChoices`): only choosing it runs `pick`, and nothing goes in the text. */
-export interface ComposerChoiceMention { title: string; hint: string; group: string; icon: PluginIconName; disabled?: boolean; pick(): void }
+/** A named group's row beside the system search (`mentionChoices`): only choosing it runs `pick`. `label`, the plain words that go in the text in place of the `@words`; without it nothing does. */
+export interface ComposerChoiceMention { title: string; hint: string; group: string; icon: PluginIconName; disabled?: boolean; label?: string; pick(): void }
 /** One thing the page's own `@` names (`mentions`): its name, a line saying where it is, and how the page takes it once chosen. */
 export interface ComposerMention { title: string; hint?: string; take(signal: AbortSignal): Promise<ComposerMentionPick> }
 /**
@@ -339,10 +352,7 @@ export interface ComposerRequirement { text: string; label: string; run(): void 
 /**
  * One line above the box: what holds for the next send, with at most one way out (specs/coding-harness-optimization/batch12-design.md §2).
  * `readonly`: the next send changes nothing, and the box's outline takes the read-only colour; `info`: a plain line. The text is the
- * page's own words; the platform escapes it. In the workbench's one-row input, a page whose only control is one select has the lock on
- * that select for as long as the line is `readonly`; a line marked `lock` (as one with no `icon` is) and without an `action` then takes no
- * line of its own, and its text is read with the box. So the select must be where this is changed, and the box's placeholder should say it
- * too; a page with another lone select gives the line an `action`.
+ * page's own words; the platform escapes it.
  */
 export interface ComposerNotice { text: string; tone: "readonly" | "info"; icon?: PluginIconName; action?: { label: string; run(): void };
   /** A lesser second way out beside `action` (「不带图发」 beside 「换成能看图的模型」), drawn quieter after it; only with an `action`. */
@@ -560,7 +570,7 @@ declare global {
     /** `window.molisShowMore(list, options)`: keeps a long list's first items in sight and the rest behind one button. */
     molisShowMore?: (list: HTMLElement, options: ShowMoreOptions) => void;
     molisFollow?: (scroller: HTMLElement, options?: { onChange?: (state: FollowState) => void }) => ScrollFollower;
-    /** `window.molisStreamText(container, html, options)`: put a streamed reply's latest HTML in, keeping the blocks that did not change. */
+    /** Render a live reply from sanitized HTML or, with `plain: true`, literal text. Keep unchanged blocks in place. */
     molisStreamText?: (container: HTMLElement, html: string, options?: StreamTextOptions) => StreamTextResult;
     /** `window.molisCopy(button, text, labels)`: writes the text and answers on the button; resolves whether the clipboard took it. */
     molisCopy?: (button: HTMLElement, source: string | (() => string | Promise<string>), labels?: CopyLabels) => Promise<boolean>;

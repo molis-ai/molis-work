@@ -18,10 +18,11 @@ import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/mol
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { homePrompts, AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { homePrompts, AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -117,13 +118,11 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
     f.db.prepare("UPDATE assistant_requests SET result = json_set(result, '$.work.character', json(?)) WHERE work_id = ?").run(old, id);
     const before = await f.service.read(id);
     assert.equal(before.work.character, undefined);
-    assert.equal(before.work.character_selection_required, true);
     assert.equal(before.rounds[0]?.character, undefined);
     assert.equal(before.rounds[0]?.text, "保留这一轮");
     const receipt = f.store.requests.read("web-user", "legacy-first");
     assert.equal(receipt.state, "sent");
     assert.equal(receipt.result.work.character, undefined);
-    assert.equal(receipt.result.work.character_selection_required, true);
     const calls = f.requests.length;
     await assert.rejects(f.service.send({ work_id: id, request_id: "legacy-refused", text: "下一轮原话" }, {}),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && error.text_key === "workbench.assistant.error.character-unavailable");
@@ -131,12 +130,12 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
     assert.equal((await f.service.read(id)).work.draft, "下一轮原话");
     const resumed = await f.service.send({ work_id: id, request_id: "legacy-cleared", text: "下一轮原话", character: null }, {});
     assert.equal(resumed.work.work_id, id);
-    assert.equal(resumed.work.character_selection_required, undefined);
+    assert.equal(resumed.work.character, undefined);
     await until(async () => { const view = await f.service.read(id); return view.rounds.length === 2 && view.work.state === "completed"; }, "resumed round");
 
     const incomplete = JSON.stringify({ ref: editorRef, title: editorChoice.title });
     f.db.prepare("UPDATE assistant_works SET body = json_set(body, '$.character', json(?)) WHERE work_id = ?").run(incomplete, id);
-    assert.equal((await f.service.read(id)).work.character_selection_required, true);
+    assert.equal((await f.service.read(id)).work.character, undefined);
     const corrected = await f.service.send({ work_id: id, request_id: "legacy-reselected", text: "还是请原来的编辑", character: editorRef }, {});
     assert.deepEqual(corrected.work.character, editorChoice);
     const last = await until(async () => {
@@ -202,7 +201,7 @@ test("a plugin handing a result back links it to the work as a result; a reply w
     await f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "doc-7", title: "说明", version: 3 }, source: { surface: builtinPluginUuid("pages"), title: "Pages" } });
     const relations = f.store.relations.forWork({ work_id: sent.work.work_id, project_id: "project" });
     const result = relations.find(row => row.relation === "result");
-    assert.deepEqual([result?.object.kind, result?.object.id, result?.object.revision, result?.cause], ["pages_document", "doc-7", "3", "Pages 交回"]);
+    assert.deepEqual([result?.object.kind, result?.object.id, result?.object.revision, result?.cause], ["pages_document", "doc-7", "3", `assistant.returned:${builtinPluginUuid("pages")}`]);
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document" }, source: { surface: builtinPluginUuid("pages") } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "x" } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     assert.equal((await f.service.read(sent.work.work_id)).work.state, "completed", "receiving a result does not reopen or finish the work by itself");

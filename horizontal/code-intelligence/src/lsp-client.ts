@@ -7,10 +7,10 @@
  * deadline rejects the request in flight and is marked dead; a later call starts a fresh one.
  */
 
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
+import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import type { WorkspaceDocumentSymbol } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AgentWriteCheckCause, AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -88,7 +88,7 @@ export function startLanguageServer(spec: LanguageServerSpec, options: { readonl
    * programs see it.
    */
   const env = hostChildEnvironment(process.env);
-  const child = spawn(spec.command, [...(spec.args ?? [])], { ...OWN_PROCESS_GROUP, cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
+  const child = startProgram(spec.command, spec.args ?? [], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
   return connectLanguageServer(child, options.timeoutMs);
 }
 
@@ -97,7 +97,7 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
   let nextId = 1;
   let documentVersion = 0;
   let buffer = Buffer.alloc(0);
-  let alive = child.exitCode === null;
+  let alive = child.exitCode === null && child.signalCode === null;
   const listeners = new Set<(method: string, params: unknown) => void>();
   const failAll = (error: Error) => {
     for (const [id, held] of pending) { held.cleanup(); held.reject(error); pending.delete(id); }
@@ -214,16 +214,36 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
     onNotification: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     get alive() { return alive; },
     async close() {
-      if (!alive) return;
-      await Promise.race([
-        request("shutdown", null, 2_000).catch(() => undefined),
-        new Promise((resolve) => setTimeout(resolve, 2_000)),
-      ]);
+      const dead = () => !alive || child.exitCode !== null || child.signalCode !== null;
+      if (dead()) {
+        alive = false;
+        return;
+      }
+      await request("shutdown", null, 2_000).catch(() => undefined);
+      if (dead()) {
+        alive = false;
+        return;
+      }
       try { send({ method: "exit", params: null }); } catch { /* already gone */ }
-      const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-      const killed = setTimeout(() => { alive = false; signalProgram(child, "SIGKILL"); }, 1_000);
-      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1_500))]);
-      clearTimeout(killed);
+      if (dead()) {
+        alive = false;
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(killed);
+          clearTimeout(fallback);
+          child.off("exit", finish);
+          resolve();
+        };
+        const killed = setTimeout(() => { alive = false; signalProgram(child, "SIGKILL"); }, 1_000);
+        const fallback = setTimeout(finish, 1_500);
+        child.once("exit", finish);
+        if (dead()) finish();
+      });
       alive = false;
     },
   };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openHomePluginStore, openProjectVersionStores, pluginPackageText, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, openProjectVersionStores, pluginPackageText, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host/testing";
 import { createImagesPlugin, imagesActions as actions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_PNG, imageRuntimeFixture, imageTerminal } from "./fixtures/images-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -50,8 +50,8 @@ for (const change of ["cancel", "recover in another instance"] as const) {
         }) },
       } };
     } });
-    const client = f.client(), { connection } = await f.connection();
-    const input = { request_id: "first", connection_id: connection.id, prompt: "纸雕  狐狸\n夜色" };
+    const client = f.client(), { model } = await f.service();
+    const input = { request_id: "first", model, prompt: "纸雕  狐狸\n夜色" };
     const { job } = await client.invoke(actions.start, input), { id } = job;
     const stored = () => {
       const db = new DatabaseSync(f.library(), { readOnly: true });

@@ -7,8 +7,7 @@ import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design
 import { renderAssistantDock } from "./assistant-dock.js";
 import { renderJotPanel } from "./project-home.js";
 import { renderWorkLine } from "./work-line-parts.js";
-import { renderSideTools, type SideTab } from "./side-panel.js";
-import { PLATFORM_NAVIGATION, platformNavigationHint } from "./platform-surfaces.js";
+import { renderSideTools, type SideTab, type SideViews } from "./side-panel.js";
 
 export interface ImmersiveShellPrimitives {
   readText(value: string): string;
@@ -39,13 +38,12 @@ function directoryPlugins(directory: PluginDirectory, enabled: readonly string[]
     ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
     group: entry.group,
     rail: entry.rail,
-    ...(entry.platform ? { platform: true as const } : {}),
   }));
 }
 
 function pluginLink(
   { icon, escapeHtml }: ImmersiveShellPrimitives,
-  rawPlugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; platform?: true },
+  rawPlugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string },
   suffix = "",
 ): string {
   // A name a Manifest declares is text from its publisher: it is escaped where it is written into the page.
@@ -67,7 +65,6 @@ function islandPlugins(directory: PluginDirectory, enabled: readonly string[]) {
     ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
     group: entry.group,
     rail: entry.rail,
-    ...(entry.platform ? { platform: true as const } : {}),
   }));
 }
 
@@ -113,12 +110,11 @@ export function renderPluginRail(
   const islands = islandPlugins(directory, everyone);
   const summaries = pluginStageSummaries(directory);
   // A summary is the Plugin's own text, so it is English in that Plugin's own words and nobody else's.
-  const hints: Record<string, string> = { ...Object.fromEntries(Object.entries(summaries).map(([id, { summary }]) => [id, summary])), ...Object.fromEntries(PLATFORM_NAVIGATION.map(({ id }) => [id, platformNavigationHint(id)])) };
   const names = new Map<string, string>([...entries, ...islands].map(plugin => [plugin.id, plugin.label]));
   const sitesOf = new Map(cards.map(card => [card.id, card.sites]));
   const zoned = (html: string, zone: string) => html.replace("<button ", `<button data-rail-zone="${zone}" `).replace("<a ", `<a data-rail-zone="${zone}" `);
-  const link = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; platform?: true }, zone: string, suffix = "") =>
-    zoned(pluginLink(primitives, { ...plugin, hint: plugin.hint ?? hints[plugin.surface] }, suffix), zone);
+  const link = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string }, zone: string, suffix = "") =>
+    zoned(pluginLink(primitives, { ...plugin, hint: plugin.hint ?? summaries[plugin.surface]?.summary }, suffix), zone);
   // What adding one adds with it, and what removing one takes with it (the Projects service applies both, so the tile says so). Both
   // read the Host's marks on the directory (W5-02 B1); the Host's own registry decides, whatever the page says.
   const marks = new Map(directory.map(entry => [entry.plugin_id, entry]));
@@ -155,17 +151,16 @@ export function renderPluginRail(
   };
   // The second line a removal asks in (navigation-presentation.ts).
   const mark = `<small class="plugin-rail-confirm" aria-hidden="true"></small>`;
-  const tile = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; platform?: true; group?: string | null }, zone: string) => {
-    // Platform surfaces (Artifacts, Sessions) are always openable without a membership toggle; every plugin (built-in or external) shares partition membership equally.
-    const platform = plugin.platform === true;
-    const owned = platform || have.has(plugin.id);
+  const tile = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; group?: string | null }, zone: string) => {
+    const owned = have.has(plugin.id);
     const label = escapeHtml(plugin.label);
     const along = owned ? [] : alongWith(plugin.id), dependents = owned ? dependentsOf(plugin.id) : [], affected = owned ? affectedBy(plugin.id, dependents) : [];
-    const hint = hints[plugin.surface] ? `<small class="plugin-rail-hint">${escapeHtml(hints[plugin.surface])}</small>` : "";
+    const summary = summaries[plugin.surface]?.summary;
+    const hint = summary ? `<small class="plugin-rail-hint">${escapeHtml(summary)}</small>` : "";
     const main = owned ? link(plugin, zone, mark)
       : `<button class="plugin-rail-item" type="button" data-rail-zone="${zone}" aria-disabled="true" tabindex="-1" aria-label="${uiText("workbench.immersive-shell.name-not-added", { name: plugin.label })}">${renderPluginGlyph(icon, plugin)}<span>${label}</span>${hint}${mark}</button>`;
     // The tile carries the group its view declares.
-    return `<div class="plugin-rail-tile${owned ? "" : " is-available"}" data-plugin-tile="${plugin.id}"${plugin.group ? ` data-rail-group="${plugin.group}"` : ""}${along.length ? ` data-along="${escapeHtml(named(along))}"` : ""}${dependents.length ? ` data-dependents="${escapeHtml(namedDependents(plugin.id, dependents))}"` : ""}${affected.length ? ` data-affected="${escapeHtml(namedDependents(plugin.id, affected))}"` : ""}>${main}<span class="plugin-rail-ops" role="group" aria-label="${label}">${besideButton(plugin, owned)}${platform ? "" : toggleButton(plugin, owned, along)}</span></div>`;
+    return `<div class="plugin-rail-tile${owned ? "" : " is-available"}" data-plugin-tile="${plugin.id}"${plugin.group ? ` data-rail-group="${plugin.group}"` : ""}${along.length ? ` data-along="${escapeHtml(named(along))}"` : ""}${dependents.length ? ` data-dependents="${escapeHtml(namedDependents(plugin.id, dependents))}"` : ""}${affected.length ? ` data-affected="${escapeHtml(namedDependents(plugin.id, affected))}"` : ""}>${main}<span class="plugin-rail-ops" role="group" aria-label="${label}">${besideButton(plugin, owned)}${toggleButton(plugin, owned, along)}</span></div>`;
   };
   // When user navigation pins are supplied (including an empty array after unpinning all), they alone decide the pinned
   // `core` zone in the user's chosen order for built-in and external plugins alike; without them, views declaring `rail: "core"` seed it equally.
@@ -223,7 +218,7 @@ export interface BottomBarNavigation {
   /** The platform's own surfaces (the plugin studio) get their row beside the market (47-1 C); the shell page always gives them. */
   readonly hostSurfaces?: boolean;
   readonly directory?: PluginDirectory;
-  readonly personalSpace?: boolean;
+  readonly projectId: string | undefined;
 }
 
 /**
@@ -232,27 +227,29 @@ export interface BottomBarNavigation {
  * conversation opens above it) with the circle that says how things stand; right of it the tools that open a block beside the
  * work (side-panel.ts). A circle's panel is drawn here, closed, and opened by browser/shell/bar-menus.ts.
  */
-export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; nav?: BottomBarNavigation } = {}): string {
+export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; sideViews?: SideViews; nav?: BottomBarNavigation } = {}): string {
   const { icon } = primitives, { nav } = parts;
+  const personalSpace = nav?.projectId === "personal";
+  const projectPanel = nav?.projectId ? ' data-project-panel="matters"' : " data-project-panel";
   const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
   const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins"), publish = uiText.text("workbench.publishing.waiting");
   const circles = renderBarCircles({ label: uiText.text("workbench.bar.circles"), items: [
     { icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } },
-    { icon: nav?.personalSpace ? "home" : "folder", label: project, attrs: opens("projects") },
+    { icon: personalSpace ? "home" : "folder", label: project, attrs: opens("projects") },
     { icon: "grid", label: plugins, attrs: opens("plugins") },
     // Publishing is from the personal space: the circle comes with the first thing put aside (browser/publishing/personal.ts).
-    ...(nav?.personalSpace ? [{ icon: "upload" as const, label: publish, attrs: { ...opens("publish"), "aria-haspopup": "dialog", hidden: true } }] : []),
+    ...(personalSpace ? [{ icon: "upload" as const, label: publish, attrs: { ...opens("publish"), "aria-haspopup": "dialog", hidden: true } }] : []),
   ] });
   const panel = (id: string, label: string, body: string, attrs = "") =>
     `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="region" aria-label="${label}"${attrs} hidden>${body}</div>`;
   const find = uiText("workbench.plugin-panel.find");
-  const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, " data-project-panel")}${
-    nav.personalSpace ? "" : panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
+  const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, projectPanel)}${
+    panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
     panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>
       <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
-      renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${nav.personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";
+      renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";
   return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${
-    renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? []) })}${panels}</div>`;
+    renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? [], parts.sideViews) })}${panels}</div>`;
 }
 
 /**
@@ -357,7 +354,7 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
   const row = (plugin: PluginMarketCard) => {
     const needs = related(companionsOf(plugin.id).filter(id => id !== plugin.id));
     const neededBy = dependentPlugins(plugin.id, cardIds, companionsOf);
-    return `<article class="mw-card" data-market-plugin="${plugin.id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h3>${escapeHtml(plugin.label)}</h3><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.surface}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
+    return `<article class="mw-card" tabindex="-1" data-market-plugin="${plugin.id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h3>${escapeHtml(plugin.label)}</h3><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.surface}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
   };
   const group = (title: string, plugins: readonly PluginMarketCard[]) => plugins.length
     ? `<section class="plugin-market-group"><div class="plugin-market-section-head"><h2>${title}</h2></div><div class="plugin-market-list">${plugins.map(row).join("")}</div></section>` : "";
@@ -368,7 +365,7 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
     <label class="plugin-market-search mw-input-group">${icon("search")}<input class="mw-input" type="search" data-market-search placeholder="${uiText("workbench.immersive-shell.search-plugins")}" aria-label="${uiText("workbench.immersive-shell.search-plugins")}" autocomplete="off"></label>
     <div class="plugin-market-status-row"><p class="plugin-market-status" data-market-status role="status"></p><button class="mw-btn mw-btn--secondary" type="button" data-market-retry hidden>${uiText("common.control.retry")}</button></div>
     ${renderPluginEventRecovery(readText)}
-    <section class="plugin-market-installed" data-market-installed hidden><div class="plugin-market-section-head"><h2>${uiText("workbench.immersive-shell.added")}</h2></div><div class="plugin-market-installed-row" data-market-installed-row></div></section>
+    <details class="plugin-market-installed" data-market-installed hidden><summary>${uiText("workbench.immersive-shell.added")} <span data-market-installed-count></span></summary><div class="plugin-market-installed-row" data-market-installed-row></div></details>
     <div class="plugin-market-scope mw-toggle-group" role="group" aria-label="${uiText("workbench.immersive-shell.filter-plugins")}"><button class="mw-toggle is-current" type="button" data-market-scope="all" aria-pressed="true">${uiText("workbench.immersive-shell.all")}</button><button class="mw-toggle" type="button" data-market-scope="added" aria-pressed="false">${uiText("workbench.immersive-shell.added")}</button></div>
     <div class="plugin-market-catalog" data-market-catalog>${groups}</div>
     <p class="plugin-market-empty" data-market-empty hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>

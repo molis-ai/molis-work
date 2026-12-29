@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { IssueStore, ISSUES_ACTIONS, ISSUES_PLUGIN_ID, issueActionHandlers, issuesActions, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";

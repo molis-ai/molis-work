@@ -24,7 +24,7 @@
 | 338 | 已对齐固定组内的排序说明。[实际记忆取用及词包验收](../../backlog/BL-audit3047-live-acceptance.md) 仍缺现场证据。 |
 | 377、420、428 | 保留用户可调图片预算。已保护在途文件。[超量反馈、个人备注与归档来源](../../backlog/BL-audit3047-prologue-delivery.md) 待上游交付。 |
 | 551、1157、1159 | 订阅拉取已提示部分结果。[续读协议、外部时限与归档复建](../../backlog/BL-audit3047-feed-provider.md) 由搜索服务跟进。 |
-| 898 | [上游队列的长定时](../../backlog/BL-prologue-queue-timer-overflow.md) 需在受控 SDK 处理。 |
+| 898 | [上游队列的长定时](../../../docs/backlog-removed.md) 需在受控 SDK 处理。 |
 | 949 | [账号样本覆盖](../../backlog/BL-audit3047-account-samples.md) 需由合同维护者提供去重的组合。 |
 
 ## 取消上限与保留的保护

@@ -12,7 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDataSectionSnapshot } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPrefixedUuid, isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ARTIFACTS_PLUGIN_ID, artifactContentDigest, artifactContentSize, canonicalArtifactJson, keptOriginalOf, LIBRARY_BODY_MEDIA_TYPE, libraryBodyOf,
   libraryBytesBodyOf, libraryOriginalAsset, normalizeArtifactPayload, withLibraryLines, type KeptOriginal, type LibraryAsset,
@@ -169,7 +169,7 @@ export async function restoreWorkAssets(value: unknown, directory: string): Prom
     const snapshotPath=join(snapshotDirectory,encodeURIComponent(bundle.source_project_id)+".json");
     const initial={source_project_id:bundle.source_project_id,project_id:"project-onboarding-"+randomUUID(),title:bundle.title,sections:bundle.sections,warnings:[]};
     try{writeFileSync(snapshotPath,JSON.stringify(initial,null,2),{flag:"wx",mode:0o600});}
-    catch(error){if(!(error && typeof error === "object" && "code" in error && error.code === "EEXIST"))throw error;}
+    catch(error){if(errorCode(error) !== "EEXIST")throw error;}
     const snapshot=JSON.parse(readFileSync(snapshotPath,"utf8")) as typeof initial;
     if(snapshot.source_project_id!==bundle.source_project_id || !isPrefixedUuid(snapshot.project_id,"project-onboarding-"))throw assetErrors.invalid_destination("Invalid asset restore record", { key: "workbench.work-assets.error.destination" });
     const project=await catalog.createProject({project_id:snapshot.project_id,display_name:bundle.title,actor_id:WORK_ASSET_RESTORE_ACTOR_ID});

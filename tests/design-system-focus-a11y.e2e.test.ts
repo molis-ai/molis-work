@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import test, { after } from "node:test";
+import { VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";
+import { ChromeHarness, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
+import {
+  renderMolisWorkArrivalStylesheet,
+  renderMolisWorkPluginBaseStylesheet,
+  renderMolisWorkSettingsStylesheet,
+  renderMolisWorkWorkbenchStylesheet,
+} from "../apps/workbench/dist/page-assets.js";
+
+// P2-12 real browser computed-style regression: verifies Blink cascade, specificity, `:focus-visible`,
+// `[aria-invalid="true"]` danger focus outlines, and `@media (forced-colors: active)` Highlight focus
+// fallbacks across workbench, settings, arrival, plugin-frame, and standalone design-system sheets.
+
+const directory = await mkdtemp(join(tmpdir(), "focus-a11y-e2e-"));
+const harness = await ChromeHarness.start(directory);
+after(async () => {
+  await harness?.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+});
+const skip = harness ? false : "this machine has no Chrome";
+
+interface FocusStyle {
+  readonly id: string;
+  readonly matchesFocusVisible: boolean;
+  readonly outlineStyle: string;
+  readonly outlineWidth: string;
+  readonly outlineOffset: string;
+  readonly outlineColor: string;
+  readonly borderColor: string;
+}
+
+interface SurfaceCase {
+  readonly name: string;
+  readonly bodyClass: string;
+  readonly sheet: () => string;
+  readonly includeOtpAndPlain: boolean;
+  readonly includeLoginSheetGroup: boolean;
+}
+
+const SURFACES: readonly SurfaceCase[] = [
+  {
+    name: "workbench",
+    bodyClass: "immersive-workbench",
+    sheet: renderMolisWorkWorkbenchStylesheet,
+    includeOtpAndPlain: true,
+    includeLoginSheetGroup: false,
+  },
+  {
+    name: "settings",
+    bodyClass: "settings-page project-preferences-page",
+    sheet: renderMolisWorkSettingsStylesheet,
+    includeOtpAndPlain: true,
+    includeLoginSheetGroup: false,
+  },
+  {
+    name: "arrival",
+    bodyClass: "arrival-page immersive-workbench",
+    sheet: renderMolisWorkArrivalStylesheet,
+    includeOtpAndPlain: true,
+    includeLoginSheetGroup: true,
+  },
+  {
+    name: "plugin-base-workbench",
+    bodyClass: "immersive-workbench",
+    sheet: renderMolisWorkPluginBaseStylesheet,
+    includeOtpAndPlain: false,
+    includeLoginSheetGroup: false,
+  },
+  {
+    name: "plugin-base-settings",
+    bodyClass: "settings-page project-preferences-page",
+    sheet: renderMolisWorkPluginBaseStylesheet,
+    includeOtpAndPlain: false,
+    includeLoginSheetGroup: false,
+  },
+  {
+    name: "visual-foundation",
+    bodyClass: "",
+    sheet: () => VISUAL_FOUNDATION_STYLES,
+    includeOtpAndPlain: false,
+    includeLoginSheetGroup: false,
+  },
+];
+
+let pageIndex = 0;
+
+async function openSurface(surface: SurfaceCase): Promise<ChromePage> {
+  const css = surface.sheet().replace(/@font-face\s*\{[^}]*\}/g, "");
+  const file = join(directory, `focus-${pageIndex++}-${surface.name}.html`);
+  await writeFile(
+    file,
+    `<!doctype html><html lang="zh" data-theme="light" data-resolved-theme="light" data-ui-skin="garden-pottery@1"><head><meta charset="utf-8"><style>${css}
+      html, body { margin: 0; padding: 16px; display: block; }
+      .probe-red { outline: 2px solid var(--red); }
+      .probe-ring { border: 1px solid var(--control-ring); }
+      .probe-highlight { outline: 2px solid Highlight; }
+    </style></head><body class="${surface.bodyClass}" data-ui-skin="garden-pottery@1">
+      <span id="probe-red" class="probe-red"></span>
+      <span id="probe-ring" class="probe-ring"></span>
+      <span id="probe-highlight" class="probe-highlight"></span>
+      <button type="button" id="start-btn">Start</button>
+      <input id="valid-input" class="mw-input" type="text" value="ok">
+      <input id="invalid-input" class="mw-input" type="text" aria-invalid="true" value="bad">
+      <textarea id="valid-textarea" class="mw-textarea">ok</textarea>
+      <textarea id="invalid-textarea" class="mw-textarea" aria-invalid="true">bad</textarea>
+      <select id="valid-select" class="mw-select"><option>A</option></select>
+      <select id="invalid-select" class="mw-select" aria-invalid="true"><option>A</option></select>
+      <button type="button" id="valid-picker" class="mw-select mw-select-picker__trigger" role="combobox">A</button>
+      <button type="button" id="invalid-picker" class="mw-select mw-select-picker__trigger" role="combobox" aria-invalid="true">A</button>
+      <button type="button" id="invalid-custom-picker" class="mw-select-picker__trigger custom-select" role="combobox" aria-invalid="true">A</button>
+      <div id="valid-group" class="mw-input-group"><input id="valid-group-input" class="mw-input" type="text" value="ok"></div>
+      <div id="invalid-group" class="mw-input-group"><input id="invalid-group-input" class="mw-input" type="text" aria-invalid="true" value="bad"></div>
+      <div id="valid-number" class="mw-number"><input id="valid-number-input" class="mw-input" type="number" value="1"></div>
+      <div id="invalid-number" class="mw-number"><input id="invalid-number-input" class="mw-input" type="number" aria-invalid="true" value="1"></div>
+      <input id="otp-cell" class="mw-otp__cell" type="text" maxlength="1" value="1">
+      <input id="plain-field" class="mw-input" data-plain-field type="text" value="title">
+      ${surface.includeLoginSheetGroup ? '<div class="login-sheet"><div id="login-invalid-group" class="mw-input-group"><input id="login-invalid-group-input" class="mw-input" type="password" aria-invalid="true" value="x"></div></div>' : ""}
+    </body></html>`,
+  );
+  const page = await harness!.page();
+  await page.viewport(1024, 900);
+  await page.command("Page.navigate", { url: pathToFileURL(file).href });
+  await page.wait("document.readyState === 'complete' && Boolean(document.getElementById('plain-field'))");
+  return page;
+}
+
+async function tabFocusAndMeasure(page: ChromePage, focusId: string, measureId = focusId): Promise<FocusStyle> {
+  // Place focus on a preceding sentinel button then dispatch a real keyboard Tab so Blink activates :focus-visible.
+  await page.evaluate(`(() => {
+    const target = document.getElementById(${JSON.stringify(focusId)});
+    let sentinel = document.getElementById("__tab-sentinel");
+    if (!sentinel) {
+      sentinel = document.createElement("button");
+      sentinel.id = "__tab-sentinel";
+      sentinel.type = "button";
+      sentinel.textContent = "s";
+    }
+    target.before(sentinel);
+    sentinel.focus();
+  })()`);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  return page.evaluate<FocusStyle>(`(() => {
+    const focused = document.getElementById(${JSON.stringify(focusId)});
+    const measured = document.getElementById(${JSON.stringify(measureId)});
+    const s = getComputedStyle(measured);
+    return {
+      id: document.activeElement?.id ?? "",
+      matchesFocusVisible: focused.matches(":focus-visible"),
+      outlineStyle: s.outlineStyle,
+      outlineWidth: s.outlineWidth,
+      outlineOffset: s.outlineOffset,
+      outlineColor: s.outlineColor,
+      borderColor: s.borderColor,
+    };
+  })()`);
+}
+
+for (const surface of SURFACES) {
+  test(`P2-12 (${surface.name}): invalid fields keep 2px red focus outline and forced-colors restores Highlight focus`, { timeout: 60_000, skip }, async () => {
+    const page = await openSurface(surface);
+
+    const probes = await page.evaluate<{ red: string; ring: string }>(`({
+      red: getComputedStyle(document.getElementById("probe-red")).outlineColor,
+      ring: getComputedStyle(document.getElementById("probe-ring")).borderTopColor,
+    })`);
+
+    // 1. Normal mode: valid fields preserve FIELD_FOCUS (thin --control-ring edge, no outer outline).
+    for (const [focusId, measureId] of [
+      ["valid-input", "valid-input"],
+      ["valid-textarea", "valid-textarea"],
+      ["valid-select", "valid-select"],
+      ["valid-group-input", "valid-group"],
+      ["valid-number-input", "valid-number"],
+    ] as const) {
+      const style = await tabFocusAndMeasure(page, focusId, measureId);
+      assert.equal(style.id, focusId, `${surface.name} ${focusId} should receive keyboard focus`);
+      assert.equal(style.matchesFocusVisible, true, `${surface.name} ${focusId} should match :focus-visible`);
+      assert.equal(style.outlineStyle, "none", `${surface.name} valid ${measureId} should keep FIELD_FOCUS outline: none`);
+      assert.equal(style.borderColor, probes.ring, `${surface.name} valid ${measureId} should keep --control-ring border`);
+    }
+
+    // 2. Normal mode: invalid fields retain CONTAINED_FOCUS_DANGER (2px solid var(--red), 1px offset).
+    for (const [focusId, measureId] of [
+      ["invalid-input", "invalid-input"],
+      ["invalid-textarea", "invalid-textarea"],
+      ["invalid-select", "invalid-select"],
+      ["invalid-picker", "invalid-picker"],
+      ["invalid-custom-picker", "invalid-custom-picker"],
+      ["invalid-group-input", "invalid-group"],
+      ["invalid-number-input", "invalid-number"],
+      ...(surface.includeLoginSheetGroup ? ([["login-invalid-group-input", "login-invalid-group"]] as const) : []),
+    ] as const) {
+      const style = await tabFocusAndMeasure(page, focusId, measureId);
+      assert.equal(style.id, focusId, `${surface.name} ${focusId} should receive keyboard focus`);
+      assert.equal(style.matchesFocusVisible, true, `${surface.name} ${focusId} should match :focus-visible`);
+      assert.equal(style.outlineStyle, "solid", `${surface.name} invalid ${measureId} must show a solid focus outline`);
+      assert.equal(style.outlineWidth, "2px", `${surface.name} invalid ${measureId} must keep 2px danger outline`);
+      assert.equal(style.outlineOffset, "1px", `${surface.name} invalid ${measureId} must keep 1px outline offset`);
+      assert.equal(style.outlineColor, probes.red, `${surface.name} invalid ${measureId} must use var(--red) danger outline`);
+    }
+
+    // Grouped invalid inputs must not draw a double outline on the inner <input>.
+    for (const innerId of ["invalid-group-input", "invalid-number-input"] as const) {
+      const inner = await tabFocusAndMeasure(page, innerId, innerId);
+      assert.equal(inner.outlineStyle, "none", `${surface.name} inner ${innerId} must not draw a double outline`);
+    }
+
+    // 3. Forced-colors mode: every field gets a visible 2px solid Highlight outline (1px offset), with no inner double ring.
+    await page.command("Emulation.setEmulatedMedia", {
+      features: [{ name: "forced-colors", value: "active" }],
+    });
+    const highlightColor = await page.evaluate<string>(`getComputedStyle(document.getElementById("probe-highlight")).outlineColor`);
+    const forcedTargets: Array<readonly [string, string]> = [
+      ["valid-input", "valid-input"],
+      ["invalid-input", "invalid-input"],
+      ["valid-textarea", "valid-textarea"],
+      ["valid-select", "valid-select"],
+      ["valid-picker", "valid-picker"],
+      ["valid-group-input", "valid-group"],
+      ["invalid-group-input", "invalid-group"],
+      ["valid-number-input", "valid-number"],
+      ["invalid-number-input", "invalid-number"],
+      ...(surface.includeOtpAndPlain
+        ? ([["otp-cell", "otp-cell"], ["plain-field", "plain-field"]] as const)
+        : surface.name === "visual-foundation"
+          ? ([["otp-cell", "otp-cell"]] as const)
+          : []),
+      ...(surface.includeLoginSheetGroup ? ([["login-invalid-group-input", "login-invalid-group"]] as const) : []),
+    ];
+    for (const [focusId, measureId] of forcedTargets) {
+      const style = await tabFocusAndMeasure(page, focusId, measureId);
+      assert.equal(style.id, focusId, `${surface.name} forced-colors ${focusId} focus`);
+      assert.equal(style.matchesFocusVisible, true, `${surface.name} forced-colors ${focusId} :focus-visible`);
+      assert.equal(style.outlineStyle, "solid", `${surface.name} forced-colors ${measureId} must show a solid focus outline`);
+      assert.equal(style.outlineWidth, "2px", `${surface.name} forced-colors ${measureId} must show 2px outline`);
+      assert.equal(style.outlineOffset, "1px", `${surface.name} forced-colors ${measureId} must keep 1px outline offset`);
+      assert.equal(style.outlineColor, highlightColor, `${surface.name} forced-colors ${measureId} must use Highlight`);
+    }
+    for (const innerId of ["valid-group-input", "valid-number-input"] as const) {
+      const inner = await tabFocusAndMeasure(page, innerId, innerId);
+      assert.equal(inner.outlineStyle, "none", `${surface.name} forced-colors inner ${innerId} must not draw a double outline`);
+    }
+  });
+}

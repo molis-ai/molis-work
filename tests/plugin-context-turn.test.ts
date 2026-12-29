@@ -9,8 +9,8 @@ import { pickedTextMaterial, type AgentPickText } from "@molis-ai/molis-work-ser
 import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createIsolatedPluginHarness, type IsolatedPluginRuntime } from "@molis-ai/molis-work-test-kit";
 import { turnContext } from "../horizontal/agent-host/dist/turn-context.js";
-import { assistantTurnContext } from "../apps/local-host/dist/assistant/assistant-turn-context.js";
-import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { assistantTurnContext } from "../horizontal/assistant/dist/assistant-turn-context.js";
+import type { StoredWork } from "../horizontal/assistant/dist/assistant-store.js";
 
 const ref = (run_id: string) => ({ session_id: "s", run_id });
 /** A session with `said` rounds before the one being started; the runtime would already list the running one when a plugin asks. */
@@ -61,6 +61,30 @@ test("PCX-T03 files, materials, role, folder, plan and the turn's settings come 
   assert.deepEqual(await context.plan!({}, "p"), { title: "周报计划", acceptance: null, steps: [{ id: "1", title: "收集", acceptance: "三条进展" }] });
   assert.deepEqual({ ...await context.turn!(), time_zone: "" }, { model_id: "minimax-m4", reply_language: "zh", time_zone: "" });
   assert.equal(context.page, undefined, "only the turn's starter knows the page");
+});
+
+test("PCX-T03b non-Assistant turns can pass starter page, selection, open object and work subject without hardcoding null", async () => {
+  const starterPage = { url: "/projects/p1/plugins/coding", title: "Coding", provenance: "client_reported" as const };
+  const starterSelection = { text: "const x = 1;", truncated: false, unsaved: true };
+  const starterObject = { kind: "file", id: "src/app.ts", title: "app.ts", unsaved: false, cursor: null };
+  const starterSubject = { provider_id: "coding-plugin", kind: "coding_task", id: "task-9" };
+  const context = started([], {}, [], {
+    starter: {
+      page: () => starterPage,
+      selection: () => starterSelection,
+      object: () => starterObject,
+      work_subject: starterSubject,
+    },
+  });
+  assert.deepEqual(await context.page!({}, "p"), starterPage);
+  assert.deepEqual(await context.selection!({}, "p"), starterSelection);
+  assert.deepEqual(await context.object!({}, "p"), starterObject);
+  assert.deepEqual(await context.work!({}, "p"), { title: "整理周报", subject: starterSubject });
+
+  const asyncSubject = started([], {}, [], {
+    starter: { work_subject: async reader => ({ provider_id: "p", kind: "item", id: `for-${reader}` }) },
+  });
+  assert.deepEqual(await asyncSubject.work!({}, "plugin-a"), { title: "整理周报", subject: { provider_id: "p", kind: "item", id: "for-plugin-a" } });
 });
 
 const work = { work_id: "w1", title: "整理周报", scope: { kind: "project", project_id: "p1" }, project_ref: { kind: "project", project_id: "p1" } } as unknown as StoredWork;

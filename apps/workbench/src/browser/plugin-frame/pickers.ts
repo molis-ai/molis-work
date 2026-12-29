@@ -11,6 +11,7 @@ import { pageDialogs } from "./dialogs.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { checkPageGrant, createPortRpc, errorMessage, isSafePositiveId, plainRecord } from "./port-rpc.js";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
+import { readCreated, showIntakeReceipts, type IntakeReceipt } from "./intake-receipts.js";
 
 /* ─── Parent-hosted composer `+` source / `@` mention picker ─── */
 
@@ -398,6 +399,7 @@ type IntakeRequest = Extract<FrameUp, { type: "context-intake" }>;
 
 /** A control that names a creation entry (`data-context-intake`) sends one bounded request; what the entry makes is the Host's to show. */
 export function childIntake(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
+  showIntakeReceipts(scope, port);
   scope.listen(document, "click", event => {
     const control = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-context-intake]") : null;
     if (!control || control.disabled || event.defaultPrevented) return;
@@ -405,16 +407,27 @@ export function childIntake(port: MessagePort, scope: FrameScope, takeCredential
     if (!intake || !id) return;
     event.preventDefault();
     const credential = takeCredential?.();
-    port.postMessage({ type: "context-intake", intake_id: intake, id, title: data.contextTitle ?? "", text: data.contextText ?? "", ...(credential ? { credential } : {}) } satisfies IntakeRequest);
+    const open = control.querySelector<HTMLElement>("[data-context-created]");
+    port.postMessage({ type: "context-intake", ...(open ? { receipt: open.hidden ? "create" : "open" } : {}), intake_id: intake, id, title: data.contextTitle ?? "", text: data.contextText ?? "", ...(credential ? { credential } : {}) } satisfies IntakeRequest);
   });
 }
 
-export function pageIntake(scope: FrameScope, frame: HTMLIFrameElement, root: HTMLElement, consumeGesture: FrameGestureCheck = fallbackGestureCheck): (message: IntakeRequest) => void {
+export function pageIntake(scope: FrameScope, frame: HTMLIFrameElement, root: HTMLElement, consumeGesture: FrameGestureCheck = fallbackGestureCheck,
+  receipts?: (intake: string, source: string, openOnly: boolean) => IntakeReceipt): (message: IntakeRequest | Extract<FrameUp, { type: "context-receipt-shown" }>) => void {
   return message => {
-    if (!scope.visible || document.activeElement !== frame || !consumeGesture(message.credential, { requireFocus: true })) return;
-    if (typeof message.intake_id !== "string" || typeof message.id !== "string" || !message.id || message.id.length > 256) return;
+    if (!scope.visible || typeof message.intake_id !== "string" || typeof message.id !== "string" || !message.id || message.id.length > 256) return;
+    const intake = message.intake_id.slice(0, 40);
+    if (message.type === "context-receipt-shown") {
+      // No target comes from the page. A failed read must leave the existing receipt alone.
+      const receipt = receipts?.(intake, message.id, true), previous = receipt?.previous;
+      if (previous) void readCreated(previous, receipt).catch(() => {});
+      return;
+    }
+    if (document.activeElement !== frame || !consumeGesture(message.credential, { requireFocus: true })) return;
+    const receipt = message.receipt && receipts?.(intake, message.id, message.receipt === "open");
+    if (message.receipt === "open" && !receipt) return;
     root.dispatchEvent(new CustomEvent("molis:context-intake", { bubbles: true,
-      detail: { intake_id: message.intake_id.slice(0, 40), id: message.id, title: String(message.title ?? ""), text: String(message.text ?? "") } }));
+      detail: { intake_id: intake, id: message.id, title: String(message.title ?? ""), text: String(message.text ?? ""), ...(receipt ? { receipt } : {}) } }));
   };
 }
 
@@ -597,7 +610,7 @@ export function childWorkspaces(port: MessagePort, scope: FrameScope, takeCreden
     port.postMessage({ type: "workspace", id, operation, value, ...(credential ? { credential } : {}) } satisfies FrameUp);
   });
   return {
-    add: async path => { const workspace = (await call("add", path)).workspace; if (!workspace) throw new Error("Workspace unavailable"); return workspace; },
+    add: async () => (await call("add", "")).workspace ?? null,
     setReadWrite: async workspaceId => { await call("set_read_write", workspaceId); },
     readInstructions: async () => {
       const instructions = (await call("read_instructions", "on")).instructions;
@@ -620,13 +633,14 @@ export function pageWorkspaces(port: MessagePort, scope: FrameScope, pageId: str
     const visible = new AbortController();
     let stop = () => {};
     try {
-      if (!["add", "set_read_write", "read_instructions"].includes(message.operation) || typeof message.value !== "string" || !message.value.trim() || message.value.length > 4096)
+      if (!["add", "set_read_write", "read_instructions"].includes(message.operation) || typeof message.value !== "string" || (message.operation === "add") !== !message.value.trim() || message.value.length > 4096)
         throw new Error(uiText.text("common.workspaces.workspace-operation-failed"));
       scope.assertCurrent();
       if (adding || !scope.visible || !consumeGesture(message.credential)) throw new Error(uiText.text("common.workspaces.click-drag-file-again"));
       adding = ownsAdd = true;
       stop = scope.whenVisible(() => () => visible.abort());
-      let revision: string | undefined;
+      let revision: string | undefined, value = message.value;
+      const calledOff = () => port.postMessage({ type: "workspace-result", id: message.id } satisfies FrameDown);
       await checkPageGrant(route, pageId, scope);
       if (message.operation === "set_read_write") {
         const read = await molisWorkRequest<DirectoriesRead>(route("/api/project-settings/directories"), { method: "GET", scope, fallback: uiText.text("common.workspaces.couldn-t-read-project-s-folders") });
@@ -641,10 +655,14 @@ export function pageWorkspaces(port: MessagePort, scope: FrameScope, pageId: str
         revision = read.revision;
         const chosen = read.directories.find(item => item.default);
         if (!chosen || !await dialogs.confirm(uiText.text("common.workspaces.allow-plugin-read-instructions", { plugin, project, folder: chosen.display_name }))) throw new Error(uiText.text("common.workspaces.cancelled"));
-      } else if (!await dialogs.confirm(uiText.text("common.workspaces.allow-plugin-link-folder-project-project-path", { plugin, project, path: message.value }))) throw new Error(uiText.text("common.workspaces.cancelled"));
+      } else {
+        const picked = await molisWorkRequest<{ path?: string }>(route("/api/workspaces/pick"), { body: {}, scope, signal: visible.signal, fallback: uiText.text("common.workspaces.unable-link-workspace") });
+        if (!picked.path || !await dialogs.confirm(uiText.text("common.workspaces.allow-plugin-link-folder-project-project-path", { plugin, project, path: picked.path }))) { calledOff(); return; }
+        value = picked.path;
+      }
       scope.assertCurrent(); if (!scope.visible) throw new Error(uiText.text("common.workspaces.cancelled"));
       const result = await molisWorkRequest<{ workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings }>(route("/api/host/plugin-page-workspaces"), {
-        body: { operation: message.operation, value: message.value, expected_revision: revision },
+        body: { operation: message.operation, value, expected_revision: revision },
         headers: { "x-molis-context-page": pageId }, scope, signal: visible.signal, fallback: uiText.text("common.workspaces.unable-link-workspace"),
       }).catch((error: { code?: string; message: string }) => {
         if (error?.code === "actions.conflict") error.message = uiText.text("common.workspaces.folders-changed-elsewhere");

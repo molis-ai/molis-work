@@ -8,7 +8,7 @@ import {
   type ObservationSummary, type ObservationSummaryGroup, type ObservationSummaryGroupBy, type ObservationSummaryInput, type ObservationSummaryTotals,
   type ObservationWorkStage,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { authorizeObservationScope, authorizeObservationUse, coverageProjectFilter, recordsProjectFilter } from "./access.js";
+import { authorizeObservationScope, authorizeObservationUse, coverageScopeFilter, expiryScopeFilter, recordsScopeFilter } from "./access.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
 import { observationErrors, rowsAs } from "./queries.js";
 import { recordFilters, SIMULATED_SOURCE_CLASSES, type ReadActionDeps } from "./read-actions.js";
@@ -86,7 +86,7 @@ interface Counts {
   readonly actions: { calls: number; commands: number; queries: number; outcomes: Tally<ObservationOutcome>; commands_succeeded: number; from_tools: number };
   readonly model: {
     requests: number; outcomes: Tally<ObservationOutcome>; kinds: { first: number; retry: number; fallback: number; unknown: number };
-    not_sent: number; inference: number; model_unknown: number;
+    not_sent: number; inference: number; model_unknown: number; requests_without_usage: number;
     sums: Tally<SumColumn>; given: Tally<SumColumn>; estimated: Tally<SumColumn>;
     cost: { currency: string; amount: number; requests: number; estimated: number; estimated_amount: number }[];
     local: number; saving: { currency: string; amount: number; requests: number }[]; saving_unpriced: number;
@@ -100,7 +100,7 @@ const createCounts = (): Counts => ({
   tools: { attempts: 0, outcomes: {}, linked: 0, no_action: 0, runtime: 0, unlinked: 0, ambiguous: 0 },
   actions: { calls: 0, commands: 0, queries: 0, outcomes: {}, commands_succeeded: 0, from_tools: 0 },
   model: {
-    requests: 0, outcomes: {}, kinds: { first: 0, retry: 0, fallback: 0, unknown: 0 }, not_sent: 0, inference: 0, model_unknown: 0,
+    requests: 0, outcomes: {}, kinds: { first: 0, retry: 0, fallback: 0, unknown: 0 }, not_sent: 0, inference: 0, model_unknown: 0, requests_without_usage: 0,
     sums: {}, given: {}, estimated: {}, cost: [], local: 0, saving: [], saving_unpriced: 0,
   },
   skills: { offered: 0, selected: 0, rejected_over_limit: 0, effective: 0 },
@@ -115,7 +115,7 @@ function countsToTotals(counts: Counts): ObservationSummaryTotals {
   };
   const costed = model.cost.reduce((all, row) => all + row.requests, 0);
   const summary: ObservationModelSummary = {
-    requests: model.requests, outcomes: model.outcomes, kinds: model.kinds, not_sent: model.not_sent, inference: model.inference, model_unknown: model.model_unknown,
+    requests: model.requests, requests_without_usage: model.requests_without_usage, outcomes: model.outcomes, kinds: model.kinds, not_sent: model.not_sent, inference: model.inference, model_unknown: model.model_unknown,
     tokens: { input: sum("input"), prompt: sum("prompt"), ordinary: sum("ordinary"),
       matched_prompt: sum("matched_prompt"), matched_read: sum("matched_read"), output: sum("output"), cache_read: sum("cache_read"), cache_write: sum("cache_write") },
     cost: { by_currency: model.cost, unknown: model.requests - costed - model.local, local: model.local },
@@ -214,11 +214,13 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
     request AS (SELECT *, CASE WHEN cache_read BETWEEN 0 AND prompt THEN prompt END AS matched_prompt,
       CASE WHEN cache_read BETWEEN 0 AND prompt THEN cache_read END AS matched_read FROM merged)`;
   type Sums = { [Column in SumColumn as `${Column}_sum` | `${Column}_n` | `${Column}_e`]: number };
-  for (const row of read<{ outcome: ObservationOutcome; kind: string | null; no_model: number; n: number; local: number; inference: number } & Sums>(`${request} SELECT grp, outcome, kind, model IS NULL AS no_model, COUNT(*) AS n, COALESCE(SUM(inference), 0) AS inference,
+  for (const row of read<{ outcome: ObservationOutcome; kind: string | null; no_model: number; n: number; local: number; inference: number; incomplete: number } & Sums>(`${request} SELECT grp, outcome, kind, model IS NULL AS no_model, COUNT(*) AS n, COALESCE(SUM(inference), 0) AS inference,
+    COUNT(*) FILTER (WHERE prompt IS NULL OR output IS NULL) AS incomplete,
     SUM(CASE WHEN cost IS NULL AND observation_billing(model) = 'local' THEN 1 ELSE 0 END) AS local,
     ${COLUMNS.map(column => `COALESCE(SUM(${column}), 0) AS ${column}_sum, COUNT(${column}) AS ${column}_n, SUM(CASE WHEN ${column} IS NOT NULL AND (${estimated(column)}) THEN 1 ELSE 0 END) AS ${column}_e`).join(", ")} FROM request GROUP BY grp, outcome, kind, no_model`)) {
     const { model } = of(row.grp);
     if (row.outcome === "no_action") { model.not_sent += row.n; continue; }
+    model.requests_without_usage += row.incomplete;
     model.requests += row.n; add(model.outcomes, row.outcome, row.n);
     model.kinds[row.kind === "first" || row.kind === "retry" || row.kind === "fallback" ? row.kind : "unknown"] += row.n;
     if (row.no_model) model.model_unknown += row.n;
@@ -337,7 +339,7 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
     throw observationErrors.invalid_query("record_sets goes with group_by: \"record_set\" and replaces record_ids", { key: "common.error.invalid" });
   }
   const timeZone = checkedTimeZone(input.time_zone);
-  const scope = await authorizeObservationScope(deps.env, caller, input), projects = recordsProjectFilter(scope), coverage = coverageProjectFilter(scope);
+  const scope = await authorizeObservationScope(deps.env, caller, input), projects = recordsScopeFilter(scope), coverage = coverageScopeFilter(scope);
   const sets = input.group_by === "record_set" ? { record_ids: [...new Set((input.record_sets ?? []).flatMap(set => set.record_ids))] } : {};
   const filters = recordFilters({ ...input, ...sets }, projects, input.include_simulated === true);
   // The person's prices as they stand now, read once and outside the borrow: the price table is the Host's, not this store's.
@@ -368,7 +370,7 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
     const shown = input.group_by === "record_set" ? groups : groups.slice(0, OBSERVATION_SUMMARY_MAX_GROUPS);
     return {
       totals: countsToTotals(totals), groups: shown, groups_omitted: groups.length - shown.length,
-      gaps: gaps.map(gap => ({ ...gap })), recording: recordingStateOf(db, stored, projects),
+      gaps: gaps.map(gap => ({ ...gap })), recording: recordingStateOf(db, stored, projects, expiryScopeFilter(scope)),
     };
   });
 }

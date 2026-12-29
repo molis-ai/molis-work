@@ -1,3 +1,4 @@
+import { bench, until } from "./fixtures/assistant-bench.js";
 import "./fixtures/own-home.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -12,7 +13,9 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { prologueEffects } from "../horizontal/agent-host/dist/adapters/prologue-effects.js";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -27,6 +30,7 @@ import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 type Request = import("./fixtures/coding-product-host.js").CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 const recalledTexts = (request: Request) => request.messages.flatMap(message => typeof message.content === "string" ? [message.content]
@@ -66,6 +70,19 @@ test("MEM-V0-A4-L Assistant draft archive and restore never initialize a Runtime
   assert.equal(calls, 0);
 });
 
+test("an Assistant conversation put away is ended the way every conversation is: what stood open on its board is cancelled", { timeout: 60_000 }, async t => {
+  const b = await bench(t, { assistant: [() => ({ name: "board-plan", input: { nodes: ["改字号", "改按钮"].map(title => ({ id: title, title, dependsOn: [] })) } }), ...Array.from({ length: 6 }, () => () => "先记下这两处。")], maker: [] });
+  const id = await b.say("先记下要改的两处");
+  // It stops with both still to do: nothing more comes of it by itself.
+  await until(async () => (await b.read(id)).work.state === "failed", "the round to stop");
+  const session = { runtime_id: "prologue", session_id: b.store.get("web-user", id).session_id! };
+  const states = async () => (await b.adapter.conversationBoard!.read(session)).tasks.map(task => task.state);
+  const open = await states(); assert.ok(open.length === 2 && !open.includes("skipped"), JSON.stringify(open));
+  await b.service.archive(id, true);
+  assert.deepEqual(await states(), ["skipped", "skipped"]);
+  assert.deepEqual(await b.adapter.sessionLifecycle!.end(session), { cancelled: [] }, "`agent.conversation.end` finds nothing left to do");
+});
+
 test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences cancellation at its actual commit", async t => {
   const home = await mkdtemp(join(tmpdir(), "session-lifecycle-"));
   let adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
@@ -91,24 +108,43 @@ test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences
 
 test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admit a late Run", { timeout: 40_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "lifecycle-late-start-")), app = { appId: "io.molis.lifecycle-close", appVersion: "1.0.0" };
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  let preparing = true, network = 0, dispatchDisposed = 0;
+  const entered = Promise.withResolvers<void>(), both = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
+  let preparing = true, network = 0, dispatchDisposed = 0, otherDisposed = 0;
+  const pending = new Set<string>();
   const modelEndpoint = await loopbackModel(t, async () => { network++; throw new Error("a closed preparation must never dispatch"); }, "/v1/chat/completions");
   const options = { permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home,
     memory: currentMemoryOptions({ appId: app.appId, scopesFor: caller => [{ scope: "user", owner: caller.actor_id }],
-      callerForSession: async () => { if (preparing) { entered.resolve(); await release.promise; } return undefined; } }),
+      callerForSession: async (_owner, id) => {
+        if (preparing) {
+          pending.add(id);
+          entered.resolve();
+          if (pending.size === 2) both.resolve();
+          await release.promise;
+        }
+        return undefined;
+      } }),
     modelConfiguration: async () => ({ protocol: "openai-compatible" as const, endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: "alice", project_id: "project", plugin_id: "fixture", install_id: "install" };
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Late preparation" });
+  const other = await adapter.createSession({ ...owner, role_id: "reader", title: "Concurrent preparation" });
   const started = adapter.start({ ...owner, session, role_id: "reader", task: "Read current state",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { dispatchDisposed++; } });
-  await entered.promise; await adapter.close(); assert.equal(dispatchDisposed, 1, "close releases a transferred dispatch control during caller preparation"); preparing = false; release.resolve();
-  await assert.rejects(started, { code: "agent.capability_unavailable" });
+  await entered.promise;
+  const alsoStarted = adapter.start({ ...owner, session: other, role_id: "reader", task: "Read other state",
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { otherDisposed++; } });
+  await both.promise;
+  await adapter.close();
+  assert.equal(dispatchDisposed, 1, "close releases a transferred dispatch control during caller preparation");
+  assert.equal(otherDisposed, 1, "closing one pending attempt does not skip another");
+  preparing = false; release.resolve();
+  await Promise.all([started, alsoStarted].map(run => assert.rejects(run, { code: "agent.capability_unavailable" })));
   adapter = await createPrologueNodeAdapter(options);
   const reopened = await adapter.readSession(session);
   assert.equal(reopened.latest_run, null); assert.deepEqual(reopened.runs, []); assert.equal(network, 0); assert.equal(dispatchDisposed, 1);
+  const otherReopened = await adapter.readSession(other);
+  assert.equal(otherReopened.latest_run, null); assert.deepEqual(otherReopened.runs, []); assert.equal(otherDisposed, 1);
 });
 
 test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and disabled state across restart", async t => {
@@ -360,6 +396,39 @@ test("MEM-V0-A4-L Session observations are precise, sticky across ABA/failure, a
   assert.throws(() => lifecycle.observeWrites!([a]), { code: "agent.capability_unavailable" }); closing.dispose();
 });
 
+test("an observation that lets the conversation go on stands through its own writes and falls to the first archive, also when that is refused or taken back", async () => {
+  const row = { version: 1, tombstoned: false, metadata: { state: "active", runs: [] as string[] } }, sent: string[] = [];
+  const storage = { get: async () => structuredClone(row), commit: async (input: { metadata: typeof row.metadata }) => { sent.push(input.metadata.state); row.metadata = input.metadata; row.version++; return structuredClone(row); } };
+  const effects = prologueEffects({ storage } as never), { storageGuard: guard } = effects;
+  /** As the SDK sends it: the guard first, then the Host's storage with the scoped kind. */
+  const write = async (operation: "commit" | "purge", metadata?: object) => {
+    const context = { operation, entries: [{ kind: "sessions", id: "a" }] }, settled = guard.onWriteStart?.(context as never);
+    try { await (await guard.beforeWrite?.(context as never) as (() => void) | undefined)?.(); if (operation === "commit") await effects.runtimeHost.storage.commit({ kind: "app~sessions", id: "a", expectedVersion: row.version, metadata } as never); } finally { settled?.(); }
+  };
+  const state = (observation: { assert_current(): void }) => { try { observation.assert_current(); return true; } catch (error) { assert.equal((error as { code: string }).code, "agent.memory_read_changed"); return false; } };
+  const both = () => [effects.observeSessionWrites(["a"], { goes_on: true }), effects.observeSessionWrites(["a"])] as const;
+  const round = both(); await write("commit", { state: "active", runs: ["next"] });
+  assert.deepEqual(round.map(state), [true, false], "the next round ends only an observation of every write");
+  await write("commit", { state: "archived", runs: ["next"] }); await write("commit", { state: "active", runs: ["next"] });
+  assert.deepEqual(round.map(state), [false, false], "restored since, it is not current again");
+  const refused = both();
+  await assert.rejects(effects.guardStorage({ beforeEffect: async () => { throw new Error("refused"); }, assert_current() {} }, () => write("commit", { state: "archived" })), /refused/);
+  assert.deepEqual([refused.map(state), sent], [[false, false], ["active", "archived", "active"]]);
+  const purged = both(); await write("purge"); assert.deepEqual(purged.map(state), [false, false]);
+});
+
+for (const how of ["archived under a caller's checks", "handed over"] as const) test(`a conversation ${how} ends an observation that lets it go on`, async t => {
+  const home = await mkdtemp(join(tmpdir(), "session-goes-on-"));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const session = await adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", plugin_id: "fixture", install_id: "install", role_id: "reader", title: "Observed" });
+  const lifecycle = adapter.sessionLifecycle!, observed = lifecycle.observeWrites!([session], { goes_on: true });
+  observed.assert_current();
+  if (how === "handed over") await lifecycle.handoff!(session, "next", "Observed, continued");
+  else await adapter.withEffect!({ beforeEffect: async () => {}, assert_current() {} }, () => lifecycle.archive(session));
+  assert.throws(observed.assert_current, { code: "agent.memory_read_changed" }); observed.dispose();
+});
+
 test("MEM-V0-A4-L nonempty task memory stays current after start returns and the actual tool requests another dispatch", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
   const f = await codingProductHost(t, request => {
@@ -376,7 +445,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   const row = f.project, reference = molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id });
   const manager = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-  await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
+  await changeMemoryPrefs(manager, { scope: "project", preset: "reviewed" });
   const saved = await manager.invoke(memoryActions.write, { kind: "convention", text: "Release checklist A4_L_NONEMPTY_ORIGINAL: keep rollback instructions." });
   assert.ok(saved.memory);
   const classified = await manager.invoke(memoryActions.change, { action: "reclassify", memory_id: saved.memory.memory_id, expected_version: saved.memory.version,

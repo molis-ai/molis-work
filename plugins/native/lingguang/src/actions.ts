@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape, withResultItems, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -29,7 +29,7 @@ export const sparkPublication = definePublishedKind<Pick<LingguangSpark, "title"
 });
 
 const read = ["lingguang:read"], write = ["lingguang:write"];
-const searchKinds = [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PLUGIN_ID, glyph: "idea", watchable: true } as const];
+const searchKinds = [{ kind: "lingguang_spark", title: "Idea", title_text: { key: "lingguang.spark.artifact" }, surface: LINGGUANG_PLUGIN_ID, glyph: "idea", watchable: true } as const];
 const subjectReader = defineSubjectContextAction("lingguang.subject.read", "lingguang_spark", "Lingguang idea", read);
 const searchEntriesDef = defineSearchEntriesAction("lingguang.search.entries", searchKinds, "Lingguang ideas", read);
 /** 灵光's part in the system search: sparks that are still kept. A discarded spark is no longer searchable or readable here. */
@@ -67,8 +67,8 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   return createActionDefinition<InferActionInput<S>, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     ...(operation === "query" ? {} : { invalidates: name.startsWith("conversation.") ? ["self"] : name === "material.read" || name === "source.read" ? [] : sparkTopics,
       ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } }
-        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark.
-        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" ? { result_subject: false as const } : {}) }),
+        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark. Discarding takes several at once.
+        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" || name === "discard" ? { result_subject: false as const } : {}) }),
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["lingguang_spark"], input_schema: input, output_schema: output,
     // A reply waits on a model, and reading a file or page on its source: neither holds the project's queue.
@@ -85,7 +85,7 @@ const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", t
   describe: "Capture a passing thought or tentative idea for later reflection. Use other destinations for a task to complete or a reference to keep.",
   examples: ["Maybe new teammates could start by reading earlier discussions.", "Could weekly reports be generated automatically?", "What if we moved reviews to Thursday?"], prepare: { capability_id: "lingguang.fragment.offers" },
   // The project home's starting point (contract-design §2.4), on the same entry.
-  start: { title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
+  start: { title: "记下想法", hint: "还未成形的想法也可以先记下，稍后再整理。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
 
 export const lingguangActions = {
   list: withResultItems(define<Page<LingguangSparkSummary>>()("list", "灵光列表", "List active sparks in this space by cursor. Each summary previews the first line. Use lingguang.get for the full text.", "query", listInput, object({ items: { type: "array", items: sparkSummary }, next_cursor: { type: ["string", "null"] } }), read), { list: "items", id: "id", title: "title" }),
@@ -133,8 +133,8 @@ export function prepareLingguangFragmentOffers(input: FragmentOffersInput): Frag
   const source = input.fragment.object.kind && input.fragment.object.kind !== "project" && input.fragment.object.id
     ? { kind: input.fragment.object.kind, id: input.fragment.object.id, ...(sourceTitle ? { title: sourceTitle } : {}) }
     : undefined;
-  const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? "记下灵光";
-  const summary = tryUiText("lingguang.offer.capture-summary", { title }) ?? `在灵光里记下一条：「${title}」`;
+  const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? "Save as idea";
+  const summary = tryUiText("lingguang.offer.capture-summary", { title }) ?? `Save to Lingguang: ${title}`;
   return [{ offer_id: "capture", title: offerTitle, action: { capability_id: "lingguang.create" },
     input: { title, body, ...(source ? { source } : {}), request_id: input.request_id }, summary, editable: ["title", "body"] }];
 }
@@ -222,9 +222,9 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
         return reply.truncated ? { ...saved, truncated: true as const } : saved;
       });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
-    bindDirectoryListHandler(lingguangActions.directoryList, () => ports.read(store => [{
+    bindTitleDirectoryHandler(lingguangActions.directoryList, () => ports.read(store => [{
       rows: store.list().map(spark => ({ id: spark.id, title: sparkTitle(spark.title), kind: sparkPublication.push.kind })),
-    }])),
+    }]), { add: { label: { key: "lingguang.intake.capture.verb" }, target: "intake", id: "capture" } }),
     bindSearchEntriesHandler(lingguangSearchActions.entries, () => ports.read(store => store.list().map(spark => ({
       subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: searchTitle(spark.title, spark.summary), summary: "",
       updated_at: spark.updated_at, content: "context" as const, open: { surface: LINGGUANG_PLUGIN_ID, id: spark.id } })))),
@@ -233,7 +233,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       let current: LingguangSpark;
       try { current = store.get(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "lingguang.not_found") throw lingguangErrors.not_found("Spark not found", { key: "lingguang.error.gone" });
+        if (errorCode(error) === "lingguang.not_found") throw lingguangErrors.not_found("Spark not found", { key: "lingguang.error.gone" });
         throw error;
       }
       if (current.status === "discarded") throw lingguangErrors.not_found("The spark was discarded", { key: "lingguang.error.gone" });

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { HOME_DOCK_USE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -6,11 +6,11 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWork
 import { judgmentRecommendationKeys, subjectOfferChoices, subjectOfferMismatch, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json, errorCode, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
-import { hostLog, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
+import { hostLog, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { functionsModelAvailable, parseRuleKey, withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { createProjectJudgments, type JudgmentUsePorts, type ProjectJudgments } from "./judgment-uses.js";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
@@ -131,7 +131,6 @@ export function homeEventWindow(now: Date): WorkEventWindow {
   return { from: new Date(now.getTime() - 14 * day).toISOString(), to: new Date(now.getTime() + 7 * day).toISOString(), now: now.toISOString() };
 }
 
-const sameActionRef = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 const isWorkEventSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
 
 /** The browser selects one installation on a slice refresh and retains ownership of each displayed answer. */
@@ -149,7 +148,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
       || (!pinned && !!recommendations && definition.capability_id === recommendations.capability_id));
     const display = typeof recentOnly === "object" ? recentOnly : undefined;
     const sources = directory.filter(view => isWorkEventSource(view) && (!recentOnly || !!view.action.recent_event_kinds?.length)
-      && (!display || display.select(view)) && (!pinned || sameActionRef(pinned, { ...view, provider_id: view.provider.provider_id })));
+      && (!display || display.select(view)) && (!pinned || isExactAction(view, pinned)));
     if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "Original home event source unavailable", { text_key: "workbench.home.error.source-changed" });
     const events: HomeEventView[] = [], issues: string[] = [];
     // A source that failed while reading is not reported again as withdrawn: the same reference is one line, by its exact identity.
@@ -216,7 +215,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     for (const source of withdrawn) if (!reported.has(sourceKey(source))) {
       issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title, value: uiText.text("workbench.home-event-actions.source-unavailable") }));
     }
-    return { events: events.filter(event => !withdrawn.some(source => sameActionRef(event.source, { ...source, provider_id: source.provider.provider_id }))), issues };
+    return { events: events.filter(event => !withdrawn.some(source => isExactAction(source, event.source))), issues };
   };
 }
 
@@ -228,7 +227,7 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
       const event = (await collect(caller, input.window, input.source)).events.find(item => item.event_id === input.event_id);
       if (!event?.open || !isDeepStrictEqual(event.open, input.target)) throw new ActionError("actions.event_changed", "Home event or open target changed", { text_key: "workbench.home.error.item-changed" });
       await caller.validate_authority?.(input.source);
-      if (!(await matchingActions(client, caller, isWorkEventSource)).some(view => sameActionRef(input.source, { ...view, provider_id: view.provider.provider_id }) && view.availability.available)) {
+      if (!(await matchingActions(client, caller, isWorkEventSource)).some(view => isExactAction(view, input.source) && view.availability.available)) {
         throw new ActionError("actions.event_source_changed", "Original home event source unavailable", { text_key: "workbench.home.error.source-changed" });
       }
       return { target: event.open };
@@ -256,11 +255,15 @@ const judgmentProperties = {
 const resultSchema = { type: "object", properties: { judgments: { type: "array", items: { type: "object", properties: judgmentProperties, required: Object.keys(judgmentProperties) } } }, required: ["judgments"] };
 
 /** The home page's next step. Its options are the offers plugins declare, so its default rule is assembled from the effective Manifests. */
+const HOME_DOCK_TITLE_KEY = "workbench.home.judgment-use.title";
 export const homeDockUse: JudgmentUse = {
-  use_id: HOME_DOCK_USE_ID, title: "首页下一步",
-  description: "根据首页事项内容推荐下一步，保留判断记录，由用户选择执行。",
-  trigger: "插件事项到达或用户重新判断；按所选规则声明的对象类型适用", subject_kinds: [], option_source: "subject-offers",
+  use_id: HOME_DOCK_USE_ID, title: "Home next steps", title_text: { key: HOME_DOCK_TITLE_KEY },
+  description: "Recommend next steps from the content of a Home item and keep the judgment. The person chooses what to run.", description_text: { key: "workbench.home.judgment-use.description" },
+  trigger: "When a plugin item reaches Home or the person asks to evaluate it again; only for the object kinds the chosen rule declares", trigger_text: { key: "workbench.home.judgment-use.trigger" },
+  subject_kinds: [], option_source: "subject-offers",
 };
+/** Home's place in the lists of where rules are used, as this caller reads it. */
+const homeSlotTitle = (caller: ActionCallContext): string => modelReadsAction(caller) ? homeDockUse.title : readWorkbenchText(HOME_DOCK_TITLE_KEY);
 const HOME_JUDGE_PERMISSIONS = ["home:read", "model:invoke"];
 
 const define = <O>() => <const S extends ActionSchema>(id: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
@@ -314,15 +317,12 @@ export interface HomeJudgmentServices {
 export const HOME_JUDGMENT_USES: readonly JudgmentUse[] = [homeDockUse];
 export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(homeSlotActions), ...HOME_PLATFORM_ACTIONS, ...Object.values(draftReferenceActions)];
 
-const HOME_MODEL_TITLE = "Home next steps";
-
-const offerRevision = (offers: HomeActionOffer[]) => createHash("sha256").update(canonicalJsonText(offers
+const offerRevision = (offers: HomeActionOffer[]) => sha256CanonicalJson(offers
   .map(({ recommendation_key, source, action, input }) => ({ recommendation_key, source, action, input }))
-  .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)))!).digest("hex");
+  .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)), "omit");
 
 const referenceAvailable = (directory: readonly ActionView[], reference: ActionReference) => directory.some(action =>
-  action.capability_id === reference.capability_id
-  && action.provider.provider_id === reference.provider_id && action.availability.available);
+  isExactAction(action, reference) && action.availability.available);
 
 /** The home page's slot with its rule chosen: what a judgment is made under. */
 type ChosenSlot = JudgmentSlot & { readonly rule: ExactActionReference; readonly revision: string };
@@ -403,7 +403,7 @@ async function judgeHomeSubject(dock: HomeDockRuntime, caller: ActionExecutionCo
     caller.signal?.throwIfAborted();
     // With no model to ask, or a rule edited or withdrawn meanwhile, there was no judgment, so nothing is recorded as one.
     if (judgmentNotAnswered(error)) throw error;
-    result = { status: "needs_review", suggested_behavior_ids: [], error_code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed" };
+    result = { status: "needs_review", suggested_behavior_ids: [], error_code: errorCode(error) ?? "actions.judgment_failed" };
   }
   return recordHomeDockJudgment(dock, caller, state, slot, result);
 }
@@ -450,7 +450,7 @@ async function readHomeDockRecommendations(dock: HomeDockRuntime, caller: Action
   }
   const directory = await dock.services.actions.discover(caller);
   // With no model to ask again, what was judged before still stands.
-  const rule = directory.find(action => sameActionRef(slot.rule, { ...action, provider_id: action.provider.provider_id }));
+  const rule = directory.find(action => isExactAction(action, slot.rule));
   if (!rule || !rule.availability.available && rule.availability.code !== "actions.model_required") return { judgments: [] };
   if (subjectOfferMismatch(rule, directory)) return { judgments: [] };
   if (!sameSlotRule(dock.slot(), slot.rule) || dock.slot()?.revision !== slot.revision) return { judgments: [] };
@@ -460,7 +460,7 @@ async function readHomeDockRecommendations(dock: HomeDockRuntime, caller: Action
 /** The slot as the lists of places show it: a home page always has one, with or without a rule. */
 const homeSlots = (dock: HomeDockRuntime, caller: ActionCallContext) => {
   const slot = dock.slot(), empty = { slot_id: homeDockSlotId(dock.projectId), rule: null, enabled: false, revision: null };
-  return { use_id: HOME_DOCK_USE_ID, slots: [{ ...(slot ?? empty), title: modelReadsAction(caller) ? HOME_MODEL_TITLE : homeDockUse.title, href: homeHref(dock.projectId) }] };
+  return { use_id: HOME_DOCK_USE_ID, slots: [{ ...(slot ?? empty), title: homeSlotTitle(caller), href: homeHref(dock.projectId) }] };
 };
 const homeHref = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/`;
 
@@ -483,9 +483,9 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     const { context, reader } = await resolveActionSubject(services.actions, caller, subject);
     // Pin both original reader identity and the actual content. The owner revision
     // can include related objects and must not stand in for provider identity.
-    const revision = createHash("sha256").update(JSON.stringify([reader.capability_id, reader.provider_id,
+    const revision = sha256Json([reader.capability_id, reader.provider_id,
       context.subject.kind, context.subject.id, context.revision, context.title, context.content, context.truncated,
-      (context.attached_to ?? []).map(item => JSON.stringify([item.kind, item.id])).sort()])).digest("hex");
+      (context.attached_to ?? []).map(item => JSON.stringify([item.kind, item.id])).sort()]);
     return { ...subject, content: [context.title, context.content].filter(Boolean).join("\n"), revision, reader };
   };
   const assertSubjectFits = async (subject: HomeSubject, caller: ActionCallContext) => {
@@ -515,13 +515,13 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       bindActionHandler(homeActions.readJudgment, async (_input, caller) => {
         const usable = (await judgments.rules(caller, declaredDock)).filter(rule => rule.fits), directory = await services.actions.discover(caller);
         const capabilities = usable.flatMap(rule => {
-          const view = directory.find(item => sameActionRef(rule.reference, { ...item, provider_id: item.provider.provider_id }));
+          const view = directory.find(item => isExactAction(item, rule.reference));
           return view ? [judgmentViewForCaller(caller, view)] : [];
         });
         const current = slot();
         return {
           function_key: current?.enabled ? ruleFunctionKey(current.rule) : null, capabilities,
-          slot: current && modelReadsAction(caller) ? { ...current, title: HOME_MODEL_TITLE } : current,
+          slot: current && { ...current, title: homeSlotTitle(caller) },
           functions: usable.flatMap(rule => rule.function_key ? [{ function_key: rule.function_key, name: rule.title }] : []),
         };
       }),

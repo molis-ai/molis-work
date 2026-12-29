@@ -134,12 +134,15 @@ const stateControls = (
       );
     }
     const set = async (requestKey: string) => {
-      if (group.disabled) return;
+      if (group.disabled || group.ariaBusy === "true") return;
       radio.checked = true;
       const was = skill.state;
       const restore = skill.local_state ?? "inherit";
       const scopeId = projectScope(project);
-      group.disabled = true;
+      // Disabling the focused radio blurs it before the detail view can restore focus.
+      group.ariaBusy = "true";
+      const choices = group.querySelectorAll("input");
+      for (const choice of choices) choice.disabled = choice !== radio;
       try {
         const next = await api(
           scopeId,
@@ -159,6 +162,8 @@ const stateControls = (
         group.querySelector<HTMLInputElement>('input[value="' + was + '"]')!.checked = true;
         failure(cause, () => void set(requestKey));
       } finally {
+        for (const choice of choices) choice.disabled = false;
+        group.ariaBusy = null;
         group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
       }
     };
@@ -271,7 +276,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
     panel.append(row);
   }
   const footer = el("div", "skill-toolbar");
-  footer.append(button("workbench.settings-skills.later", done, "ghost"), button("workbench.computer-record.completed", done, "primary"));
+  footer.append(button("workbench.settings-skills.later", done, "ghost"), button("common.control.done", done, "primary"));
   panel.append(footer);
 };
 
@@ -395,7 +400,7 @@ function renderImportResults(
 
 export const importPanel = (panel: HTMLElement, project: string, reload: () => Promise<void>) => {
   panel.hidden = false;
-  panel.replaceChildren(el("h2", "", readText("workbench.characters.import-local")));
+  panel.replaceChildren(el("h2", "", readText("workbench.kit.find-local-skills")));
   const source = el("select", "mw-select");
   source.setAttribute("aria-label", readText("workbench.picker.source"));
   source.append(

@@ -1,29 +1,29 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from "node:fs";
+import { chmodSync, constants, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from "node:fs";
 import { rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import path, { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import path, { dirname, isAbsolute, join, resolve } from "node:path";
 import { cliText } from "./cli-protocol.js";
 import { ActionError, asActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
-import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorFromResponse, actionErrorResponse, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ASSET_BLOBS_DIRECTORY, ATOMIC_WRITE_STAGING_NAME, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
-  inspectSealedSecretsSnapshot, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
-  snapshotFileDigest, type StorageOwner,
+  inspectSealedSecretsSnapshot, isPathWithin, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
+  snapshotFileDigest, syncPath, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { HOME_RESTORE_ORIGINALS_PREFIX as ORIGINALS, HOME_RESTORE_STAGE_PREFIX as STAGE, homeRestoreLeftovers } from "./home-plugin-store.js";
+import { HOME_RESTORE_ORIGINALS_PREFIX as ORIGINALS, HOME_RESTORE_STAGE_PREFIX as STAGE, homeRestoreLeftovers, isHomeRestoreName } from "./home-plugin-store.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { bytesIn } from "./directory-access.js";
 import { readHostEndpoint } from "./host-endpoint.js";
 import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-start.js";
 import { homeRestored } from "./partition-plugin-host.js";
-import { HOME_CREDENTIAL_PATHS, resolveConfiguredHome } from "./product-home.js";
+import { ACCOUNT_SPACES_DIRECTORY, HOME_CREDENTIAL_PATHS, installationDataRoot, resolveConfiguredHome, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { requestAbortSignal, sendLocalGatewayJson, sendLocalWebRefusal } from "./web-http.js";
 
@@ -61,11 +61,7 @@ const CARRIED_ONLY: Readonly<Record<string, ReadonlySet<string>>> = {
   config: new Set(["onboarding.json", "project-arrival.json", "automation-offers.json", "automation-recommendations.json", "ui-locale.json",
     "desktop.json"]),
 };
-const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-const PRESERVED_PATTERNS = [
-  /^agent-runtime\/\.molis-runtime-owner\.db(?:-journal|-wal|-shm)?$/u,
-  new RegExp(`^(?:${escapeRegex(STAGE)}|${escapeRegex(ORIGINALS)})[0-9a-f-]+$`, "u"),
-];
+const OWNER_LOCK = /^agent-runtime\/\.molis-runtime-owner\.db(?:-journal|-wal|-shm)?$/u;
 const SKIPPED_PATTERNS = [
   /\.lock\.sqlite(?:-journal|-wal|-shm)?$/u,
   /^agent-runtime\/leases$/u,
@@ -78,20 +74,24 @@ const SKIPPED_PATTERNS = [
   /(?:^|\/)(?:node_modules|\.venv|\.cache)$/u,
 ];
 const fold = (p: string) => p.normalize("NFC").toLowerCase();
+// A member's team replica is a Home too. Apply the same rules below each root, including
+// the device-only files, locks, sealed contents and partition checks.
+const nestedHomes = new Map([[ACCOUNT_SPACES_DIRECTORY, 2], [TEAM_REPLICAS_DIRECTORY, 3]]);
+const nestedDepth = (parts: string[]) => nestedHomes.get(fold(parts[0]!)) ?? 0;
 const within = (p: string): string | null => {
-  const folded = fold(p), match = /^spaces\/[^/]+(?:\/(.*))?$/u.exec(folded);
-  return match ? match[1] ?? null : folded;
+  const parts = fold(p).split("/"), depth = nestedDepth(parts);
+  return parts.length <= depth ? null : parts.slice(depth).join("/");
 };
 const carried = (p: string) => {
   const inner = within(p);
   if (inner === null) return true;
   const [top, next] = inner.split("/");
-  const known = top === undefined ? undefined : CARRIED_ONLY[top];
+  const known = top !== undefined && Object.hasOwn(CARRIED_ONLY, top) ? CARRIED_ONLY[top] : undefined;
   return !known || next === undefined || known.has(next);
 };
 const preserved = (p: string) => {
   const folded = within(p);
-  return folded !== null && (PRESERVED_PATHS.has(folded) || PRESERVED_PATTERNS.some(pattern => pattern.test(folded)));
+  return folded !== null && (PRESERVED_PATHS.has(folded) || OWNER_LOCK.test(folded) || isHomeRestoreName(folded));
 };
 const skipped = (p: string) => {
   const folded = within(p);
@@ -104,7 +104,7 @@ const kept = (p: string) => !p.split("/").some((_, index, parts) => {
 });
 function holdsPreserved(p: string): boolean {
   const folded = within(p);
-  if (folded === null || folded === "spaces") return true;
+  if (folded === null) return true;
   const prefix = folded + "/";
   return [...PRESERVED_PATHS].some(item => item.startsWith(prefix)) || folded === "agent-runtime";
 }
@@ -113,16 +113,26 @@ const isLibrary = (p: string, source: string) => /\.(?:db|sqlite)$/u.test(p) && 
 const partitionMain = (p: string) => matchesPartitionPattern(`${PARTITION_PATTERN}/molis-work.db`, p);
 const partitionLibrary = (p: string) => matchesPartitionPattern(`${PARTITION_PATTERN}/libraries/*`, p) && p.endsWith(".db");
 
-function namesIn(home: string, p: string): string[] {
-  const info = lstatSync(join(home, p), { throwIfNoEntry: false });
-  return info?.isDirectory() && !info.isSymbolicLink() ? readdirSync(join(home, p)).sort() : [];
+function homeRoots(home: string): string[] {
+  const roots = [""];
+  for (const [group, depth] of nestedHomes) {
+    let paths = [group];
+    for (let level = 1; level < depth; level++) {
+      paths = paths.flatMap(parent => {
+        const dir = join(home, parent);
+        if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
+        return readdirSync(dir, { withFileTypes: true }).filter(item => item.isDirectory()).map(item => parent + "/" + item.name);
+      });
+    }
+    for (const folder of paths.sort()) roots.push(folder + "/");
+  }
+  return roots;
 }
-const homeRoots = (home: string) => ["", ...namesIn(home, "spaces").filter(name => {
-  const info = lstatSync(join(home, "spaces", name));
-  return info.isDirectory() && !info.isSymbolicLink();
-}).map(name => `spaces/${name}/`)];
-const snapshotRoots = (entries: readonly HomeSnapshotEntry[]) =>
-  ["", ...entries.filter(entry => entry.kind === "directory" && /^spaces\/[^/]+$/u.test(entry.path)).map(entry => entry.path + "/")];
+const snapshotRoots = (entries: readonly HomeSnapshotEntry[]) => ["", ...entries.flatMap(entry => {
+  if (entry.kind !== "directory") return [];
+  const parts = entry.path.split("/");
+  return parts.length === nestedDepth(parts) ? [entry.path + "/"] : [];
+})];
 
 function holdSpaceOwners(home: string): { assert(): void; release(): void } {
   const held: { root: string; owner: StorageOwner }[] = [];
@@ -158,26 +168,22 @@ function existingHome(requested?: string): string {
   if (!info?.isDirectory() || info.isSymbolicLink()) throw homeSnapshotErrors.invalid("Snapshot source is not a regular directory", { key: "workbench.home-backup.error.data-directory" });
   return realpathSync(dir);
 }
-const inside = (parent: string, child: string) => {
-  const distance = relative(fold(parent), fold(child));
-  return !distance || (!distance.startsWith("..") && !isAbsolute(distance));
-};
+const inside = (parent: string, child: string) => isPathWithin(fold(parent), fold(child));
 const spaceId = (home: string): string | null => readStorageSpace(home)?.spaceId ?? null;
-function syncPath(targetPath: string): void {
-  const descriptor = openSync(targetPath, "r");
-  try { fsyncSync(descriptor); } finally { closeSync(descriptor); }
-}
 function isSidecar(home: string, rel: string): boolean {
   const base = /^(.*)-(?:wal|shm|journal)$/u.exec(rel)?.[1];
   if (!base) return false;
   const info = lstatSync(join(home, base), { throwIfNoEntry: false });
   return Boolean(info?.isFile()) && isSnapshotSqlite(join(home, base));
 }
-function snapshotDestination(home: string, requested: string): string {
+function assertAbsoluteDestination(requested: string): void {
   if (!isAbsolute(requested)) throw homeSnapshotErrors.invalid("Snapshot destination is not absolute", { key: "workbench.home-backup.error.absolute-path" });
+}
+function snapshotDestination(home: string, requested: string): string {
+  assertAbsoluteDestination(requested);
   const destination = resolve(requested), parent = lstatSync(dirname(destination), { throwIfNoEntry: false });
   if (!parent?.isDirectory() || parent.isSymbolicLink()) throw homeSnapshotErrors.invalid("Snapshot destination parent is not a regular directory", { key: "workbench.home-backup.error.parent-directory" });
-  const target = join(realpathSync(dirname(destination)), destination.slice(dirname(destination).length + 1));
+  const target = join(realpathSync(dirname(destination)), path.basename(destination));
   if (lstatSync(target, { throwIfNoEntry: false })) throw homeSnapshotErrors.destination_exists("Snapshot destination already exists", { key: "workbench.home-backup.error.destination-exists" });
   if (inside(home, target) || inside(target, home)) throw homeSnapshotErrors.invalid("Snapshot and Home directories overlap", { key: "workbench.home-backup.error.overlap" });
   return target;
@@ -205,17 +211,23 @@ function cloneUnchanged(source: string, target: string, item: string, first: Sta
 const COPIED_LAST: readonly string[] = ["home", ASSET_BLOBS_DIRECTORY];
 const copyOrder = (dirPath: string) => (a: string, b: string) => {
   const rank = (name: string) => COPIED_LAST.indexOf(within(dirPath ? `${dirPath}/${name}` : name) ?? "");
-  return rank(a) - rank(b) || (a < b ? -1 : Number(a > b));
+  return rank(a) - rank(b) || compareCodeUnits(a, b);
 };
 
 async function copyHome(home: string, data: string, online: boolean, signal: AbortSignal | undefined, assertCurrent: () => void): Promise<HomeSnapshotEntry[]> {
   const entries: HomeSnapshotEntry[] = [];
   const visit = async (dirPath: string): Promise<void> => {
+    const names = new Set<string>();
     for (const name of readdirSync(dirPath ? join(home, dirPath) : home).sort(copyOrder(dirPath))) {
       signal?.throwIfAborted();
       assertCurrent();
       const item = dirPath ? dirPath + "/" + name : name;
       if (preserved(item) || skipped(item)) continue;
+      // Restore requires a unique, portable path for each entry. A published snapshot must meet that same requirement.
+      if (name.includes("\\") || names.has(fold(name))) {
+        throw homeSnapshotErrors.invalid("Filename cannot be represented in the snapshot", { key: "workbench.home-backup.error.filename", args: { path: item } });
+      }
+      names.add(fold(name));
       const source = join(home, item), info = lstatSync(source), target = join(data, item);
       if (info.isSymbolicLink()) throw homeSnapshotErrors.invalid("Snapshot source contains a symbolic link", { key: "workbench.home-backup.error.symlink", args: { path: item } });
       if (info.isFile() && info.nlink !== 1) throw homeSnapshotErrors.invalid("Snapshot source contains a hard link", { key: "workbench.home-backup.error.hard-link", args: { path: item } });
@@ -295,8 +307,10 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
   const info = lstatSync(source, { throwIfNoEntry: false });
   if (!info?.isDirectory() || info.isSymbolicLink() || realpathSync(source) !== source) throw homeRestoreErrors.invalid("Restore source is not a regular directory", { key: "workbench.home-backup.error.snapshot-directory" });
   if (inside(home, source) || inside(source, home)) throw homeRestoreErrors.invalid("Snapshot and Home directories overlap", { key: "workbench.home-backup.error.overlap" });
+  const file = join(source, MANIFEST), entry = lstatSync(file, { throwIfNoEntry: false });
+  if (!entry?.isFile() || entry.nlink !== 1) throw homeRestoreErrors.invalid("Snapshot manifest is not a regular file", { key: "workbench.home-backup.error.unreadable" });
   let manifest: HomeSnapshotManifest;
-  try { manifest = JSON.parse(readFileSync(join(source, MANIFEST), "utf8")) as HomeSnapshotManifest; }
+  try { manifest = JSON.parse(readFileSync(file, "utf8")) as HomeSnapshotManifest; }
   catch { throw homeRestoreErrors.invalid("Snapshot manifest unreadable", { key: "workbench.home-backup.error.unreadable" }); }
   if (manifest?.kind !== KIND || typeof manifest.created_at !== "string" || !Number.isFinite(Date.parse(manifest.created_at))
     || !Array.isArray(manifest.entries))
@@ -326,7 +340,6 @@ function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], r
     if (forged !== undefined) throw refuse("Unexpected personal space directory", { key: "workbench.home-backup.error.inconsistent", args: { path: prefix + forged } });
     const byPartition = (test: (p: string) => boolean) => rels.filter(test).map(p => [fold(partitionOfRelativePath(p)!), p] as const);
     const mains = new Map(byPartition(partitionMain)), libraries = byPartition(partitionLibrary);
-    if (!mains.size && !libraries.length) continue;
     const personal = fold(PERSONAL_SPACE_PROJECT_ID), hasCatalog = rels.some(p => fold(p) === `${PROJECTS_DIRECTORY}/catalog.db`);
     if (hasCatalog || mains.has(personal) || libraries.some(([id]) => id === personal)) {
       let listed: { all: Set<string>; live: Set<string> };
@@ -465,11 +478,14 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
   try {
     spaces = holdSpaceOwners(home);
     releaseHeldHomeSqlite(home);
+    if (!options.source.trim() || !lstatSync(source, { throwIfNoEntry: false })?.isDirectory()) {
+      throw homeRestoreErrors.invalid("Restore source is not a directory", { key: "workbench.home-backup.error.snapshot-directory" });
+    }
     const real = realpathSync(source), manifest = readManifest(home, real), held = spaces;
     const control = () => { options.signal?.throwIfAborted(); assertStorageOwner(root, owner); held.assert(); };
     assertPartitions(join(real, DATA), manifest.entries, homeRestoreErrors.invalid);
     assertSealedContent(home, real, manifest.entries);
-    for (const name of readdirSync(home)) if (name.startsWith(STAGE)) rmSync(join(home, name), { recursive: true, force: true });
+    for (const name of homeRestoreLeftovers(home)) if (isPrefixedUuid(name, STAGE)) rmSync(join(home, name), { recursive: true, force: true });
     const operation = randomUUID(), stage = join(home, STAGE + operation), originals = join(home, ORIGINALS + operation);
     try {
       stageSnapshot(real, manifest, stage, control);
@@ -572,12 +588,12 @@ export async function requestResidentHomeSnapshot(options: {
   readonly destination: string;
   readonly signal?: AbortSignal;
 }): Promise<HomeSnapshotResult | null> {
+  assertAbsoluteDestination(options.destination);
   const home = resolveConfiguredHome(options.homeDirectory);
   const explicitUrl = process.env[RESIDENT_HOST_URL_ENV]?.trim();
   const ownEndpoint = explicitUrl ? null : readHostEndpoint(home);
-  const installationRoot = !explicitUrl && !ownEndpoint && path.basename(path.dirname(home)) === "spaces"
-    ? path.dirname(path.dirname(home))
-    : null;
+  const root = installationDataRoot(home);
+  const installationRoot = !explicitUrl && !ownEndpoint && root !== home ? root : null;
   const endpoint = ownEndpoint ?? (installationRoot ? readHostEndpoint(installationRoot) : null);
   const address = explicitUrl || (endpoint ? loopbackOrigin(endpoint.port) : null);
   if (!address) return null;
@@ -587,7 +603,7 @@ export async function requestResidentHomeSnapshot(options: {
   try {
     health = await probeMcpResident(home, origin, probeSignal);
   } catch (error) {
-    // A personal space under `<root>/spaces/<spaceId>` may be logged out / inactive while the genuine
+    // A personal space or team replica may be inactive while the genuine
     // installation Host answers on `<root>/run/endpoint.json` using `<root>`'s token. Only if `<root>`
     // itself passes HMAC verification as steady `ready` (no space transition/retirement in flight) may
     // we treat this space as unmounted and proceed offline under `storage-owner`.

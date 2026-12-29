@@ -13,7 +13,7 @@
 - **单插件/单独立功能小 PR 并行，彻底禁止大规模大 PR（决定 86）**：
   - **鼓励拆小并行**：**1 个插件 = 1 个清晰独立小 PR**；**1 个独立功能 = 1 个清晰独立小 PR**（交由 Merge Queue `min=3, max=5` + `test-selection` 精准分片快速批合并，爆炸半径近乎为零）。
   - **严禁大杂烩大 PR**：严禁 1 个 PR 横扫 15～20 个插件、严禁把跨包结构大重构混进运行期功能 PR（如 `62-4B-1` 与 `62-4B-2` 必须分开）、严禁把 Rust + TS + CI 门禁打包成一个大 PR（如 `127-4a/4b/4c`）。
-  - **共享耦合枢纽单线小 PR**：共用同一耦合 Hub（`horizontal/plugin-studio/`、`plugins/native/coding/`、`apps/local-host/src/assistant/*`、`packages/ui-host`+`mainline`+`attention`、`apps/desktop/src-tauri` 清单接线、`apps/local-host/src/home-backup.ts`）仍拆成职责单一的聚焦小 PR，但严格收进单一主人泳道按顺序或栈式推进，绝不并发互踩。
+  - **共享耦合枢纽单线小 PR**：共用同一耦合 Hub（`horizontal/plugin-studio/`、`plugins/native/coding/`、`horizontal/assistant/*`、`packages/ui-host`+`mainline`+`attention`、`apps/desktop/src-tauri` 清单接线、`apps/local-host/src/home-backup.ts`）仍拆成职责单一的聚焦小 PR，但严格收进单一主人泳道按顺序或栈式推进，绝不并发互踩。
   - **禁无意义碎尾巴 PR**：除 `main` 红了或 `C-01..C-12` 安全缺陷外，严禁单开 `follow-up` / `快修` / `续` 碎尾巴 PR。
 - **枢纽文件写锁 ＋ 栈式分支零空等**：枢纽文件（`packages/contracts/*`、`packages/plugin-sdk/*`、`apps/local-host/src/{local-host,project-host,web-server,web-request}.ts`、`apps/workbench/src/{document-shell,renderer,builtin-plugins}.ts`、生成注册表、`.github/workflows/*`）只在专门的合同/底座 PR 修改；并行插件/业务小 PR 严禁顺手改枢纽文件，确保合并队列零冲突互踢。若后一张小 PR 确需引用前一张未合入小 PR 的新接口，直接切**栈式分支**（`pnpm worktree:new <b> --from lane/<a>`）立刻开干，严禁刷 CI 空等。
 - **三档精准测试（T0 / T1 / T2）**：

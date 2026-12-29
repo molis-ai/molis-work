@@ -10,6 +10,9 @@ import type { DispatchConversation, DispatchPermission, DispatchScene } from "./
 export const newPartStep = () => `p-${randomUUID().slice(0, 12)}`;
 export const isPartStep = (node_id: string) => /^p-[0-9a-f]{8}-[0-9a-f]{3}(?:\.|$)/u.test(node_id);
 
+/** The part a step of it belongs to, whichever of its follow-ups that is; none for a step of its helpers or of anything else. */
+export const partOfStep = (node_id: string) => /^(p-[0-9a-f]{8}-[0-9a-f]{3})(?:\.[fr]\d+)?$/u.exec(node_id)?.[1];
+
 /** What a conversation answers to as it hands something out, kept with what it hands out (`AgentHandedFrom.answers_to`). */
 export function answering({ handouts }: AgentConversationBoardPort, { session_id }: Pick<DispatchConversation, "session_id">): { answers_to?: readonly string[] } {
   const ids = session_id ? handouts.answersTo(session_id).flat() : [];
@@ -29,6 +32,9 @@ export const partSteps = (nodes: readonly AgentBoardCell[], node_id: string) => 
 export const openSteps = (steps: readonly AgentBoardCell[]) => steps.filter(step => !ENDED.includes(step.state));
 
 export const followUps = (steps: readonly AgentBoardCell[]) => steps.filter(step => /\.f\d+$/.test(step.node_id)).length;
+
+/** How often it was called back with nothing new of the person's to go by: what may be done only so often. */
+export const calledBack = (steps: readonly AgentBoardCell[], { asked_for = [] }: Pick<AgentHandout, "asked_for">) => followUps(steps.filter(step => !asked_for.includes(step.node_id)));
 
 /** Its input is nobody's to send any more. */
 export const unsent = ({ pending: _over, ...rest }: AgentHandout): AgentHandout => rest;
@@ -79,7 +85,9 @@ export async function inHandoutEffect<T>(adapter: AgentRuntimeAdapter, control: 
 export const checked = (check: () => void) => ({ beforeEffect: async () => check(), assertCurrent: () => check() });
 
 /** The plugin that has a part is off, gone or takes no work now: the part is started, told and gone on from by nobody until it is back, and what others brought still is. */
-const away = (error: unknown) => error instanceof ActionError && ["forbidden", "not_found", "unavailable"].includes(actionErrorKind(error)) ? handoutChanged("The plugin that has it takes no work now") : error;
+const away = (error: unknown) => error instanceof ActionError
+  && (error.code === "assistant.executor_unavailable" || ["forbidden", "not_found", "unavailable"].includes(actionErrorKind(error)))
+  ? handoutChanged("The plugin that has it takes no work now") : error;
 
 /** What a conversation may do now: by its scene, or for a part in another plugin by the installation there that has it. */
 export async function permissionOf(scene: Pick<DispatchScene, "permission" | "takers">, of: DispatchConversation, accepting?: () => void): Promise<DispatchPermission> {

@@ -231,7 +231,7 @@ test("catalog renders every Coss primitive id", () => {
   assert.match(html, /mw-dir-row__stem">试用示例/);
   assert.match(html, /mw-dir-row__ext">\.pdf/);
   assert.match(html, /quarterly-planning-notes-and-a-very-long-working-copy-filename/);
-  assert.match(html, /figcaption>行让位<\/figcaption>/);
+  assert.match(html, /figcaption>文件名为操作按钮让位<\/figcaption>/);
   assert.match(html, /\.mw-catalog \[data-slot=toggle-group\]/);
 });
 
@@ -282,15 +282,15 @@ test("primitive controls keep authored states instead of a class dump", () => {
   // Its fill is the skin's own --action-hover: mixing the action with its ink went grey in dark mode (batch 10, the ▾ at 390).
   assert.match(PRIMITIVE_STYLES, /\.mw-btn--primary:is\(:active, \[aria-expanded="true"\]\):not\(:disabled\) \{\s*background: var\(--action-hover, var\(--action\)\);/);
   // Soft Workbench (DESIGN.md → Buttons): links are copper.
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn--link \{[^}]*color: var\(--accent\);/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-btn--link \{[^}]*color: var\(--accent-strong\);/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-btn:disabled \{[^}]*background: var\(--control-fill\)/);
   // A disabled filled button gives up its fill for a flat wash; a loading one keeps its own look.
   assert.match(PRIMITIVE_STYLES, /\.mw-btn:is\(\.mw-btn--primary, \.mw-btn--secondary, \.mw-btn--danger\):disabled:not\(\[data-loading\]\) \{[^}]*background: color-mix\(in srgb, var\(--ink\) 5%, transparent\)/);
   assert.match(PRIMITIVE_STYLES, /\.mw-spinner \{[\s\S]*currentColor/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog \.mw-btn \{ min-height: 44px/);
-  // Soft Workbench (DESIGN.md → Focus): controls take the copper stroke, fields the copper border and halo.
+  // DESIGN.md → Shared control defaults: controls take the accent stroke, a field one thin grey line on its edge.
   assert.match(PRIMITIVE_STYLES, /\.mw-btn:focus-visible \{[^}]*outline: var\(--focus-stroke, 2px solid var\(--accent\)\); outline-offset: var\(--focus-stroke-inset, 1px\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-input:focus, \.mw-textarea:focus \{ outline: none; border-color: var\(--accent\); box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 16%, transparent\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-input:focus, \.mw-textarea:focus \{ outline: none; border-color: var\(--control-ring\); box-shadow: none;/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /outline: 2px solid var\(--focus\)/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /0 0 0 3\.5px/);
   assert.match(PRIMITIVE_STYLES, /\.mw-check, \.mw-radio \{[\s\S]*appearance: none/);
@@ -351,7 +351,7 @@ test("primitive controls keep authored states instead of a class dump", () => {
 });
 
 // Soft Workbench (DESIGN.md → Plugin identity): plugins resolve to neutral ink; the reading surface aliases graphite.
-test("catalog ships the Soft Workbench palette and complete icon library", () => {
+test("catalog ships the Garden & Pottery palette and complete icon library", () => {
   const html = withPageText("zh", [], renderPrimitiveCatalog);
   const palette = renderPaletteTokens("light");
   assert.match(html, /id="palette"/);
@@ -360,7 +360,7 @@ test("catalog ships the Soft Workbench palette and complete icon library", () =>
   assert.match(html, /class="mw-swatch"/);
   assert.match(html, /class="mw-icon-lib"/);
   assert.match(html, /Noto Sans SC/);
-  assert.match(palette, /--hue-indigo:\s*#5e6ad2;/u);
+  assert.match(palette, /--hue-indigo:\s*#4B4F87;/u);
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /--hue-indigo:/u, "the texture layer leaves palette values to the skin");
   // RAC-704/705 (PG-075): one neutral tint for every plugin surface; no custom property or selector per plugin.
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /--plugin-goals/);
@@ -379,7 +379,7 @@ test("catalog ships the Soft Workbench palette and complete icon library", () =>
   assert.match(html, /内容标记/);
   assert.match(html, /陶土/);
   assert.match(palette, /--content-accent:\s*var\(--action\)/u);
-  assert.match(palette, /--mark-clay:\s*#B27460;/u);
+  assert.match(palette, /--mark-clay:\s*#7B4F3C;/u);
 });
 
 test("visible single-choice selects open an mw-menu instead of the OS picker", () => {
@@ -460,9 +460,9 @@ test("P0-3 catalog say returns plain text without double HTML escaping and resol
     messages: { ...pack.messages, "workbench.env.title": `Custom Renamed Heading (${pack.locale})` },
   }));
   const expectedPrefixes = {
-    zh: "选了推荐动作：",
-    en: "Chose suggested action: ",
-    ja: "推奨操作を選択しました：",
+    zh: "已选择推荐动作：",
+    en: "Selected suggested action: ",
+    ja: "推奨アクションを選択しました：",
   } as const;
 
   for (const [label, packs] of [["standard packs", basePacks], ["renamed workbench.env.title packs", renamedEnvPacks]] as const) {

@@ -49,7 +49,6 @@ export const agentErrors = defineErrorCodes("agent", {
   memory_missing: "not_found",
   memory_read_changed: "conflict",
   message_closed: "conflict",
-  message_refused: "invalid",
   message_unknown: "not_found",
   offer_mismatch: "forbidden",
   offer_unknown: "not_found",
@@ -94,3 +93,6 @@ export const agentErrors = defineErrorCodes("agent", {
 
 /** Refused as nobody but the person may do it: neither their own act nor the plugin's open page asks. */
 export const notThePerson = (message: string): ActionError => new ActionError("actions.forbidden", message, { kind: "forbidden", text_key: "common.error.forbidden" });
+
+/** The session is there no more, for whoever still holds a reference to it. */
+export const sessionGone = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "agent.session_unknown";

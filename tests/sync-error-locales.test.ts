@@ -6,26 +6,44 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { expandPluginSyncSelection } from '@molis-ai/molis-work-plugin-sdk';
-import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
+import { SYNC_ERROR_TEXT_KEYS, SYNC_RESPONSE_ERROR_TEXT_KEYS, syncErrorTextKey } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { parsePluginSyncDeclaration } from '@molis-ai/molis-work-plugin-sdk';
+import { parseSpaceSyncPolicy, parseSyncRound, PersonalSync, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
-import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host';
-import { runWithLocale } from '@molis-ai/molis-work-host-base';
+import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host/testing';
+import { runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 
-async function serve(t: TestContext, service: LocalPersonalSync, spaceId: string) {
+async function serve(t: TestContext, service: LocalPersonalSync | null, spaceId: string, local = false, expired = false, signedIn = false) {
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
     const locale = request.headers['accept-language'];
     assert.ok(locale === 'zh' || locale === 'en' || locale === 'ja');
-    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local:false, service:async () => service}));
+    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local, expired: () => expired, signedIn: () => signedIn, service:async () => service}));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
 }
+
+test('local sync offers the next step for this identity, expiry takes precedence and outages offer neither', async t => {
+  for (const [local, expired, signedIn, action] of [
+    [true, false, false, 'sign-in'], [true, false, true, 'switch-space'],
+    [true, true, true, undefined], [false, true, true, undefined], [false, false, true, undefined],
+  ] as const) {
+    const origin = await serve(t, null, 'space', local, expired, signedIn);
+    const response = await fetch(origin + '/api/sync', { headers: { 'accept-language': 'ja' } });
+    assert.equal(response.status, 200);
+    const status = await response.json() as { available: boolean; localAction?: string; expired?: boolean; reason: string };
+    assert.equal(status.available, false);
+    assert.ok(status.reason);
+    assert.equal(status.localAction, action);
+    assert.equal(status.expired, expired ? true : undefined);
+  }
+});
 
 test('the sync Host translates a saved round and a live refusal in each request language', async t => {
   const home = mkdtempSync(join(tmpdir(), 'sync-words-'));
@@ -72,9 +90,9 @@ test('the sync Host translates a saved round and a live refusal in each request 
     failure = serverCode;
     await service.run();
     for (const [language, retained] of [
-      ['en', /Local originals and queued changes are safe/],
+      ['en', reason === 'sync.maintenance' ? /Local originals and queued changes are safe/ : /Local originals and queued changes are preserved/],
       ['zh', /本机原件和待同步内容已保留/],
-      ['ja', /端末の原本と同期待ちは保持されています/],
+      ['ja', reason === 'sync.maintenance' ? /端末の原本と同期待ちは保持されています/ : /端末の原本と同期待ちの変更は保持されています/],
     ] as const) {
       const response = await fetch(origin + '/api/sync', {headers:{'accept-language':language}});
       const status = await response.json();
@@ -86,7 +104,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
   // An unrecognized owner error can contain private content, even in the request language.
   t.mock.method(service, 'restoreRecovery', async () => { throw new ActionError('fixture.sync_invalid', '私有插件诊断', { text_key: "" }); });
   t.mock.method(service, 'resolve', async () => {
-    expandPluginSyncSelection({protocol_version:1, collections:[{id:'notes', title:'Notes', schema_version:1, requires:[]}]}, ['missing']);
+    parsePluginSyncDeclaration({protocol_version:1, collections:[{id:'notes', title:'Notes', schema_version:1, requires:['missing']}]});
   });
   const payload = {namespace:syncNamespace(selection), key:'one', id:'one', choice:'remote', revision:1, state:'0'.repeat(64)};
   const send = (route: string, locale: string) => fetch(origin + '/api/sync/' + route, {
@@ -96,7 +114,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
   assert.equal(restored.status, 409);
   const unknown = await restored.json();
   assert.equal(unknown.code, 'fixture.sync_invalid');
-  assert.equal(unknown.error, '同步暂时不可用，本地改动都保留着，稍后再试即可。');
+  assert.equal(unknown.error, '同步暂时不可用，本地更改已保留，请稍后重试。');
   const resolved = await send('resolve', 'en');
   assert.equal(resolved.status, 409);
   const declaration = await resolved.json();
@@ -119,9 +137,9 @@ test('Pages names a refused sync item in the status, indicator and retry respons
   const origin = await serve(t, service, space.spaceId);
   const reason = 'pages.error.sync_key_scope';
   for (const [language, words] of [
-    ['zh', '文档同步标识不属于这个位置'],
-    ['en', 'The document’s sync ID belongs to another location.'],
-    ['ja', 'この文書の同期識別子は別の場所に属しています。'],
+    ['zh', '这份同步记录不属于当前空间。'],
+    ['en', 'This sync record belongs to another space.'],
+    ['ja', 'この同期記録は現在のスペースに属していません。'],
   ] as const) {
     const headers = {'accept-language':language};
     const status = await (await request(origin + '/api/sync', {headers})).json();
@@ -138,5 +156,93 @@ test('Pages names a refused sync item in the status, indicator and retry respons
     const refusal = await retry.json();
     assert.equal(refusal.details.reason, reason);
     assert.equal(refusal.error, words);
+  }
+});
+
+test('host-base, sync-journal, and sync-replication agree on the single sync text_key table', t => {
+  const captureActionError = (fn: () => unknown): ActionError => {
+    let caught: unknown;
+    try { fn(); } catch (error) { caught = error; }
+    assert.ok(caught instanceof ActionError, 'expected ActionError');
+    return caught;
+  };
+
+  // Previously diverging codes across sync-replication (22 keys) now resolve to the exact workbench.sync-error.* key.
+  const policyInvalid = captureActionError(() => parseSpaceSyncPolicy(null, 'space-a'));
+  assert.equal(policyInvalid.details?.reason, 'sync.policy_invalid');
+  assert.equal(policyInvalid.text_key, 'workbench.sync-error.policy-invalid');
+  assert.equal(policyInvalid.text_key, syncErrorKey('sync.policy_invalid'));
+  assert.equal(policyInvalid.text_key, syncErrorTextKey('sync.policy_invalid'));
+
+  const roundInvalid = captureActionError(() => parseSyncRound(null, 'space-a'));
+  assert.equal(roundInvalid.details?.reason, 'sync.round_invalid');
+  assert.equal(roundInvalid.text_key, 'workbench.sync-error.round-invalid');
+  assert.equal(roundInvalid.text_key, syncErrorKey('sync.round_invalid'));
+
+  const quotaInvalid = captureActionError(() => parseSyncRound({
+    policy: { spaceId: 'space-a', revision: 1, selections: [] },
+    quota: null,
+    heads: [],
+  }, 'space-a'));
+  assert.equal(quotaInvalid.details?.reason, 'sync.quota_response_invalid');
+  assert.equal(quotaInvalid.text_key, 'workbench.sync-error.quota-response-invalid');
+  assert.equal(quotaInvalid.text_key, syncErrorKey('sync.quota_response_invalid'));
+
+  const home = mkdtempSync(join(tmpdir(), 'sync-dup-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(home, space);
+  const registration: SyncRegistration = {
+    selection: pagesSyncSelection,
+    title: 'Pages',
+    async refresh() {},
+    withReplica() { throw new Error('unused'); },
+    async prepare() {},
+  };
+  const duplicate = captureActionError(() => new PersonalSync({
+    home,
+    spaceId: space.spaceId,
+    endpoint: 'https://sync.example.test',
+    authority: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'test' },
+    registrations: [registration, registration],
+  }));
+  assert.equal(duplicate.details?.reason, 'sync.duplicate_collection');
+  assert.equal(duplicate.text_key, 'workbench.sync-error.duplicate-collection');
+  assert.equal(duplicate.text_key, syncErrorKey('sync.duplicate_collection'));
+
+  // sync-journal `syncError` and `syncActionError` resolve from the same canonical table rather than generic common.error.* keys.
+  for (const [kind, reason] of [
+    ['invalid', 'sync.receipt_mismatch'],
+    ['conflict', 'sync.concurrent_edits'],
+    ['invalid', 'sync.policy_invalid'],
+  ] as const) {
+    const journalError = syncJournalError(kind, reason);
+    assert.equal(journalError.text_key, syncErrorKey(reason));
+    assert.equal(journalError.text_key, SYNC_ERROR_TEXT_KEYS[reason]);
+  }
+  for (const reason of [
+    'sync.tracking_outside_plugin',
+    'sync.sections_outside_plugin',
+    'sync.declaration_outside_plugin',
+    'sync.key_check_missing',
+    'sync.reference_id_invalid',
+    'sync.reference_result_invalid',
+  ] as const) {
+    const validationError = syncActionError('actions.input_invalid', reason);
+    assert.equal(validationError.text_key, syncErrorKey(reason));
+    assert.equal(validationError.text_key, SYNC_ERROR_TEXT_KEYS[reason]);
+  }
+
+  // Unknown plugin-owned reasons still fall back to the generic shared kind wording.
+  assert.equal(syncJournalError('invalid', 'plugin.custom_reason').text_key, 'common.error.invalid');
+  assert.equal(syncJournalError('scope', 'plugin.custom_scope').text_key, 'common.error.forbidden');
+
+  // Collection-scoped overrides and response keys match across contracts and host-base.
+  assert.equal(syncErrorKey('sync.collection_unknown', 'notes'), 'workbench.sync-error.collection-unknown-id');
+  assert.equal(syncErrorKey('sync.dependency_cycle', 'notes'), 'workbench.sync-error.dependency-cycle-id');
+  assert.equal(SYNC_RESPONSE_ERROR_TEXT_KEYS['account.login_required'], 'common.error.account-session-expired');
+  for (const [code, textKey] of Object.entries(SYNC_RESPONSE_ERROR_TEXT_KEYS)) {
+    if (code === 'account.login_required') continue;
+    assert.equal(textKey, syncErrorKey(code), `response key mismatch for ${code}`);
   }
 });

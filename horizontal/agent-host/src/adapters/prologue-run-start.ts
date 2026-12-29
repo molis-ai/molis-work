@@ -3,7 +3,6 @@ import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentRoundOver, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { promptIncludesCache } from "../inference.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -62,10 +61,8 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   if (request.execution_plan && (!runtime.readStepBoard || STEP_TOOLS.some(tool => !role.host_tools.includes(tool)))) {
     throw agentErrors.capability_unavailable("Plan progress reporting unavailable", { key: "common.error.invalid" });
   }
-  // Only Host-frozen workspace grants open the SDK write envelope for children.
-  // The coordinator's Character still restricts its own tools to read/dispatch.
   if (role.subagents?.length && !runtime.subagents) throw agentErrors.capability_unavailable("Subagent controls unavailable", { key: "common.error.invalid" });
-  const mode = role.execution === "read-only" && !role.subagent_workspaces?.length ? "plan" as const : "build" as const;
+  const mode = role.execution === "read-only" ? "plan" as const : "build" as const;
   if (mode === "build" && descriptor.capabilities["text-edit"] === "unsupported") {
     throw agentErrors.capability_unavailable("Writable roles require effect approval support", { key: "common.error.invalid" });
   }
@@ -105,6 +102,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
     ...(execution?.readHeldText ? { readHeldText: execution.readHeldText } : {}),
     ...(execution?.goneSources ? { goneSources: execution.goneSources } : {}),
+    ...(execution?.keptFromAi ? { keptFromAi: execution.keptFromAi } : {}),
     ...(execution?.delivered_questions?.length ? { delivered_questions: [...execution.delivered_questions] } : {}),
     ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
     disposeDispatch: execution?.disposeDispatch,
@@ -126,7 +124,6 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     task: request.task,
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),
     ...(role.subagents ? { subagents: structuredClone(role.subagents) } : {}),
-    ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
     ...(role.instructions_trusted === true && request.directory ? { project_trusted: true as const } : {}),
     text_materials: materials.text_materials,
     ...(materials.image_materials?.length ? { image_materials: materials.image_materials } : {}),
@@ -228,7 +225,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
 
   if (started.instructions) frozen.instructions = structuredClone(started.instructions);
   if (started.code_intelligence) frozen.code_intelligence = structuredClone(started.code_intelligence);
-  const state = runStreamState(promptIncludesCache(model.protocol), started, frozen);
+  const state = runStreamState(started, frozen);
   const ref: AgentRunRef = {
     run_id: started.run.ref.id,
     session_id: request.session.session_id,
@@ -236,7 +233,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const view: AgentRunView = {
     ref,
     ...(original ? { original_input: original } : {}),
-    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene } : {}),
+    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene, ...(role.memory.pinned.length ? { memory_carried: role.memory.pinned.map(one => one.memory_id) } : {}) } : {}),
     phase: "starting",
     frozen,
     turns: [{ turn_id: "user-1", kind: "user", text: request.task, at, sequence: 0 }],
@@ -255,7 +252,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     control: started.control,
     model,
     ...(role.memory ? { memory_context: { consumer: role.memory.consumer, current_scene: role.memory.current_scene, spaces: [...role.memory.spaces],
-      ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
+      ...(role.memory.pinned.length ? { carried: role.memory.pinned.map(one => one.memory_id) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
     unsubscribe: () => {},
     listeners: new Set(),
   };

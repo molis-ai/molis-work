@@ -1,6 +1,6 @@
 import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import { renderIconSprite, THEME_BOOTSTRAP_SCRIPT as BASE_THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { DEVICE_PREFERENCES_CLIENT_SCRIPT, renderIconSprite, THEME_BOOTSTRAP_SCRIPT as BASE_THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { createWorkbenchShellPageRenderer } from "./shell-page-renderer.js";
 import { createWorkbenchOnboardingRenderer } from "./onboarding-renderer.js";
 import {
@@ -16,8 +16,8 @@ import { controlTokenMeta, createRendererHelpers, createWorkbenchDocumentRendere
 import { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { createWorkbenchSettingsRenderer } from "./settings-renderer.js";
 import { renderSideViewDocument as renderSideView, type SideViewDocumentInput } from "./side-view-document.js";
-import type { WorkbenchAppearancePorts } from "./settings-appearance.js";
-import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./scripts/control.js";
+import { appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
+import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./browser-assets.js";
 import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./unavailable-plugin-stage.js";
 export interface WorkbenchRendererPorts {
   locale: RendererLocale;
@@ -43,9 +43,9 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
 
   const { settingsContextHref, renderProjectPanel, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon });
 
-  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
+  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
 
-  const { renderMolisWorkProjectIndex, renderProjectBrief: renderMolisWorkProjectBrief } = projectChooserRenderer;
+  const { renderMolisWorkProjectIndex } = projectChooserRenderer;
 
   const renderMolisWorkSettings = createWorkbenchSettingsRenderer({
     readText, escapeHtml, icon, currentLocale, localeSwitchHref, htmlLang, controlTokenMeta, renderIconSprite,
@@ -77,7 +77,6 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     });
   return {
     renderMolisWorkProjectIndex,
-    renderMolisWorkProjectBrief,
     renderMolisWorkSettings,
     renderMolisWorkOnboarding,
     renderServiceUnavailablePage: (): string => renderServiceUnavailablePage(htmlLang()),
@@ -91,6 +90,12 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     renderMolisWorkSettingsStylesheet: (): string => renderSettingsCss(),
     renderMolisWorkWorkbenchClientScript: (): string => renderWorkbenchClient(),
     renderMolisWorkWeb,
+    /** A closed or removed panel has no client or page session. It still shares the device theme. */
+    renderUnavailableSideView: (slot: "home" | "side"): string => renderWorkbenchDocument({
+      lang: htmlLang(), title: "",
+      head_html: `<script>${BASE_THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-workbench.css">${appearanceHead(ports.appearance?.current())}`,
+      body_html: `<p role="status" style="margin:16px;color:var(--ink-soft)">${escapeHtml(uiText.text(slot === "home" ? "workbench.home.view-gone" : "workbench.project-platform-routes.side-panel-content-gone-plugin-may-have-been"))}</p><script>${DEVICE_PREFERENCES_CLIENT_SCRIPT}</script>`,
+    }, { languageScript: false }),
     /** One plugin tab of the side panel, or null when that view is not declared by a plugin enabled here. */
     renderSideViewDocument: (input: Omit<SideViewDocumentInput, "lang" | "headHtml" | "themeBootstrapScript" | "translate"> & { controlToken: string }): string | null =>
       renderSideView({ ...input, accountRegistration, lang: htmlLang(), headHtml: controlTokenMeta(input.controlToken), themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, translate: readText, appearance: ports.appearance?.current() }),

@@ -1,4 +1,4 @@
-# Chinese and English UI copy style guide
+# Chinese, English and Japanese UI copy style guide
 
 Each language follows its own conventions. Nail down the exact meaning first, then write naturally in each language rather than translating word for word.
 
@@ -24,10 +24,16 @@ Each language follows its own conventions. Nail down the exact meaning first, th
 - **Locale-aware dates and times:** use relative times for the recent past ("3 min ago") and localized dates otherwise.
 - **Plain phrasing:** avoid idioms or puns that fail in translation.
 
-## Translating between Chinese and English
+## Japanese
+
+- Use natural object–verb order on controls, with particles where needed. Keep labels brief.
+- Choose a counter that fits what is being counted and check its position with the surrounding text.
+- Use consistent polite forms in explanations. Distinguish a request in progress from a completed action.
+
+## Translating between languages
 
 - Check the glossary first; propose and document any new term instead of coining one ad hoc.
-- English runs 30%–100% longer than Chinese (and up to 2–3× on short labels): verify buttons, tabs, and headers fit in English and reword rather than shrinking font sizes.
+- Verify that buttons, tabs and headers fit in each supported language at the actual rendered width. Keep the action and consequence clear when shortening a label.
 - Restore omitted subjects and objects when translating Chinese → English; trim unnecessary articles and pronouns when going English → Chinese.
 - Keep paired state labels symmetric: `已启用` / Enabled, `已停用` / Disabled.
 - Never leak Chinese punctuation into English or ASCII commas/periods into Chinese prose.

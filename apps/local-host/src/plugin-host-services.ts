@@ -1,8 +1,8 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { givenService } from "./plugin-local-tools-service.js";
 import { pluginEvidenceFor } from "./plugin-attention-service.js";
 import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
-import { savedHistoryFor } from "./configured-text-port.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
 import { pluginInteraction } from "./plugin-agent-service.js";
 import { pluginWorkAnswers } from "./plugin-work-answers.js";
@@ -12,14 +12,14 @@ import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginPageActions } from "./plugin-actions-client.js";
-import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginAgentClient, type PluginContextLedgerClient, type PluginContinuation, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, noteChangedObjects } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactClient, ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
 import { pluginFixedVersionsFor, pluginKeptContentFor } from "./plugin-fixed-versions.js";
 import {
@@ -39,7 +39,8 @@ import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginHostAnswers, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
-import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
+import { homePermissionServiceNow, pluginAgentRuntime, pluginCatalogFor, savedHistoryFor } from "./home-side.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
 import { pluginJudgmentsFor } from "./plugin-attention-service.js";
@@ -116,6 +117,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         const caller = currentPluginInvocation()?.caller;
         const { objects, ...target } = said ?? {};
+        if (target.subjects && objects !== "same") noteChangedObjects(context.install_id, target.subjects);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
         if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone" });
       }
@@ -200,13 +202,11 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       agents, background, directory, terminal, vcs, reviewPorts,
     }));
     const record = readRecord();
-    // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
     const authorizePage = (permission?: string) => { assertActive(); if (permission) pageGrant(context, permission); };
-    const images = projectImageGenerationFor(options, definition, context, assertActive);
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
-      ...(images ? { image_generation: images.declaration } : {}),
       release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
-      invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
+      invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId,
+        ...(options.home ? { workspace: projectId => projectWorkspaceContext(pluginCatalogFor(options.home!.directory), options.home!.directory, projectId) } : {}) }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
       assertCurrent: authorizePage }) : undefined;
@@ -269,7 +269,6 @@ function buildSessionParts(input: {
   reviewPorts: NonNullable<PluginHostExecutorOptions["reviewPorts"]>;
 }): SessionParts {
   const { options, definition, manifest, context, pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive, library, ownerFiles, predecessor, agents, background, directory, terminal, vcs, reviewPorts } = input;
-  const images = projectImageGenerationFor(options, definition, context, assertActive);
   const syncLibrary = library?.sync;
   return {
     pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive,
@@ -280,9 +279,9 @@ function buildSessionParts(input: {
       permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
       // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
       registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
-        owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
+        owner_plugin_id: manifest.plugin_uuid, version })); } }) : undefined,
     ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
-    imageGeneration: images?.client,
+    imageGeneration: pluginImageGenerationFor(options.home, definition, context, manifest.image_generation, assertActive),
     // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
     localTools: pluginLocalToolsFor(definition, context, assertActive),
     materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
@@ -297,7 +296,7 @@ function buildSessionParts(input: {
       vcsWriteClientFor: execution => {
         const install = vcs ? pluginVcsInstall(context) : undefined;
         return install ? platformClient(createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
-          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived, commit_as: execution.review.commit_as } })) : undefined;
+          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived, commit_as: execution.review.commit_as, local_press: execution.review.local_press } })) : undefined;
       } })?.client,
     projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects),
   };
@@ -365,7 +364,7 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
     project_id: options.actions.project_id,
     declaration: {
       manifest: isFrozenRegisteredManifest(manifest) ? manifest : structuredClone(manifest),
-      ...structuredClone({ prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+      ...structuredClone({ prompt_bodies: definition.prompt_bodies }),
     },
     signal,
     assertActive: () => {
@@ -395,7 +394,7 @@ interface SessionParts {
   readonly agents: PluginAgentClient | undefined;
   /** The Host's text model (`pluginModelFor`); every call asks the permission service, and only `model:invoke` sends requests. */
   readonly model: PluginModelClient | undefined;
-  /** The instance's image connections, from its Manifest's `image_generation` (`projectImageGenerationFor`). */
+  /** Pictures made with the person's image models, only when the Manifest declares `image_generation` (`pluginImageGenerationFor`). */
   readonly imageGeneration: import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationClient | undefined;
   /** Looking for command-line tools on this machine, only when the Manifest declares `local_tools` (`pluginLocalToolsFor`, PG-112, S-79). */
   readonly localTools: ReturnType<typeof pluginLocalToolsFor>;
@@ -435,7 +434,7 @@ function guardCallback<Args extends unknown[], R>(
   return (...args) => {
     try {
       const result = fn(...args);
-      if (result && (typeof result === "object" || typeof result === "function") && typeof (result as { readonly then?: unknown }).then === "function") {
+      if (isThenable(result)) {
         return Promise.resolve(result).catch((error: unknown) => { noteFailure(error); throw error; }) as R;
       }
       return result;
@@ -554,7 +553,7 @@ function vouchControlledInvoke<T>(
 
 function vouchActionDirectory(directory: PluginActionDirectory): PluginActionDirectory {
   return Object.freeze<PluginActionDirectory>({
-    discover: of => vouchHostRefusal(() => directory.discover(of)),
+    discover: (of, display) => vouchHostRefusal(() => directory.discover(of, display)),
     discoverOne: reference => vouchHostRefusal(() => directory.discoverOne(reference)),
     check: (reference, input) => vouchHostRefusal(() => directory.check(reference, input)),
     invoke: (reference, input, control) => vouchControlledInvoke(control, undefined, guarded => directory.invoke(reference, input, guarded)),
@@ -681,6 +680,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const home = options.home?.directory, projectId = options.project_id;
   const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { home, client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
+    workspace: () => projectWorkspaceContext(pluginCatalogFor(home), home, projectId),
     ...(options.partitionScope ? { declared: reference => declaredHere(home, options.partitionScope!.partition_id, reference), openForReading: (granted: Parameters<typeof openForReading>[2], offered: Parameters<typeof openForReading>[3]) => openForReading(home, options.partitionScope!.partition_id, granted, offered) } : {}),
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(home, options.partitionScope!.partition_id, pluginId)) } : {}) }) : undefined;
   const wiring = options.wiring;
@@ -746,23 +746,10 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     }) });
 }
 
-/**
- * Image generation for a plugin in a project (user decision 2026-11-28, batch 109): any plugin there may use the person's image connections,
- * which live in the Home and follow the person (§5.1). Every plugin alike binds under the namespace the Host derives from its UUID
- * (`pluginImageNamespace`, RAC-2631), and its code reaches only connections the person already pinned to the address it names (RAC-2632).
- * The grants are the installation's (install means grant), the identity and project the activation's; every model call still goes through agent-host.
- */
-function projectImageGenerationFor(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
-  if (!options.home) return undefined;
-  const declaration = definition.manifest.image_generation;
-  const client = pluginImageGenerationFor(options.home, definition, context, declaration, assertActive);
-  return client && declaration ? { client, declaration } : undefined;
-}
-
 /** The page's check of a permission, the Host's permission service's (batch 113 P3): a refusal is the page's authority gone (`actions.forbidden`), not a bad request. */
 function pageGrant(context: PluginStartContext, permission: string): void {
   try { context.requireGrant(permission); } catch (error) {
-    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? platformRefusal(new ActionError("actions.forbidden", "Plugin installation changed or lost its grant", { text_key: "workbench.plugins.error.access-lost" })) : error;
+    throw errorCode(error) === "plugin.grant_denied" ? platformRefusal(new ActionError("actions.forbidden", "Plugin installation changed or lost its grant", { text_key: "workbench.plugins.error.access-lost" })) : error;
   }
 }
 

@@ -22,13 +22,15 @@ export function xlsx(rows: string[][]): Uint8Array {
   });
 }
 
-/** A deck with one slide holding one line. */
-export function pptx(line: string): Uint8Array {
+/** Make file numbering run backwards so that the slide order has to come from the relationships. */
+export function pptx(line: string, following: readonly string[] = [], cover?: Uint8Array): Uint8Array {
+  const pages = [line, ...following].map((text, index) => ({ text, id: index + 1, path: `slides/slide${following.length + 1 - index}.xml` }));
   return zipSync({
-    "[Content_Types].xml": OOXML_TYPES({ "/ppt/presentation.xml": "presentationml.presentation.main+xml", "/ppt/slides/slide1.xml": "presentationml.slide+xml" }),
-    "ppt/presentation.xml": b('<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>'),
-    "ppt/_rels/presentation.xml.rels": RELS("slide", "slides/slide1.xml"),
-    "ppt/slides/slide1.xml": b(`<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>${line}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`),
+    "[Content_Types].xml": OOXML_TYPES({ "/ppt/presentation.xml": "presentationml.presentation.main+xml", ...Object.fromEntries(pages.map(({ path }) => ["/ppt/" + path, "presentationml.slide+xml"])) }),
+    "ppt/presentation.xml": b(`<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst>${pages.map(({ id }) => `<p:sldId id="${255 + id}" r:id="rId${id}"/>`).join("")}</p:sldIdLst></p:presentation>`),
+    "ppt/_rels/presentation.xml.rels": b(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${pages.map(({ id, path }) => `<Relationship Id="rId${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="${path}"/>`).join("")}</Relationships>`),
+    ...Object.fromEntries(pages.map(({ path, text }) => ["ppt/" + path, b(`<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`)])),
+    ...(cover ? { "docProps/thumbnail.png": cover } : {}),
   });
 }
 

@@ -5,11 +5,15 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { currentWebRequest } from "@molis-ai/molis-work-host-base";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Mainline, MainlineItemResult, MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { notesPlugin } from "./fixtures/mainline-items-plugin.js";
@@ -420,6 +424,46 @@ test("MLN-11 MLN-12 MLN-13 MLN-14 MLN-21: Goals-present project exposes Goal sou
   assert.equal(removedSource.status, 200);
   const dirAfterRemove = await (await f.request(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).json() as { goals: Array<{ goal_id: string; title: string }> };
   assert.ok(dirAfterRemove.goals.some((g) => g.goal_id === backingGoalId), "removing source-backed item keeps backing Goal intact");
+});
+
+test("the matters and what is in one are read with the same few directory reads however many there are", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Many matters", ["todo"].map(builtinPluginUuid));
+  const post = async <T>(path: string, body: unknown = {}): Promise<T> => {
+    const res = await f.request(`/projects/${project.project_id}/api/mainline/${path}`, { method: "POST", body });
+    assert.equal(res.status, 200);
+    return await res.json() as T;
+  };
+  const task = async (name: string) => (await post<MainlineItemResult>("items/create", { create_as: { kind: "todo_item", name }, request_id: name })).item;
+  const { item: holder } = await post<MainlineItemResult>("items/create", { name: "Holder" });
+  const hold = (subject: unknown) => post("holds/bind", { subject, target: { kind: "work_item", id: holder.item_id } });
+  await hold((await task("Task 0")).source);
+
+  // Creating a task also schedules background search and knowledge reads. Count only work in the measured HTTP request.
+  const measured = new WeakMap<IncomingMessage, { directories: number }>();
+  const discoverAsync = ActionService.prototype.discoverAsync;
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<typeof discoverAsync>) {
+    const request = currentWebRequest(), sample = request && measured.get(request);
+    if (sample) sample.directories++;
+    return discoverAsync.apply(this, args);
+  });
+  const reads = async (read: () => Promise<unknown>) => {
+    await read();
+    const sample = { directories: 0 };
+    f.server.prependOnceListener("request", request => measured.set(request, sample));
+    await read();
+    assert.ok(sample.directories > 0, "the measured request reached the directory");
+    return sample.directories;
+  };
+  const view = () => post<MainlineViewResponse>("items/view"), contents = () => post<ContentsViewResponse>("items/contents/view", { item_id: holder.item_id });
+  const few = [await reads(view), await reads(contents)];
+  for (let i = 1; i < 6; i++) await hold((await task(`Task ${i}`)).source);
+  assert.deepEqual([await reads(view), await reads(contents)], few);
+
+  const { resolved } = await view(), { entries } = await contents();
+  const names = Array.from({ length: 6 }, (_, i) => `Task ${i}`);
+  assert.deepEqual(Object.values(resolved).filter(item => !item.light).map(item => [item.state, item.title]).sort(), names.map(name => ["ok", name]));
+  assert.deepEqual(entries.map(entry => [entry.state, entry.title, entry.origin, entry.removable]).sort(), names.map(name => ["ok", name, "held", true]));
 });
 
 test("S-work-line-person-doors MLN-22: all 18 mainline item/group/switch/hold/view routes refuse plugin pages, context pages, generated home pages, and anonymous callers with zero side effects", { timeout: 120_000 }, async (t) => {

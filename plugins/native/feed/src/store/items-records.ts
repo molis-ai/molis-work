@@ -4,6 +4,7 @@ import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import {
   feedErrors,
   type FeedEvent,
+  type FeedDirectoryPage,
   type FeedItemPage,
   type FeedItemRecord,
   type FeedMaterialRecord,
@@ -43,6 +44,25 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
     now,
     get,
     materials,
+    // No message content, linked objects or material lookups are needed to fill a directory.
+    directory: (page: FeedDirectoryPage) => {
+      const { where, values, order } = feedPageSelection(page, page.keepInUnread);
+      const count = page.countMatches ? ", COUNT(*) OVER () AS total" : "";
+      type Article = { item_id: string; title: string; read_at: string | null };
+      const items = db.all<Article & { total?: number }>(
+        `SELECT item_id, title, read_at${count} FROM feed_items${where} ORDER BY ${order} LIMIT ?`,
+        ...values, page.limit);
+      const total = items[0]?.total ?? items.length;
+      // Only a full page can displace the open article. Check its id against the same source
+      // and filters before giving it the last slot, leaving the other rows in their original order.
+      if (page.unread && page.keepInUnread && total > items.length && !items.some(item => item.item_id === page.keepInUnread)) {
+        const current = db.get<Article>(
+          `SELECT item_id, title, read_at FROM feed_items${where} AND item_id = ? AND read_at IS NOT NULL`,
+          ...values, page.keepInUnread);
+        if (current) items[items.length - 1] = current;
+      }
+      return { items, total };
+    },
     list: (projectId: string, page: FeedItemPage): FeedItemRecord[] => {
       const selected = feedPageSelection(page);
       const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,provider,external_id,url,origin_status,priority,tags_json,author,disposition,body_omitted,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";
@@ -59,6 +79,15 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
       db.all<{ source_id: string; label: string; count: number; ignored: number }>(`SELECT COALESCE(source_id, '') AS source_id,
         COALESCE(NULLIF(source_label, ''), source_kind) AS label, COUNT(*) AS count, SUM(disposition = 'archived') AS ignored
         FROM feed_items GROUP BY source_id, label ORDER BY source_id, label`),
+    /** The publication date kept for each of these items, from the material a single item's read takes it from (`get`'s order). */
+    publishedDates: (itemIds: readonly string[]): ReadonlyMap<string, string> => {
+      const dates = new Map<string, string>();
+      for (const row of db.all<{ item_id: string; published_at: string }>(`SELECT item_id, published_at FROM feed_materials
+        WHERE item_id IN (SELECT value FROM json_each(?)) AND published_at <> '' ORDER BY updated_at DESC, material_id`, JSON.stringify(itemIds))) {
+        if (!dates.has(row.item_id)) dates.set(row.item_id, row.published_at);
+      }
+      return dates;
+    },
     exists: (itemId: string): boolean => Boolean(db.get("SELECT 1 FROM feed_items WHERE item_id = ?", itemId)),
     countBySource: (sourceId: string): number =>
       Number((db.get("SELECT COUNT(*) AS count FROM feed_items WHERE source_id = ?", sourceId) as { count?: number } | undefined)?.count ?? 0),

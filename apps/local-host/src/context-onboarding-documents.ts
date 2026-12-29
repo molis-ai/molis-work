@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
-import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { SECRET_TOKEN_PATTERNS, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readsWholeByKind, readWholeMaterial } from "@molis-ai/molis-work-service-materials";
@@ -17,9 +18,10 @@ function isRecognizedByContent(filename: string): boolean {
 
 /** Stable approval key bound to `(kind, path, sha256)` so a modified file never inherits an old raw-send approval (S-onboarding-secret-hold). */
 function secretMaterialKey(kind: ContextSourceKind, filePath: string, sha256: string): string {
-  return createHash("sha256").update(JSON.stringify(["secret-hold", kind, filePath, sha256])).digest("hex");
+  return sha256Json(["secret-hold", kind, filePath, sha256]);
 }
 
+/** Names held on top of the platform's credential list (`isCredentialPath`, C-03). The word matches here only ever hold more files back. */
 const SECRET_FILENAME_RE = /^(?:\.env(?:\.(?!(?:example|sample|template)$).+)?|.*\.(?:pem|key|p12|pfx|keystore|jks)|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|credentials.*\.json|service[-_]account.*\.json|client_secret.*\.json|secrets?\..+|(?:.*\b)?(?:tokens?|apikeys?|credentials)(?:[._-][a-z0-9_-]+)*\.(?:json|ya?ml|toml|ini|conf|cfg|properties|txt|env)|.*\.tfstate(?:\..+)?|.*\.tfvars|\.(?:npmrc|netrc|pypirc|pgpass)|auth\.json)$/iu;
 const PEM_KEY_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gu;
 const SECRET_TOKEN_REPLACE_RE = new RegExp(SECRET_TOKEN_PATTERNS.map(({ pattern }) => pattern.source).join("|"), "gu");
@@ -36,7 +38,7 @@ const CODE_MEMBER_ACCESS_RE = /^[a-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$
 export function detectMaterialSecret(filePath: string, text: string): { reason: string; previewNames: string[] } | null {
   const filename = (filePath.split("/").at(-1) ?? filePath).trim();
   const names = new Set<string>();
-  const byName = SECRET_FILENAME_RE.test(filename);
+  const byName = isCredentialPath(filePath) || SECRET_FILENAME_RE.test(filename);
   if (PEM_KEY_RE.test(text)) names.add("PRIVATE_KEY");
   PEM_KEY_RE.lastIndex = 0;
   for (const { label, pattern } of SECRET_TOKEN_PATTERNS) {
@@ -66,9 +68,9 @@ export function detectMaterialSecret(filePath: string, text: string): { reason: 
   if (!byName && names.size === 0) return null;
   const previewNames = [...names].slice(0, 6);
   const reason = previewNames.length > 3
-    ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content-more", undefined, textArgs({ names: previewNames.slice(0, 3).join(", "), count: String(previewNames.length) }))
+    ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content-more", undefined, textArgs({ names: listArg(previewNames.slice(0, 3)), count: String(previewNames.length) }))
     : previewNames.length
-      ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content", undefined, textArgs({ names: previewNames.join(", ") }))
+      ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content", undefined, textArgs({ names: listArg(previewNames) }))
       : readWorkbenchText("workbench.context-onboarding.secret-hold.by-filename", undefined, textArgs({ filename }));
   return { reason, previewNames };
 }
@@ -205,7 +207,7 @@ async function stageContextReference(
   const session = draft.kind === "sessions" ? sessionKeyOf(draft.path) : null;
   return {
     reference: {
-      source_id: createHash("sha256").update(JSON.stringify(draft.secretMode ? [draft.kind, draft.path, draft.sha256, draft.secretMode] : [draft.kind, draft.path, draft.sha256])).digest("hex"),
+      source_id: sha256Json(draft.secretMode ? [draft.kind, draft.path, draft.sha256, draft.secretMode] : [draft.kind, draft.path, draft.sha256]),
       version: 1,
       label: "",
       title: draft.title,
@@ -315,7 +317,7 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
     case "model_provider.context_overflow":
     case "context_length_exceeded": return "context_limit";
   }
-  if (rec?.name === "AbortError" || rec?.name === "TimeoutError" || rec?.kind === "timeout") return "timeout";
+  if (isAbortError(error) || rec?.name === "TimeoutError" || rec?.kind === "timeout") return "timeout";
   if (rec?.kind === "rate_limited") return "rate_limit";
   if (rec?.recovery === "adjust_materials") return "context_limit";
   return "unknown";

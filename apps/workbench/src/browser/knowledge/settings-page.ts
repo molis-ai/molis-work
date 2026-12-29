@@ -95,7 +95,7 @@ function renderDetailFooter(box: HTMLElement, card: KnowledgeCardRecord, host: K
     const list = el("ol");
     for (const note of card.outline) {
       const item = el("li");
-      item.append(el("strong", "", note.title), el("span", "", note.summary));
+      item.append(el("strong", "", note.title), ...(note.summary ? [el("span", "", note.summary)] : []));
       list.append(item);
     }
     outline.append(list);
@@ -380,7 +380,7 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     void reload().catch(fail);
   };
   const stream = subscribeShellEvents({
-    frame(frame) { if (frame.kind === "reset" || frame.kind === "platform" || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle(); },
+    frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && (frame.topic === "sync" || frame.topic === "connections")) || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle(); },
     status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; refreshIfIdle(); } },
   });
   const onVisible = () => { if (!root.isConnected) { stopEvents(); return; } if (!document.hidden && (stale || listing || (modelReady && cards.some(waiting)))) refreshIfIdle(); };
@@ -420,7 +420,8 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     for (const card of cards) if (card.state === "ready" || card.state === "failed" || waiting(card)) counts[card.state as "ready" | "pending" | "failed"] += 1;
     $("[data-knowledge-summary]").textContent = !total && listing ? uiText.text("workbench.settings-page.listing-project-s-pieces")
       : !total ? uiText.text("workbench.settings-page.no-pieces-yet-project-s-documents-pages-goals")
-      : backendState() ? uiText.text("workbench.settings-page.count", { count: total })
+      : backendState() || counts.ready + counts.pending + counts.failed !== total
+        ? uiText.text("workbench.settings-page.count", { count: total })
       : uiText.text("workbench.settings-page.total-total-ready-organized-pending-waiting-failed-failed", { total, ready: counts.ready, pending: counts.pending, failed: counts.failed });
     list.replaceChildren(...(shown.length
       ? shown.map(card => {

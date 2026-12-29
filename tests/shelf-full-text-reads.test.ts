@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { buffer } from "node:stream/consumers";
 import type { MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
-import { installHostUiText, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { shelfActions, shelfManifest, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import type { ShelfItemRecord, ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
@@ -29,7 +31,7 @@ const item = (item_id: string, kind: "markdown" | "website"): ShelfItemRecord =>
 });
 
 const snapshot = { materials: [item("note", "markdown"), item("page", "website")], results: [], clipboard: [] } as unknown as ShelfSnapshot;
-const handlers = createShelfSearchHandlers(() => snapshot, itemId => ({ item: snapshot.materials.find(one => one.item_id === itemId)!, bytes: Buffer.from(whole, "utf8") }));
+const handlers = createShelfSearchHandlers(() => snapshot, itemId => ({ item: snapshot.materials.find(one => one.item_id === itemId)!, bytes: Buffer.from(whole, "utf8") }), () => assert.fail("plain text does not open a document"));
 const handler = (id: string) => handlers.find(one => one.capability_id === id)!;
 const agent: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: ["shelf:read"] };
 const documentAgent: ActionCallContext = { ...agent, permissions: ["shelf:read", "materials:read"] };
@@ -69,6 +71,8 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
       const note = await runWithLocale(locale, () => subjectReader.invoke(shelfActions.subject, { subject_id: doc.item_id }));
       assert.equal(note.content, words.messages["shelf.subject.document"]);
       assert.ok(note.content.includes("shelf.documents.read"));
+      const { recipes } = await runWithLocale(locale, () => person.invoke(shelfActions.snapshot, {}));
+      assert.equal(recipes.find(recipe => recipe.recipe === "translate")?.default_choice, locale, "a translation goes into the reader's own language unless they pick another");
     }
     const first = await reader.invoke(shelfActions.readDocument, { subject_id: doc.item_id, page_size: 10 });
     assert.deepEqual(first.subject, { kind: "shelf_item", id: doc.item_id });
@@ -82,9 +86,21 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
     assert.equal(last.truncated, false);
 
     const sheet = await admit("plan.xlsx", xlsx([["Task", "Owner"], ["Launch", "Alice"]]));
-    const deck = await admit("plan.pptx", pptx("Quarterly Review"));
+    const deck = await admit("plan.pptx", pptx("Quarterly Review", ["Budget", "Next steps"]));
+    const presentation = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    assert.equal(deck.mime, presentation);
+    const generic = await admit("draft.PPTX", pptx("Opening slide"), "application/octet-stream");
+    const file = await person.invoke(shelfActions.fileContent, { subject: { kind: "shelf_item", id: generic.item_id } });
+    assert.equal(file.media_type, presentation);
+    assert.equal(file.encoding, "base64");
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: sheet.item_id })).content.includes("Alice"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id })).content.includes("Quarterly Review"));
+    const preview = await person.invoke(shelfActions.readDocument, { subject_id: deck.item_id, slide: 2 });
+    assert.equal(preview.content, "Budget");
+    assert.deepEqual(preview.slide, { number: 2, total: 3 });
+    const wholeDeck = await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id, slide: 2 });
+    assert.equal(wholeDeck.slide, undefined);
+    assert.match(wholeDeck.content, /Quarterly Review[\s\S]*Budget[\s\S]*Next steps/);
     const old = await admit("report.doc", office97("report.doc"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: old.item_id })).content.includes("报价改为一万二元"));
 
@@ -119,7 +135,7 @@ test("a link and a captured page are text for whoever asks the Shelf for its wor
 const pdf: ShelfItemRecord = { ...item("pdf", "markdown"), kind: "pdf", name: "report.pdf", relative_path: "files/pdf/report.pdf", mime: "application/pdf", preview_text: null };
 function documentReader(record: ShelfItemRecord, extract?: MaterialExtractor, signal?: AbortSignal) {
   const copies = createShelfSearchHandlers(() => ({ ...snapshot, materials: [{ ...record, readable: { device: "yes", model: "yes" }, words: false }] }),
-    () => ({ item: record, bytes: Buffer.from("stored bytes") }), extract);
+    () => assert.fail("documents are read in parts"), () => ({ item: record, blob: blobFromBytes(Buffer.from("stored bytes")) }), extract);
   const id = shelfManifest.plugin_uuid;
   const documents = copies.find(binding => binding.capability_id === shelfActions.readDocument.capability_id)!;
   return createIsolatedPluginHarness({ defaultCaller: { ...documentAgent, signal }, plugins: [{ id,

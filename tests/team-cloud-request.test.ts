@@ -724,7 +724,6 @@ test('team Memory preserves prefix/path/JSON/whitespace text and strips ordinary
   for (const bad of [
     {clientId:'unconfirmed',text:'ok',confirmed:false},
     {clientId:'blank',text:'   '},
-    {clientId:'huge',text:'x'.repeat(16_001)},
     {clientId:'ref',text:'ok',personal_memory:'mem-1'},
     {clientId:'secret',text:'ok',nested:{client_secret:'s'}},
     {clientId:'spoof',text:'ok',userId:'victim'},
@@ -744,6 +743,12 @@ test('team Memory preserves prefix/path/JSON/whitespace text and strips ordinary
     assert.equal(res.status,400);
     assert.equal((await res.json()).text_key,'common.error.invalid');
   }
+  // Past what one memory may hold it is refused too, and says how much that is; to the byte it goes through whole.
+  const huge = await post({clientId:'huge',text:'x'.repeat(16_001)});
+  assert.equal(huge.status,413);
+  const said = await huge.json();
+  assert.equal(said.text_key,'common.error.request-too-large');
+  assert.match(said.error,/16,?000/);
   assert.equal(forwarded.length,before);
 });
 

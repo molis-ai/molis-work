@@ -4,6 +4,7 @@ import { compareCodeUnits } from "./json-value.js";
 import { collectPagesSync, finishCursorPage, pageSize, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PresentationOverview, PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isCodedFailure } from "./errors.js";
+import { untilAborted } from "./execution-lifetime.js";
 
 /** Stable, trusted identity only. Grants, call IDs and signals are evaluated afresh by each entry. */
 export function pageCaller(caller: ActionCallContext & Partial<Pick<ActionExecutionContext, "current_action">>): string {
@@ -62,16 +63,13 @@ export function pageCursor<const T extends readonly Field[]>(fields: T, reader: 
 
 /** Stop waiting even when a provider has not settled its current request. Remove each subscription on settlement. */
 function readPage<T>(read: (request: PageRequest) => Promise<Page<T>>, request: PageRequest, signal: AbortSignal): Promise<Page<T>> {
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    try {
-      read(request).then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-    } catch (error) {
-      signal.removeEventListener("abort", onAbort);
-      reject(error);
-    }
-  });
+  let pending: Promise<Page<T>>;
+  try {
+    pending = read(request);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return untilAborted(pending, signal);
 }
 
 /** Iterate a provider's pages in order. Release the event loop between continuations so a disconnect can be delivered. */
@@ -105,16 +103,23 @@ export async function collectPages<T>(read: (request: PageRequest) => Promise<Pa
   return items;
 }
 
-/** Read the owner’s preview in its published order. Each continuation goes through the same authority as the first read. */
-export async function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>, signal: AbortSignal): Promise<PresentationOverview> {
+/**
+ * Read the owner’s preview in its published order. Each continuation goes through the same authority as the first read. `wanted` is how many
+ * the reader has a place for: it stops there where the owner says how many there are in all, and reads on where it does not.
+ */
+export async function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>, signal: AbortSignal, wanted?: number): Promise<PresentationOverview> {
   let header: PresentationOverviewPage | undefined;
-  const subjects = await collectPages(async request => {
-    const page = await read(request);
-    header ??= page;
-    return page;
-  }, signal);
+  const subjects: PresentationOverview["subjects"] = [];
+  for await (const page of readPages(async request => {
+    const answer = await read(wanted === undefined ? request : { ...request, page_size: wanted });
+    header ??= answer;
+    return answer;
+  }, signal)) {
+    for (const item of page.items) subjects.push(item);
+    if (wanted !== undefined && header!.total !== undefined && subjects.length >= wanted) break;
+  }
   const first = header!;
-  return { ...(first.revision !== undefined ? { revision: first.revision } : {}), summary: first.summary, start: first.start, ...(first.lede ? { lede: first.lede } : {}),
+  return { ...(first.total !== undefined && first.total > subjects.length ? { total: first.total } : {}), ...(first.revision !== undefined ? { revision: first.revision } : {}), summary: first.summary, start: first.start, ...(first.lede ? { lede: first.lede } : {}),
     ...(first.outline ? { outline: first.outline } : {}), subjects };
 }
 
@@ -175,7 +180,7 @@ export function bindPresentationOverviewHandler(definition: ActionDefinition<Pag
     const next_cursor = end < subjects.length && items.length > 0
       ? cursor.encode(items[items.length - 1]!.kind, items[items.length - 1]!.id, end)
       : null;
-    return { summary, ...(first ? header : { start: [], revision: header.revision }), items, next_cursor };
+    return { summary, ...(first ? { ...header, ...(next_cursor === null ? {} : { total: subjects.length }) } : { start: [], revision: header.revision }), items, next_cursor };
   }, typeof availability === "function" ? { availability } : availability);
 }
 
@@ -280,15 +285,17 @@ export function pageWindow(
   cursorSpec: readonly JsonTupleField[] | ((raw: unknown) => unknown),
   fail?: (reason: "page_size" | "cursor") => never,
 ): { readonly size: number; readonly after: unknown } {
-  const requested = request.page_size ?? defaultSize;
-  if (typeof requested !== "number" || !Number.isSafeInteger(requested) || requested < 1) {
+  let size: number;
+  try {
+    size = pageSize(request.page_size ?? defaultSize, defaultSize);
+  } catch (error) {
     if (fail) fail("page_size");
-    throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
+    throw error;
   }
   const after = typeof cursorSpec === "function"
     ? parseJsonTupleCursor(request.cursor, cursorSpec, fail ? () => fail("cursor") : undefined)
     : parseJsonTupleCursor(request.cursor, cursorSpec, fail ? () => fail("cursor") : undefined);
-  return { size: Math.min(requested, Number.MAX_SAFE_INTEGER - 1), after };
+  return { size, after };
 }
 
 /** Lexicographically compare two tuple keys using deterministic UTF-16 code unit order for strings. */

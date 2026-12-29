@@ -1,4 +1,4 @@
-import type { RoundMaterials } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
+import type { RoundMaterials } from "../horizontal/assistant/dist/assistant-service-shared.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -8,22 +8,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
-  assistantRelatedAction, assistantRoundActions, AssistantService, assistantServiceFor, AssistantStore, ensureSystemAgentService, installHostUiText,
+  assistantRelatedAction, assistantRoundActions, AssistantService, assistantServiceFor, AssistantStore, ensureSystemAgentService,
   LocalHost,
-} from "@molis-ai/molis-work-app-local-host";
-import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+} from "@molis-ai/molis-work-app-local-host/testing";
+import { homeConnectorDirectory, withConnectorConnections, accountQuestion } from "@molis-ai/molis-work-service-connectors";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillCatalogActions, SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { describeObjects } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { describeObjects } from "../horizontal/assistant/dist/assistant-present.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { accountQuestion, homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
-import { workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
+import { homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
+import { workConnectionsKey } from "../horizontal/assistant/dist/assistant-work-connections.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -13,7 +13,8 @@ import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
-import type { PageActionRequest } from "./plugin-actions-client.js";
+import { isPluginPageUrl, pageContextReader, type PageActionRequest } from "./plugin-actions-client.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageLetter } from "./plugin-letter-http.js";
 import { pageGrantCard } from "./plugin-grant-card-http.js";
@@ -287,7 +288,7 @@ const pagePerson = (context: WebRequestContext, project: LocalHostProjectReferen
 async function stagePageSelection(context: WebRequestContext, project: LocalHostProjectReference | undefined, body: Record<string, unknown>) {
   const mount = body.mount;
   if (mount === undefined) return undefined;
-  if (!mount || typeof mount !== "object" || Array.isArray(mount)
+  if (!isRecord(mount)
     || Object.keys(mount).some(key => !["contribution_id", "surface", "target_slot_id"].includes(key)))
     throw new ActionError("actions.input_invalid", "Invalid stage mount", { text_key: "common.error.invalid" });
   const { contribution_id, surface, target_slot_id } = mount as Record<string, unknown>;
@@ -334,9 +335,9 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
   const platform = state && projectPluginPlatform(state, pluginId);
   const stage = state && stageEntryFor(state, pluginId);
-  const side = stage && target_slot_id === "workbench.side" && typeof body.view_id === "string"
-    ? runtimePanelView(platform, stage, "side", body.view_id) : undefined;
-  const owner = target_slot_id === "workbench.side" ? side?.owner : state && stage && runtimeStageOwner(state, stage).owner;
+  const beside = target_slot_id === "workbench.side" ? "side" : target_slot_id === "workbench.home" ? "home" : undefined;
+  const side = stage && beside && typeof body.view_id === "string" ? runtimePanelView(platform, stage, beside, body.view_id) : undefined;
+  const owner = beside ? side?.owner : state && stage && runtimeStageOwner(state, stage).owner;
   if (side && side.mount.surface !== surface) throw new ActionError("actions.forbidden", "Stage mount no longer matches the active view", { text_key: "workbench.plugin-page.error.unavailable" });
   const mounted = owner?.view.descriptor.surfaces?.find(item => item.surface_id === surface && item.target_slot_id === target_slot_id);
   if (!owner || !mounted || owner.view.descriptor.contribution_id !== contribution_id)
@@ -378,7 +379,7 @@ async function handlePluginPageStreamOrDirect(
       throw new ActionError("actions.forbidden", "Run stream requires the current plugin page", { text_key: "common.error.forbidden" });
     markSyncUnchanged(response);
     await context.agentReady();
-    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response, await runReader(localHost, project));
+    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response, await runReader(localHost, homeDirectory, project));
     return true;
   }
   if (routes.runPicture) {
@@ -563,7 +564,20 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       // The person is the one this authenticated request belongs to, in the project the page was opened in and no other.
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
-      const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
+      const context_reader = pageContextReader(request, url, {
+        titleOf: target => isPluginPageUrl(target, page.plugin_id) ? page.plugin_name : null,
+        fallbackPage: () => ({
+          url: page.project_id
+            ? `/projects/${encodeURIComponent(page.project_id)}/plugins/${encodeURIComponent(page.plugin_id)}`
+            : `/plugins/${encodeURIComponent(page.plugin_id)}`,
+          title: page.plugin_name,
+          provenance: "host_snapshot",
+        }),
+        ...(page.project_id ? {
+          workspace: () => projectWorkspaceContext(context.composition.withCatalog, serverOptions.homeDirectory, page.project_id),
+        } : {}),
+      });
+      const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}), ...(context_reader ? { context_reader } : {}) };
       const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, changedNothing: () => markSyncUnchanged(response), ...(availability ? { mode: "availability" } : {}) });
       if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;

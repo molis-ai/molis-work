@@ -55,12 +55,25 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await view.waitFor(`document.querySelector('${row}')?.checkVisibility()`, 30_000);
   await view.click(row);
   await view.waitFor(`document.querySelectorAll('[data-feed-attachment]').length === 7`);
-  assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-attachment]')].map(node => [node.querySelector('strong').textContent, node.querySelector('small').textContent, ...[...node.querySelectorAll('button')].map(one => one.textContent)])`), [
-    ["布景清单.txt", "1.2 MB", "问", "打开"], ["报价.xls", "86 KB · 可能带程序，只能问，不在这里打开", "问"], ["合同扫描.pdf", "40 MB", "问", "打开"], ["搭建录像.mov", "18 MB", "打开"], ["灯光控制.exe", "3 MB · 只存着，不在这里打开"],
-    ["合同.docx", "41 KB", "问", "打开"], ["预算.xlsx", "20 KB", "问", "打开"]]);
+  assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-attachment]')].map(node => {
+    const name = node.querySelector('strong'), open = node.querySelector('button[data-feed-attachment-action=open]');
+    const ask = node.querySelector('button[data-feed-attachment-action=ask]');
+    return [name.textContent, node.querySelector('small').textContent, open?.contains(name) ? open.getAttribute('aria-label') : null, ask?.innerText ?? null];
+  })`), [
+    ["布景清单.txt", "1.2 MB", "打开「布景清单.txt」", "提问"], ["报价.xls", "86 KB · 仅支持提问，不能在这里打开", null, "提问"],
+    ["合同扫描.pdf", "40 MB", "打开「合同扫描.pdf」", "提问"], ["搭建录像.mov", "18 MB", "打开「搭建录像.mov」", null],
+    ["灯光控制.exe", "3 MB · 只支持保存，无法在这里打开", null, null], ["合同.docx", "41 KB", "打开「合同.docx」", "提问"],
+    ["预算.xlsx", "20 KB", "打开「预算.xlsx」", "提问"]]);
+  assert.ok(await view.evaluate(`(() => {
+    const name = document.querySelector('${file("1")} strong'), size = document.querySelector('${file("1")} small');
+    const body = document.querySelector('.feed-rich-content');
+    return parseFloat(getComputedStyle(name).fontSize) < parseFloat(getComputedStyle(body).fontSize)
+      && size.getBoundingClientRect().top < name.getBoundingClientRect().bottom
+      && !document.querySelector('[data-feed-main-files]');
+  })()`), "with a message to read, the name and size share one quiet line");
   await shot("wide-list");
 
-  await view.click(`${file("1")} [data-feed-attachment-action=open]`);
+  await view.click(`${file("1")} strong`);
   await b.waitFor(`document.querySelector('#side-panel')?.innerText.includes('幕布 6 米')`, 15_000);
   await shot("wide-open-beside");
 
@@ -71,7 +84,7 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   // The shell opens a program only within five seconds of a press: after a longer download the person is told, and the next press opens it.
   await b.evaluate("window.answersAfter = 5_300; true");
   await view.click(`${file("6")} [data-feed-attachment-action=open]`);
-  await b.waitFor("document.body.innerText.includes('「合同.docx」已经存到这台电脑，再按一次「打开」')", 15_000);
+  await b.waitFor("document.body.innerText.includes('「合同.docx」已保存到本机，请再次点击文件名打开。')", 15_000);
   await shot("wide-open-again");
   assert.deepEqual(await b.evaluate("window.opened"), []);
   await b.evaluate("window.answersAfter = 0; true");
@@ -86,11 +99,43 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
 
   // No account is connected here: the row says so where it stands, and the button can be pressed again.
   await view.click(`${file("7")} [data-feed-attachment-action=open]`);
-  await view.waitFor(`document.querySelector('${file("7")} small')?.textContent.includes('账号连不上')`, 15_000);
+  await view.waitFor(`document.querySelector('${file("7")} small')?.textContent.includes('账号未连接')`, 15_000);
   assert.equal(await view.evaluate(`document.querySelector('${file("7")} [data-feed-attachment-action=open]').disabled`), false);
   await shot("wide-failed");
   await b.setViewport(390, 780, false);
   await view.evaluate(`document.querySelector('${file("7")}').scrollIntoView({ block: 'center' }); true`);
   assert.equal(await view.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true, "a narrow page does not scroll sideways");
   await shot("narrow-list");
+});
+
+test("a file-only message leads with its file and opens the actual contents only on request", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", seedBoard, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const projectId = b.projectId!, feed = createLocalFeedApplication(b.store.db, undefined, projectId);
+  const source = feed.sources.upsert({ ...accountSourceRecord("gmail", { status: "active" }), project_id: projectId });
+  const content = "市内运输 1120 元，装卸 160 元", name = "运输报价单.txt";
+  const { item } = feed.ingestItem({ source, externalId: "files-only", title: "运输报价已更新", summary: "", body: "",
+    kind: "message", occurredAt: new Date().toISOString(), attention: false,
+    attachments: [{ attachment_id: "costs", name, media_type: "text/plain", byte_length: Buffer.byteLength(content) }] });
+  const sql = fromProjectConnection(feedDatabaseOf(b.store.db, projectId));
+  const files = new FeedAttachments({ feed, projectId, sql, files: undefined, connector: undefined, materials: undefined }).views(feed.getFeedItem(projectId, item.item_id));
+  const path = join(partitionRoot(b.homeDirectory, projectId), "plugin-files", FEED_PLUGIN_ID, files[0]!.file);
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await writeFile(path, content, { mode: 0o600 });
+  const view = await pluginFrameBrowser(t, b, FEED_PLUGIN_ID);
+  await b.setViewport(1440, 900, false);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=${FEED_PLUGIN_ID}` }, b.sessionId));
+  const row = `[data-feed-item-id="${item.item_id}"][data-feed-entry-id]`;
+  await view.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await view.click(row);
+  const open = "[data-feed-main-files] [data-feed-attachment-action=open]";
+  await view.waitFor(`document.querySelector('${open}')?.checkVisibility()`);
+  assert.ok(await view.evaluate(`(() => {
+    const file = document.querySelector('${open}');
+    return file.innerText.includes('${name}') && file.innerText.includes('打开')
+      && !document.querySelector('.feed-detail-body') && !document.body.innerText.includes('${content}');
+  })()`), "there is a named open action instead of an empty-body warning");
+  assert.equal(await b.evaluate(`document.querySelector('#side-panel')?.innerText.includes('${content}') ?? false`), false);
+  await view.click(open);
+  await b.waitFor(`document.querySelector('#side-panel')?.innerText.includes('${content}')`, 15_000);
 });

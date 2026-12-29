@@ -6,10 +6,11 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalHost, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { expectingRefusal, recordedCallId, refusalExpected, withCallId, type CallContext } from "@molis-ai/molis-work-kernel";
 import { FEED_ACTION_PERMISSIONS, feedQueryActions as q, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionCallLog } from "../apps/local-host/dist/action-call-log.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";

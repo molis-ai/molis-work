@@ -7,12 +7,11 @@ import test, { type TestContext } from "node:test";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
-import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { workflowsActions as w, workflowsCollection, workflowsManifest, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { pluginNotificationsFor } from "../apps/local-host/dist/notifications/plugins.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -65,7 +64,7 @@ function world(options: { add?: (name: string) => void | Promise<void>; send?: (
   const due = async (id: string, at = nextTime()) => { await call(w.autoWake, { entry_key: `start:${id}`, due_at: at }, plugin); await settled(); };
   const last = async (id: string): Promise<RunView> => call(w.run, { id: (await runs(id))[0]!.run_id });
   return { store, platform, service, settled, call, /** The plugin with the answers and the list leaves, or comes back. */ away: (left = true) => { if (left) leave(); else come(); },
-    /** When it starts next, as the project's overview lists it. */ upcoming: () => db.prepare(`SELECT due_at FROM ${OVERVIEW_TABLE} WHERE kind = 'scheduled_run'`).all().map(row => row.due_at),
+    /** When it starts next, as the one table of the project lists it. */ upcoming: async () => (await call(w.autoRunning, {})).items.flatMap(row => row.next_at ?? []),
     /** What another computer of the person's sends, over what is kept here. */
     sync: (kind: "workflow" | "run", record: Record<string, string | number | null>) => workflowsCollection(PROJECT, { register: entry => { platform.times.set(entry.entry_key, entry.due_at); return entry; } })
       .create(db as never, { spaceId: "space", project: () => ({ title: "项目" }), canUploadProject: () => true, authorize() {}, hasArtifact: () => true } as never)
@@ -96,7 +95,7 @@ test("a start written down turns nothing on; only the person does, on what the p
   await assert.rejects(s.decide(w.autoOpen as never, { ...input, version: "other" }), { code: "workflows.conflict" });
   await s.open(id);
   const on = await s.get(id);
-  assert.deepEqual([on.auto?.on, typeof on.auto?.next, s.platform.times.has(`start:${id}`), s.upcoming()], [true, "string", true, [on.auto?.next]]);
+  assert.deepEqual([on.auto?.on, typeof on.auto?.next, s.platform.times.has(`start:${id}`), await s.upcoming()], [true, "string", true, [on.auto?.next]]);
 });
 
 test("at its time it does what is new as the workflow itself, not as the person; what was there when it was turned on is left alone, and the same time never starts it twice", async () => {
@@ -177,16 +176,16 @@ test("what comes to wait after they dealt with something is told again", async (
   assert.deepEqual([s.sent, (await s.last(id)).items[EACH]!.map(one => one.state), s.platform.notices.length], [["人1"], ["waiting"], 2]);
 });
 
-/** The Host's own notifications of a Home. Each call waits for its caller's check, which `holds` makes last: `asked` says it has come to it. */
+/** The Host's own notifications of a Home. Each call waits for its caller's check, which `holds` makes last for the next one: `asked` says it has come to it. */
 function noticesOf(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "workflows-notices-")), at = { install_id: "workflows-install", installation_generation: "1" };
   ensureStorageSpace(home); t.after(() => rmSync(home, { recursive: true, force: true }));
   const context = { ...at, plugin_id: WORKFLOWS_PLUGIN_ID, requireGrant() {} }, record = { ...at, plugin_id: WORKFLOWS_PLUGIN_ID, state: "running" };
   const client = pluginNotificationsFor(workflowsManifest, context as never, home, PROJECT, () => undefined, () => record as never)!, holds: { [call in "send" | "settle"]?: { asked: () => void; until: Promise<void> } } = {};
-  const as = <T>(call: "send" | "settle", run: () => Promise<T>) => runInPluginAction({ ...at, definition: w.begin as never, caller: { ...person, beforeEffect: async () => { holds[call]?.asked(); await holds[call]?.until; } } as never }, run);
+  const as = <T>(call: "send" | "settle", run: () => Promise<T>) => runInPluginAction({ ...at, definition: w.begin as never, caller: { ...person, beforeEffect: async () => { const held = holds[call]; delete holds[call]; held?.asked(); await held?.until; } } as never }, run);
   const hold = (call: "send" | "settle") => { const asked = Promise.withResolvers<void>(), go = Promise.withResolvers<void>(); holds[call] = { asked: asked.resolve, until: go.promise }; return { asked: asked.promise, go: go.resolve }; };
   const platform = { ...autoPlatform(), notifications: { send: input => as("send", () => client.send(input)), settle: target => as("settle", () => client.settle(target)) } } satisfies ReturnType<typeof autoPlatform>;
-  return { platform, hold, told: () => (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).map(({ notification_id, channel_id, object_id }) => ({ notification_id, channel_id, object_id })) };
+  return { platform, hold, told: () => (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).map(({ notification_id, channel_id, object_id, waits }) => ({ notification_id, channel_id, object_id, waits })) };
 }
 
 test("a run the person stops while it is being told that it waits leaves no notice", { timeout: 20_000 }, async t => {
@@ -204,13 +203,14 @@ test("what a run comes to wait for while the last notice is being taken down is 
   const { workflow_id: id } = await made(s, flow(letter, add(), { step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "item.name" }] }));
   await s.open(id); s.people("1"); await s.due(id);
   const [first] = notices.told(), stands = await s.last(id), sends = stands.items[EACH]![0]!.steps[0]!.send!, settle = notices.hold("settle");
-  assert.deepEqual([first?.channel_id, first?.object_id], ["waits", id]);
+  assert.deepEqual([first?.channel_id, first?.object_id, first?.waits], ["waits", id, true]);
   const press = s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: sends.version, action: sends.action, input: sends.input });
   await settle.asked;
   adding.resolve(); await s.settled();
-  assert.deepEqual([(await s.last(id)).run.state, notices.told().length], ["waiting", 2]);
+  const now = () => notices.told().map(one => [one.channel_id, one.waits, one.notification_id === first!.notification_id]);
+  assert.deepEqual([(await s.last(id)).run.state, now()], ["waiting", [["waits", true, false]]], "one run counts once, however often it came to stand still");
   settle.go(); await press;
-  assert.deepEqual(notices.told().map(one => [one.channel_id, one.notification_id === first!.notification_id]), [["waits", false]], "only the one it had dealt with is gone");
+  assert.deepEqual(now(), [["waits", true, false]], "only the one it had dealt with is gone");
 });
 
 test("C-11 work with tools in a run that began by itself is done for the person who presses, and that step alone; what comes after goes on as the workflow", async () => {
@@ -273,7 +273,7 @@ test("what counts as doing more: a step like one that is there, an answer let th
     ["another object, by its id", [given({ row_id: { value: "row-1" } })], [given({ row_id: { value: "row-2" } })], false],
     ["another result", [given({ note: { step: EACH, path: "item.name" } })], [given({ note: { step: EACH, path: "item.id" } })], false],
   ];
-  const told: Record<string, string[]> = { "the same step once more, only with other words": ["报名表 · 加一行"], "what the person was to read first, no longer shown": ["报名表 · 加一行，前面拦着它的那一步没有了"] };
+  const told: Record<string, string[]> = { "the same step once more, only with other words": ["报名表 · 加一行"], "what the person was to read first, no longer shown": [uiText.text("workflows.auto.freer", { step: "报名表 · 加一行" })] };
   for (const [what, before, after, stays] of cases) {
     const { workflow_id: id } = await made(s, flow(...before)), { workflow } = await s.get(id);
     // Whether a rule that nobody offers here can run is another matter than what its answers let through.
@@ -479,7 +479,7 @@ test("a run that began by itself stops with another computer's change, and with 
     assert.deepEqual([on, note && "by" in note ? note.by : undefined, taken, run.state, items[EACH]!.map(one => one.state)], [false, how === "synced" ? "computer" : undefined, how === "taken" || undefined, "stopped", ["stopped"]], how);
     // The plugin is woken, or starts again: nothing stays registered or granted.
     await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: new Date().toISOString() }, plugin); await s.settled();
-    assert.deepEqual([s.platform.times.has(`start:${id}`), s.upcoming(), s.platform.grants.has(id), s.store.openRuns(id)], [false, [], false, []], how);
+    assert.deepEqual([s.platform.times.has(`start:${id}`), await s.upcoming(), s.platform.grants.has(id), s.store.openRuns(id)], [false, [], false, []], how);
     assert.ok(s.platform.settled.includes(id), `${how}: nothing waits any more, and nothing says that it does`);
     await s.open(id); s.people("1", "2"); await s.due(id);
     assert.deepEqual([(await s.runs(id)).length, (await s.last(id)).items[EACH]!.map(one => one.id)], [2, ["1", "2"]], `${how}: turned on again it begins anew`);
@@ -510,9 +510,9 @@ test("an object it watches changed: it starts once for that, never for what it c
   assert.equal((await s.runs(id)).length, 2, "the person changed it as well");
   const update = (start: object | null) => s.call(w.update, { id, start } as never), auto = async () => (await s.get(id)).auto!;
   await update({ watch: SIGNUPS, ...time });
-  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), waits(s)], [false, ["到点开始"], 0], "one more way to start");
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), waits(s)], [false, ["按计划时间启动"], 0], "one more way to start");
   await update({ watch: { ...SIGNUPS, id: "other", title: "候补表" } });
-  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title)], [false, ["「候补表」一变就开始"]]);
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title)], [false, ["当「候补表」变化时启动"]]);
   await update({ watch: SIGNUPS });
   assert.deepEqual([(await auto()).on, waits(s)], [true, 1]);
 });
@@ -541,6 +541,20 @@ test("two workflows that set each other off stop at the second turn and say so; 
   await own.call(w.answer, { id: stands.run.run_id, step: LETTER, item: "1", answer: "skip" }); await own.settled();
   const next = await own.last(id);
   assert.deepEqual([(await own.runs(id)).length, next.items[EACH]?.map(one => one.id), (await own.get(id)).auto?.owes], [2, ["2"], undefined], "one more run, for all that changed");
+});
+
+test("R-46 a change owed to a workflow waits as well while the person holds everything back, and is taken up once that is over", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter), { watch: SIGNUPS });
+  await s.open(id); s.people("1");
+  await changed(s, id, { others: true }); const stands = await s.last(id);
+  s.people("1", "2");
+  await changed(s, id, { others: true });
+  s.platform.held = new Date(Date.now() + 3_600_000).toISOString();
+  await s.call(w.answer, { id: stands.run.run_id, step: LETTER, item: "1", answer: "skip" }); await s.settled();
+  assert.deepEqual([(await s.runs(id)).length, (await s.get(id)).auto?.owes, s.platform.times.has(`owed:${id}`)], [1, true, true]);
+  delete s.platform.held;
+  await s.call(w.autoWake, { entry_key: `owed:${id}`, due_at: new Date().toISOString() }, plugin); await s.settled();
+  assert.deepEqual([(await s.runs(id)).length, (await s.get(id)).auto?.owes, s.platform.times.has(`owed:${id}`)], [2, undefined, false]);
 });
 
 test("another plugin that changes what it watches because of what it did is a round without end: it stops at once and says so; set off by another workflow, or changed by the person as well, it starts", async () => {

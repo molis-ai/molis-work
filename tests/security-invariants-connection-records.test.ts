@@ -13,7 +13,7 @@ import test, { type TestContext } from "node:test";
 import { ActionError, bindActionClient, type ActionDefinition, type ActionExecutionContext, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { ProjectDeletionService } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";

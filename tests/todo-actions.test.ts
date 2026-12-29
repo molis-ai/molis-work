@@ -427,7 +427,7 @@ test("search entries and the object reader read this partition's todos", async t
   // What the person changed is said in the page's words, not as stored field names (search shows this text).
   await f.me.invoke(actions.update, { id: mine.id, due_date: "2026-10-05", planned_date: "2026-10-02" });
   const edited = (await f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id })).content;
-  assert.match(edited, /你手动改过：(截止日期、计划处理日期|计划处理日期、截止日期)/u);
+  assert.match(edited, /已手动修改：(截止日期、计划处理日期|计划处理日期、截止日期)/u);
   assert.doesNotMatch(edited, /due_date|planned_date/u);
   // Archived reads as gone from use (the readers' shared convention), though Todo still lists it under 已归档.
   await f.me.invoke(actions.status, { id: mine.id, status: "done" });
@@ -549,6 +549,9 @@ test("reminders: due once, late when missed, still delivered days later (B2 T1),
   await f.me.invoke(actions.create, { title: "还没到", remind_at: "2026-09-28T18:00:00+08:00" });
   const due = await f.me.invoke(actions.dueReminders, {});
   assert.deepEqual(due.items.map(entry => [entry.item.title, entry.late]), [["三天前", true], ["给妈妈打电话", true], ["交报销单", false]]);
+  clock = new Date("2026-09-28T10:30:00.001+08:00");
+  const later = await f.me.invoke(actions.dueReminders, {});
+  assert.equal(later.items.find(entry => entry.item.id === soon.id)?.late, true, "only more than 30 minutes counts as late");
   const first = await f.me.invoke(actions.dueReminders, { page_size: 1 });
   assert.deepEqual(first.items.map(entry => entry.item.id), [old.id]);
   assert.ok(first.next_cursor);
@@ -587,10 +590,10 @@ test("work events: due reminders and overdue need attention; due, planned and fo
   assert.equal(collection.source.surface, builtinPluginUuid("todo"));
   assert.deepEqual(collection.events.map(event => [event.title, event.placement, event.needs_attention, event.summary]), [
     ["提醒到了", "today", true, "提醒 · 10:15"],
-    ["逾期的", "today", true, "已逾期，截止 2026年9月26日"],
-    ["今天截止", "today", false, "今天截止，还在等 小李"],
-    ["计划今天", "today", false, "计划今天做"],
-    ["约好今天问", "today", false, "约定今天跟进 王总"],
+    ["逾期的", "today", true, "已逾期，原定截止 2026年9月26日"],
+    ["今天截止", "today", false, "今天截止，仍在等待 小李 回复"],
+    ["计划今天", "today", false, "计划今天处理"],
+    ["约好今天问", "today", false, "已到找 王总 跟进的日期"],
   ]);
   assert.deepEqual(collection.events[0]!.open, { kind: "item", surface: builtinPluginUuid("todo"), id: collection.events[0]!.subject.id, title: "提醒到了", label: "打开待办" });
 });
@@ -710,7 +713,7 @@ test("113-B2 every active todo keeps its own overview row when a new reminder is
 test("choices a card may show carry the names a person reads, and still validate by their values", async t => {
   const props = (definition: { action: { input_schema: unknown } }) => (definition.action.input_schema as { properties: Record<string, unknown> }).properties;
   assert.deepEqual(actionFieldOptions(props(actions.status).status), [
-    { value: "open", label: "Open" }, { value: "doing", label: "In progress" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }, { value: "cancelled", label: "Cancelled" }]);
+    { value: "open", label: "Not started" }, { value: "doing", label: "In progress" }, { value: "waiting", label: "Waiting on others" }, { value: "done", label: "Completed" }, { value: "cancelled", label: "Canceled" }]);
   assert.equal(props(actions.update).placement, undefined);
   assert.deepEqual(actionFieldOptions(props(actions.list).view)?.map(option => option.value), ["today", "waiting", "unscheduled", "upcoming", "all", "closed", "search"]);
   const f = fixture(t);
@@ -833,7 +836,7 @@ test("copying a todo carries all its sources, including those beyond the former 
 
 test("the active calendar sets week boundaries and keeps automatically created sources locale-independent", async t => {
   const f = fixture(t);
-  for (const [locale, expectedText, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
+  for (const [locale, expectedText, date] of [["ja", "手動で追加", "2026-10-09"], ["zh", "手动添加", "2026-10-02"], ["en", "Added manually", "2026-10-09"]] as const) {
     removeDefaultText();
     const restore = installTextForTest({ locale, packs: [todoPack(locale)], owners: [pluginTextOwner(todoManifest)] });
     let id: string;
@@ -876,7 +879,7 @@ function todoOnHome(t: { after(fn: () => void): void }) {
     } };
 }
 
-test("118-3 the home gets today's to-dos, then those due within a week, then undated ones, five in all, with the page's own counts", async t => {
+test("118-3 the home gets today's to-dos, then those due within a week, then undated ones, with the page's own counts", async t => {
   const f = todoOnHome(t);
   assert.deepEqual(validatePresentationDeclaration(todoManifest), []);
   await f.add("undated"); await f.add("undated, important", { important: true });
@@ -890,7 +893,7 @@ test("118-3 the home gets today's to-dos, then those due within a week, then und
   // Under way and due soon answers two views and is listed once.
   const both = await f.add("under way", { status: "doing", due_date: "2026-09-30" });
   const { answer, titles: shown } = await f.home();
-  assert.deepEqual(shown, ["overdue", "due today", "under way", "due Thursday", "undated, important"]);
+  assert.deepEqual(shown, ["overdue", "due today", "under way", "due Thursday", "undated, important", "undated"]);
   const { counts } = await f.change.invoke(actions.list, { view: "today" });
   assert.deepEqual(answer.summary, { key: "todo.presentation.summary", args: [["today", counts.today], ["overdue", 1], ["upcoming", counts.upcoming]].map(([name, number]) => ({ name, kind: "number", number })) });
   assert.deepEqual(answer.start, [], "a to-do needs its title, so nothing starts from empty input");
@@ -898,7 +901,7 @@ test("118-3 the home gets today's to-dos, then those due within a week, then und
   assert.equal((await f.home()).titles.includes("under way"), false);
   // The page draws its overdue group first, so however many important ones are planned for today, the home does not hide what is late.
   for (const n of [1, 2, 3, 4, 5]) await f.add(`important ${n}`, { important: true, planned_date: TODAY });
-  assert.deepEqual((await f.home()).titles, ["overdue", "important 1", "important 2", "important 3", "important 4"]);
+  assert.deepEqual((await f.home()).titles.slice(0, 6), ["overdue", "important 1", "important 2", "important 3", "important 4", "important 5"]);
 });
 
 test("118-3 a space that sets no dates still shows its to-dos; with none to do now the home gets nothing", async t => {
@@ -941,7 +944,7 @@ test("122-2 the days ahead are told as far as the window goes, each to-do once b
   const read = async (to: Date) => (await f.agent.invoke(actions.workEvents, { from: local(28).toISOString(), to: to.toISOString(), now: local(28, 10).toISOString() })).events;
   assert.deepEqual((await read(local(29))).map(event => event.title), []);
   const ahead = (await read(new Date(2026, 9, 12))).sort((a, b) => a.scheduled_at! < b.scheduled_at! ? -1 : 1);
-  assert.deepEqual(ahead.map(event => [event.title, event.placement, event.needs_attention, new Date(event.scheduled_at!).getDate()]), [["明天做，下周交", "today", false, 29], ["问王总", "today", false, 30], ["周五交", "today", false, 2]]);
+  assert.deepEqual(ahead.map(event => [event.title, event.placement, event.needs_attention, new Date(event.scheduled_at!).getDate(), event.planned]), [["明天做，下周交", "today", false, 29, true], ["问王总", "today", false, 30, true], ["周五交", "today", false, 2, undefined]], "and whether that day is the one it is due");
 });
 
 test("122-2 a to-do is made from a work item with a day only when one was given, once a request, and is marked done and opened again from outside", async t => {

@@ -1,7 +1,8 @@
 export {
-  accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, defaultWebSearchService, listConnectorConnectionViews, runWebSearch,
+  accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, listConnectorConnectionViews, prepareWebSearch,
   setWebSearchDefault, supportsAccountSource, webSearchSettings,
 } from "./access-sources.js";
+export { accountQuestion, isAccountQuestionId, type CategoryAccount, type CategoryAccounts } from "./account-questions.js";
 export { resolveApiConnection } from "./access-transport.js";
 export {
   type CandidateCheck, checkCandidateKey, createPluginConnectionsPort, forgetProjectConnectionBindings, inspectApiConnection,
@@ -15,7 +16,7 @@ export {
   connectorAccountActionProvider, connectorAccountActions, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
   type ManagedConnectorView, managementErrors,
 } from "./actions.js";
-export { connectorMethodsOf, createAgentConnectorPorts } from "./agent-connector-ports.js";
+export { connectorMethodsOf, createAgentConnectorPorts, modelKeyPage } from "./agent-connector-ports.js";
 export {
   checkCli, cliAvailability, cliCall, cliLoginJob, connectCli, connectorCli, ConnectorCliError, connectPreparedCli, inspectCliConnection,
   preparedCliRequest, readCliIdentity, startCliLogin, submitLocalMcpSetup,
@@ -31,7 +32,7 @@ export {
 } from "./connector-permissions.js";
 export {
   CONNECTOR_SETUP_CHECKER, connectorDirectory, connectorLoginReady, connectorSetupChecker, type ConnectorSetupCheckScope, homeConnectorDirectory,
-  listConnectorSettingsCards, supportsConnectorRecords,
+  listConnectorSettingsCards,
 } from "./directory.js";
 export {
   acceptsAccounts, assertConnectorText, catalogLabel, connectorWords, hasIntegrationDeclarations, HOST_CORE_CONNECTION_SERVICES,
@@ -61,8 +62,8 @@ export {
 } from "./service-records.js";
 export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
 export {
-  closeConnectorResources, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES, onConnectorResourcesClose,
-  forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
+  closeConnectorResources, connectorChangeMark, CONNECTORS_HOME_TABLES, onConnectorResourcesClose,
+  hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
   withConnectorObservations, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
 export { connectionSwitchErrors, refreshRefused, refusalCode, rememberConnectorCheck, shownState, switchTarget } from "./store.js";

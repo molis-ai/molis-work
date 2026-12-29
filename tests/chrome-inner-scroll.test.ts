@@ -17,7 +17,8 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   // The way in is one fixed frame: titlebar, stage, bar. The page never scrolls; the names and the sheets do.
   assert.match(arrival, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
   assert.match(arrival, /\.arrival-stage \{[^}]*min-height: 0;[^}]*overflow: hidden;/);
-  assert.match(arrival, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits, \.credits-line \{[^}]*overflow: auto;/);
+  assert.match(arrival, /\.credits \{ min-height: 0;/);
   assert.match(arrival, /\.stage-sheet \{[^}]*min-height: 0;[^}]*overflow: auto;/);
   assert.match(arrival, /@media \(prefers-reduced-motion: reduce\)/);
   assert.doesNotMatch(arrival, /project-index-page|\.project-card\b|\.project-index-body/);
@@ -46,13 +47,13 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.ok(workbench.includes("plugin-market-list { display: grid;"));
   assert.doesNotMatch(workbench, /plugin-market-grid article \{ padding: 24px;/);
   assert.match(withPlugins, /\.feed-workbench\.plugin-stage-shell\[data-feed-stage-shell\] \{[^}]*padding: 0;[^}]*overflow: hidden;/);
-  assert.match(withPlugins, /> \.feed-column > \.mw-stage-list \{[^}]*overflow: auto; overscroll-behavior: contain;/);
   assert.match(withPlugins, /mw-stage-list \.mw-collection-fold > summary/);
   assert.match(withPlugins, /plugin-stage-list \.mw-collection-fold \.mw-stage-entry \{ padding-left: 24px; \}/);
   assert.match(workbench, /plugin-stage-list \.mw-collection-fold > :is\(\.mw-dir-row, a\.mw-dir-row\) \{ padding-left: 24px; \}/);
-  assert.match(withPlugins, /\[data-shelf\] \.mw-collection-fold \.shelf-row \{ padding-left: 24px; \}/);
+  // Shelf uses tabs. Only files inside a folder are indented (also exercised in shelf-client-boundaries).
+  assert.match(withPlugins, /\.shelf-row\.is-child \{ padding-left: 24px; \}/);
   assert.doesNotMatch(withPlugins, /plugin-stage-shell\[data-expanded="true"\] \.shelf-stage-chrome \{ display: none; \}/);
-  // An open file takes the whole stage: the directory is not kept beside it at any width.
+  // The preview shares the list's column. It never reserves a second column beside the directory.
   assert.doesNotMatch(withPlugins, /\[data-shelf-stage-shell\]\[data-expanded="true"\] > \[data-shelf="directory"\] \{[^}]*width: 213px/);
   assert.match(workbench, /plugin-stage-list \.artifact-empty \{ max-width: 32ch;/);
   // Spacing snapped to the 4/8/12/16 scale in the visual refinement (spec → 第三轮 · 间距与形状); the indent stays 24px.
@@ -65,7 +66,7 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   // 91B-2 (Goals): an open Goal takes the whole stage too; its list is no longer kept beside it as a 280px column.
   assert.doesNotMatch(withPlugins, /\[data-board-view="list"\]\[data-expanded="true"\] \{[\s\S]*grid-template-columns: var\(--tree-width\) minmax\(0, 1fr\)/);
   // An open record takes the whole stage (36A, 2026-11-21): its list is not kept beside it; the record's own bar has the way back.
-  assert.match(workbench, /body\.immersive-workbench \.plugin-stage-shell\[data-expanded="true"\] \{\s*display: block;[^{}]*:is\(\.plugin-stage-chrome, \.plugin-stage-list\) \{ display: none !important; \}\s*\.plugin-stage-workspace \{\s*position: absolute; inset: 0;/);
+  assert.match(workbench, /body\.immersive-workbench \.plugin-stage-shell\[data-expanded="true"\] \{\s*display: block;[^{}]*\.plugin-stage-list \{ display: none !important; \}\s*\.plugin-stage-workspace \{\s*position: absolute; inset: 0;/);
   assert.doesNotMatch(workbench, /\.plugin-stage-shell\[data-expanded="true"\] \{[^}]*grid-template-columns: var\(--tree-width/);
   assert.match(workbench, /\.plugin-stage-list \.mw-dir-row-wrap:has\(\.is-selected\)::before,[\s\S]*content: none; display: none; width: 0;/);
   // Bar insets and the back button's optical pull snapped to the 4/8 scale in the visual refinement
@@ -77,7 +78,7 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.match(workbench, /\.plugin-stage-back \{[\s\S]*margin-left: -8px;/);
   assert.match(withPlugins, /body\.immersive-workbench \.goal-node-toolbar \{ min-height: 32px; padding: 4px 12px; gap: 8px; \}/);
   assert.match(workbench, /body\.immersive-workbench \.plugin-stage-detail-bar \{ min-height: 32px; padding: 4px 12px; gap: 8px; \}/);
-  assert.match(workbench, /plugin-stage-workspace \.artifact-detail,[\s\S]*plugin-stage-workspace \.artifact-empty \{ max-width: none; margin: 0; \}/);
+  assert.match(workbench, /plugin-stage-workspace \.artifact-empty \{ max-width: none; margin: 0; \}/);
   assert.doesNotMatch(workbench, /plugin-stage-workspace \.artifact-empty \{ max-width: 800px; margin: 24px auto; \}/);
   assert.match(workbench, /immersive-plugin-stage > \.plugin-stage-shell[\s\S]*?padding: 0;/);
   // D6-01: the desktop window marks <html> only; nothing keys on a body copy of the mark.
@@ -85,15 +86,6 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.match(workbench, /body\.immersive-workbench \{[\s\S]*--control-h: 28px;/);
   assert.match(workbench, /:is\(body\.project-preferences-page, \.settings-stage\), body\.settings-page \{ --control-h: 32px; \}/);
   assert.doesNotMatch(workbench, /:is\(body\.project-preferences-page, \.settings-stage\) \{ --control-h: 28px; \}/);
-});
-
-test("feed stage search keeps a single frame", () => {
-  const workbench = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(workbench, /:not\(\[data-mw-plain-input\]\)/);
-  assert.match(workbench, /\.feed-search-row \{[^}]*background: var\(--control-fill\)/);
-  assert.match(workbench, /\.feed-search-row \.feed-stage-search \{[^}]*border: 0;/);
-  assert.match(workbench, /\.feed-search-row \.feed-stage-search input \{[^}]*border: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; outline: 0;/);
-  assert.doesNotMatch(workbench, /\.feed-stage-search input \{[^}]*border: 1px solid/);
 });
 
 test("Capabilities keeps the editor pinned and scrolls its columns", () => {

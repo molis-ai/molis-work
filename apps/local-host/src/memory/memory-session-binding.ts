@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostActionClients, HostActionDirectory, HostProjects } from "../project-host-ports.js";
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,17 +8,12 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isMemorySessionBindingAction, type MemorySessionBinding, type MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
-import { memoryErrors } from "@molis-ai/molis-work-service-memory";
+import { memoryErrors, type AssistantMemoryBindingProjection } from "@molis-ai/molis-work-service-memory";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { installedPluginManifest } from "../installed-stage-identity.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isMemorySessionScene } from "@molis-ai/molis-work-contracts/services/memory";
 
-export interface AssistantMemoryBindingProjection {
-  session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean;
-  /** The plugin's own conversation that carries the work now: what is said and kept is said and kept there. */
-  carried_by?: { plugin_id: string; session_id: string };
-}
 export type AssistantMemoryBindingReader = (id: string) => AssistantMemoryBindingProjection;
 export interface MemorySessionOwnerView {
   readonly kind: MemorySessionTarget["kind"];
@@ -109,7 +105,7 @@ export async function bindMemorySession(input: {
         localHost: input.localHost, projectRef: input.projectRef, caller, kind, pluginId: input.pluginId!,
         ...(input.providerId !== undefined ? { providerId: input.providerId } : {}),
       });
-      const value = await client.invoke(caller, { capability_id: pinned.capability_id, provider_id: pinned.provider.provider_id }, { session_id: input.id }) as {
+      const value = await client.invoke(caller, actionReferenceOf(pinned), { session_id: input.id }) as {
         session_id: string; project_id: string; runtime: { runtime_id: string; session_id: string } | null; archived: boolean;
       };
       assertCurrent();

@@ -41,6 +41,7 @@ test("an installed page missing a declared main surface explains why the page ca
   const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
   try {
     const page = await browser.page();
+    await page.viewport(1513, 946);
     await page.command("Page.navigate", { url: server.origin + "/projects/" + h.reference.project_id + "/?openPlugin=" + PACKAGE_PLUGIN_ID });
     await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
     const target = `[data-work-surface="${PACKAGE_PLUGIN_ID}"]`;
@@ -48,6 +49,19 @@ test("an installed page missing a declared main surface explains why the page ca
     await page.wait(`document.querySelector('${target}[data-project-plugin-unavailable] [role=alert]')?.checkVisibility()`);
     assert.ok(await page.evaluate(`document.querySelector('${target} p').innerText.trim()`));
     assert.equal(await page.evaluate(`document.querySelector('${target} iframe, ${target} [data-project-plugin-restart]')`), null);
+    if (await page.evaluate("document.querySelector('[data-workspace]').dataset.directory === 'closed'")) {
+      await page.click("[data-directory-toggle]");
+    }
+    await page.wait(`document.querySelector('${target}').getBoundingClientRect().left > 100`);
+    for (const tag of ["h2", "p"]) {
+      const center = await page.evaluate<number>(`(() => {
+        const text = document.createRange();
+        text.selectNodeContents(document.querySelector('${target} ${tag}'));
+        const { left, right } = text.getBoundingClientRect();
+        return (left + right) / 2;
+      })()`);
+      assert.ok(Math.abs(center - 1513 / 2) <= 1, `unavailable plugin ${tag} at ${center}`);
+    }
   } finally { await browser.close(); }
 });
 
@@ -200,7 +214,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       });
       const toast = "document.querySelector('.mw-toast.is-visible')";
       assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-call-id]').dataset.molisCallId"), refusal.call_id);
-      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-failure-step]').getAttribute('href')"), "/settings/connectors");
+      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-failure-step]').getAttribute('href')"), "/settings/connections");
     } finally {
       unlisten();
       await page.command("Fetch.disable");

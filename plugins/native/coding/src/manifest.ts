@@ -1,4 +1,4 @@
-import { skillBodyPath, bindDirectoryListHandler, bindPresentationOverviewHandler, createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { skillBodyPath, bindTitleDirectoryHandler, bindPresentationOverviewHandler, createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { codingPrompts, codingMethods, CODING_SETTINGS_UI_CONTRIBUTION_ID, CODING_UI_CONTRIBUTION_ID } from "./skills.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
@@ -11,21 +11,20 @@ import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { CODING_GOAL_CONTEXT_TYPE, CODING_PLAN_TYPE, CODING_CHANGESET_TYPE, CODING_DIAGRAM_TYPE, CODING_REPORT_TYPE, CODING_TEXT_EXCERPT_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
-import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_EVENT, CODING_WORKSPACE_INVALIDATED_EVENT, codingSync } from "./events.js";
-import { codingAgentManifest, type CodingRoleId } from "./roles.js";
+import { CODING_RUN_UPDATED_EVENT, codingSync } from "./events.js";
+import { CODING_REVIEWER_ROLE, codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction, codingWriteDraft } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
-import { CODING_TELL_JOB } from "./notices.js";
 import { codingArtifactPreview } from "./report.js";
 import { codingBackgroundTasks, CODING_DATABASE, toDirectoryEntries, type CodingSessionStore } from "./store.js";
 import { codingWorkEventsAction } from "./work-events.js";
-import { CODING_PLUGIN_ID, codingResultDocument } from "./contract.js";
+import { CODING_PLUGIN_ID, codingResultDocument, codingRoundMaterials } from "./contract.js";
 import { ActionError, bindActionHandler, type ActionCallContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { sessionTitleFor, CODING_SESSION_MARKS } from "./words.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { CodingSessionEntry } from "./projection.js";
+import { waitsOnPerson, type CodingSessionEntry } from "./projection.js";
 
 export { CODING_PLUGIN_ID };
 
@@ -47,23 +46,20 @@ const ROLE_WORD = {
   reader: "coding.role.reader",
   planner: "coding.role.planner",
   reviewer: "coding.role.reviewer",
-  writer: "coding.role.writer",
   builder: "coding.role.builder",
-  writers: "coding.role.writers",
 } as const;
 
 const settingsRoles = codingAgentManifest.roles.map(role => {
   const name = ROLE_WORD[role.role_id as CodingRoleId];
-  const hint = role.role_id === "writers" ? "coding.settings.role.writers"
-    : role.execution === "operate" ? "coding.settings.execution.command"
-    : role.execution === "text-edit" ? "coding.settings.execution.text-edit" : "coding.settings.execution.read-only";
+  const hint = role.role_id === CODING_REVIEWER_ROLE ? "coding.settings.role.reviewer"
+    : role.execution === "operate" ? "coding.settings.execution.command" : "coding.settings.execution.read-only";
   return { name: { key: name }, hint: { key: hint } };
 });
 
 // Merged from presentation.ts
-const rawValues = definePresentationValuesAction("coding.presentation.values", ["coding_session"], "编码会话显示字段", ["artifact:read"]);
+const rawValues = definePresentationValuesAction("coding.presentation.values", ["coding_session"], "Coding 对话显示字段", ["artifact:read"]);
 const values = { ...rawValues, action: { ...rawValues.action, owner_only: true as const, title_text: { key: "coding.action.presentation-values.title" }, description: "Read coding session titles, statuses, and timestamps for cards and lists.", description_text: { key: "coding.action.presentation-values.description" } } };
-const rawOverview = definePresentationOverviewAction("coding.presentation.overview", "编码会话首页概况", ["artifact:read"]);
+const rawOverview = definePresentationOverviewAction("coding.presentation.overview", "Coding 对话首页概况", ["artifact:read"]);
 const overview = { ...rawOverview, action: { ...rawOverview.action, owner_only: true as const, title_text: { key: "coding.action.presentation-overview.title" }, description: "Read recent coding sessions and quick-start entry for the project overview.", description_text: { key: "coding.action.presentation-overview.description" } } };
 const rawDirectory = defineDirectoryListAction("coding.directory.list", ["artifact:read"]);
 const directoryList = { ...rawDirectory, action: { ...rawDirectory.action, owner_only: true as const } };
@@ -72,14 +68,14 @@ const start = { capability_id };
 const text = { type: "string" } as const;
 const entry = objectSchema({
   session_id: text, title: text, updated_at: text, state: { enum: Object.keys(CODING_SESSION_MARKS) },
-  untitled: { type: "boolean" }, delegated: { type: "boolean" }, goal_id: text, goal_title: text,
+  untitled: { type: "boolean" }, goal_id: text, goal_title: text,
 }, ["session_id", "title", "updated_at", "state"]);
 
 const stageInput = { ...objectSchema({}), additionalProperties: false } as const;
 
 /** The first paint needs the session directory without runtime, folder, model or draft data. */
 export const codingStage = createActionDefinition<InferActionInput<typeof stageInput>, { sessions: CodingSessionEntry[] }>("coding.stage.read", "query", {
-  title: "读取编码会话目录", title_text: { key: "coding.action.stage.title" },
+  title: "读取 Coding 对话目录", title_text: { key: "coding.action.stage.title" },
   description: "Read this project's active Coding session directory and known goal titles for the current owner.",
   description_text: { key: "coding.action.stage.description" },
   owner_only: true, audiences: ["user"], permissions: ["artifact:read"], subject_kinds: ["coding_session"],
@@ -94,7 +90,7 @@ export const codingPresentation = {
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" }, { key: "created_at", role: "happened_at" }],
     status: { field: "status", map: { idle: { ring: "idle" }, running: { ring: "running" }, paused: { ring: "paused" },
       "waiting-answer": { ring: "answer", attention: "needs_decision" }, "waiting-approval": { ring: "approval", attention: "needs_decision" },
-      failed: { ring: "failed", attention: "failed" }, stopped: { ring: "stopped", label: { key: "coding.phase.stopped" } }, cancelled: { ring: "cancelled" },
+      failed: { ring: "failed", attention: "failed" }, stopped: { ring: "stopped" }, cancelled: { ring: "cancelled" },
       "reconcile-required": { ring: "verify" }, queued: { ring: "queued" }, done: { ring: "done" } } },
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at"] },
       card: { fields: ["title", "status", "created_at", "updated_at"] }, peek: { fields: ["title", "status", "created_at", "updated_at"] } },
@@ -106,34 +102,33 @@ export const codingPresentation = {
 } as const satisfies PresentationDeclaration;
 
 /** The session list, stage and presentation reads all belong to the local owner. */
-export function createCodingPresentationHandlers(projectId: string, sessions: Pick<CodingSessionStore, "get" | "list">, ownerActorId: string | undefined, knownTitle: (goalId: string) => string | undefined) {
+export function createCodingPresentationHandlers(projectId: string, sessions: Pick<CodingSessionStore, "get" | "begun">, ownerActorId: string | undefined, knownTitle: (goalId: string) => string | undefined) {
   const assertOwner = (caller: ActionCallContext) => {
     if (!ownerActorId || caller.actor_id !== ownerActorId) {
       throw new ActionError("actions.owner_mismatch", "Presentation requires the local owner", { text_key: "common.error.forbidden" });
     }
   };
   return [
-    bindDirectoryListHandler(directoryList, caller => {
+    bindTitleDirectoryHandler(directoryList, caller => {
       assertOwner(caller);
-      return [{ rows: sessions.list(projectId).map((session): DirectoryListRow => {
+      return [{ rows: sessions.begun(projectId).map((session): DirectoryListRow => {
         const row: DirectoryListRow = { id: session.session_id, title: sessionTitleFor(session) };
-        if (session.state === "waiting-approval" || session.state === "waiting-answer" || session.state === "reconcile-required") row.state = "waiting";
+        if (waitsOnPerson(session.state)) row.state = "waiting";
         if (session.state === "running") row.state = "running";
         return row;
       }) }];
-    }),
+    }, { add: { label: { key: "coding.session.new-title" }, target: "intake", id: "session" } }),
     bindActionHandler(codingStage, (_input, caller) => {
       assertOwner(caller);
       if (caller.project_id !== projectId) throw new ActionError("actions.forbidden", "The requested project does not own this directory.", { text_key: "common.error.forbidden" });
-      return { sessions: toDirectoryEntries(sessions.list(projectId), knownTitle) };
+      return { sessions: toDirectoryEntries(sessions.begun(projectId), knownTitle) };
     }),
     bindPresentationValuesHandler(values, (input, caller) => {
       assertOwner(caller);
       return { items: input.subjects.filter(subject => subject.kind === "coding_session").map((subject): PresentationValueItem => {
         try {
           const session = sessions.get(projectId, subject.id);
-          const named = session.untitled ? tryUiText("coding.session.new-title") ?? session.title : session.title;
-          const title = session.delegated ? tryUiText("coding.session.delegated-title", { title: named }) ?? named : named;
+          const title = session.untitled ? tryUiText("coding.session.new-title") ?? session.title : session.title;
           if (!session.archived) return { subject, revision: session.updated_at, state: "ok",
             values: { title, status: session.state, updated_at: session.updated_at, created_at: session.created_at } };
         } catch (error) {
@@ -144,7 +139,7 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
     }),
     bindPresentationOverviewHandler(overview, 50, (_input, caller) => {
       assertOwner(caller);
-      const recent = sessions.list(projectId).slice(0, 5);
+      const recent = sessions.begun(projectId);
       return { summary: { key: recent.length ? "coding.presentation.summary" : "coding.presentation.empty" },
         subjects: recent.map(session => ({ kind: "coding_session", id: session.session_id })), start: [start] };
     }),
@@ -173,38 +168,39 @@ export const codingManifest: PluginManifest = {
   },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-  // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a
-  // round writes in the main workspace one step after another.
-  dependencies: [{ plugin_uuid: GIT_PLUGIN_ID, enable_with: true, optional: true, reason: "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
+  // The separate worktrees a session may work in and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and
+  // without Git its rounds work in the project's folders.
+  dependencies: [{ plugin_uuid: GIT_PLUGIN_ID, enable_with: true, optional: true, reason: "对话用的独立工作树，以及把其中的改动带回，由 Git 提供；没有 Git 时各轮直接在项目的文件夹里改",
     reason_text: { key: "coding.dependency.git.reason" } }],
   permissions: [
     { permission: SEARCH_READ_PERMISSION, reason: "在引用面板中查找你当前有权查看的引用对象", reason_text: { key: "coding.permission.search-read.reason" } },
-    { permission: "goals:read", reason: "可选：读取已关联目标的当前约定、状态和固定来源", reason_text: { key: "coding.permission.goals-read.reason" } },
-    { permission: ACCEPTANCE_READ_PERMISSION, reason: "读取已关联目标在要求栏里的原话", reason_text: { key: "coding.permission.acceptance-read.reason" } },
-    { permission: "goals:write", reason: "可选：按你的确认把固定执行报告记录为原目标的进展", reason_text: { key: "coding.permission.goals-write.reason" } },
+    { permission: "goals:read", reason: "可选：读取已关联目标的当前约定、状态和固定版本来源", reason_text: { key: "coding.permission.goals-read.reason" } },
+    { permission: ACCEPTANCE_READ_PERMISSION, reason: "读取已关联目标的需求原文", reason_text: { key: "coding.permission.acceptance-read.reason" } },
+    { permission: "goals:write", reason: "可选：经你确认，将已保存的执行报告记为原目标的进展。", reason_text: { key: "coding.permission.goals-write.reason" } },
     { permission: "artifact:read", reason: "读取本项目已保存的执行报告、计划与变更集", reason_text: { key: "coding.permission.artifact-read.reason" } },
-    { permission: KNOWLEDGE_READ_PERMISSION, reason: "读取你为下一轮选定的项目资料", reason_text: { key: "coding.permission.knowledge-read.reason" } },
-    { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：列出你自己在家目录 .molis/commands 与 .claude/commands 里写的命令；命令只是一段提示文字，不带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
+    { permission: KNOWLEDGE_READ_PERMISSION, reason: "读取你为下一轮选择的项目资料", reason_text: { key: "coding.permission.knowledge-read.reason" } },
+    { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：读取主目录下 .molis/commands 和 .claude/commands 中的自定义命令；命令仅为提示词文本，不附带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
     { permission: SKILLS_READ_PERMISSION, reason: "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文", reason_text: { key: "coding.permission.skills-read.reason" } },
+    { permission: "agent:run", reason: "让 AI 在项目里读写代码、运行任务，用你设置的模型", reason_text: { key: "coding.permission.agent-run.reason" } },
     // Web search and connected MCP servers name this service; a round reaches them through the platform, and what sends out asks first.
-    { permission: "connections:use", reason: "做事时使用你连接的账号和 MCP 服务，例如网页搜索；要对外发送时会先问你", reason_text: { key: "coding.permission.connections-use.reason" } },
-    { permission: "storage:private", reason: "保存编码会话的未发送草稿与会话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
+    { permission: "connections:use", reason: "通过你连接的账号和 MCP 服务发起请求，例如网页搜索。已授权的请求可能自动发出，需要你批准时会先询问。", reason_text: { key: "coding.permission.connections-use.reason" } },
+    { permission: "storage:private", reason: "保存 Coding 对话的未发送草稿与对话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
     // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
     // #2627, coordinator ruling 12-05, not the user's words).
-    { permission: PLUGIN_VCS_PERMISSION, reason: "让 Git 替你看项目仓库、建独立工作树并整合结果；git 由 Git 插件在你的电脑上运行", reason_text: { key: "coding.permission.vcs-run.reason" } },
-    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "做事时查看侧栏浏览器里的网页，操作前先问你，你长期允许的网站和应用除外；你打开「允许 AI 使用电脑」后，也能看和操作电脑上的应用", reason_text: { key: "coding.permission.side-panel.reason" } },
+    { permission: PLUGIN_VCS_PERMISSION, reason: "通过 Git 查看项目仓库、创建独立工作树并整合改动；git 命令由 Git 插件在本机执行", reason_text: { key: "coding.permission.vcs-run.reason" } },
+    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "执行任务时查看侧栏浏览器中的网页；操作前会先征求你的同意（已长期允许的网站和应用除外）。开启「允许 AI 使用电脑」后，也可查看和操作本机应用", reason_text: { key: "coding.permission.side-panel.reason" } },
     {
       permission: "artifact:write",
-      reason: "把变更集、报告与图发布为带来源和版本的项目成果",
+      reason: "将变更快照、执行报告与图表保存为带来源和版本的项目成果",
       reason_text: { key: "coding.permission.artifact-write.reason" },
     },
     { permission: "workspace:read", reason: "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录", reason_text: { key: "coding.permission.workspace-read.reason" } },
-    { permission: "materials:read", reason: "把你贴进来的图片存成这次对话的附件，随本轮发给模型", reason_text: { key: "coding.permission.materials-read.reason" } },
+    { permission: "sessions:history", reason: "执行任务时，参考归入这个项目的其他 AI 工具对话", reason_text: { key: "coding.permission.sessions-history.reason" } },
+    { permission: "materials:read", reason: "将添加或粘贴的图片保存为会话附件。带图发送时，图片会交给模型。", reason_text: { key: "coding.permission.materials-read.reason" } },
     { permission: "model:read", reason: "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求", reason_text: { key: "coding.permission.model-read.reason" } },
     // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two drafts (`coding.drafts.write`): the
     // commit message and the title of an untitled session. Turned off, only those two stop (PG-035).
-    { permission: "model:invoke", reason: "可选：起草提交说明，并给未命名的会话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
-    { permission: "notifications:write", reason: "停下来问你、一轮办完或没办成时告诉你", reason_text: { key: "coding.permission.notifications-write.reason" } },
+    { permission: "model:invoke", reason: "可选：起草提交说明，并给未命名的对话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
   ],
   capabilities: {
     provides: [],
@@ -230,14 +226,8 @@ export const codingManifest: PluginManifest = {
     ],
   },
   events: {
-    // What Coding tells the project: a file under the workspace changed, and a
-    // prepared change set no longer matches what is on disk.
-    publishes: [
-      { event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1 },
-      { event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1 },
-      { event_type_id: CODING_WORKSPACE_INVALIDATED_EVENT, type_version: 1 },
-      { event_type_id: CODING_PREFERENCE_EVENT, type_version: 1 },
-    ],
+    // What Coding tells the project: a round stopped or waits to be checked, so what it changed on disk should be read again.
+    publishes: [{ event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1 }],
     subscribes: [],
   },
   agent: codingAgentManifest,
@@ -246,35 +236,28 @@ export const codingManifest: PluginManifest = {
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },
   // What waits for an approval needs no kind here: the platform tells that for every plugin.
-  notifications: { channels: [
-    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，或等你决定接不接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
-    { channel_id: "round-done", name: "这一轮办完了", name_text: { key: "coding.notice.round-done" }, description: "交给 Coding 的一轮办完了，或没办成停下了", description_text: { key: "coding.notice.round-done-about" }, recommended: "gentle" },
-  ] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it
   // settles (start-round.ts). `continue` is the platform's to run: a round the person queued begins (waits.ts). The session state and goal
   // titles are read and saved apart from the page's read-only queries (observation-job.ts).
   background: { jobs: [
-    { job_id: "follow", reason: "跟住已经开始的这一轮，直到它结束，把会话记下的状态改对", permissions: [] },
-    { job_id: CONTINUE_JOB, reason: "你排在别的会话后面的那一轮，轮到时把它开起来", permissions: ["artifact:read", "storage:private"] },
-    { job_id: "observe", reason: "独立读取并保存会话状态，页面查询保持只读", permissions: ["artifact:read", "storage:private"] },
+    { job_id: "follow", reason: "持续跟踪已开始的执行轮次直至结束，并同步更新对话状态", permissions: [] },
+    { job_id: CONTINUE_JOB, reason: "在排队的等待条件满足时，自动启动下一轮执行", permissions: ["artifact:read", "storage:private"] },
+    { job_id: "observe", reason: "独立读取并保存对话状态，页面查询保持只读", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe-goals", reason: "可选：在已授予 goals:read 时同步保存关联目标标题，供目录立即可读", permissions: ["storage:private", "goals:read"] },
-    { job_id: CODING_TELL_JOB, reason: "停下来问你、一轮办完或没办成时告诉你", permissions: ["notifications:write"] },
   ] },
   // Redeemed by this Runtime instance and bound to the person who owns the sessions; their routes forward to them.
   presentation: codingPresentation,
   // 可承接上手材料 (batch12-design §7): onboarding hands Coding the person's code folder through this action, never by name.
-  actions: [{ ...memoryLearningActions.run, action: { ...memoryLearningActions.run.action, owner_only: true } }, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingWriteDraft, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction],
+  actions: [{ ...memoryLearningActions.run, action: { ...memoryLearningActions.run.action, owner_only: true } }, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingRoundMaterials, codingWriteDraft, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction],
   routes: [
     { route_id: "coding.read-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation" },
     { route_id: "coding.wait-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation/live" },
     { route_id: "coding.check-subtask-request", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation/request" },
     { route_id: "coding.command-subtask", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation" },
     { route_id: "coding.evaluate-step", method: "POST", path: "/sessions/:sessionId/runs/:runId/steps/:stepId" },
-    { route_id: "coding.writer-directories", method: "GET", path: "/workspaces/:workspaceId/writers" },
-    { route_id: "coding.remove-writer-directory", method: "POST", path: "/workspaces/:workspaceId/writers/:worktreeId/remove" },
-    { route_id: "coding.prepare-writer-directory", method: "POST", path: "/workspaces/:workspaceId/writers" },
-    { route_id: "coding.read-integration", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/integration" },
-    { route_id: "coding.prepare-integration", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/integration", max_body_bytes: CHUNKED_JSON_POST_BYTES },
+    { route_id: "coding.worktrees", method: "GET", path: "/workspaces/:workspaceId/worktrees" },
+    { route_id: "coding.remove-worktree", method: "POST", path: "/workspaces/:workspaceId/worktrees/:worktreeId/remove" },
+    { route_id: "coding.prepare-worktree", method: "POST", path: "/workspaces/:workspaceId/worktrees" },
     { route_id: "coding.read-worktree-integration", method: "GET", path: "/sessions/:sessionId/worktrees/:worktreeId/integration" },
     { route_id: "coding.prepare-worktree-integration", method: "POST", path: "/sessions/:sessionId/worktrees/:worktreeId/integration", max_body_bytes: CHUNKED_JSON_POST_BYTES },
     { route_id: "coding.control-subagent", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId" },
@@ -284,7 +267,6 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.characters", method: "GET", path: "/sessions/:sessionId/characters" },
     { route_id: "coding.read-changeset", method: "GET", path: "/sessions/:sessionId/runs/:runId/changeset" },
     { route_id: "coding.save-changeset", method: "POST", path: "/sessions/:sessionId/runs/:runId/changeset" },
-    { route_id: "coding.changeset-feedback", method: "POST", path: "/sessions/:sessionId/runs/:runId/changeset/feedback" },
     { route_id: "coding.changeset-output", method: "POST", path: "/sessions/:sessionId/runs/:runId/changeset/output" },
     { route_id: "coding.reports", method: "GET", path: "/reports" },
     { route_id: "coding.artifacts", method: "GET", path: "/artifacts" },
@@ -322,11 +304,6 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.symbols", method: "GET", path: "/sessions/:sessionId/symbols" },
     { route_id: "coding.pick", method: "GET", path: "/sessions/:sessionId/pick" },
     { route_id: "coding.compact", method: "POST", path: "/sessions/:sessionId/compact" },
-    { route_id: "coding.delegations", method: "GET", path: "/sessions/:sessionId/delegations" },
-    { route_id: "coding.delegate", method: "POST", path: "/sessions/:sessionId/delegations" },
-    { route_id: "coding.delegation-action", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId" },
-    { route_id: "coding.delegation-deliver", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId/deliveries" },
-    { route_id: "coding.delegation-decide", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId/deliveries/:deliveryId" },
     { route_id: "coding.command-output", method: "GET", path: "/sessions/:sessionId/runs/:runId/commands/:callId" },
     { route_id: "coding.update-session", method: "PATCH", path: "/sessions/:sessionId" },
     { route_id: "coding.start-run", method: "POST", path: "/sessions/:sessionId/runs" },
@@ -365,12 +342,12 @@ export const codingManifest: PluginManifest = {
       }],
     },
     record_row: { selector: "[data-coding-session]", id_dataset: "codingSession" },
-    style_features: ["composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction", "task-board", "conversation-reading"],
+    style_features: ["composition", "composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction", "task-board", "conversation-reading"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus
       // it also takes models, directories and tools changed elsewhere, which send Coding no notice.
-      { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true,
+      { view_id: "conversation", slot: "stage", title: "Coding", title_text: { key: "coding.directory.name" }, contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true,
         stage_data: { action: codingStage.capability_id }, refresh: { revalidate_on_focus: true } },
       // The task board of the conversation in front, in the workbench's right column; the page opens it when work begins (browser/side-board.ts).
       { view_id: "tasks", slot: "side", context_binding: "focused-object", title: "任务", title_text: { key: "coding.tasks.label" }, contribution_id: CODING_UI_CONTRIBUTION_ID, icon: "list", order: 53 },

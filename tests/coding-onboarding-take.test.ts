@@ -11,7 +11,8 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 
 /**
  * BCD-18 (batch12-design §7.4): Coding's declared take action. Only the person calls it; it takes the folder only when it is the

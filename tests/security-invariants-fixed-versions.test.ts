@@ -4,7 +4,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { artifactSyncSelection, existingPartitionPluginHost, molisWorkHostProjectReference, openAssetBlob, openPartitionPluginDatabase, partitionPluginScope,
-  pluginInstallRecords, pluginSyncDatabaseDeclaration } from '@molis-ai/molis-work-app-local-host';
+  pluginInstallRecords, pluginSyncDatabaseDeclaration } from '@molis-ai/molis-work-app-local-host/testing';
 import { carryKeptVersions } from '../apps/local-host/dist/placement-actions.js';
 import { pluginFixedVersionsFor } from '../apps/local-host/dist/plugin-fixed-versions.js';
 import { capability } from '@molis-ai/molis-work-contracts/platform/permissions';

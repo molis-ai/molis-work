@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { personalStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
-import { bindProjectArtifacts, LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
+import { bindProjectArtifacts, LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } from '@molis-ai/molis-work-app-local-host/testing';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { CODING_PLAN_TYPE, codingManifest } from '@molis-ai/molis-work-plugin-coding';
 import { cloudFixture } from './testing.mjs';
@@ -31,7 +31,7 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   const planSchema = codingManifest.process_items.produces.find(type => type.artifact_type_id === CODING_PLAN_TYPE).schema_version;
   const publish = version => app.processItems.commands.registerVersion({ project_id: project.project_id,
     artifact_id: id, version, artifact_type_id: CODING_PLAN_TYPE, schema_version: planSchema, actor_id: `plugin:${codingManifest.plugin_uuid}`,
-    producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
+    producer: { plugin_id: codingManifest.plugin_uuid },
     content: { kind: 'inline', payload: { text: version === 1 ? text : 'A later complete plan' } },
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
   const { version_uuid } = publish(1).artifact;

@@ -11,7 +11,7 @@ export const port = 4207;
 const authOrigins = {
   dev: 'http://127.0.0.1:8787',
   test: 'https://auth.test.molis.ai',
-  prod: 'https://molis-auth-production.sparkling-silence-0a49.workers.dev',
+  prod: 'https://auth.molis.ai',
 };
 
 export function workSettings(name, configRoot = root, { publicOnly = false, installed = name === 'prod' } = {}) {

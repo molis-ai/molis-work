@@ -1,4 +1,5 @@
-import { MolisWorkLocalHost, projectActionAvailability, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { projectActionAvailability, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { access, mkdtemp, mkdir, realpath, rename, rm } from "node:fs/promises";
@@ -210,7 +211,7 @@ test("project directories are project settings: they refuse folders the project 
     assert.deepEqual([(await picked({ runtime_id: null, request_id: "reset" })).selected, (await picked()).problem], [null, null]);
     // The capability library lists them for the person who may run them, like any other action.
     const library = await (await fetch(`${origin}/settings/library?project=${encodeURIComponent(project.project_id)}`)).text();
-    for (const title of ["项目目录", "添加目录", "移除目录", "设为只读或可读写", "设为默认工作目录", "修复目录路径"]) assert.ok(library.includes(title), `${title} is in the library`);
+    for (const title of ["查看项目关联文件夹", "关联文件夹", "解除文件夹关联", "设置文件夹读写权限", "设为默认工作文件夹", "修复文件夹路径"]) assert.ok(library.includes(title), `${title} is in the library`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });

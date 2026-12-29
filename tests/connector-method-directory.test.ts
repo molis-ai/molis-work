@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
@@ -79,7 +79,7 @@ test("restricted or preview methods retain their real availability limits", () =
   hasNote("gmail", "mcp", /开发者预览/);
   hasNote("figma", "mcp", /获准/);
   hasNote("loom", "mcp", /Rovo|Atlassian/);
-  hasNote("bitbucket", "token", /App Password 已停用/);
+  hasNote("bitbucket", "token", /Bitbucket API 令牌/);
 });
 
 test("all current Connector cards expose a method directory with safe official links", async () => {
@@ -116,7 +116,8 @@ test("every displayed official method has an executable host adapter and configu
         assert.ok(html.includes(`data-protocol="${method.kind}" data-protocol-service="${service.connector_id}"`));
       }
     }
-    assert.ok(html.includes(`data-connector-item="${service.connector_id}"`));
+    // Model keys belong to model settings. Every other service has a row in this directory.
+    assert.equal(html.includes(`data-connector-item="${service.connector_id}"`), service.connector_id !== "model-api", service.connector_id);
   }
 });
 
@@ -126,7 +127,7 @@ test("ASC-28: MCP method facts distinguish authentication from OAuth client regi
   const github = mcp("github");
   assert.equal(github.mcp?.client_registration, "manual");
   assert.match(github.mcp?.note ?? "", /认证方式：OAuth 或 Bearer/);
-  assert.match(github.mcp?.note ?? "", /仅描述 OAuth 客户端注册要求/);
+  assert.match(github.mcp?.note ?? "", /OAuth 客户端注册要求仅供参考/);
   assert.match(mcp("notion").mcp?.note ?? "", /认证方式：OAuth。/);
   assert.match(mcp("figma").mcp?.note ?? "", /认证方式：无需鉴权。/);
 });
@@ -158,15 +159,15 @@ test("onboarding prefers ready account login and keeps developer configuration o
     // ASC-75: the one click asks for nothing; an own app is under 高级, with its fields.
     assert.doesNotMatch(html, /<input[^>]* required/);
     const ways = waysOf(ready);
-    assert.match(ways, /data-method-choice="oauth"><summary>用自己的应用/);
+    assert.match(ways, /data-method-choice="oauth"><summary>使用自有应用/);
     assert.match(ways, /data-protocol-field="client_id"[^>]*required/);
   }
   const gmailEntry = HOST_CONNECTOR_DIRECTORY.find(c => c.connector_id === "gmail")!;
   const gmail = { ...gmailEntry, method_options: gmailEntry.method_options?.map(m => m.kind === "oauth" ? { ...m, login_ready: false } : m) };
   const main = connect(gmail);
-  // ASC-47 ASC-75: a service with no one-click login says so, why, and the ways that work now; no button that cannot work.
-  assert.match(main, /暂未开通 Gmail 一键登录；无需自行注册开发者应用。/);
-  assert.match(main, /现在能走的路：用你自己的 Google 应用登录/);
+  // ASC-47 ASC-75: a service with no one-click login says so and lists the ways that work now; no button that cannot work.
+  assert.match(main, /暂不支持 Gmail 一键登录。/);
+  assert.match(main, /可在下方「高级」中选择连接方式：用你自己的 Google 应用登录/);
   assert.match(main, /data-connector-advanced-open/);
   assert.doesNotMatch(main, /<input|data-protocol-start/);
   const ways = waysOf(gmail);
@@ -187,7 +188,7 @@ test("ASC-73 ASC-75: a ready official login is the row's one click; account mana
   }
   for (const id of ["gmail", "dropbox", "box", "zoom", "x"]) {
     assert.doesNotMatch(connectPart(html, id), /data-protocol-start/, id);
-    assert.match(connectPart(html, id), /class="settings-connector-pending"><p>(暂未开通|这项服务暂未接入)/, id);
+    assert.match(connectPart(html, id), /class="settings-connector-pending"><p>(暂不支持|这项服务暂未接入)/, id);
   }
   const jira = cards.find(c => c.connector_id === "jira")!;
   const productJira = { ...jira, method_options: jira.method_options!.map(m => m.kind === "oauth" ? { ...m, login_ready: true } : m) };

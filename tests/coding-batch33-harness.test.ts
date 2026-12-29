@@ -8,7 +8,7 @@ import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/serv
 import { isValidStoryPoints, type AgentBoardChange, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
-import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {
@@ -128,6 +128,20 @@ test("Coding explains a runtime failure from structured error_code and stop_cate
   });
 });
 
+test("116-4: Coding's line counts the memories a round was given, and the look-up that brought them is not a second step", () => {
+  const packs = chinesePagePacks("coding");
+  withPagePacks("zh", packs, () => {
+    const reading = createRoundReading(codingTimelineWords(pageTextForPacks("zh", packs)));
+    const look = { call_id: "look", name: "list-memories", state: "completed", target: "" }, context = { goesOn: false, planOpen: false, commits: false, writing: false, children: new Map(), answers: new Map(), lines: null };
+    const line = (injected: readonly { memory_id: string }[] | undefined, memory_carried?: readonly string[]) => reading.draw({ ref: { run_id: "run" }, phase: "completed", started_at: "2026-12-28T00:00:00.000Z", ended_at: "2026-12-28T00:00:03.000Z", activity: [look], ...(injected ? { memory_recalled: { injected } } : {}), ...(memory_carried ? { memory_carried } : {}) } as never, context as never).process;
+    const given = line([{ memory_id: "a" }, { memory_id: "b" }, { memory_id: "c" }], ["c"]);
+    assert.equal(given.split("已查看 2 条记忆").length - 1, 2, "the line, and its one step");
+    assert.match(given, /data-coding-memory-round/);
+    assert.doesNotMatch(given, />查看记忆</);
+    assert.match(line(undefined), /查看记忆/, "looked, and nothing came of it");
+  });
+});
+
 test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress formatting, open env checklist, and live round materials continuation", () => {
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
   const pinnedMap = pinnedMaterialRevisions([
@@ -194,12 +208,12 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     };
     const beforeHtml = buildRoundMaterialsHtml({ frozen: baseFrozen, activity: [] });
     assert.ok(beforeHtml.includes("data-slot=\"round-materials\""));
-    assert.match(beforeHtml, /前 12,000 字/);
+    assert.match(beforeHtml, /部分内容/);
     const afterHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
       activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
-    assert.match(afterHtml, /已接着读/);
+    assert.match(afterHtml, /已继续读取/);
     const unrelatedAction = { name: "act__gateway__0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
@@ -254,13 +268,13 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       frozen: frozenShort,
       activity: [workspaceRead],
     });
-    assert.doesNotMatch(workspaceReadHtml, /已接着读/, "workspace read tool and 2-char title must not false-positive continued read");
+    assert.doesNotMatch(workspaceReadHtml, /已继续读取/, "workspace read tool and 2-char title must not false-positive continued read");
 
     const gatewayReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
       activity: [{ name: "read-capability", read_material_id: frozenShort.text_materials[0]!.material_id, state: "completed" }],
     });
-    assert.match(gatewayReadHtml, /已接着读/, "gateway read-capability matching subject id marks continued read");
+    assert.match(gatewayReadHtml, /已继续读取/, "gateway read-capability matching subject id marks continued read");
   });
 
   // A verified start-command receipt classifies the digest; display output alone stays unknown.
@@ -286,11 +300,11 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       terminal: false,
       nodes,
     },
-    frozen: { role_id: "writer", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
   // The steps a stopped round left are the Host's record of it now (tests/agent-continuation-facts.test.ts); Coding offers to go on the same way.
   const cont = codingContinuation({ number: 1, run: sampleRun });
-  assert.equal(cont.intent, "edit", "stopped run produces continuation");
+  assert.equal(cont.intent, "execute", "stopped run produces continuation");
   assert.deepEqual(Object.keys(cont).sort(), ["intent", "line"]);
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
@@ -598,15 +612,11 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
     const isChild = text.includes("CHILD_CHECK");
     if (!isChild && !parentDispatched) {
       parentDispatched = true;
-      const sysText = JSON.stringify((req as { system?: unknown }).system ?? "");
-      const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-      assert.ok(character, `missing child character in the system prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
         name: "delegate-work",
         input: { subagent: {
           instruction: "CHILD_CHECK 检查导出模块边界并汇报",
           tools: ["read", "search", "context-remaining"],
-          character,
           idempotencyKey: "check-export",
         } },
       });

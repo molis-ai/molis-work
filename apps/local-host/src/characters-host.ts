@@ -20,7 +20,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
-import { ProjectRuntimeSettings } from "./project-database-schema.js";
+import { ProjectRuntimeSettings } from "@molis-ai/molis-work-module-projects";
 import { invokePersonPageAction } from "./side-files-http.js";
 import { openTerminal, terminalPanelId } from "./terminal-launch.js";
 
@@ -134,7 +134,8 @@ interface CharacterRoute {
 
 const a = charactersActions;
 const editable = (body: Body) => ({ title: body.title, instructions: body.instructions,
-  host_tools: body.host_tools, ...(body.action_tools === undefined ? {} : { action_tools: body.action_tools }) });
+  host_tools: body.host_tools, ...(body.action_tools === undefined ? {} : { action_tools: body.action_tools }),
+  ...(body.skills === undefined ? {} : { skills: body.skills }) });
 const ROUTES: readonly CharacterRoute[] = [
   { method: "GET", path: /^\/actions$/u, action: a.actions, input: () => ({}) },
   { method: "POST", path: /^\/imports\/discover$/u, action: a.discover, input: body => body() },

@@ -1,15 +1,20 @@
 import { escapeHtml, icon, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { categorySwatches } from "./catalog-studio.js";
 import type { CatalogChapterId } from "./catalog.js";
 import type { CatalogSay } from "./catalog-parts.js";
 
 /** Reading mode and sample stages on the development board. Expanded mode retains the reference layout. */
 export const GALLERY_STYLES = `
+  /* Specimens on the component board. */
+  .mw-arrival-demo { display: flex; align-items: center; gap: 24px; }
+  .mw-arrival-demo .mw-wordmark { font-size: 30px; }
+  .mw-arrival-bar-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 32px; padding: 12px 16px; border-radius: var(--r-sheet, 14px); background: var(--desk); }
+  .mw-arrival-wide { width: min(100%, 720px); }
   .mw-catalog-page .mw-catalog {
     --gallery-quiet: color-mix(in srgb, var(--ink) 3.2%, var(--paper));
-    --gallery-lift: 0 1px 3px rgb(0 0 0 / 6%), 0 14px 36px -14px rgb(0 0 0 / 17%);
+    --gallery-lift: var(--lift-2);
     --gallery-hairline: color-mix(in srgb, var(--ink) 13%, transparent);
   }
-  html[data-resolved-theme=dark] .mw-catalog-page .mw-catalog { --gallery-lift: 0 1px 1px rgb(0 0 0 / 14%), 0 12px 30px -13px rgb(0 0 0 / 45%); }
   body.mw-catalog-page .mw-catalog[data-gallery] { row-gap: 32px; scroll-behavior: auto; }
   .mw-catalog[data-gallery] > section[hidden], .mw-catalog [hidden].mw-catalog__specimen { display: none; }
   .mw-catalog .mw-catalog__index :is([data-catalog-group],[data-catalog-home]) svg { width: 16px; height: 16px; color: currentColor; order: -1; }
@@ -79,15 +84,17 @@ export const GALLERY_STYLES = `
   .mw-walkthrough .mw-arrival-wide { padding: 14px; }
 
   /* A live sample occupies the canvas. The adjacent choices draw their own effects. */
-  .mw-style-preview { display: grid; grid-template-columns: minmax(0,1fr) minmax(224px,28%); gap: clamp(24px,3.6vw,58px); align-items: center; container-type: inline-size; }
-  .mw-style-preview__canvas { --pigment: var(--ink); min-height: 340px; border-radius: 18px; display: grid; place-items: center; padding: 32px; background: var(--gallery-quiet); }
-  .mw-style-preview .mw-style-preview__canvas .mw-btn--primary { background: color-mix(in srgb,var(--pigment) 78%, var(--ink)); color: var(--paper); border-color: transparent; box-shadow: inset 0 1px 0 color-mix(in srgb,var(--paper) 10%,transparent),0 1px 2px var(--gallery-hairline); }
-  .mw-style-preview__canvas .mw-btn--primary:hover { filter: brightness(1.1); }
-  .mw-style-preview .mw-style-preview__canvas .mw-btn[aria-pressed=true] { background: color-mix(in srgb, var(--pigment) 12%,var(--paper)); color: var(--ink); box-shadow: none; }
+  .mw-style-preview { display: grid; grid-template-columns: minmax(0,1fr) minmax(264px,28%); gap: clamp(24px,3.6vw,58px); align-items: center; container-type: inline-size; }
+  .mw-style-preview__canvas { --category: var(--action); min-height: 340px; border-radius: 18px; display: grid; place-items: center; padding: 32px; background: var(--gallery-quiet); }
+  .mw-style-preview__canvas[data-emphasis]:not([data-emphasis=ink]) .mw-btn--primary {
+    --action: color-mix(in srgb, var(--category-mark) 78%, var(--ink));
+    --action-hover: color-mix(in srgb, var(--category-mark) 65%, var(--ink));
+  }
+  .mw-style-preview .mw-style-preview__canvas .mw-btn[aria-pressed=true] { background: var(--category-bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--category-mark); }
   [data-style-preview=document] .mw-style-preview__canvas { min-height: 420px; }
   .mw-paper-preview { background: var(--paper); border-radius: 16px; padding: var(--space,30px); max-width: 400px; box-shadow: var(--gallery-lift); }
   .mw-paper-preview > div { display: flex; align-items: center; gap: 12px; justify-content: space-between; color: var(--muted); font-size: 12px; }
-  .mw-paper-preview > div span + span { padding: 4px 9px; border-radius: 20px; color: color-mix(in srgb,var(--pigment) 62%,var(--ink)); background: color-mix(in srgb,var(--pigment) 9%,var(--paper)); }
+  .mw-paper-preview > div span + span { padding: 4px 9px; border-radius: 20px; color: var(--text); background: var(--category-bg); }
   .mw-paper-preview h3 { margin: var(--space,30px) 0 10px; color: var(--ink); font-size: clamp(21px,3.2cqw,30px); font-family: var(--family,inherit); letter-spacing: -.03em; }
   .mw-paper-preview p { margin: 0 0 var(--space,30px); font-size: 15px; color: var(--ink-soft); line-height: var(--leading,1.8); font-family: var(--family,inherit); }
   .mw-paper-preview footer .mw-btn { padding: 0 14px; min-height: 34px; border-radius: 9px; }
@@ -110,29 +117,42 @@ export const GALLERY_STYLES = `
   .mw-tuning small { font-size: 11px; }
   .mw-tuning b { font-size: 25px; font-weight: 500; font-family: var(--family,inherit); }
   [data-tuning=corner] b { width: 13px; height: 13px; border: solid currentColor; border-width: 1.5px 0 0 1.5px; }
-  .mw-catalog[data-gallery] [data-tuning=emphasis] button { min-width: 0; box-shadow: none; background: transparent; padding: 0; }
-  .mw-tuning i { height: 23px; width: 23px; border-radius: 50%; background: var(--pigment); transition: box-shadow .15s; }
-  .mw-tuning [aria-pressed=true] i, .mw-tuning button:hover i { box-shadow: 0 0 0 3px var(--paper),0 0 0 4px var(--pigment); }
+  .mw-preview-colors { width: min(100%, 288px); }
+  .mw-preview-colors > div:first-child { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  .mw-preview-colors [data-ink] { margin-left: auto; padding: 0 9px; min-height: 28px; gap: 6px; border-radius: var(--r-control); }
+  .mw-preview-colors [data-ink]::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--action); }
+  .mw-preview-colors [data-ink][aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .mw-preview-colors .mw-color-dot:focus-visible { outline-offset: -1px; }
   .mw-catalog-page:not([data-show-notes]) [data-gallery=topic] #button > .mw-catalog__specimens { margin-top: 34px; }
 
   /* Color is first seen at reading size. The strips retain real tokens and alpha values. */
-  #palette .mw-ink-study { display: grid; grid-template-columns: 1.08fr 1fr; border-radius: 18px; overflow: hidden; }
-  #palette .mw-color-paper, #palette .mw-ink-example { display: flex; flex-direction: column; justify-content: space-between; min-height: 206px; padding: clamp(18px,2.6vw,36px); gap: 25px; min-width: 0; }
-  #palette .mw-color-paper { color: var(--on-swatch); background: var(--swatch); box-shadow: inset 0 0 0 1px var(--board-rule); border-radius: 18px 0 0 18px; }
-  #palette .mw-color-paper > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
-  #palette [data-color-reference] { font: 12px ui-monospace, monospace; overflow-wrap: anywhere; }
-  #palette [data-color-copy] { display: flex; justify-content: space-between; text-align: left; color: inherit; font-size: clamp(22px,3.5vw,52px); font-weight: 520; letter-spacing: -.045em; line-height: 1.1; overflow-wrap: anywhere; gap: 12px; }
-  #palette [data-color-copy] svg { width: 18px; height: 18px; flex: none; opacity: .72; }
-  #palette [data-color-copy]:hover svg { opacity: 1; }
-  #palette:has([value=CSS][aria-pressed=true]) [data-color-copy] { font-size: clamp(16px,2.2vw,30px); }
-  #palette .mw-ink-example { background: color-mix(in srgb,var(--swatch) 8%,var(--gallery-quiet)); }
-  #palette .mw-ink-example > div { display: flex; gap: 8px; align-items: center; }
-  #palette .mw-ink-example b { color: color-mix(in srgb,var(--swatch) 68%, var(--ink)); font-size: 56px; letter-spacing: -.05em; font-weight: 550; margin-inline-end: auto; line-height: 1; }
-  #palette .mw-ink-example i { width: 30px; height: 30px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--board-rule); }
-  #palette .mw-ink-example i:first-of-type { opacity: .22; }
-  #palette .mw-ink-example i:nth-of-type(2) { opacity: .55; }
-  #palette .mw-ink-example strong { color: var(--ink); font-weight: 550; font-size: 17px; }
-  #palette .mw-ink-example span { margin-left: auto; background: var(--swatch); color: var(--on-swatch); padding: 5px 10px; border-radius: 8px; font-size: 12px; }
+  #palette .mw-garden-grid {
+    display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 16px 4px; margin: 0 0 24px;
+    .mw-swatch { min-width: 0; display: grid; justify-items: center; }
+    .mw-color-dot { width: 48px; height: 48px; }
+    .mw-color-dot::before { width: 34px; height: 34px; }
+    .mw-color-dot:focus-visible { outline-offset: -1px; }
+    .mw-swatch strong { color: var(--ink); text-align: center; }
+    .mw-swatch code { padding: 0; text-align: center; }
+  }
+  #palette .mw-ink-study { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; }
+  #palette .mw-color-paper, #palette .mw-ink-example { display: grid; min-width: 0; gap: 6px; }
+  #palette .mw-color-paper { padding: 14px 18px; background: var(--surface-soft); border-radius: var(--r-card); }
+  #palette .mw-color-paper > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 14px; }
+  #palette [data-color-reference] { color: var(--muted); font: 12px ui-monospace, monospace; overflow-wrap: anywhere; }
+  #palette [data-color-copy] { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0; text-align: left; color: var(--ink); font-size: 23px; font-weight: 580; overflow-wrap: anywhere; }
+  #palette [data-color-copy]::before { content: ""; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--swatch); }
+  #palette [data-color-copy] svg { margin-inline-start: auto; width: 16px; height: 16px; flex: none; }
+  #palette:has([value=CSS][aria-pressed=true]) [data-color-copy] { font-size: 14px; }
+  #palette .mw-ink-example { --category: var(--swatch); }
+  #palette .mw-ink-example > div { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: center; color: var(--text); background: var(--category-bg); border-radius: var(--r-control); padding: 10px 14px; font-size: 14px; }
+  #palette .mw-ink-example > div + div { background: var(--category-done); }
+  #palette .mw-ink-example i { width: 3px; margin-inline: 6px; height: 18px; border-radius: 2px; background: var(--category-mark); }
+  #palette .mw-ink-example svg { width: 15px; height: 15px; color: var(--category-mark); stroke-width: 2.5; }
+  #palette .mw-ink-example strong { font-weight: 550; }
+  #palette .mw-ink-example span { margin-left: auto; font-size: 12px; }
+  #palette .mw-ink-example code { color: inherit; font: 11px ui-monospace, monospace; }
+  #palette .mw-board-statuses { margin-top: 18px; gap: 8px; flex-wrap: wrap; }
   #palette .mw-board-format { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 28px 0 16px; }
   #palette .mw-board-format h3 { margin: 0; color: var(--ink); font-size: 16px; font-weight: 580; }
   #palette .mw-board-ramps { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
@@ -150,6 +170,7 @@ export const GALLERY_STYLES = `
   #palette .mw-swatch :is(code,small) { grid-column: 1; font-size: 11px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; padding-right: 4px; }
   .mw-catalog-page:not([data-show-notes]) #palette .mw-swatch :is(code,small),
   .mw-catalog-page:not([data-show-notes]) #palette .mw-catalog__specimens .mw-swatch strong { display: none; }
+  .mw-catalog-page:not([data-show-notes]) #palette:has([value=HEX][aria-pressed=true]) .mw-garden-grid .mw-swatch code:first-of-type { display: block; }
   #palette .mw-board-families { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 34px 0 16px -8px; }
   #palette [data-family] { min-height: 32px; padding-inline: 10px; }
   #palette [data-family][aria-pressed=true] { color: var(--ink); font-weight: 550; background: var(--gallery-quiet); }
@@ -165,7 +186,7 @@ export const GALLERY_STYLES = `
   #palette .mw-swatch-row:has(button + button) .mw-swatch strong { display: block; }
   #palette :is([data-color], [data-color-copy]):focus-visible { position: relative; z-index: 1; outline-offset: -4px; outline: 2px solid var(--ink); }
   #palette [data-color-copy]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-  .mw-catalog-page[data-show-notes] #palette .mw-swatch { min-width: 100px; }
+  .mw-catalog-page[data-show-notes] #palette :is(.mw-board-ramp,.mw-swatch-row) .mw-swatch { min-width: 100px; }
   .mw-catalog-page[data-show-notes] #palette .mw-swatch-row { gap: 8px; }
   .mw-icon-lib__group h3 { margin-bottom: 18px; font-size: 14px; }
   .mw-icon-lib__group ul { display: grid; grid-template-columns: repeat(auto-fill,minmax(54px,1fr)); gap: 6px; }
@@ -255,9 +276,10 @@ export const GALLERY_STYLES = `
   }
   @media (max-width: 1060px) {
     .mw-style-preview { grid-template-columns: minmax(0,1fr); }
-    .mw-style-preview__tools { grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); gap: 22px; }
+    .mw-style-preview__tools { grid-template-columns: repeat(auto-fit,minmax(min(100%,264px),1fr)); gap: 22px; }
     .mw-style-preview .mw-style-preview__canvas { min-height: 230px; padding: 22px; }
     #palette .mw-board-ramps { grid-template-columns: minmax(0,1fr); }
+    #palette .mw-garden-grid { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px 2px; }
   }
   @media (max-width: 760px), (pointer: coarse) {
     .mw-catalog[data-gallery] .mw-example-nav button, .mw-catalog[data-gallery] :is([data-expand-gallery],.mw-walkthrough nav button,.mw-tuning button), #palette :is([data-family],.mw-board-paint button) { min-width: 44px; min-height: 44px; }
@@ -274,15 +296,10 @@ export const GALLERY_STYLES = `
     .mw-walkthrough .mw-arrival-demo .mw-wordmark { font-size: clamp(32px,10vw,48px); }
     .mw-style-preview__tools { grid-template-columns: minmax(0,1fr); max-width: 440px; width: 100%; margin-inline: auto; }
     .mw-style-preview__canvas .mw-btn { min-height: max(44px,var(--height,0px)); }
-    .mw-tuning[data-tuning=emphasis] > div { gap: 0; }
+    .mw-preview-colors [data-ink] { min-height: 44px; }
   }
   @media (max-width: 640px) {
     #palette .mw-ink-study { grid-template-columns: minmax(0,1fr); }
-    #palette .mw-color-paper { border-radius: 18px 18px 0 0; min-height: 135px; }
-    #palette .mw-ink-example { min-height: 98px; gap: 10px; }
-    #palette .mw-ink-example b { font-size: 36px; }
-    #palette .mw-ink-example i { height: 21px; width: 21px; }
-    #palette .mw-ink-example strong { font-size: 14px; }
     .mw-example-nav { flex-wrap: wrap; }
     .mw-example-nav label { max-width: calc(100% - 155px); }
     .mw-example-width { flex-basis: 100%; justify-content: center; }
@@ -323,7 +340,6 @@ export const GALLERY_STYLES = `
   [data-gallery=topic] #reflow .mw-items { width: 100%; max-width: none; }
   [data-gallery=topic] .mw-walkthrough[data-step="1"] :is(.mw-file-row__x,.mw-file-group__x):focus-visible { opacity: 1; }
   [data-gallery=topic] .mw-walkthrough .mw-file-row:hover, [data-gallery=topic] .mw-walkthrough .mw-file-group__head:hover { background: var(--gallery-quiet); }
-  [data-gallery=topic] .mw-tuning[data-tuning=emphasis] button[aria-pressed=true] { background: none; box-shadow: none; }
   [data-gallery=topic] .mw-example-nav:has(.mw-example-width) small { margin-left: 14px; }
   [data-gallery=topic] :is(#environment,#service-connections,#field-wash,#charts) { min-width: 0; }
   [data-gallery=topic] #charts > .mw-catalog__specimens { padding-right: 5px; }
@@ -333,7 +349,7 @@ export const GALLERY_STYLES = `
   [data-gallery=topic] .mw-rec-list .mw-rec-list__head { padding-inline: 8px; }
   [data-gallery=topic] .mw-rec-list .mw-rec-list__foot { padding-inline: 8px; color: var(--muted); }
   [data-gallery=topic] .mw-compose--split .mw-dir-row { min-height: 42px; border-radius: 9px; }
-  [data-gallery=topic] .mw-compose--split .mw-dir-row.is-selected { background: var(--paper); box-shadow: 0 1px 3px rgb(0 0 0 / 7%); }
+  [data-gallery=topic] .mw-compose--split .mw-dir-row.is-selected { background: var(--paper); box-shadow: var(--lift-1); }
   [data-gallery=topic] .mw-arrival-demo [data-arrival-demo] { box-shadow: none; border-color: transparent; }
   @media (max-width: 760px) {
     body.mw-catalog-page .mw-catalog .mw-topics { flex-flow: row nowrap; gap: 20px; }
@@ -375,7 +391,7 @@ const topics: Record<CatalogChapterId, string[]> = {
   lists: ["rows directory item-choice item-details", "list-stage list-detail selection-bar detail-bar dimmed-rows", "status-link now-block state-rows", "item-group cell-grid detail-trail sticky-detail category-bar", "data-table layout", "settings-rows plugin-rows"],
   motion: ["transfer", "reflow field-wash", "motion", "foundation"],
   display: ["charts stat usage-figure", "before-after text-count", "content-states overflow", "widths window-blur", "presentation-forms"],
-  platform: ["subtask-conversation assistant conversation-reading", "interaction context-toolbar input-receipts", "service-connections connection-need send-card grant-card generated-connection", "install-sheet return-trips", "collab session-sources"],
+  platform: ["subtask-conversation assistant conversation-reading", "reading-index", "interaction context-toolbar input-receipts", "service-connections connection-need send-card grant-card generated-connection", "install-sheet return-trips", "collab session-sources"],
   workspace: ["workspace-frame", "task-board record-tabs", "text-directory side-column", "resident-bar bar", "work-line", "matters"],
 };
 
@@ -423,6 +439,7 @@ const TOPIC_LABELS: Record<string, string> = {
   widths: "workbench.catalog-board.gallery.topic-widths",
   "presentation-forms": "workbench.catalog-board.gallery.topic-presentation-forms",
   "subtask-conversation": "workbench.catalog-board.gallery.topic-subtask-conversation",
+  "reading-index": "workbench.catalog-reading.index",
   interaction: "workbench.catalog-board.gallery.topic-interaction",
   "service-connections": "workbench.catalog-board.gallery.topic-service-connections",
   "install-sheet": "workbench.catalog-board.gallery.topic-install-sheet",
@@ -467,12 +484,6 @@ export function welcomeSteps(say: CatalogSay): string {
 export function stylePreview(say: CatalogSay, kind: "document" | "button"): string {
   const labels: Record<string, string> = {
     emphasis: "workbench.catalog-board.gallery.emphasis",
-    ink: "workbench.catalog-board.gallery.ink",
-    indigo: "workbench.catalog-board.gallery.indigo",
-    blue: "workbench.catalog-board.gallery.blue",
-    mint: "workbench.catalog-board.gallery.mint",
-    purple: "workbench.catalog-board.gallery.purple",
-    rose: "workbench.catalog-board.gallery.rose",
     type: "workbench.catalog-board.gallery.type",
     sans: "workbench.catalog-board.gallery.sans",
     serif: "workbench.catalog-board.gallery.serif",
@@ -491,8 +502,11 @@ export function stylePreview(say: CatalogSay, kind: "document" | "button"): stri
   const group = (name: string, values: string[], selected: string, face = text) => `<div class="mw-tuning" role="group" aria-label="${text(name)}" data-tuning="${name}">
     <span>${text(name)}</span><div>${values.map(value => `<button type="button" data-choice="${value}" title="${name === "corner" ? value + " px" : text(value)}" aria-pressed="${value === selected}">${face(value)}</button>`).join("")}</div>
   </div>`;
-  const tones = group("emphasis", ["ink", "indigo", "blue", "mint", "purple", "rose"], "ink",
-    value => `<i style="--pigment:var(--${value === "ink" ? "ink" : "hue-" + (value === "rose" ? "pink" : value)})" aria-hidden="true"></i><span class="mw-sr-only">${text(value)}</span>`);
+  const tones = `<div class="mw-preview-colors" role="group" aria-label="${text("emphasis")}" data-tuning="emphasis">
+    <div>${text("emphasis")}${renderButton({ label: say("workbench.catalog-board.gallery.ink"), variant: "ghost", size: "sm",
+      attrs: { "data-choice": "ink", "data-ink": true, "aria-pressed": "true" } })}</div>
+    <div class="mw-color-grid">${categorySwatches(say, "preview")}</div>
+  </div>`;
   const content = kind === "document"
     ? `<article class="mw-paper-preview"><div><span>${escapeHtml(say("workbench.catalog-board.gallery.design"))}</span><span>${escapeHtml(say("workbench.catalog-board.gallery.for-review"))}</span></div>
         <h3>${escapeHtml(say("workbench.catalog-board.gallery.memo"))}</h3><p>${escapeHtml(say("workbench.catalog-board.gallery.excerpt"))}</p>
@@ -509,7 +523,7 @@ export function stylePreview(say: CatalogSay, kind: "document" | "button"): stri
     : group("size", ["small", "medium", "large"], "medium")
       + group("corner", ["4", "8", "12", "24"], "8", value => `<b style="border-top-left-radius:${value}px"></b>${value}`);
   return `<div class="mw-style-preview" data-style-preview="${kind}">
-    <div class="mw-style-preview__canvas">${content}</div>
+    <div class="mw-style-preview__canvas mw-category">${content}</div>
     <div class="mw-style-preview__tools">${options}${tones}</div>
   </div>`;
 }

@@ -1,4 +1,4 @@
-import { afterPress, composing, fixedVersionCell, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, composing, fixedVersionCell, showListFailure } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chosen, closeMove, openMove, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
@@ -6,6 +6,7 @@ import type { PagesRecord } from "./dom.js";
 import type { PagesPage } from "./page.js";
 
 const uiText = globalThis.t;
+const rowTitle = (record: PagesRecord) => record.title || uiText.text("pages.doc.untitled");
 
 type ActiveCell = {
   readonly kind: "page" | "folder";
@@ -52,7 +53,7 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   mark.innerHTML = ICON("note");
   const title = document.createElement("strong");
   title.title = record.title;
-  title.textContent = record.title || uiText.text("pages.doc.untitled");
+  title.textContent = rowTitle(record);
   leading.append(mark, title);
   const meta = make("span", "plugin-stage-meta");
   meta.textContent = formatDirectoryDate(record.updated_at, uiText);
@@ -336,7 +337,7 @@ export const bindListKeyboard = (page: PagesPage) => {
 export const visibleRecords = (page: PagesPage) => {
   const needle = page.query.trim().toLowerCase();
   if (!needle) return page.records;
-  return page.records.filter((record) => String(record.title || "").toLowerCase().includes(needle));
+  return page.records.filter((record) => rowTitle(record).toLowerCase().includes(needle));
 };
 
 /** A row, or a folder in the open menu, drawn again under a press takes the click with it: the drawing waits for the press to end. */
@@ -400,27 +401,7 @@ const paintList = (page: PagesPage) => {
 };
 
 /** The list could not be read: an error box with a retry in its place. */
-export function listFailed(page: PagesPage, error: unknown, loadList: () => Promise<void>): void {
-  const { empty, rowsEl } = page;
-  empty.hidden = true;
-  const box = document.createElement("div");
-  box.className = "mw-empty mw-empty--error";
-  box.setAttribute("role", "alert");
-  box.innerHTML = `<span class="mw-empty__mark">${ICON("circle-alert")}</span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>`;
-  const text = box.querySelector("p")!, retry = box.querySelector("button")!;
-  box.querySelector("strong")!.textContent = uiText.text("pages.list.unreadable");
-  const show = (failure: unknown) => {
-    molisWorkRequest.show(text, failure, uiText.text("pages.list.try-later"), { retry: reload });
-    retry.hidden = Boolean(stepOf(failure));
-    retry.disabled = false;
-  };
-  const reload = async () => {
-    retry.disabled = true;
-    try { await loadList(); box.remove(); }
-    catch (next) { show(next); }
-  };
-  retry.textContent = uiText.text("pages.action.retry");
-  retry.addEventListener("click", reload);
-  show(error);
-  rowsEl.replaceChildren(box);
-}
+export const listFailed = (page: PagesPage, error: unknown, load: () => Promise<void>): void => showListFailure(page.rowsEl, error, {
+  empty: page.empty, title: uiText.text("pages.list.unreadable"), hint: uiText.text("pages.list.try-later"), retryLabel: uiText.text("pages.action.retry"),
+  signal: page.lifetime?.signal, load,
+});

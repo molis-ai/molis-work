@@ -12,7 +12,7 @@ import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { generatePagesFromMaterials, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanPrompt, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID, type FeedInformationPlan } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -26,7 +26,8 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 
 /** Feed's own words, so a refused plan carries its sentence. */
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 function feedText<T>(run: () => T) {

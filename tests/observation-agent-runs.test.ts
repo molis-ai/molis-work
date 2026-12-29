@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -8,8 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import type { AgentRunHandle, AgentRunView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionSource, type AgentRunHandle, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
@@ -35,6 +35,8 @@ async function finished(adapter: Awaited<ReturnType<typeof createPrologueNodeAda
   }
 }
 
+const quoted = (id: string, read_revision: string) => ({ subject: { kind: "note", id }, pin: { mode: "current" as const, read_revision } });
+
 async function round(t: test.TestContext, observeRun: (start: { owner: typeof owner; call_id?: string }) => ObservationRecorder | undefined) {
   const home = await mkdtemp(join(tmpdir(), "observation-agent-runs-")), received: string[] = [];
   const server = createServer(async (request, response) => {
@@ -59,10 +61,14 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
   const skill = { source: { kind: "plugin" as const, plugin_id: plugin }, skill_id: "release-notes",
     install_id: owner.install_id };
   const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Summarise the release notes", skills: [skill],
-    text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }],
+    text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" },
+      { material_id: "m2", title: "The plan", text: "Two sessions.", quotes: [quoted("plan", "3")], told_once: true }, { material_id: "m2-2", title: "The plan", text: "On Saturday.", quotes: [quoted("plan", "3")], told_once: true },
+      { material_id: "m3", title: "A file by its size", text: "Gate: east.", quotes: [quoted("gate", "size:11")] },
+      { material_id: "m4", title: "What there is", text: "plan, page", quotes: [quoted("plan", "3"), quoted("page", "1")] },
+      { material_id: "m6", title: "What was worked on", text: "draft", quotes: [quoted("draft", "2")], lists: true }, { material_id: "m5", title: "What can be read", text: "notes.list", quotes: [actionSource({ capability_id: "notes.list", provider_id: plugin })] }],
     role: { role_id: "reader", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [resolvedPrompt("reader.base", "Read carefully; answer in one line.")],
-      skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
+      skills: [{ ref: skill, name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
   return { home, handle, received, view: await finished(adapter, handle) };
 }
 
@@ -108,7 +114,8 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.equal(text("body", effective), "Group the notes by area.");
   assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: `${plugin}/release-notes` });
   assert.equal(text("material:m1", find("agent.materials")), "v2: faster sync; fixed login", "the text the model could read, as it was");
-  assert.deepEqual(find("agent.materials").subjects[1], { kind: "artifact", id: "e560a65c-956d-4321-b7e7-3b31fb123a47" });
+  assert.deepEqual(find("agent.materials").subjects.slice(1), [{ kind: "artifact", id: "e560a65c-956d-4321-b7e7-3b31fb123a47" }, { kind: "note", id: "plan", version: "3" }, { kind: "note", id: "gate" }],
+    "122-3 each thing a text is of, once, at the version read; a list is of none of them, however few");
   assert.equal(text("reply", find("agent.reply")), "Ready to help.", "one reply per model call, its deltas joined");
   // The request the model received, byte for byte as the runtime sent it, one per model call and joined to that call's usage.
   const requests = records.filter(record => record.fact === "agent.model_request"), usage = find("agent.usage");
@@ -178,7 +185,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, title: "Parent" });
   const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Delegate one read." },
-    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] });
   const decided = new Set<string>();
   for (const deadline = Date.now() + 40_000; ;) {
     const view = await adapter.read(handle.ref);

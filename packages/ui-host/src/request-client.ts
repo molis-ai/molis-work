@@ -1,4 +1,5 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {
   UiFailureSteps,
   UiFailureTarget,
@@ -80,7 +81,7 @@ export async function readRefusedResponse(
   try {
     raw = await response.text();
   } catch (error) {
-    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+    if (isAbortError(error)) throw error;
   }
   let body: unknown = null;
   if (raw !== "") {
@@ -291,7 +292,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const handlers = new WeakMap<object, () => void>();
   const stepOf = (error: unknown): string => (named(error) && typeof error.recovery === "string" ? error.recovery : "");
   const stepControl = (step: string, surface: "page" | "toast", steps?: UiFailureSteps): UiViewElement | null => {
-    const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connectors" : "";
+    const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connections" : "";
     const run = step === "retry" ? steps?.retry : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
       : step === "adjust_materials" ? steps?.adjust_materials : undefined;
     if (href === "" && !run) return null;

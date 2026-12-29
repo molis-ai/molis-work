@@ -175,20 +175,25 @@ export function rowWithFocus(target: EventTarget | null, spec: FrameConfig["reco
 }
 
 export function childNavigation(port: MessagePort, scope: FrameScope, config: FrameConfig, itemTab: () => FrameConfig["itemTab"]): void {
+  const rows = config.recordRow ?? config.searchRow;
+  /** A tab that shows one record keeps it: another one opened from its list, by a click or by Enter, gets a tab of its own. */
+  const openOwnTab = (event: Event, { id, title }: { readonly id: string; readonly title: string }) => {
+    const current = itemTab();
+    if (!current || current.itemId === id) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    port.postMessage({ type: "ui", name: "openItem", itemTabId: current.tabId,
+      args: [config.surface, id, title] } satisfies FrameUp);
+  };
   const openBehind = (raw: Event) => {
     const event = raw as MouseEvent;
     const behind = event.type === "click" ? event.metaKey || event.ctrlKey : event.button === 1;
     const ordinary = event.type === "click" && event.isTrusted && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
     if (!behind && !ordinary) return;
-    const found = recordRowAt(event.target instanceof Element ? event.target : null, config.recordRow ?? config.searchRow);
+    const found = recordRowAt(event.target instanceof Element ? event.target : null, rows);
     if (!found) return;
     const { element: row, id, title } = found;
     if (ordinary) {
-      const current = itemTab();
-      if (!current || current.itemId === id || found.control) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      port.postMessage({ type: "ui", name: "openItem", itemTabId: current.tabId,
-        args: [config.surface, id, title] } satisfies FrameUp);
+      if (!found.control) openOwnTab(event, found);
       return;
     }
     if (event.type === "click" && row.closest('[aria-multiselectable="true"]')) return;
@@ -199,6 +204,16 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     window.addEventListener(name, openBehind, true);
     scope.own(() => window.removeEventListener(name, openBehind, true));
   }
+  // Before the page's own handler, as a click is: that one opens the row in place.
+  const enterRow = (event: KeyboardEvent) => {
+    if (!event.isTrusted || event.key !== "Enter" || event.repeat || event.isComposing || event.defaultPrevented
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (document.querySelector("dialog[open],:popover-open:not(.mw-transfer-stage)")) return;
+    const found = rowWithFocus(event.target, rows);
+    if (found) openOwnTab(event, found);
+  };
+  window.addEventListener("keydown", enterRow, true);
+  scope.own(() => window.removeEventListener("keydown", enterRow, true));
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
     if (!key.isTrusted || key.repeat || key.isComposing || key.defaultPrevented) return;
@@ -223,7 +238,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
   });
 }
 
-/* ─── Context toolbar & character-run relay ─── */
+/* ─── Context toolbar ─── */
 
 type Report = "focus" | "landing" | "tools";
 export type ContextUp = { type: "context-key" } | { type: "context-report"; report: Report; value: unknown }
@@ -540,38 +555,4 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
       );
     }
   });
-}
-
-function plainCharacterRunDetail(value: unknown): { character_id: string; title?: string; task?: string; workspace_id?: string; skill_ids?: string[] } | null {
-  const input = plainRecord(value);
-  if (!input || typeof input.character_id !== "string" || !input.character_id) return null;
-  return {
-    character_id: input.character_id,
-    ...(typeof input.title === "string" ? { title: input.title } : {}),
-    ...(typeof input.task === "string" ? { task: input.task } : {}),
-    ...(typeof input.workspace_id === "string" ? { workspace_id: input.workspace_id } : {}),
-    ...(Array.isArray(input.skill_ids) ? { skill_ids: input.skill_ids.filter((item): item is string => typeof item === "string") } : {}),
-  };
-}
-
-/**
- * Mirrors an isolated main-workbench surface's `data-character-run-target` declaration onto its parent container
- * and relays `molis-work:character-run-open` announcements across the `MessagePort` as plain sanitized data (M6, 129-2).
- */
-export function pageCharacterRun(port: MessagePort, scope: FrameScope, root: HTMLElement, enabled: boolean): (active: boolean) => void {
-  if (!enabled) return () => {};
-  scope.own(() => { root.removeAttribute("data-character-run-target"); });
-  scope.listen(window, "molis-work:character-run-open", event => {
-    if (!scope.alive || !root.isConnected || !root.hasAttribute("data-character-run-target") || event.defaultPrevented) return;
-    if (document.querySelector("[data-character-run-target]") !== root) return;
-    const detail = plainCharacterRunDetail((event as CustomEvent).detail);
-    if (!detail) return;
-    if (event.cancelable) event.preventDefault();
-    port.postMessage({ type: "character-run-open", detail });
-  });
-  return (active: boolean) => {
-    if (!scope.alive || !root.isConnected) return;
-    if (active === true) root.setAttribute("data-character-run-target", "");
-    else root.removeAttribute("data-character-run-target");
-  };
 }

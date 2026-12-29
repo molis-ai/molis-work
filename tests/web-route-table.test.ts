@@ -9,7 +9,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
@@ -36,8 +37,8 @@ const HOME_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugins/no-such-plugin/x" },
   { method: "GET", path: "/functions", html: true },
   { method: "GET", path: "/settings", html: true },
-  { method: "GET", path: "/settings/connectors", html: true },
-  { method: "GET", path: "/settings/functions", html: true },
+  { method: "GET", path: "/settings/connections", html: true },
+  { method: "GET", path: "/settings/models", html: true },
   { method: "GET", path: "/__ui/catalog", html: true },
   { method: "GET", path: "/api/agent-definitions/" },
   { method: "GET", path: "/api/agent-definitions/no-such-definition" },
@@ -73,7 +74,7 @@ const HOME_PROBES: Probe[] = [
 const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/", html: true },
   { method: "GET", path: "/settings", html: true },
-  { method: "GET", path: "/settings/connectors", html: true },
+  { method: "GET", path: "/settings/connections", html: true },
   { method: "GET", path: `/plugins/${builtinPluginUuid("todo")}`, html: true },
   { method: "GET", path: `/api/plugins/${builtinPluginUuid("todo")}/no-such-operation` },
   // A project's inputs and output (projects.directories.*); the route that listed and chose a browsing folder is gone.
@@ -129,7 +130,6 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/no-such" },
   { method: "GET", path: "/api/images" },
   { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs" },
-  { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections" },
   { method: "GET", path: "/api/ppt" },
   { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt" },
   { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such", refusalOwner: "ppt" },
@@ -281,6 +281,12 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
     return;
   }
   assert.deepEqual(actual, JSON.parse(readFileSync(SNAPSHOT, "utf8")));
+  for (const retired of ["/settings/functions", "/settings/connectors"]) {
+    const [, result] = await ask({ method: "GET", path: retired, html: true }, "");
+    assert.equal(result.status, 404, retired);
+  }
+  const [, connections] = await ask({ method: "GET", path: "/settings/connections?connector=model-api", html: true }, "");
+  assert.deepEqual(connections, actual["GET /settings/connections (page)"], "an obsolete query cannot redirect to model settings");
   // PEQ-13: the retired Goals-only Desktop capsule web route is gone (404).
   const capsule = await fetch(`${origin}/desktop/capsule`, { headers: { origin, accept: "text/html" }, redirect: "manual" });
   assert.equal(capsule.status, 404, "PEQ-13: /desktop/capsule route is removed");

@@ -1,15 +1,16 @@
-import { createHash } from "node:crypto";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, actionViewFor, bindActionHandler, findSubjectReader, isSharedRefusalTextKey,
   type ActionDefinition, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionCardRunInFlight, actionErrorBody, actionErrorKind, canonicalJsonText, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
-  readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
+import { actionCardRunInFlight, actionErrorBody, actionErrorKind, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
+  readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore, isExactAction, actionReferenceOf
+} from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { PLATFORM_TEXT_OWNER, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
+import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
   type AttentionItem, type BriefBody, type BriefRecord, type BriefVersion, type Cite, type Claim, type NextCard, type NextMark, type NextMarkState, type NextOption,
   type ProducedBy, type ProposalConflict, type SourceRow } from "./model.js";
 import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, type BriefStore, type BriefView } from "./store.js";
@@ -20,12 +21,11 @@ import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, ty
  * plugin is named in this code, so a project without some plugin simply has one source fewer.
  */
 export interface BriefDirectory {
-  discover(): Promise<readonly ActionView[]>;
+  discover: PluginActionDirectory["discover"];
   invoke<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
   check(reference: ActionReference, input: unknown): Promise<void>;
 }
 
-const exactRef = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 const isReadable = (reads: Map<string, SubjectRead>, subject: ActionSubject) => reads.get(briefSubjectKey(subject))?.state === "ok";
 
@@ -50,7 +50,7 @@ async function readBriefSubject(directory: BriefDirectory, views: readonly Actio
   let allGone = true;
   for (const view of candidates) {
     try {
-      const context = await directory.invoke<ActionSubjectContext>(exactRef(view), { subject_id: subject.id });
+      const context = await directory.invoke<ActionSubjectContext>(actionReferenceOf(view), { subject_id: subject.id });
       if (isRecord(context) && isRecord(context.subject) && context.subject.kind === subject.kind && context.subject.id === subject.id) {
         matched.push({ context, owner_plugin_id: ownerOf(view) });
       } else {
@@ -95,6 +95,9 @@ function overviewOf(value: unknown, owner: TextOwner): Pick<SourceRow, "summary"
   return summary ? { summary, subjects } : null;
 }
 
+/** What a version keeps of one source to say later what came and went: the first the source itself would show, not everything it holds. */
+const SOURCE_SUBJECTS = 20;
+
 /**
  * How each source reads now, in parallel: one failing does not hold the others (WBR-12). A source that cannot be read keeps what the
  * version before knew, marked `stale` with that read's time; one never read is `unreadable`; one this caller may not read is
@@ -105,15 +108,17 @@ async function readBriefSources(directory: BriefDirectory, views: readonly Actio
   const readers = [...overviewReaders(views)].sort(([a], [b]) => compareCodeUnits(a, b));
   return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
     const view = matches[0]!, name: OwnedTextRef = view.provider.title_text ?? { literal: view.provider.title }, old = known.get(pluginId);
+    const names = view.provider.title_locales;
+    const source = { plugin_id: pluginId, name, ...(names ? { names } : {}) };
     const failed = (read: "unreadable" | "unauthorized"): SourceRow => read === "unreadable" && old && (old.read === "ok" || old.read === "stale") && old.read_at
-      ? { ...old, name, read: "stale", turn: "idle" } : { plugin_id: pluginId, name, read, subjects: [], turn: "idle" };
+      ? { ...old, ...source, read: "stale", turn: "idle" } : { ...source, read, subjects: [], turn: "idle" };
     if (matches.length !== 1) return failed("unreadable");
     if (!view.availability.available) return failed(actionErrorKind(actionErrorFromAvailability(view.availability)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
       const words = providerTextOwner(view.provider);
-      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exactRef(view), { ...page }), signal), words);
+      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(actionReferenceOf(view), { ...page }), signal, SOURCE_SUBJECTS), words);
       if (!overview) return failed("unreadable");
-      return { plugin_id: pluginId, name, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
+      return { ...source, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
     } catch (error) {
       signal.throwIfAborted();
       if (!(error instanceof ActionError)) throw error;
@@ -133,8 +138,13 @@ export interface BriefPorts {
   newId(prefix: string): string;
 }
 
-const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
-const savedView = (store: BriefStore, brief: BriefRecord): BriefSaved => ({ brief, version: store.version(brief), proposal: store.proposal(brief.brief_id) });
+// Only the pinned document needs the translations. Keep action responses in their original shape.
+function sourceView({ names: _names, ...source }: SourceRow): SourceRow { return source; }
+function savedView(store: BriefStore, brief: BriefRecord): BriefSaved {
+  const version = store.version(brief), proposal = store.proposal(brief.brief_id);
+  const body = <T extends BriefBody>(value: T) => ({ ...value, sources: value.sources.map(sourceView) });
+  return { brief, version: version && body(version), proposal: proposal && { ...proposal, body: body(proposal.body) } };
+}
 const targetBrief = (store: BriefStore, briefId: string | undefined) => briefId ? store.get(briefId) : store.home();
 async function writeBrief(ports: BriefPorts, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
   const { result, change } = await ports.write(update);
@@ -207,7 +217,7 @@ async function checkedDraft(draft: Draft, current: BriefVersion | null, views: r
       const card = await draftActionCard(base.option_id, { title: option.text, summary: option.why, reference: option.act.reference, input: option.act.input }, views, {
         now: () => new Date(at), refuse: unavailableStep,
         check: async (view, input) => {
-          try { await directory.check(exactRef(view), input); }
+          try { await directory.check(actionReferenceOf(view), input); }
           catch (error) { throw error instanceof ActionError ? unavailableStep() : error; }
         },
         readSubject: readSubjectForCard(directory, views),
@@ -237,8 +247,7 @@ const cardSubjects = (card: ActionCard | undefined): ActionSubject[] => card?.ta
 function cardVisible(card: ActionCard, optionSubject: ActionSubject | undefined, views: readonly ActionView[], readable: (subject: ActionSubject) => boolean): boolean {
   if (optionSubject && !readable(optionSubject)) return false;
   if (card.target && !readable(card.target)) return false;
-  return views.some(view => view.capability_id === card.reference.capability_id
-    && view.provider.provider_id === card.reference.provider_id
+  return views.some(view => isExactAction(view, card.reference)
     && view.availability.available);
 }
 
@@ -249,7 +258,7 @@ function shownTo<T extends BriefBody>(version: T, views: readonly ActionView[], 
   const gap = (subject: ActionSubject): "gone" | "unreadable" => reads.get(briefSubjectKey(subject))?.state === "gone" ? "gone" : "unreadable";
   return { ...version,
     sources: version.sources.map(row => offered.get(row.plugin_id)?.some(view => view.availability.available)
-      ? { ...row, subjects: row.subjects.filter(readable) } : { plugin_id: row.plugin_id, name: row.name, read: "unauthorized", subjects: [], turn: "idle" }),
+      ? { ...sourceView(row), subjects: row.subjects.filter(readable) } : { plugin_id: row.plugin_id, name: row.name, read: "unauthorized", subjects: [], turn: "idle" }),
     claims: version.claims.map(claim => ({ ...claim, cites: claim.cites.map(cite => readable(cite.subject) ? cite
       : { subject: cite.subject, owner_plugin_id: "", revision: "", title: "", read_at: cite.read_at, gap: gap(cite.subject) }) })),
     attention: version.attention.filter(item => readable(item.subject)),
@@ -310,23 +319,21 @@ type EditInput = typeof workBriefActions.edit extends ActionDefinition<infer Inp
 type ResolveInput = typeof workBriefActions.resolve extends ActionDefinition<infer Input, unknown> ? Input : never;
 
 async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExecutionContext): Promise<BriefSaved> {
-  const hash = digest(input), at = ports.now();
+  const request = JSON.stringify([caller.actor_id, input.request_id]), at = ports.now();
   const before = ports.read(store => {
-    const answered = store.answered<BriefSaved>(caller.actor_id, input.request_id, hash);
-    if (answered) return { answered };
+    if (store.wasAnswered(request)) return null;
     const brief = input.new_topic ? null : targetBrief(store, input.brief_id);
     if (input.new_topic && (input.brief_id || !input.title)) throw workBriefErrors.invalid("A new topic needs a title and no brief_id", { key: "work-brief.error.new-topic" });
     return { brief, current: brief && store.version(brief) };
   });
-  if ("answered" in before) return before.answered!;
-  const directory = ports.directory(), views = await directory.discover();
+  if (!before) return ports.write(store => store.answerOnce<BriefSaved>(request, input, () => { throw workBriefErrors.unavailable("The answer of this request is gone", { key: "common.error.conflict" }); }));
+  const directory = ports.directory(), views = await directory.discover(undefined, { provider_titles: "all-locales" });
   const drafted = await checkedDraft(input.draft, before.current, views, ports, at);
   const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at, caller.execution_signal ?? caller.signal!), drafted.attention, before.current?.sources ?? []);
   const named = input.task ? isReadable(await readBriefSubjects(directory, views, [input.task]), input.task) : false;
   const body: BriefBody = { sources, ...drafted }, made = producedBy(caller, input.task, named);
-  return writeBrief(ports, store => {
-    const again = store.answered<BriefSaved>(caller.actor_id, input.request_id, hash);
-    if (again) return { result: again };
+  let change: "version" | "proposal" | undefined;
+  return writeBrief(ports, store => ({ result: store.answerOnce(request, input, () => {
     // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
     // proposal instead of being laid over (WBR-05); every other version stays in the list.
     const existing = input.new_topic ? null : targetBrief(store, input.brief_id);
@@ -341,16 +348,15 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
       brief = store.append(brief, brief.revision, body, made, at, existing && input.title ? input.title : undefined);
       store.clearEdits(brief.brief_id, agreed);
     }
-    const result = savedView(store, brief);
-    store.answer(caller.actor_id, input.request_id, hash, result, at);
-    return { result, change: conflicts.length ? "proposal" : "version" };
-  });
+    change = conflicts.length ? "proposal" : "version";
+    return savedView(store, brief);
+  }), ...(change ? { change } : {}) }));
 }
 
 async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput, caller: ActionExecutionContext) {
   const at = ports.now(), person = isDirectBriefHuman(caller);
   const before = ports.read(store => { const brief = targetBrief(store, brief_id); return { brief, current: brief && store.version(brief) }; });
-  const directory = ports.directory(), views = await directory.discover(), current = before.current;
+  const directory = ports.directory(), views = await directory.discover(undefined, { provider_titles: "all-locales" }), current = before.current;
   const reads = await readBriefSubjects(directory, views, [...current ? subjectsOf(current) : [], ...task ? [task] : []]);
   // What this caller gets back is what it may see (contract-design §5), whatever is stored.
   const shown = async (version: BriefVersion) => shownTo(version, views, version === current ? reads : await readBriefSubjects(directory, views, subjectsOf(version)));
@@ -546,7 +552,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
               invoked = true;
               try { return await directory.invoke(reference, input); }
               catch (error) { failure = error; throw error; }
-            }, check: (view, input) => directory.check(exactRef(view), input) }),
+            }, check: (view, input) => directory.check(actionReferenceOf(view), input) }),
             readSubject: readSubjectForCard(directory, views),
             refuse: reason => reason === "conflict" ? workBriefErrors.conflict("Prepared step changed", { key: "work-brief.error.step-changed" })
               : workBriefErrors.option_stale("Prepared step cannot run", { key: reason === "invalid" ? "work-brief.error.step-invalid" : "work-brief.next.unavailable-note" }, { option_id, reason }) });
@@ -591,27 +597,32 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
 type FixedCite = { kind: string; title: string; revision: string } | { gap: "gone" | "unreadable" };
 interface FixedPayload { title: string; version: number; edition_id: string; as_of: string; claims: Array<{ text: string; cites: FixedCite[]; supplied_by?: "owner" }>;
-  sources: Array<{ name: string; read: string; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
+  sources: Array<{ name: string; names?: Readonly<Record<string, string>>; read: SourceRow["read"]; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
 
-function payloadOf(title: string, version: BriefVersion): FixedPayload {
+function payloadOf(title: string, version: BriefVersion, stored: readonly SourceRow[]): FixedPayload {
+  const labels = new Map(stored.map(row => [row.plugin_id, row.names]));
   return { title, version: version.version, edition_id: version.edition_id, as_of: version.as_of,
     claims: version.claims.map(claim => ({ text: claim.text, cites: claim.cites.map((cite): FixedCite => cite.owner_plugin_id
       ? { kind: cite.subject.kind, title: cite.title, revision: cite.revision } : { gap: cite.gap === "gone" ? "gone" : "unreadable" }),
       ...(claim.supplied_by ? { supplied_by: claim.supplied_by } : {}) })),
-    // A fixed version is a document kept as it read when it was fixed (its preview and export are text), so a source's name goes in as words, in the language of the call that fixed it.
-    sources: version.sources.map(row => ({ name: say.text(row.name), read: row.read, ...(row.read_at ? { read_at: row.read_at } : {}) })),
+    // A receiving project may not have the source plugin. Freeze its public names with the visible facts, independent of the caller's locale.
+    sources: version.sources.map(row => {
+      const name = "literal" in row.name ? row.name.literal : row.name.fallback ?? say.text(row.name);
+      const names = labels.get(row.plugin_id);
+      return { name, ...(names ? { names } : {}), read: row.read, ...(row.read_at ? { read_at: row.read_at } : {}) };
+    }),
     attention: version.attention.map(item => ({ kind: item.subject.kind, why: item.why })), next: version.next.map(option => ({ text: option.text, why: option.why })) };
 }
 
 /** The fixed version as Markdown: sentences with their numbered bases, then what waited and what was proposed. Text only, no markup of its own. */
 function markdownOf(payload: FixedPayload): string {
-  const lines = [`# ${payload.title}`, "", `as of ${payload.as_of} · v${payload.version}`, ""];
+  const lines = [`# ${payload.title}`, "", t.text("work-brief.fixed.heading", { time: dateArg(payload.as_of, "datetime"), version: numberArg(payload.version) }), ""];
   const notes: string[] = [];
   for (const claim of payload.claims) {
     const marks = claim.cites.map(cite => {
       const note = "gap" in cite
         ? cite.gap === "gone" ? t.text("work-brief.cite.gone") : t.text("work-brief.cite.unreadable")
-        : `${cite.title} (${cite.kind}, r${cite.revision})`;
+        : t.text("work-brief.fixed.citation", { title: cite.title, revision: cite.revision });
       notes.push(`${notes.length + 1}. ${note}`);
       return `[${notes.length}]`;
     }).join("");
@@ -620,7 +631,14 @@ function markdownOf(payload: FixedPayload): string {
   }
   if (payload.attention.length) lines.push("", ...payload.attention.map(item => `- ! ${item.why}`));
   if (payload.next.length) lines.push("", ...payload.next.map(option => `- → ${option.text}: ${option.why}`));
-  if (payload.sources.length) lines.push("", ...payload.sources.map(row => `- ${row.name}: ${row.read}${row.read_at ? " @ " + row.read_at : ""}`));
+  const locale = activeUiLocale();
+  if (payload.sources.length) lines.push("", ...payload.sources.map(row => {
+    const name = (locale ? row.names?.[locale] : undefined) ?? row.name;
+    const source = { name, status: t.text(READ_WORD[row.read]) };
+    const line = row.read_at ? t.text("work-brief.fixed.source-read", { ...source, time: dateArg(row.read_at, "datetime") })
+      : t.text("work-brief.fixed.source", source);
+    return `- ${line}`;
+  }));
   if (notes.length) lines.push("", ...notes);
   return lines.join("\n") + "\n";
 }
@@ -639,7 +657,7 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
       return { brief: found, stored: entry };
     });
     const shown = (await briefReader(ports.directory(), stored))(stored);
-    return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown) };
+    return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown, stored.sources) };
   };
   return [
     bindActionHandler(workBriefActions.fix, async ({ brief_id, version }, caller) => {

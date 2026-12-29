@@ -5,9 +5,9 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ActionCallContext, ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE, type CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDiffPlugin, DIFF_LABELS, DIFF_PLUGIN_ID, diffActions, type DiffSource, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -46,7 +46,7 @@ const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   async start(context) { assert.ok(context.services?.outputs); source.outputs = context.services.outputs; return { views: [] }; },
 };
 
-type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>, input?: object): Promise<Output>; pickChange(): void; publish(text: string, workspaceId?: string): void; pinBefore(text: string): Promise<void>; archiveChange(): Promise<void> };
+type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>, input?: object): Promise<Output>; pickChange(): void; publish(text: string, workspaceId?: string): void; pinBefore(text: string): Promise<void>; archiveChange(): Promise<void>; pinRun(change: CodingChangeSet): Promise<void> };
 
 async function withPlatform(run: (project: Platform) => Promise<void>) {
   const directory = mkdtempSync(join(tmpdir(), "companion-state-html-")), databasePath = join(directory, "project.db");
@@ -80,15 +80,20 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
       // A 成果 keeps its body as a reference (batch 111-3b); the project database is outside a Home, so its directory keeps it.
       pinBefore: async text => {
         const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("before"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "before", version: 1, ...type,
-          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" },
           payload: snapshot(text) });
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, version_uuid: artifact.version_uuid });
       },
       archiveChange: async () => {
         const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "change", version: 1, ...changeType,
-          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" }, payload: gitChange });
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" }, payload: gitChange });
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "git-changeset", actor_id: ACTOR, version_uuid: artifact.version_uuid });
         artifacts.commands.archiveVersion({ version_uuid: artifact.version_uuid, project_id: DEMO_PROJECT_ID, actor_id: ACTOR });
+      },
+      pinRun: async change => {
+        const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("run"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
+          artifact_id: "run", version: 1, artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1, producer: { plugin_id: SOURCE }, payload: change });
+        platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", actor_id: ACTOR, version_uuid: artifact.version_uuid });
       },
     });
   } finally {
@@ -103,17 +108,26 @@ const diffState = { ...diffActions.state, provider_id: DIFF_PLUGIN_ID };
 test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison in the page language", async () => {
   await withPlatform(async project => {
     // With no binding, the browser renders an empty comparison from the waiting state.
-    for (const locale of ["zh", "en"] as const) {
+    for (const locale of ["zh", "en", "ja"] as const) {
       const diff = await project.invoke<{ view: DiffView }>(diffState, { locale });
       assert.deepEqual(Object.keys(diff), ["view", "sources"]);
       const html = await shownDiff(locale, diff.view);
-      assert.equal(diff.view.message, "先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异");
+      assert.equal(diff.view.message, diffPageText("zh")("diff.waiting.snapshots"));
       // The page says it as a heading and the next step, in its own language.
-      const [message, recovery] = locale === "en"
-        ? ["Nothing to compare yet", "In Materials, pin a file as “Before” and then as “After”. A Coding round, or a change you pick in Git, also shows up here."]
-        : ["还没有可以对比的内容", "在「资料」里把一个文件分别固定为「对比前」和「对比后」。Coding 的一轮改动、Git 里选中的改动，也会出现在这里。"];
+      const read = diffPageText(locale), message = read("diff.empty.title"), recovery = read("diff.empty.body");
       assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: { ...diff.view, message, recovery }, primitives: diffPrimitives(locale) }));
       assert.match(html, /#icon-git-compare/);
+      const menu = pageText(locale);
+      for (const key of ["workbench.picker.pin-snapshot", "workbench.materials-reader.as-before", "workbench.materials-reader.as-after"]) {
+        assert.ok(html.includes(menu(key)), `the empty comparison names the actual menu item: ${key} (${locale})`);
+      }
+      for (const held of ["before", "after"] as const) {
+        const half = await shownDiff(locale, diff.view, [{ group: "snapshots", ready: false, pinned: [held] }]);
+        assert.ok(half.includes(menu(held === "before" ? "workbench.materials-reader.before" : "workbench.materials-reader.after")));
+        assert.ok(half.includes(menu("workbench.picker.pin-snapshot")));
+        assert.ok(half.includes(menu(held === "before" ? "workbench.materials-reader.as-after" : "workbench.materials-reader.as-before")));
+        assert.ok(!half.includes(menu(held === "before" ? "workbench.materials-reader.as-before" : "workbench.materials-reader.as-after")));
+      }
     }
     await project.pinBefore("original <b>\n"); project.publish("changed <b>\n");
     for (const locale of ["zh", "en"] as const) {
@@ -136,9 +150,9 @@ test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison i
     const english = await project.invoke<{ view: DiffView }>(diffState, { locale: "en" });
     assert.deepEqual(english.view, chinese.view, "the language of the requesting page does not change the comparison result");
     assert.deepEqual([english.view.mismatch, english.view.rows, english.view.before?.workspace_id, english.view.after?.workspace_id,
-      english.view.message, english.view.recovery], [true, [], "ws", "another-workspace", "这两个文件版本来自不同的项目文件夹，无法直接对比", "回到文件阅读区，重新固定对比前和对比后"]);
-    assert.match(await shownDiff("zh", chinese.view), /这两个文件版本来自不同的项目文件夹，不能直接对比<\/strong><p>回到文件阅读区，重新固定对比前和对比后/);
-    assert.match(await shownDiff("en", english.view), /These two file versions come from different project folders and can’t be compared<\/strong><p>Go back to the file reader and pin a before and an after again/);
+      english.view.message, english.view.recovery], [true, [], "ws", "another-workspace", "这两个文件版本来自不同的项目文件夹，无法直接对比。", "返回「项目资料」重新指定对比前后的两个文件版本。"]);
+    assert.match(await shownDiff("zh", chinese.view), /这两个文件版本来自不同的项目文件夹，无法直接对比。<\/strong><p>返回「项目资料」重新指定对比前后的两个文件版本。/);
+    assert.match(await shownDiff("en", english.view), /These two file versions are from different project folders and can’t be compared\.<\/strong><p>Return to Project materials and choose both versions to compare again\./);
   });
 });
 
@@ -174,7 +188,9 @@ test("91B-3 Diff: every kind of input with content can be read by name, whicheve
     assert.deepEqual(told(half), [["snapshots", false, ["after"]], ["change-set", false, []], ["git-change-set", true, ["git-changeset"]]]);
     assert.deepEqual([half.view.group, half.view.phase], ["snapshots", "waiting"], "the selected group stays the default");
     // With only one of the two versions pinned, the page asks for the other and nothing else.
-    assert.match(await shownDiff("en", half.view, half.sources), /“After” is pinned\. Pin “Before” in Materials/);
+    const next = await shownDiff("en", half.view, half.sources);
+    assert.ok(next.includes(diffPageText("en")("diff.empty.need-before")));
+    assert.ok(next.includes(pageText("en")("workbench.materials-reader.as-before")));
 
     const git = await read({ group: "git-change-set" });
     assert.deepEqual([git.view.group, git.view.phase, git.view.after?.path], ["git-change-set", "ready", "b.ts"]);
@@ -192,5 +208,38 @@ test("91B-3 Diff: every kind of input with content can be read by name, whicheve
     await project.archiveChange();
     const archived = await read({ group: "git-change-set" });
     assert.deepEqual([told(archived)[2], archived.view.phase], [["git-change-set", false, []], "waiting"]);
+  });
+});
+
+test("Diff keeps each proposal’s own approval and outcome when the same path and text recur", async () => {
+  const receipts = [
+    ["rejected", "not-applied", "diff.review.rejected"],
+    ["approved", "unknown", "diff.review.unknown"],
+    ["approved", "failed", "diff.review.failed"],
+    ["cancelled", "not-applied", "diff.review.cancelled"],
+    ["pending", "not-applied", "diff.review.pending"],
+    ["approved", "not-applied", "diff.review.not-applied"],
+    ["approved", "applied", "diff.review.applied"],
+  ] as const;
+  await withPlatform(async project => {
+    await project.pinRun({ scope: "run-frozen", run_id: "run", applied: false, coverage: "text-reviews",
+      origin: { session_id: "session", runtime_session_id: "runtime", workspace_id: "ws", workspace_name: "Notes" },
+      files: receipts.map(([decision, execution], index) => ({ path: "notes.txt", kind: "added", added_lines: 1, removed_lines: 0,
+        review: { review_id: String(index), before_text: null, after_text: "New note\n", decision, execution } })) });
+    for (const [change_index, [decision, execution, key]] of receipts.entries()) {
+      const input = { group: "change-set", change_index };
+      const { view } = await project.invoke<{ view: DiffView }>(diffState, {}, input);
+      assert.deepEqual(view.review, { decision, execution });
+      assert.equal(view.rows[0]?.text, "New note");
+      const { view: facts } = await project.invoke<{ view: DiffView }>(diffState, { audience: "mcp" }, input);
+      assert.deepEqual(facts.review, view.review);
+      assert.equal(facts.display, undefined);
+      for (const locale of ["zh", "en", "ja"] as const) {
+        const read = diffPageText(locale), html = await shownDiff(locale, view);
+        assert.ok(html.includes(read(key)), `${locale} ${key}`);
+        assert.equal(html.includes(read("diff.notice.proposed-create")), execution !== "applied");
+        assert.equal(html.includes(read("diff.notice.created")), execution === "applied");
+      }
+    }
   });
 });

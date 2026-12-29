@@ -6,8 +6,21 @@ import type { OperationRecord } from "./types.js";
 
 const uiText = globalThis.t;
 const textFields = { message: "commit-message", prTitle: "pr-title", prBody: "pr-body", prBase: "pr-base" } as const;
+const typedTextFields = ["message", "prTitle", "prBody"] as const;
 const checks = { prDraft: "pr-draft" } as const;
 const field = (page: GitPage, selector: string) => page.q<HTMLInputElement>(`[data-git-${selector}]`);
+
+/** Carry typed text fields under `fields`/`original` in team spaces so revocation recovers only typed deltas. */
+function withTeamFields(page: GitPage, value: WorkspaceForm): WorkspaceForm {
+  if (!page.drafts?.teamRecovery) return value;
+  const fields: Record<string, string> = {};
+  const original: Record<string, string> = {};
+  for (const key of typedTextFields) {
+    fields[key] = value[key];
+    original[key] = "";
+  }
+  return { ...value, fields, original };
+}
 
 export function drawForm(page: GitPage, value: WorkspaceForm): void {
   for (const [key, selector] of Object.entries(textFields)) if (key !== "prBase") field(page, selector).value = value[key as keyof typeof textFields];
@@ -23,7 +36,7 @@ export function rememberForm(page: GitPage): void {
   const value = { ...current.entry.value ?? emptyForm() };
   for (const [key, selector] of Object.entries(textFields)) value[key as keyof typeof textFields] = field(page, selector).value;
   for (const [key, selector] of Object.entries(checks)) value[key as keyof typeof checks] = field(page, selector).checked;
-  page.drafts!.edit(current.entry.key, value);
+  page.drafts!.edit(current.entry.key, withTeamFields(page, value));
 }
 
 /** The folder changed, or cannot be read: nothing of it stays on the page. Its drafts stay with the platform. */
@@ -35,7 +48,7 @@ export function resetEditors(page: GitPage): void {
   page.scStatus.replaceChildren();
   page.heard.textContent = "";
   page.q("[data-git-failed]").hidden = page.q("[data-git-good]").hidden = true;
-  page.nextStep = null;
+  page.nextStep = null; page.handedMessage = "";
   page.q("[data-git-branches]").hidden = page.q("[data-git-files]").hidden = true;
   drawForm(page, emptyForm());
 }
@@ -78,6 +91,9 @@ export function installFormDrafts(page: GitPage): void {
     } else note.textContent = "";
   } });
   page.lifetime.listen(retry, "click", tryAgain);
+  if (page.drafts.teamRecovery) {
+    for (const key of typedTextFields) field(page, textFields[key]).name ||= key;
+  }
   for (const [key, selector] of Object.entries(textFields)) page.lifetime.listen(field(page, selector), key === "prBase" ? "change" : "input", () => rememberForm(page));
   for (const selector of Object.values(checks)) page.lifetime.listen(field(page, selector), "change", () => rememberForm(page));
 }
@@ -98,13 +114,13 @@ export async function rememberOperation(page: GitPage, operationId: string, oper
   };
   await saved;
   const value = form.entry.value ?? emptyForm();
-  await page.drafts!.write(form.entry.key, { ...value, prepared: [...value.prepared, reference] });
+  await page.drafts!.write(form.entry.key, withTeamFields(page, { ...value, prepared: [...value.prepared, reference] }));
 }
 
 /** Only a known pre-review refusal (or an undispatched request) has no owner outcome to reconcile. Keep its actual edit. */
 export function forgetUnsentOperation(page: GitPage, form: GitPage["formDraft"], operationId: string): void {
   if (!form?.entry.value?.prepared.some(item => item.operation_id === operationId)) return;
-  page.drafts!.edit(form.entry.key, { ...form.entry.value, prepared: form.entry.value.prepared.filter(item => item.operation_id !== operationId) });
+  page.drafts!.edit(form.entry.key, withTeamFields(page, { ...form.entry.value, prepared: form.entry.value.prepared.filter(item => item.operation_id !== operationId) }));
 }
 
 /** A late receipt may remove its own submitted text, never text edited after it. Missing/unknown records keep the association. */
@@ -125,7 +141,7 @@ export async function reconcileEdits(page: GitPage, operations: readonly Operati
     if (record.outcome === "succeeded" && Object.entries(reference.fields).every(([key, text]) => value[key as keyof PreparedEdit["fields"]] === text)) {
       for (const key of Object.keys(reference.fields) as (keyof PreparedEdit["fields"])[]) value[key] = "";
     }
-    const saving = page.drafts!.write(form.entry.key, value);
+    const saving = page.drafts!.write(form.entry.key, withTeamFields(page, value));
     if (page.formDraft === form && page.lifetime.alive) drawForm(page, value);
     await saving;
   }

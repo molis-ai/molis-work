@@ -1,4 +1,6 @@
 /** Public F2 sync configuration boundary; implementation remains outside contracts. */
+import { inputSchemaFor } from "../platform/action-types-meta.js";
+import type { ActionDefinition } from "../platform/actions.js";
 import type { PluginSyncIdentity } from "../platform/plugin-sync.js";
 
 /** Existing sync read/write protocol. Count UTF-8 bytes of the encoded [plugin_uuid, collection_id] namespace.
@@ -72,3 +74,130 @@ export interface PartitionEnablementEntry {
   readonly enabled: boolean;
   readonly changed_at: string;
 }
+
+/** Platform read-only synchronization status and diagnostics actions (`system.sync`). */
+export const SYNC_PROVIDER_ID = "system.sync";
+export const SYNC_READ_PERMISSION = "sync:read";
+export const SYNC_PERMISSIONS = [SYNC_READ_PERMISSION] as const;
+
+export interface SyncStatusReadInput {
+  /** `"indicator"` returns the compact indicator summary; `"settings"` (default) returns the full status view. */
+  readonly view?: "settings" | "indicator";
+}
+
+export interface SyncConflictsReadInput {
+  readonly namespace: string;
+  /** When provided, inspects one conflict entry instead of listing a page. */
+  readonly key?: string;
+  readonly partition?: string;
+  readonly after?: string;
+  readonly waiting?: boolean;
+  readonly snapshot?: string;
+}
+
+export interface SyncHistoryReadInput {
+  readonly namespace: string;
+  /** Omit to list retained history keys; provide to list versions for that key. */
+  readonly key?: string;
+  /** Provide together with `key` to inspect one retained revision. */
+  readonly revision?: number;
+  readonly after?: string;
+  readonly before?: number;
+}
+
+const syncReadBase = {
+  kind: "query" as const,
+  effect: "read" as const,
+  scope: "home" as const,
+  scheduling: "concurrent" as const,
+  plugin: false as const,
+  permissions: [SYNC_READ_PERMISSION],
+  subject_kinds: [] as string[],
+  output_schema: { type: "object" },
+};
+
+const syncSummaryAudiences = ["user", "agent", "mcp"] as ("user" | "agent" | "mcp")[];
+const syncContentAudiences = ["user"] as ("user")[];
+
+/**
+ * Read-only synchronization queries registered under `system.sync`.
+ * - `sync.status.read` and `sync.quota.read` return space-level summaries/quotas only (`audiences: ["user", "agent", "mcp"]`)
+ *   with non-empty `permissions` (`sync:read`) so external MCP clients cannot bypass explicit grant checks via `openByDefault`.
+ * - `sync.conflicts.read` and `sync.history.read` inspect arbitrary namespace records (raw conflict/history values) and stay
+ *   strictly `audiences: ["user"]` so cross-space business content cannot leak to MCP clients or project agents (`C-11`, `S-mcp-personal-binding`).
+ */
+export const syncReadActions = {
+  status: {
+    capability_id: "sync.status.read",
+    operation: "query",
+    action: {
+      ...syncReadBase,
+      audiences: syncSummaryAudiences,
+      title: "Read sync status",
+      description: "Read the current space's cloud synchronization status, progress, problems, and collection summary.",
+      input_schema: inputSchemaFor<SyncStatusReadInput>()({
+        type: "object",
+        properties: {
+          view: { enum: ["settings", "indicator"] },
+        },
+      }),
+    },
+  } as ActionDefinition<SyncStatusReadInput, Record<string, unknown>>,
+  conflicts: {
+    capability_id: "sync.conflicts.read",
+    operation: "query",
+    action: {
+      ...syncReadBase,
+      audiences: syncContentAudiences,
+      title: "Read sync conflicts",
+      description: "List synchronization conflicts for a namespace or inspect a single conflicted key.",
+      input_schema: inputSchemaFor<SyncConflictsReadInput>()({
+        type: "object",
+        properties: {
+          namespace: { type: "string", minLength: 1, maxLength: 3000 },
+          key: { type: "string", minLength: 1, maxLength: 500 },
+          partition: { type: "string", minLength: 1, maxLength: 200 },
+          after: { type: "string", maxLength: 500 },
+          waiting: { type: "boolean" },
+          snapshot: { type: "string", maxLength: 500 },
+        },
+        required: ["namespace"],
+      }),
+    },
+  } as ActionDefinition<SyncConflictsReadInput, Record<string, unknown>>,
+  quota: {
+    capability_id: "sync.quota.read",
+    operation: "query",
+    action: {
+      ...syncReadBase,
+      audiences: syncSummaryAudiences,
+      title: "Read sync storage quota",
+      description: "Read the current cloud space's synchronization storage quota and per-collection usage breakdown.",
+      input_schema: inputSchemaFor<Record<string, never>>()({
+        type: "object",
+        properties: {},
+      }),
+    },
+  } as ActionDefinition<Record<string, never>, Record<string, unknown>>,
+  history: {
+    capability_id: "sync.history.read",
+    operation: "query",
+    action: {
+      ...syncReadBase,
+      audiences: syncContentAudiences,
+      title: "Read sync version history",
+      description: "List retained version history keys, list versions of a key, or inspect one retained revision in a namespace.",
+      input_schema: inputSchemaFor<SyncHistoryReadInput>()({
+        type: "object",
+        properties: {
+          namespace: { type: "string", minLength: 1, maxLength: 3000 },
+          key: { type: "string", minLength: 1, maxLength: 500 },
+          revision: { type: "integer", minimum: 1 },
+          after: { type: "string", minLength: 1, maxLength: 500 },
+          before: { type: "integer", minimum: 1 },
+        },
+        required: ["namespace"],
+      }),
+    },
+  } as ActionDefinition<SyncHistoryReadInput, Record<string, unknown>>,
+} as const;

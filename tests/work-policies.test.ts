@@ -12,7 +12,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, TASKBOARD_PROMP
 import { PROMPT_TABLES_SQL, PromptRegister, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../apps/local-host/dist/assistant/assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../horizontal/assistant/dist/assistant-agent.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
@@ -287,7 +287,7 @@ test("surface access and notices follow this round's actual attachment on the SD
     return cogniaModelResponse("Complete.");
   }, {
     driverFor() { if (unavailable) throw new Error("driver-private-diagnostic"); return browser; },
-    desktop: () => desk ? desktop : null, siteDecisions: () => [],
+    desktop: () => desk ? desktop : null,
   });
   const all = ["browser", "desktop", "browser.busy", "surface.read-only", "surface.unavailable"];
   const run = async (locale: "zh" | "en" | "ja", expected: string[], access: "operate" | "read-only" | "off" = "operate") => {
@@ -353,7 +353,7 @@ test("2A-2 a round with no project folder hears that the person handed the page 
     if (requests.length > 1) return cogniaModelResponse("Complete.");
     await adapter.surfaces!.handedBack(session_id);
     return cogniaScriptedResponse({ name: "surface-list", input: {} });
-  }, { driverFor: () => page, siteDecisions: () => [] });
+  }, { driverFor: () => page });
   const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", role_id: ASSISTANT_ROLE_ID };
   const session = await adapter.createSession({ ...owner, title: "Handed back" });
   session_id = session.session_id;
@@ -414,7 +414,7 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
       }
       default: return cogniaModelResponse("I could not confirm the action.");
     }
-  }, { driverFor: () => null, desktop: () => desktop, siteDecisions: () => [] });
+  }, { driverFor: () => null, desktop: () => desktop });
   const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", role_id: ASSISTANT_ROLE_ID };
   const session = await adapter.createSession({ ...owner, title: "Desktop" });
   const pending = Promise.withResolvers<AgentReviewRequest>();

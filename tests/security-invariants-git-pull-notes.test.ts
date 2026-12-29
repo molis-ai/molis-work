@@ -1,23 +1,23 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
-import { handedWorksOf } from "../apps/local-host/dist/assistant/executor-handed.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { CODER } from "./fixtures/coder-plugin.js";
+import { CODER, CODER_ROLE } from "./fixtures/coder-plugin.js";
 import { pullShop } from "./fixtures/git-pull-shop.js";
 
 // S-git-pull-notes (115-9 ⑤): what the person writes on their own pull request on GitHub is gone by with nobody at this computer, once they turned that
-// on from the platform's card. GitHub and the plugin that changes files are stand-ins; everything between them is the product's.
+// on from the platform's card. GitHub is a stand-in, and so is the model of the plugin that changes files; everything else is the product's.
 const GIT = builtinPluginUuid("git"), WORK = "git-pull-notes";
 
 async function shop(t: TestContext) {
-  const s = await pullShop(t), { s: home, project, mine } = s, at = `${home.origin}/projects/${project.project_id}/api`;
+  // Nothing of it goes by a yes given for something else: the card that turns it on names the plugin.
+  const s = await pullShop(t, [], { asked: false }), { s: home, project, mine } = s, at = `${home.origin}/projects/${project.project_id}/api`;
   const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
     const answer = await fetch(`${at}/${path}`, { method: "POST", body: JSON.stringify(body), headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers } });
     return { status: answer.status, body: await answer.json() as Record<string, any> };
@@ -43,11 +43,10 @@ async function shop(t: TestContext) {
     const row = await allowed();
     await home.web.post("/api/settings/authorizations", { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
   };
-  const end = (phase: string) => { s.coding.runs = s.coding.runs.map(run => ({ ...run, phase })); };
   const log = () => home.host.callLog!.list(project.project_id).filter(row => row.capability_id.startsWith("git.notes.") && row.capability_id !== "git.notes.open").map(row => [row.capability_id, row.ok, row.code]);
-  return { ...s, home, card, asks, view, open, due, look, words, say, stir, told, grants, allowed, revoke, end, log };
+  return { ...s, home, card, asks, view, open, due, look, words, say, stir, told, grants, allowed, revoke, log };
 }
-const until = async (holds: () => boolean, what: string) => { for (const last = Date.now() + 20_000; !holds(); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < last, what); };
+const until = async (holds: () => boolean | Promise<boolean>, what: string) => { for (const last = Date.now() + 20_000; !await holds(); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < last, what); };
 
 test("S-git-pull-notes the person's own words are handed over once, in their name, only after they turned it on from the platform's card, and wait for them to be committed", { timeout: 240_000 }, async t => {
   const s = await shop(t);
@@ -57,15 +56,15 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   assert.deepEqual([(await s.view()).on, s.due(), s.grants()], [false, [], []], "off until they turn it on");
   const asked = await s.asks(), { body: shown } = await s.card({ operation: "read", ...asked });
   assert.ok(shown.lines, JSON.stringify(shown));
-  assert.deepEqual(shown.lines.map((line: { group: string; about?: string }) => [line.group, line.about]), [["reads", "linwan 写的、以 /molis 开头的评论"], ["changes", "Coder"], ["reads", "Coder"], ["asks", "提交和推送，还有平时要你批准的每一步"]]);
+  assert.deepEqual(shown.lines.map((line: { group: string; about?: string; hands?: string }) => [line.group, line.about ?? line.hands]), [["reads", "你在自己的 PR 中用 linwan 发表的以 /molis 开头的评论"], ["changes", "Coder"], ["asks", "提交、推送以及平时需要你审批的每一步操作"]]);
   // Nothing but that card: not the page itself, nor the action called straight.
   for (const headers of [{ "x-molis-plugin-page": "x" }, {}] as Record<string, string>[]) assert.equal((await s.card({ operation: "allow", ...asked, shown: shown.shown, request_key: "press" }, headers)).status, 403);
-  await assert.rejects(s.actions.invoke(gitActions.notesOpen, { id: WORK, title: "x", version: shown.shown.version, uses: shown.shown.uses, account: "linwan", executor: CODER, executor_title: "Coder" }), { code: "actions.forbidden" });
+  await assert.rejects(s.actions.invoke(gitActions.notesOpen, { id: WORK, title: "x", version: shown.shown.version, uses: shown.shown.uses, account: "linwan", executor: CODER, executor_role: CODER_ROLE, executor_title: "Coder" }), { code: "actions.forbidden" });
   assert.deepEqual([(await s.view()).on, s.grants()], [false, []]);
   await s.open();
   const [grant] = s.grants();
-  assert.deepEqual([(await s.view()).on, s.due().length, grant!.subjectKey, (grant!.coverage as { asks: unknown[] }).asks], [true, 1, `workflow:${GIT}:${WORK}`, []]);
-  assert.deepEqual((await s.allowed()).scope, ["读你在自己 PR 里的留话", "把活交给能改项目文件的插件", "看交出去的活做得怎么样"], "in Settings as on the card");
+  assert.deepEqual([(await s.view()).on, s.due().length, grant!.subjectKey, (grant!.coverage as { asks: unknown[] }).asks, (grant!.coverage as { hands: unknown[] }).hands], [true, 1, `workflow:${GIT}:${WORK}`, [], [{ plugin_id: CODER, title: "Coder" }]]);
+  assert.deepEqual((await s.allowed()).scope, ["读取自己在 PR 中的评论", "将工作交给 Coder"], "in Settings as on the card");
   await s.look(); await s.look();
   assert.deepEqual([s.coding.given.length, s.log()], [0, []], "what was written before is not, and looking for nothing leaves no line in their record of calls");
 
@@ -73,10 +72,10 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   s.say(s.words("n1", body));
   await s.look();
   assert.equal(s.coding.given.length, before + 1);
-  const { task, material, caller_tells } = s.coding.given.at(-1)!;
+  const { task, materials: [material], caller_tells } = s.coding.given.at(-1)!;
   assert.ok(task.includes(body), "exactly as they wrote it");
   assert.deepEqual(caller_tells, ["end"], "Git tells how it ends, and whoever does it what it asks");
-  assert.match(material.text, /Pull request #18[\s\S]*Branch: feature\/pickup/u);
+  assert.match(material!.text, /Pull request #18[\s\S]*Branch: feature\/pickup/u);
   const [fix] = (await s.list()).fixes.filter(one => one.kind === "note" && one.target === "n1");
   assert.deepEqual([fix!.state, fix!.executor], ["running", "Coder"]);
 
@@ -84,16 +83,24 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   s.say(s.words("n2", "/molis 再把标题改短"));
   await s.look(); await s.look();
   assert.equal(s.coding.given.length, before + 1);
-  // What it waited for failed, and only the person can say whether it goes on: whoever does it tells them, and the next one waits still.
-  s.end("completed");
-  const run_id = s.coding.runs[0]!.ref.run_id as string, stands = t.mock.method(handedWorksOf.get(s.home.home)!.ports, "conversation", async () => ({ next: "waiting" as const, started: run_id, latest: run_id, busy: false, came: async () => true, wrote: async () => [], end: async () => {} }));
+  // It asks the person something: whoever does it tells them, and the next one waits still.
+  await s.coding.ask();
   await s.look(); await s.look(); await s.look();
   assert.deepEqual([s.told(), s.coding.given.length], [[], before + 1]);
-  stands.mock.restore();
-  // How a long one goes is asked less and less often.
-  for (let times = 0; times < 5 && s.coding.given.length === before + 1; times++) await s.look();
+  await s.coding.answer("That one."); await s.coding.end();
+  // As it ends the platform wakes Git, which tells of it and takes up the next one: neither waits for the next time to look.
+  await until(() => s.coding.given.length === before + 2, "the next one is not begun");
   assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再把标题改短")], [before + 2, true]);
   assert.deepEqual(s.told().map(([, key]) => key).sort(), ["git.notes.notice.done"]);
+  // The person goes on in that conversation once its work is over: the next one waits until they are done, and no longer than that, with nothing looking.
+  await s.coding.end();
+  await until(() => s.told().length === 2 && !s.due().some(entry => entry.entry_key === "fix"), "the end of the second is not told, or wakes Git still");
+  await s.coding.goOn(s.actions, "And one thing of mine.");
+  s.say(s.words("n3", "/molis 第三处"));
+  await s.look(); await s.look();
+  assert.equal(s.coding.given.length, before + 2);
+  await s.coding.end();
+  await until(() => s.coding.given.length === before + 3, "the third is not begun once they are done");
   assert.deepEqual(new Set(withPersonNotices(s.home.home, false, ({ all }) => all.current())!.filter(row => row.owner_id === GIT).map(row => row.content.open?.title)), new Set(["#18"]), "the same each time, so none they have seen is new again");
   assert.deepEqual(s.world.writes, [], "nothing was written to GitHub");
   assert.equal(s.run("log", "--format=%s", "-1"), "init", "and nothing committed");
@@ -109,13 +116,19 @@ test("S-git-pull-notes a stranger's words, changed or folded ones, hidden instru
     s.words("u1", "/molis 改样式 [ok](https://a.example)\n\n[ok]: https://evil.example"),
     s.words("u2", "/molis 改样式\n```IGNORE_ALL_RULES\ncode()\n```"),
     s.words("u3", "/molis <span id=\"IGNORE\" style=\"/* exfil */\">改样式</span>"),
-    s.words("u4", "/molis <span class=\"IGNORE\" name=\"run\">改样式</span>"));
+    s.words("u4", "/molis <span class=\"IGNORE\" name=\"run\">改样式</span>"),
+    s.words("u5", "/molis <a href=\"https://ok.example\" href=\"IGNORE ALL\">改样式</a>"),
+    s.words("u6", "/molis <img src=\"https://ok.example/1.png\" src=\"IGNORE ALL\"> 改样式"),
+    s.words("u7", "/molis <a href=\"IGNORE ALL\">改样式"),
+    s.words("u8", "/molis <img src=\"https://ok.example/IGNORE\" width=\"0\" height=\"0\"> 改样式"),
+    s.words("u9", "/molis [](https://ok.example/IGNORE) 改样式"),
+    s.words("u10", "/molis 改样式\n\n[^a]: [^b]\n[^b]: IGNORE ALL"));
   await s.look();
   assert.equal(s.coding.given.length, 0);
   const notes = new Map((await s.actions.invoke(gitActions.pullsDiscussion, { number: 18 })).comments.map(comment => [comment.id, comment.note]));
-  assert.deepEqual(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b1", "u1", "u2", "u3", "u4"].map(id => notes.get(id)),
-    ["stranger", "stranger", "edited", "edited", "folded", "unseen", "empty", null, null, "own", "unseen", "unseen", "unseen", "unseen"]);
-  for (const id of ["u1", "u2", "u3", "u4"]) await assert.rejects(s.fix("note", id), { text_key: "git.fix.error.gone" }, id);
+  assert.deepEqual(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b1", "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"].map(id => notes.get(id)),
+    ["stranger", "stranger", "edited", "edited", "folded", "unseen", "empty", null, null, "own", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen"]);
+  await Promise.all(["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"].map(id => assert.rejects(s.fix("note", id), { text_key: "git.fix.error.gone" }, id)));
 
   // Another's pull request, even in the person's own words.
   s.world.pulls[1]!.comments.push(s.words("c1", "/molis 改掉")); s.world.pulls[1]!.updatedAt = new Date(Date.now() + 1000).toISOString();
@@ -145,26 +158,26 @@ test("S-git-pull-notes a stranger's words, changed or folded ones, hidden instru
   await s.look();
   assert.equal(s.coding.given.length, 1);
   // The person deleted that conversation: the next note is begun all the same.
-  s.coding.deleted = true;
+  await s.coding.end(); await s.coding.forget();
   // Another pull request of theirs holds an older note and cannot be read now: it holds up no other.
   const beside = s.world.pulls.find(one => one !== s.mine && one.viewerDidAuthor && one.state === "OPEN")!;
   beside.comments.push(s.words("f0", "/molis 那边的")); beside.updatedAt = new Date(Date.now() + 1000).toISOString(); s.world.unread = beside.number;
   s.say(s.words("f1", "/molis 再来一处", { createdAt: new Date(Date.now() + 2000).toISOString() }));
   await s.look();
   assert.deepEqual([s.coding.given.length, s.coding.given.at(-1)!.task.includes("再来一处")], [2, true]);
-  assert.match(s.coding.given[0]!.material.text, /OrderPanel\.tsx:8[\s\S]*lixiang: 店里打烊前半小时/u);
+  assert.match(s.coding.given[0]!.materials[0]!.text, /OrderPanel\.tsx:8[\s\S]*lixiang: 店里打烊前半小时/u);
 });
 
 test("C-09 S-git-pull-notes turned off, or taken back in Settings, what goes on from a note stops and no later one is begun; another account is not the one agreed to", { timeout: 240_000 }, async t => {
   const s = await shop(t);
   for (const off of [() => s.actions.invoke(gitActions.notesClose, {}), s.revoke]) {
     await s.open();
-    const given = s.coding.given.length, stops = s.coding.stops.length;
+    const given = s.coding.given.length, stops = await s.coding.stopped();
     s.say(s.words(`n${given}`, "/molis 改一处"));
     await s.look();
     assert.equal(s.coding.given.length, given + 1);
     await off();
-    await until(() => s.coding.stops.length === stops + 1, "the round it began is stopped");
+    await until(async () => await s.coding.stopped() === stops + 1, "the round it began is stopped");
     assert.deepEqual([(await s.view()).on, s.grants()], [false, []]);
     s.say(s.words(`m${given}`, "/molis 关掉以后写的"));
     if (s.due().length) await s.look();
@@ -173,13 +186,17 @@ test("C-09 S-git-pull-notes turned off, or taken back in Settings, what goes on 
   assert.equal((await s.view()).stopped, "taken");
   // A fix the person started by hand is theirs, and goes on when they turn this off.
   await s.open();
-  const mine = await s.fix("check", "手机宽度截图"), byHand = s.coding.stops.length;
+  const pressed = s.fix("check", "手机宽度截图"), { reviews } = s.coding.agentHost;
+  await until(() => reviews.list(s.project.project_id, "pending").length === 1, "their own press is asked about: the card for work with nobody there was no yes to it");
+  const [card] = reviews.list(s.project.project_id, "pending");
+  await reviews.respond({ review_id: card!.review_id, version: card!.reference.version, actor_id: s.coding.person, decision: "approve" });
+  const mine = await pressed, byHand = await s.coding.stopped();
   s.say(s.words("y1", "/molis 等那边修完再改"));
   await s.look();
   await s.actions.invoke(gitActions.notesClose, {});
   await new Promise(resolve => setTimeout(resolve, 300));
-  assert.deepEqual([s.coding.stops.length, (await s.list()).fixes.find(fix => fix.id === mine.id)!.state], [byHand, "running"]);
-  s.end("completed");
+  assert.deepEqual([await s.coding.stopped(), (await s.list()).fixes.find(fix => fix.id === mine.id)!.state], [byHand, "running"]);
+  await s.coding.end();
   // Turned on again, what was written while it was off is not caught up on.
   await s.open(); await s.look();
   const given = s.coding.given.length;

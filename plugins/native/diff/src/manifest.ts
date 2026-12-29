@@ -11,7 +11,7 @@ import {
   FILE_SNAPSHOT_TYPE,
   type TextDiff,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { createActionDefinition, definePrimaryPageContribution, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, defineDirectoryListAction, definePrimaryPageContribution, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX, type DiffSource, type DiffView } from "./comparison.js";
 
 export { DIFF_PLUGIN_ID };
@@ -41,6 +41,7 @@ const groupOf = { enum: ["snapshots", "change-set", "git-change-set"] } as const
 const side = object({ workspace_id: text, workspace_name: text, path: text, source_plugin_id: text, content_version: version });
 const row = object({ kind: { enum: ["equal", "delete", "insert"] }, before_number: version, after_number: version, text, ending: text }, ["kind", "text", "ending"]);
 const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode: { enum: ["unified", "split"] },
+  review: object({ decision: { enum: ["pending", "approved", "rejected", "cancelled"] }, execution: { enum: ["applied", "failed", "unknown", "not-applied"] } }),
   display: object({ message: OWNED_TEXT_REF_SCHEMA, recovery: OWNED_TEXT_REF_SCHEMA, metadata: { type: "array", items: OWNED_TEXT_REF_SCHEMA } }, []),
   group: { enum: [null, ...groupOf.enum] }, message: text, recovery: text,
   coarse: boolean, identical: boolean, metadata_changes: { type: "array", items: text }, empty: boolean, created: boolean, removed: boolean,
@@ -61,14 +62,15 @@ export type DiffStateInput = InferActionInput<typeof stateInput>;
 interface DiffState { view: DiffView; sources?: readonly DiffSource[] }
 
 export const diffActions = {
+  directoryList: defineDirectoryListAction("diff.directory.list", ["artifact:read"]),
   state: define<DiffState>()("state", { ...base, audiences: [...base.audiences, "plugin"],
-    title: "读取固定差异", title_text: { key: "diff.cap.state.title" },
-    description: "Read the specified pinned artifact or the selected comparison inputs with their original versions, provenance and availability. Do not read live files from disk.", description_text: { key: "diff.cap.state.description" },
+    title: "读取差异对比", title_text: { key: "diff.cap.state.title" },
+    description: "Read a saved comparison or the selected inputs, including version numbers, source and availability. For a coding turn, review gives the selected proposal’s decision and execution outcome at the time it was saved. This does not read live files.", description_text: { key: "diff.cap.state.description" },
     permissions: ["artifact:read"],
   }, stateInput, object({ view, sources: { type: "array", items: source } }, ["view"])),
   compare: define<TextDiff>()("compare", { ...base,
     title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },
-    description: "Compare two supplied texts line by line, preserving line endings. If the calculation budget is exceeded, return a full deletion and insertion. Neither modify files nor save an artifact.", description_text: { key: "diff.cap.compare.description" },
+    description: "Compare two supplied texts line by line, preserving line endings. If alignment exceeds the calculation budget, keep the matching prefix and suffix and show the middle as a deletion and insertion. Neither modify files nor save an artifact.", description_text: { key: "diff.cap.compare.description" },
     permissions: [],
   }, object({ before: text, after: text }),
     object({ identical: boolean, empty: boolean, coarse: boolean,
@@ -100,15 +102,15 @@ const CONSUMED_TYPES = [
 export const diffManifest: PluginManifest = {
   plugin_uuid: DIFF_PLUGIN_ID,
   name: "Diff", name_text: { key: "diff.directory.name" },
-  summary: "Read pinned comparisons and compare supplied texts line by line without changing files.", summary_text: { key: "diff.directory.summary" },
+  summary: "Compare file versions and changes line by line without modifying files.", summary_text: { key: "diff.directory.summary" },
   market: { category: "develop" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).
-  dependencies: [{ plugin_uuid: "920e5488-c8d1-41dc-a336-5bcfd3581a69", optional: true, reason: "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本",
+  dependencies: [{ plugin_uuid: "920e5488-c8d1-41dc-a336-5bcfd3581a69", optional: true, reason: "在此逐项对比 Git 的工作区改动；未启用 Git 时仍可对比已保存的文件版本",
     reason_text: { key: "diff.dependency.git.reason" } }],
   permissions: [
-    { permission: "artifact:read", reason: "读取用于对比的固定文件版本与变更", reason_text: { key: "diff.permission.artifact-read.reason" } },
+    { permission: "artifact:read", reason: "读取用于对比的已保存文件版本与改动", reason_text: { key: "diff.permission.artifact-read.reason" } },
   ],
   capabilities: { provides: [] },
   actions: DIFF_ACTIONS,
@@ -149,13 +151,13 @@ export const diffManifest: PluginManifest = {
     input_groups: [
       {
         group_id: DIFF_SNAPSHOTS_GROUP,
-        title: "两份快照",
+        title: "两份文件版本",
         ports: [DIFF_BEFORE_INPUT_PORT, DIFF_AFTER_INPUT_PORT],
         default: true,
       },
       {
         group_id: DIFF_CHANGESET_GROUP,
-        title: "Coding 准备的变更",
+        title: "Coding 本轮改动",
         ports: [DIFF_CHANGESET_INPUT_PORT],
       },
       {
@@ -182,7 +184,7 @@ export const diffManifest: PluginManifest = {
     },
     contributions: [DIFF_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "browse", slot: "navigator", title: "Diff", contribution_id: DIFF_UI_CONTRIBUTION_ID, icon: "git-compare", order: 65, refresh: { revalidate_on_visible: true } },
+      { view_id: "browse", slot: "navigator", title: "Diff", title_text: { key: "diff.directory.name" }, contribution_id: DIFF_UI_CONTRIBUTION_ID, icon: "git-compare", order: 65, refresh: { revalidate_on_visible: true } },
       {
         view_id: "comparison",
         refresh: { revalidate_on_visible: true },

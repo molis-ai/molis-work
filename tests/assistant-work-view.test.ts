@@ -4,10 +4,10 @@ import { openTestHome } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { createFailClosedMemoryPermissions, createQuestionDrafts } from "../horizontal/assistant/dist/assistant-store.js";
 
 const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor", "origin", "revision", "scope", "session_id", "state", "title", "updated_at", "work_id"];
 
@@ -43,7 +43,7 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   const project_ref = { project_id: "p1", storage_key: "p1" };
   const plain = store.create({ actor_id: "web-user", title: "整理周报", scope: "p1", origin: null, project_ref });
   storeBody(plain.work_id, { handed_back_run: "run-1", hand_back_held: true, some_later_key: { kept: "no" }, taskboard_id: "graph-plain",
-    pending_handover: true, question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
+    question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
   const view = service.saveDraft(plain.work_id, "草稿");
   assert.deepEqual(Object.keys(view).sort(), REQUIRED, "no stored key outside the contract, and no absent optional field written as undefined");
   assert.equal(view.draft, "草稿");
@@ -65,11 +65,9 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   assert.deepEqual(full.delegated_by, { work_id: parent.work_id, title: "季度计划", acceptance: "列出三项" }, "which work asked, never the graph's own ids");
   assert.deepEqual([full.reply_target, full.scope_title, full.character], [reply_target, "个人", character]);
 
-  // B36F-02: a retired selection projects only the recovery marker.
+  // B36F-02: a stored role nobody can read is not shown as one.
   storeBody(part.work_id, { character: { artifact_id: "a1", version: 2, title: "分析师" } });
-  const needsChoice = service.saveDraft(part.work_id, "");
-  assert.deepEqual(Object.keys(needsChoice).sort(), [...REQUIRED, "character_selection_required", "delegated_by", "reply_target", "scope_title"].sort());
-  assert.equal(needsChoice.character_selection_required, true);
+  assert.deepEqual(Object.keys(service.saveDraft(part.work_id, "")).sort(), [...REQUIRED, "delegated_by", "reply_target", "scope_title"].sort());
 });
 
 // Decision 91: nothing the person did is dropped from a work. Its rounds are read a page at a time, and every half-written answer stays.
@@ -101,7 +99,7 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   assert.ok(pages.length > 1, "a long work is paged");
   await assert.rejects(service.rounds(work.work_id, "run-elsewhere"), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
 
-  const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
+  const drafts = createQuestionDrafts(store, "web-user");
   const chat = store.update("web-user", work.work_id, null, { draft: "先保留这条消息 🟢" }, false);
   const checkChat = () => {
     const current = store.get("web-user", work.work_id);
@@ -182,4 +180,48 @@ test("works and their related objects can be followed past the first page, withi
     seen.push(...page.items.map(row => row.subject.id));
   }
   assert.deepEqual(seen.sort(), [...ids].sort());
+});
+
+test("C1-1 in-memory fallback permissions fail closed when permissions are omitted", async t => {
+  // 1. The fallback in-memory permission service itself fails closed (`enabled: () => false`, never fail-open).
+  // Under the old `enabled: () => true`, a same-scope plugin read would pass Step 2 and be allowed via `scope_default`.
+  const fallback = createFailClosedMemoryPermissions();
+  t.after(() => fallback.close());
+  const pluginReadDecision = await fallback.service.check({
+    subject: { kind: "plugin", pluginUuid: "plugin-a" },
+    scope: { kind: "partition", partitionId: "project-1" },
+    capability: "notes:read",
+    effect: "read",
+    caller: { principal: { kind: "plugin", plugin_uuid: "plugin-a" }, project_id: "project-1" },
+  });
+  assert.deepEqual(pluginReadDecision, { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+
+  const pluginWriteDecision = await fallback.service.check({
+    subject: { kind: "plugin", pluginUuid: "plugin-a" },
+    scope: { kind: "partition", partitionId: "project-1" },
+    capability: "notes:write",
+    effect: "local_write",
+    caller: { principal: { kind: "plugin", plugin_uuid: "plugin-a" }, project_id: "project-1" },
+  });
+  assert.deepEqual(pluginWriteDecision, { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+
+  const assistantDecision = await fallback.service.check({
+    subject: { kind: "assistant" },
+    scope: { kind: "home" },
+    capability: "local:files",
+    effect: "local_write",
+    caller: { principal: { kind: "assistant" }, project_id: null },
+  });
+  assert.deepEqual(assistantDecision, { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+
+  // 2. An in-memory AssistantStore without explicit permissions stays functional for policy toggles/holds and closes cleanly.
+  const db = new DatabaseSync(":memory:");
+  const store = new AssistantStore(db);
+  t.after(() => store.close());
+  const hold = store.policies.hold("web-user", "demo.action");
+  store.setActionEnabled("web-user", "demo.action", false);
+  assert.equal(store.disabledActions("web-user").has("demo.action"), true);
+  assert.throws(() => hold(), { code: "assistant.action_revoked" });
+  store.setConfirmAlways("web-user", "demo.confirm", true);
+  assert.equal(store.confirmAlways("web-user").has("demo.confirm"), true);
 });

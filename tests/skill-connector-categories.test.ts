@@ -1,3 +1,4 @@
+import { workAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
@@ -9,7 +10,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AssistantStore, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorRecordActions, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
@@ -17,7 +18,7 @@ import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { assistantWorkConnections, workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
+import { assistantWorkConnections, workConnectionsKey } from "../horizontal/assistant/dist/assistant-work-connections.js";
 
 /**
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7; ASC-38～40). The services
@@ -67,7 +68,7 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     try {
       const store = new AssistantStore(db);
       const work = store.create({ actor_id: person.actor_id, title: "Only a reference", scope: h.reference.project_id, project_ref: h.reference, origin: null });
-      const act = assistantWorkConnections(h.home, store, work, undefined);
+      const act = assistantWorkConnections(workAccounts(h.home), store, work, undefined);
       const resource = { provider_id: SKILLS_PROVIDER_ID, ...action(skillCatalogActions.readResource) };
       const readFile = (path: string) => {
         const input = { ref: skill.ref, path };

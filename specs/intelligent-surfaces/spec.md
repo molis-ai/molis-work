@@ -175,6 +175,12 @@ flowchart LR
 
 ## 7. 操作
 
+**简报版本与首页操作（2026-12-28）。** 在 390 像素宽的分栏中，第二版简报的中英文版本说明把「自定义首页」「重新读取」「帮助」挤出了视口，整页宽度检查仍然通过。版本保留完整信息，空间不足时允许换行，操作按钮成组排列。编辑提示明确说明操作、自动保存和可见范围。用 `tests/home-plugin-rows.e2e.test.ts` 在有版本记录的真实项目上检查每个入口的边界与点击位置，再按中文、英文和明暗主题复看。
+
+**首页列表的默认条数。** 将「最近」从 4 条改为 3 条后，原来的 4 条从选项里消失，重新打开设置也无法选回。每个列表应保留该列表的默认条数和当前已存条数，调整其中一个列表无需撤销整页或恢复其他模块。默认值由实际渲染该段的代码提供。「最近」和「上次以来」各用自己的条数。用同一测试文件核对修改、重选及重新打开后的行数。
+
+**首页速览读取失败的恢复（IUI-21，2026-12-28）。** 在隔离桌面端从项目首页点开刚建好的目标，首次速览只显示「暂时无法读取」，关闭后重开才看到名称和预期结果。若这一次速览返回 `unreadable`，在原对话框里给出「重试」。复用原来的只读速览操作，让 Host 重新核对权限和记录，保留最初的焦点来源。关闭速览时取消未完成的重试，首页的其他操作应立即可用。迟到的结果或错误不得再打开窗口或覆盖首页提示。离线、记录已删除、无权访问等状态沿用各自的处理，不自动重试，也不执行插件写入。用 `tests/home-plugin-rows.e2e.test.ts` 验证失败、原处重读、关闭和迟到的回复，再在隔离 App 核对原件。
+
 - **执行**：经动作网关，按当时的授权；等模型或外部服务的动作按 `scheduling: "concurrent"` 的规矩提交；被取消、撤权的不写业务记录。
 - **批量**：多选以后同一个操作一次做；部分成功按条显示成功、失败和原因，失败的可以单独重试。
 - **就地修改**：嵌入与卡片里的少量字段（勾选待办、改日期、改状态）写回主人，按读取时的版本提交；版本冲突时显示最新值，并保留用户这次的输入。
@@ -231,12 +237,20 @@ flowchart LR
 
 根据 2026-12-18 的使用反馈，个人空间右上角的「调整」让人难以判断会改变什么。首次进入时，眼前的引导卡、随手记和「所有项目的待办」都不能用它调整。点开却要给还没出现的「开头几句」「大纲」和插件设置顺序、样式和条数，改完也看不出差别。
 
-这项体验由[智能呈现专项](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3)负责，覆盖个人空间和项目首页。入口和交互先按下列方案做可点原型，在 121-1 由一骏确认。实现会话待分配。
+这项体验由[智能呈现专项](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3)负责，覆盖个人空间和项目首页。入口和交互先按下列方案做可点原型，在 121-1 由一骏确认。121-3 已实现。
 
 - **先做第一件事。** 首次引导和没有可调整内容的空首页收起「调整」。有了真实栏目，在「更多」里提供「自定义首页」。引导卡、随手记和跨项目待办保留在原位。
 - **对着内容改。** 例如把「下一步」移到「最近」上方，直接看到自己的任务跟着移动。每栏只给当前有效的操作。支持添加但暂无内容的栏目收进「添加栏目」，说明什么时候会有内容。插件只按呈现声明提供选项，不能仅凭已安装就给出样式和条数。
 - **能找回来。** 沿用本人在当前空间的首页布局。保留添加文字、即时保存、撤销和恢复默认。已隐藏的栏目从「添加栏目」找回，即便隐藏了最后一栏也能重新进入。读取失败时保留重试入口。
 - **按需整理。** 「帮我排一下」并入「智能整理」。用户明确发起后，助理根据当前空间获准可见的栏目和已有排法整理首页，说明调了什么，允许手动纠正和撤销。失败时保留原排法，可重试或继续手动调整。
+
+**2026-12-27 定稿（[决定 132](../post-anticorruption-roadmap/reference/decisions.md#decision-132)）。** 首页是一张能自由摆的版，[样稿与做法](../../docs/design/whole-product/README.md#home-121)按这版实施：
+
+- **放什么。** 插件声明过的内容，加上本人自己的图片、文字、手绘和助理画的一块。每一块能换位置、并排、改大小、换样子。
+- **插件怎么给。** 在 `presentation.blocks` 里说清给的是一个数、一组数、图片还是自己画的视图，平台列出能画成哪几种。清单和卡片沿用 `objects` 与 `overview`。
+- **已打开的图片墙。** 隔离包 `1e151f85fe1` 在图片任务完成之前打开空图片墙，生成成功后仍显示空内容。任务提交结果后按当前分区通知首页，首页只重读该来源的可见图块。即使插件没有总览卡片也能刷新。沿用图块读取权限、原图路径和任务详情入口。用 `tests/home-arranging.e2e.test.ts` 暂停图片返回，确认空状态后再完成任务，不重载页面即可打开新图片对应的生成记录。用 `tests/images-background-reports.test.ts` 核对任务变更通知。
+- **入口只有一个。** 「更多」菜单和「智能整理」合成「自定义首页」，空首页不出现。
+- **不再有「下一步」一栏。** 依据、进展树、逐条移走和固定、新建入口等原有功能都保留。
 
 <a id="workbench-status-circle"></a>
 
@@ -244,7 +258,7 @@ flowchart LR
 
 **2026-12-21 一骏确认的方向。** [输入框最左边的状态圆](../work-line/spec.md#workbench-entry-layout)是所有插件和 AI 共用的入口。点开第一层就能看懂发生了什么、和我有什么关系、现在能做什么。不同内容可以用不同的智能 UI。由 [121-2c](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-2) 负责。以下是接入和交互要求，具体排布、卡片密度与短动作需补可点样稿验证。
 
-**为什么要改。** 目前[卡叠](../../apps/workbench/src/work-line-parts.ts)主要套用同一种卡，部分事项要点进详情才看得到内容。进入[助理对话](../../apps/workbench/src/browser/assistant/task-board.ts)后，圆钮又跟着本对话的任务板走。用户在写东西或等 AI 做事时，仍需从原位看到其他来源需要自己关注的事。
+**为什么要改。** 目前[卡叠](../../apps/workbench/src/work-line-parts.ts)主要套用同一种卡，部分事项要点进详情才看得到内容。进入[助理对话](../../apps/workbench/src/browser/assistant/work-objects.ts)后，圆钮又跟着本对话的任务板走。用户在写东西或等 AI 做事时，仍需从原位看到其他来源需要自己关注的事。
 
 **点开一次就能判断。** 下面是同一个圆钮打开后的例子，文字、按钮和布局供定样。优先露出真正等本人答复的事。保留「在办、接下来、办完」和「稍后」，没有内容的组收起。普通未读、过程日志和每次工具调用都不单独占卡。
 
@@ -264,7 +278,33 @@ flowchart LR
 3. **AI 走同一入口。** 个人助理、其他 Agent 通过所属插件或平台已登记的能力提交有来源、理由、对象和有效条件的结构化建议。区分用户设的提醒、确实卡住的请求和可选建议。只有真实请求进「等你」。建议按 [117-7](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-7) 和 [117-8](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-8) 处理，开始前重查依据。模型无权用一句话提高打扰级别、替人批准或凭空造动作。
 4. **同一件事办一次。** [125-3a](../post-anticorruption-roadmap/reference/batches/125.md#batch-125-item-3) 提供通知渠道、用户档位和原处定位，待确认的事调低通知后仍能找到。[122-2](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-2) 用同一份 `AttentionStore` 合并主线和通知。按空间、来源和原请求标识关联，区分同名的独立请求。读过、稍后、忽略、业务完成分别更新，原处办完同步撤下。执行时重查版本和权限，撤权、停用或删除后不露旧内容、不执行旧操作。断线标明状态待核实，重连补齐，失败可重试。
 
-**交付边界。** 复用现有 [Manifest](../../packages/contracts/src/platform/plugin-manifest.ts)、SDK 与宿主动作网关。通知渠道和声明式动作卡按各自合同实际交付接入。新增或调整的公开声明、校验、插件手册、创作台指引和最小样例随能力一起交付。IM 以[讨论协作](../project-discussion/spec.md#choices)正式提供的成员提及事件为准，普通文字 `@名字` 不触发。第 132 批按已有事件联验，成员提及随团队协作补真链路，平台接入无需等它。
+**交付边界。** 复用现有 [Manifest](../../packages/contracts/src/platform/plugin.ts)、SDK 与宿主动作网关。通知渠道和声明式动作卡按各自合同实际交付接入。新增或调整的公开声明、校验、插件手册、创作台指引和最小样例随能力一起交付。IM 以[讨论协作](../project-discussion/spec.md#choices)正式提供的成员提及事件为准，普通文字 `@名字` 不触发。第 132 批按已有事件联验，成员提及随团队协作补真链路，平台接入无需等它。
+
+<a id="shared-intelligent-ui"></a>
+
+### 8.3 平台统一的智能 UI（121-4A，规划）
+
+图表和图片的声明格式、校验与画法由 121-3 先交付（`presentation.blocks`，[决定 132](../post-anticorruption-roadmap/reference/decisions.md#decision-132)）。121-4A 接着把它用到简报、助理对话和其他插件，补筛选与追问。
+
+一个插件注册一次「风险分布」，项目首页能看当前分布，Work Brief 能用它说明这周的变化，在助理对话里可以追问哪几项变严重了，另一个插件也能在自己的页面里引用。四处用同一套卡片、图表和交互控件。入口决定内容怎么组织、取哪个时间点，来源插件决定数据的含义和能办的事。
+
+**已有能力与缺口。** [SDK](../../packages/plugin-sdk/src/ui/interaction.ts) 和[组件板](../../tooling/design-board/src/catalog-display.ts)已有趋势图、柱形图、占比条和交互控件。现有[对象呈现](../shared-sources-and-surfaces/spec.md#5-智能呈现的声明)按名字片、行、卡片、速览取字段，[简报的四个挂载位](../../plugins/native/work-brief/src/ui.ts)都只接收行。插件能在自己的页面画图，还需要让它能把图和交互注册给其他入口用。此项扩展现有平台能力，实施与验收见[第 121 批](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-4a)。
+
+**从声明到操作**
+
+1. **提供方声明一次。** 沿用 Manifest 的 [`presentation`](../../packages/contracts/src/platform/plugin-role-state-specs.ts)、`overview` 与公开的读取动作。声明可复用的组件标识、适用对象、可绑定字段、支持的位置和尺寸、默认形态、文字摘要、原处定位及已注册动作。目标进度、风险、待办、成果可用卡片。趋势、对比、占比分别复用折线图、柱形图和占比条。图表数据带维度、数值、单位、统计范围、时间和可核对的来源引用与版本。汇总口径由来源提供，缺值和零分开。
+2. **平台发现与挂载。** 接收方用[公开挂载位](../../packages/contracts/src/platform/ui-core-types.ts)声明能放什么。`horizontal/surfaces` 按当前空间、调用方读取权限、启用状态和双方声明筛选，返回可用组件、数据绑定和操作。工作台和插件经 SDK `/ui` 共用渲染与交互。声明和模型输出都不接受可执行的 HTML 或脚本。插件自绘界面仍走原有的隔离嵌入机制。插件只读公开数据，不访问别人的私有表或 DOM。平台不按插件名分支，也不要求安装 Work Brief。
+3. **有人提出要求才智能排版。** 沿用 121-3 的候选目录和组合服务。根据问题、简报结论、可用数据、位置与本人的调整，AI 只从候选中选择组件、绑定已提供的字段、分组和排序，说明理由。模型不能填业务数值、生成可执行界面或追加动作。平台校验选择与数据能否对应，呈现时再取获准的数据。数据不足或位置放不下时，按 IUI-02～05 显示有依据的摘要和可用去向。首次打开、切页、筛选、刷新视图和回看都不额外调模型。模型不可用、超时、取消或返回无效组合时保留原内容或确定组合，能手调和重试。
+4. **分清查看、答复和办理。** 展开、筛选、勾选答复、写评论只改当前视图或草稿。提交前看清对象、范围和后果。交给助理只发本人确认的内容和获准引用。办理走原主人的注册动作，沿用 121-2 的 `runActionCard`、`services.interaction` 与宿主审批、恢复，遵守[决定 125](../post-anticorruption-roadmap/reference/decisions.md#decision-125)。执行时重查对象、版本和权限。成功看业务回执并回读，明确失败保留可用输入，结果未知只核对。刷新、重开和重试不得重复生效。
+
+| 入口 | 这一处要做到什么 | 保存和更新 |
+| --- | --- | --- |
+| 项目首页 | 按工作内容把卡片和图表嵌进已有栏目，保留正文与依据的关系，避免按插件排满首页。可筛选、打开原对象、返回后继续。沿用 §8.1 的手调与整理预览 | 内容随来源变化，保留本人在这个项目的排法、焦点和筛选。采用和撤销只改布局 |
+| Work Brief | 围绕结论放卡片、图表和可展开的依据，能对具体结论勾选、评论、汇成一份答复交给助理，见[交互式报告页](../work-brief/spec.md#interactive-report) | 保存结论、当时的可留存数据、口径、截止时间和依据版本。看现在与看当时分开。刷新产生新版本和差异，保留人工修改。历史操作须先核对现状 |
+| 助理对话 | 随本轮问题组织临时工作卡，能原地改筛选、选对象、追问和办理。后续问题带上当前选择和出处 | 保留对话原文及已办结果。回看能辨认当时与最新状态，不重放动作，也不自动改首页 |
+| 其他插件 | 同一插件可提供组件，也可在允许的位置嵌入别人的组件。支持从卡片或图表回到原记录，再返回原位置 | 默认取来源当前值，沿用所在页面的上下文。按需接入，原插件的编辑和执行仍可独立使用 |
+
+**历史与权限。** IUI-25 保存的视图在打开时取当前值，保存的简报按 WBR-18 保留当时依据。简报可保存获准的快照或能重现当时结果的版本引用。无法取得历史时标出缺口，禁止拿今天的值填入。打开、分享、切项目和撤权时按当前读者重新核对可见范围，图形、摘要、明细、导出及给模型的上下文遵守同一范围。一个来源失败不影响其他内容。
 
 ## 9. 各插件至少要声明的
 
@@ -310,20 +350,20 @@ flowchart LR
 | Inbox | [`inbox_entry`](../../plugins/native/inbox/src/content-actions.ts)；读取关联对象时仍经原主人核权 | 15 首片；事项壳不能代替 Feed／Goals 的对象主人 |
 | Coding | [`coding_session`](../../plugins/native/coding/src/routes-sessions.ts)；报告、变更集有读动作，尚无独立 reader | 15 首片；活卡与完整交回归 53 等后续片 |
 | Feed | [`feed_item`、`source`](../../plugins/native/feed/src/content-actions.ts) | 15/S-2 的归属与计数必须补两种对象的最小声明、values 和概况；完整插件呈现归 53 |
-| Todo | [`todo_item`](../../plugins/native/todo/src/search.ts)、[`todo_batch`](../../plugins/native/todo/src/organize-actions.ts)；清单无独立 reader | 53，核定清单粒度 |
+| Todo | `todo_item`（原 `plugins/native/todo/src/search.ts`）、`todo_batch`（原 `plugins/native/todo/src/organize-actions.ts`）；清单无独立 reader | 53，核定清单粒度 |
 | Pages | [`pages_document`](../../plugins/native/pages/src/actions.ts)；节、段无独立 reader | 53，核定节、段定位 |
-| Dataset | [`dataset`](../../plugins/native/dataset/src/search.ts)；行、汇总无独立 reader | 53 |
+| Dataset | `dataset`（原 `plugins/native/dataset/src/search.ts`）；行、汇总无独立 reader | 53 |
 | Workflows | [`workflow`](../../plugins/native/workflows/src/search.ts)；运行、检查结果无独立 reader | 53 |
-| Form | [`form`](../../plugins/native/form/src/search.ts)；答卷有查询，单份答卷无独立 reader | 64 其余声明 |
-| PPT | [`presentation`](../../plugins/native/ppt/src/search.ts)；单页无独立 reader | 64，核定单页定位 |
-| Images | [`image_job`](../../plugins/native/images/src/search.ts)；单图无独立 reader | 64 |
-| Jelly | [`jelly_item`、`jelly_note`](../../plugins/native/jelly/src/search.ts) | 64 |
-| 灵光 | [`lingguang_spark`](../../plugins/native/lingguang/src/search.ts) | 64 |
-| Cognia | [`cognia_material`](../../plugins/native/cognia/src/search.ts)；问答无独立 reader | 64 |
+| Form | `form`（原 `plugins/native/form/src/search.ts`）；答卷有查询，单份答卷无独立 reader | 64 其余声明 |
+| PPT | `presentation`（原 `plugins/native/ppt/src/search.ts`）；单页无独立 reader | 64，核定单页定位 |
+| Images | `image_job`（原 `plugins/native/images/src/search.ts`）；单图无独立 reader | 64 |
+| Jelly | `jelly_item`、`jelly_note`（原 `plugins/native/jelly/src/search.ts`） | 64 |
+| 灵光 | `lingguang_spark`（原 `plugins/native/lingguang/src/search.ts`） | 64 |
+| Cognia | `cognia_material`（原 `plugins/native/cognia/src/search.ts`）；问答无独立 reader | 64 |
 | Issues | 无；[现有列表和详情](../../plugins/native/issues/src/actions.ts)有提交者，未见负责人和处理状态 | 64，不以提交者代负责人 |
-| Diff | 无；[现有 state/compare](../../plugins/native/diff/src/actions.ts)读取固定输入或计算差异 | 64，核定固定变更与计算结果的对象身份 |
+| Diff | 无；现有 state/compare（原 `plugins/native/diff/src/actions.ts`）读取固定输入或计算差异 | 64，核定固定变更与计算结果的对象身份 |
 | Git | 无；[现有动作](../../plugins/native/git/src/actions.ts)读仓库、分支及暂存状态 | 64，核定提交、分支的对象粒度 |
-| Schedule | [`schedule_task`](../../plugins/native/schedule/src/search.ts) | 64 |
+| Schedule | `schedule_task`（原 `plugins/native/schedule/src/search.ts`） | 64 |
 | Shelf | [`shelf_item`](../../modules/shelf/src/surface/search.ts)，当前 reader 不开放 plugin audience | 53 接挂载；Shelf 自有声明归 64 |
 | Files | 无；第 06 批已退役，目录和内容改由平台资料服务（`system.materials`，[`system-materials-actions.ts`](../../apps/local-host/src/system-materials-actions.ts)）给，它不是 subject reader | 06-1 退役交 knowledge 与平台资料服务，不给旧包新增呈现 |
 | 插件创作台 | 无；[自身页面](../../horizontal/plugin-studio/src/surface.ts)读取构建和设计；生成设计的 `presentation` 是页面布局 | 68-4，不能把生成页面布局当创作台对象声明 |
@@ -336,7 +376,7 @@ flowchart LR
 
 清单补片 `651fa2beb1` 已于 `a24be9f003` 合回第 15 批。`tests/presentation-inventory.e2e.test.ts` 的 IUI-21 用例在隔离 Host／测试浏览器通过，1440／390 × 中英文均逐行核对全部 23 项；该头全部缺对象声明，未以示例代替真实登记。依赖构建和固定头健康门禁通过，新增内容仅为同页标记、清单和样式，没有新资源路径。这是清单的定向工程证据；三宽深浅色完整矩阵、生产消费者和本人验收仍按 §16 收口。
 
-**首片接入后源码核对（IUI-24）。** 固定 `f7d7ddf96b` 的生成登记检查通过。宿主与组件板仍同序登记 23 个内置插件，插件 id 无重复。Goals 声明 `goal`，Inbox 声明 `inbox_entry`，Coding 声明 `coding_session`，Feed 为基础首页声明 `feed_item` 和 `source`。其余 19 个继续按上表记录缺口与归属。组件板状态仍取实际 `Manifest.presentation.objects`，兜底读口与概况沿各自协议工作。[Goals](../../plugins/native/goals/src/presentation.ts) · [Inbox](../../plugins/native/inbox/src/presentation.ts) · [Coding](../../plugins/native/coding/src/presentation.ts) · [Feed](../../plugins/native/feed/src/presentation.ts)
+**首片接入后源码核对（IUI-24）。** 固定 `f7d7ddf96b` 的生成登记检查通过。宿主与组件板仍同序登记 23 个内置插件，插件 id 无重复。Goals 声明 `goal`，Inbox 声明 `inbox_entry`，Coding 声明 `coding_session`，Feed 为基础首页声明 `feed_item` 和 `source`。其余 19 个继续按上表记录缺口与归属。组件板状态仍取实际 `Manifest.presentation.objects`，兜底读口与概况沿各自协议工作。[Goals](../../plugins/native/goals/src/presentation.ts) · Inbox（原 `plugins/native/inbox/src/presentation.ts`） · Coding（原 `plugins/native/coding/src/presentation.ts`） · Feed（原 `plugins/native/feed/src/presentation.ts`）
 
 最终用同一个浏览器用例按切换后的实际登记逐行核对名称、声明状态和可读性。组件板实物及本人验收仍按 §16 结算。组件板清单用例（已移除路径 `tests/presentation-inventory.e2e.test.ts`）
 
@@ -411,6 +451,8 @@ flowchart LR
 
 第一片在阶段 1，第二片在阶段 2，第三片在阶段 3，第四片从阶段 3 到阶段 4；每片落在哪条轨道、等什么，见[路线书](../post-anticorruption-roadmap/reference/requirements.md#section-3-3)「智能呈现怎样接进来」。第一片的四种形态和 Work Brief、基础首页要的公共呈现组件是同一套，一起设计。
 
+[121-4A](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-4a) 在上述分期上补齐四个入口共用的组件注册、数据绑定、智能排版与交互。首页编辑和组合服务由 121-3 接通，既有声明的全站核查归 121-4，整体验收归 121-5。
+
 ## 14. 验收标准
 
 | 编号 | 要达到的结果 |
@@ -441,7 +483,7 @@ flowchart LR
 | IUI-24 | [人工] §9 每个插件（含平台：要求与认可）逐项核过：声明了、写明不适用，或列为缺口并有去处；不以几个样板插件代替全部完成 |
 | IUI-25 | 用户能把一个操作面保存成视图，或交给 Work Brief、创作台；保存以后打开，显示的仍是主人的当前数据 |
 | IUI-26 | [人工] 中文与英文、浅色与深色、窄窗口与分屏、键盘与读屏下，各形态都能分辨对象、状态与后果；视觉部分按 VUX 验收 |
-| IUI-27 | 首次进入、跳过引导后仍为空、新建空项目时，首屏都没有「调整」或空配置表。引导结束且出现可调整内容后，能从「更多」进入自定义首页 |
+| IUI-27 | 首次进入、跳过引导后仍为空、新建空项目时，首屏都没有「调整」或空配置表。引导结束且出现可调整内容后，页面右上角有「自定义首页」一个入口 |
 | IUI-28 | 在真实栏目上移动、隐藏和更改支持的样式或条数，结果原位可见。暂无内容的可选栏目收进「添加栏目」，无首页呈现声明的插件不显示无效控件 |
 | IUI-29 | 隐藏最后一栏后重开仍可找回。添加文字、撤销和恢复默认只影响本人当前空间的布局，不改原始内容。读取失败可重试，保存失败不报成功 |
 | IUI-30 | 日常打开、切页、手调均不调用模型。主动整理能看到首页变化并纠正或撤销，仅聚焦输入框不算完成。模拟整理失败后原排法仍可用 |
@@ -452,6 +494,25 @@ flowchart LR
 | IUI-35 | 助理建议能查出处，忽略后无变化不重现，未同意不改业务数据。讨论未读和真实成员提及分别验证，打开圆钮不推进已读，回复回到准确原话。记录样例验证与团队真实提及联验各自结果 |
 
 **圆钮验收。** 121-2c 在隔离 Home 构建后用 `node --test tests/plugin-sample-equal-standing.test.ts tests/work-line-event-tab.e2e.test.ts tests/assistant-task-board.e2e.test.ts` 跑接入和工作台回归，按 IUI-31～35 增补缺少的场景。121-4 逐插件核实适用性和声明，121-5 实走已交付来源，未交付的来源由对应批次补验。
+
+<a id="shared-intelligent-ui-acceptance"></a>
+
+**121-4A 验收。** 用同一个测试项目贯穿四处。上周有 4 项高风险，本周高、中、低各 6、3、1 项。保存本周简报后，把一项高风险改为中风险。核对图上数字、实际对象、版本和业务回执。风险只是验收用例，平台不得内置风险分类。
+
+| 编号 | 要达到的结果 |
+| --- | --- |
+| IUI-36 | 新插件只提交一份声明，安装后四处都能发现并使用。换插件名和标识重测，消费者无需改代码。手写与创作台生成的插件走同一校验。非法声明在安装校验时定位到错误字段或动作，位置不匹配的组件不进入候选 |
+| IUI-37 | 卡片可展示目标进度、风险、待办和成果。趋势图能查到 4 到 6 的时间段，柱形图和占比条分别核对 6、3、1 项与 60%、30%、10%。筛选后图、数字和明细一致，能打开对应原记录。零、缺值、分母为零均不编造结果 |
+| IUI-38 | 用同一数据分别问「这周比上周怎样」和「哪些需要我处理」，得到可核对的比较和能操作的清单。在首页和简报分别预览、纠正、采用或放弃，重新打开核对保存结果。注入不存在的组件、越界字段、伪造数字、脚本和动作，均不生效。断开模型、超时或取消后原布局可用，日常打开和切换的模型调用为零 |
+| IUI-39 | 来源更新后首页显示 5、4、1，进入原记录再返回、重开和撤销整理都保留正确项目与排法。另一个项目不受影响。停用 Work Brief 后仍能看和操作其他来源的组件 |
+| IUI-40 | 简报重开仍显示 6、3、1 和当时依据，查看现在能看到 5、4、1。刷新后能对比新旧版本，人工修改仍在。展开结论、勾选和评论后取消，业务数据不变。确认交回时助理只收到一份带结论、选择、评论和引用的答复，保存及引用可定位到对应成果版本（WBR-16） |
+| IUI-41 | 助理在当前轮给出可交互的图和卡，选出一个分组继续问，只引用所选对象及获准范围。回看原话、草稿和回执均可辨认。切换对话、重新进入不串选择、不二次执行 |
+| IUI-42 | 让 Work Brief 以外的实际插件在自己的页面嵌入另一插件的注册组件。点击能到对应对象并返回原筛选位置。只接受行的位置仍可读，未开放的位置没有注入。提供方停用后撤下失效内容，重新启用后按最新权限恢复 |
+| IUI-43 | 在两个入口同时办理同一请求，核对原插件只写一次。覆盖重复点击、取消、过期、执行失败和断线后重启。审批只在宿主生效，未提交或执行前撤权无业务写入，结果未知先核对，明确失败修正后可重试 |
+| IUI-44 | 分别制造无数据、某来源读失败、历史版本缺失、对象删除、切项目和撤权后旧请求才返回。读失败可重试，仍可用的来源保持可用。无权读者在图表、替代文字、历史、分享、导出和模型输入中都看不到受限数据 |
+| IUI-45 | [人工] 组件板用真实控件和同一组示例数据展示四个入口，可试正常、加载、空、失败及撤权状态。实走全宽、600px 分屏和 390px 窄窗，检查中英日、深浅色、键盘和读屏。无需悬停或辨色也能读出数值、单位、来源和操作后果。实测首屏按 IUI-20 核对 |
+
+**验证与交接。** 实施时在隔离 Home 执行 `pnpm build`，扩充原有测试并运行 `node --test tests/presentation-surface-contracts.test.ts tests/surface-candidates.test.ts tests/surface-composition.test.ts tests/surface-home-composition.test.ts tests/work-brief-plugin.test.ts`。通过公共 test-kit 在独立测试浏览器补四处实际操作，覆盖 `tests/work-brief.e2e.test.ts` 及相应入口用例。核对写入前后数据、读回和动作次数。在 `bank.surfaces.pick` 增加上述两类问题，分别核对选中了什么、是否显示、本人如何纠正和业务回执，记录中不含对象正文。121-5 按编号复走，分别记录工程结果、模型评测、实物试用与本人验收。
 
 ## 15. 决策记录
 

@@ -1,5 +1,6 @@
 import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ensurePreinstalled, installDatabaseOf, openHomePluginStore, pluginInstallRecords, PREINSTALLED_LIST, readHomePluginInstallations, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensurePreinstalled, installDatabaseOf, openHomePluginStore, pluginInstallRecords, PREINSTALLED_LIST, readHomePluginInstallations, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { prepareMemoryHome } from "../../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";

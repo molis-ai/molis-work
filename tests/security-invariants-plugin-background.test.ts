@@ -4,7 +4,8 @@ import test from "node:test";
 import { ActionError, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
-import { LocalMcpServer, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";

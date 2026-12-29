@@ -243,8 +243,8 @@ export function editorTurns(
     draw();
     const tried = JSON.stringify(sentFields(w.fields));
     try {
-      const result = await runTrial(project, w, caseFieldsOf(known));
-      if (view.workshop === w) w.trial = { case_id: caseId, result, fields: tried };
+      const trial = await runTrial(project, w, caseFieldsOf(known));
+      if (view.workshop === w) w.trial = { case_id: caseId, ...trial, fields: tried };
     } catch (cause) { w.runFailure = { cause }; }
     finally { w.running = undefined; }
     if (view.workshop === w) draw(w.runFailure ? "sk-side" : "sk-replay");

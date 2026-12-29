@@ -5,6 +5,7 @@ import {
   cliText,
   dispatchCli,
   dispatchCliProjectCommand,
+  parseCliLocale,
   printCliJson,
   printCliLine,
   printV1Help,
@@ -18,7 +19,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
-import { readProductEnv, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { readProductEnv, readStorageSpace, resolveHomeDirectory, isPathWithin, realPathThroughExisting } from "@molis-ai/molis-work-storage";
 import {
   createHomeSnapshot,
   homeRestoreErrors,
@@ -40,12 +41,11 @@ import {
   catalogManagementProject,
   catalogManagementProjects,
   residentManagementActions,
-  reviewOnly,
 } from "./management-action-client.js";
 import { preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
 import { cliAccountUncertain, connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
@@ -86,17 +86,17 @@ function parseHomeFlags(args: string[], operation: keyof typeof HOME_ALLOWED_FLA
 
 /** Whole megabytes, rounded up, so a few bytes never read as nothing. */
 const megabytes = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
-const originalsName = (target: string) => target.slice(target.lastIndexOf("/") + 1);
+const removalCommand = (target: string) => displayCommand(["molis-work", "home", "originals", "--remove", path.basename(target), "--home", path.dirname(target)]);
 
 function restoredMessage(result: HomeRestoreResult): string {
   const action = cliText("workbench.cli.home-rs-done");
   return `${action}\n${cliText("workbench.cli.home-rs-originals", { path: result.originals_directory, size: megabytes(result.originals_bytes),
-    name: originalsName(result.originals_directory) })}`;
+    command: removalCommand(result.originals_directory) })}`;
 }
 
 function originalsMessage(items: readonly HomeRestoreOriginals[]): string {
   if (!items.length) return cliText("workbench.cli.home-og-none");
-  return items.map(item => cliText("workbench.cli.home-og-item", { path: item.path, size: megabytes(item.bytes), name: item.name })).join("\n");
+  return items.map(item => cliText("workbench.cli.home-og-item", { path: item.path, size: megabytes(item.bytes), command: removalCommand(item.path) })).join("\n");
 }
 
 /** Closed arguments fail before acquiring a Home. */
@@ -172,7 +172,8 @@ function installStatusLabel(status: MolisWorkHomeInstallResult["status"]): strin
 }
 
 function displayCommand(args: string[]): string {
-  return args.map(value => (/^[0-9A-Za-z_./:+-]+$/.test(value) ? value : JSON.stringify(value))).join(" ");
+  // A command copied from the CLI must keep each argument intact, including spaces, quotes and dollar signs.
+  return args.map(value => /^[0-9A-Za-z_./:+-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'"'"'`)}'`).join(" ");
 }
 
 function printInstallResult(result: MolisWorkHomeInstallResult): void {
@@ -267,12 +268,12 @@ function printUninstallPlan(plan: MolisWorkUninstallPlan): void {
   printCliLine(plan.confirmation);
 }
 
-export async function runLocalUninstallCli(args: string[], withMolisWorkProjectCatalog: LocalWebCatalogRunner): Promise<number> {
+export async function runLocalUninstallCli(args: string[]): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) {
     printUninstallHelp();
     return 0;
   }
-  const service = createLocalUninstallService({ homeDirectory: cliFlagValue(args, "--home") }, withMolisWorkProjectCatalog);
+  const service = createLocalUninstallService({ homeDirectory: cliFlagValue(args, "--home") });
   const purgeUserData = args.includes("--purge-user-data");
   const plan = await service.prepare({ purge_user_data: purgeUserData });
   if (!args.includes("--confirm")) {
@@ -287,7 +288,7 @@ export async function runLocalUninstallCli(args: string[], withMolisWorkProjectC
     ...(purgeUserData ? {
       purge_confirmation: {
         home_directory: cliFlagValue(args, "--confirm-home") ?? "",
-        user_project_count: projectCountFlag == null ? Number.NaN : Number(projectCountFlag),
+        user_project_count: projectCountFlag && /^\d+$/u.test(projectCountFlag) ? Number(projectCountFlag) : Number.NaN,
       },
     } : {}),
   });
@@ -357,9 +358,9 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
       if (connected && !project && !allowLocalFallback) throw new ActionError("actions.scope_mismatch", "Unregistered project database", { text_key: "workbench.cli.protocol-unregistered" });
       if (project && project.project_id !== reference.project_id) throw new ActionError("actions.scope_mismatch", "Project database mismatch", { text_key: "workbench.cli.protocol-project-mismatch" });
       if (project) reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-      const actions = project ? reviewOnly(residentManagementActions({ home, databasePath: project.database_path, projectId: project.project_id,
+      const actions = project ? residentManagementActions({ home, databasePath: project.database_path, projectId: project.project_id,
         origin, controlToken: connected?.controlToken, signal: options.signal, fallback,
-        uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.management-interrupted" : "workbench.cli.management-incomplete") })) : fallback();
+        uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.management-interrupted" : "workbench.cli.management-incomplete") }) : fallback();
       return dispatchCliProjectCommand(actions, args, input);
     });
   } finally { if (ownsLocalHost) await localHost?.close(); }
@@ -383,18 +384,7 @@ function catalogProjectNamed(home: string, wanted: string): { readonly project_i
 const sameFile = (a: string, b: string) => existsSync(a) && existsSync(b) ? realpathSync(a) === realpathSync(b) : path.resolve(a) === path.resolve(b);
 
 /** Resolve the existing ancestor too: an alias outside Home can still name a Home database that does not exist yet. */
-function databaseInHome(home: string, database: string): boolean {
-  const suffix: string[] = [];
-  let ancestor = database;
-  while (!existsSync(ancestor)) {
-    suffix.unshift(path.basename(ancestor));
-    ancestor = path.dirname(ancestor);
-  }
-  const target = path.resolve(realpathSync(ancestor), ...suffix);
-  const root = resolveHomeDirectory(home);
-  const relative = path.relative(root, target);
-  return relative === "" || relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
-}
+const databaseInHome = (home: string, database: string): boolean => isPathWithin(resolveHomeDirectory(home), realPathThroughExisting(database));
 
 // ── CLI locale scope & top-level entrypoints ─────────────────────────────────────────────────────────────────────────
 
@@ -416,9 +406,11 @@ function readHomeCliLocale(homeDirectory: string | undefined, args: readonly str
 }
 
 function resolveLocalCliLocale(homeDirectory: string | undefined, args: readonly string[] = []): WebLocale {
-  const envLocale = resolveEnvCliLocale(WEB_LOCALES);
-  if (isWebLocale(envLocale)) return envLocale;
-  return readHomeCliLocale(homeDirectory, args) ?? DEFAULT_WEB_LOCALE;
+  // The language named for this command, then the one the person uses in the app, and only then the terminal's.
+  const named = parseCliLocale(process.env.MOLIS_WORK_LOCALE, WEB_LOCALES);
+  if (isWebLocale(named)) return named;
+  const terminal = resolveEnvCliLocale(WEB_LOCALES);
+  return readHomeCliLocale(homeDirectory, args) ?? (isWebLocale(terminal) ? terminal : DEFAULT_WEB_LOCALE);
 }
 
 function createLocalCliText(locale: WebLocale): CliTextFn {
@@ -427,7 +419,8 @@ function createLocalCliText(locale: WebLocale): CliTextFn {
 
 function runWithLocalCliLocale<T>(homeDirectory: string | undefined, args: readonly string[], run: (locale: WebLocale) => T): T {
   const locale = resolveLocalCliLocale(homeDirectory, args);
-  return withCliText(createLocalCliText(locale), () => run(locale));
+  // Installer and service receipts use the Host reader, while the CLI labels use cliText.
+  return runWithLocale(locale, () => withCliText(createLocalCliText(locale), () => run(locale)));
 }
 
 /**
@@ -445,10 +438,6 @@ export function runV1Cli(args: string[], options: V1CliOptions = {}): Promise<nu
   return runWithLocalCliLocale(options.homeDirectory, args, () => runV1CliScoped(args, options));
 }
 
-export function runLocalHomeCli(args: string[]): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, () => runHomeCommand(args));
-}
-
 export interface LocalCliOptions {
   defaultSourceDirectory(): string;
   withCatalog: LocalWebCatalogRunner;
@@ -461,7 +450,7 @@ export function runLocalCli(args: string[], options: LocalCliOptions): Promise<n
     plugin: options.runPlugin,
     install: installArgs => runLocalInstallCli(installArgs, options.defaultSourceDirectory),
     service: runLocalServiceCli,
-    uninstall: uninstallArgs => runLocalUninstallCli(uninstallArgs, options.withCatalog),
+    uninstall: uninstallArgs => runLocalUninstallCli(uninstallArgs),
     v1: projectArgs => runV1CliScoped(projectArgs, {}),
   }));
 }

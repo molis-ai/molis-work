@@ -4,15 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
-  pagePluginDirectory, defaultNavigationPinSeed, installHostUiText,
-  pinNavigationPlugin, readNavigationPins, readStoredNavigationPins,
-  reorderNavigationPins, seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
-} from "@molis-ai/molis-work-app-local-host";
-import {
-  extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards,
-  railEntries, renderPickerExtend, renderPluginRail, sanitizePluginDirectory,
-} from "@molis-ai/molis-work-app-workbench";
+  pagePluginDirectory, defaultNavigationPinSeed, pinNavigationPlugin, readNavigationPins, readStoredNavigationPins, reorderNavigationPins,
+  seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
+} from "@molis-ai/molis-work-app-local-host/testing";
+import { renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards, railEntries, renderPickerExtend } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-ui-host";
@@ -101,7 +99,7 @@ test("Ruling A5: directory-placement places stage-only built-in and external plu
     [[stageA, "primary"], [stageB, "main"]],
   );
   assert.deepEqual(
-    railEntries(enabled, directory).filter(entry => !entry.platform).map(entry => entry.id),
+    railEntries(enabled, directory).map(entry => entry.id),
     [navAndStage, stageA, stageB],
   );
 });
@@ -161,9 +159,9 @@ test("Ruling A5: external plugins have 100% parity in sanitizePluginDirectory, r
   const availTile = tileHtml(railHtml, extAvailableId);
   assert.match(availTile, /class="plugin-rail-tile is-available"/);
   assert.match(availTile, new RegExp(`data-plugin-toggle="${extAvailableId}"[^>]*data-state="available"`));
-  // Platform surfaces still carry no plugin membership toggle.
-  assert.equal(tileHtml(railHtml, "artifacts").includes("data-plugin-toggle"), false);
-  assert.equal(tileHtml(railHtml, "sessions").includes("data-plugin-toggle"), false);
+  for (const page of ["artifacts", "sessions", "memory"]) {
+    assert.equal(railHtml.includes(`data-plugin-tile="${page}"`), false, `${page} opens outside the plugin list`);
+  }
   // Market cards read directory entries without filtering on `chosen`.
   assert.ok(pluginMarketCards(combined).some(card => card.id === builtinPluginUuid("goals")));
 });

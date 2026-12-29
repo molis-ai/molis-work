@@ -31,19 +31,11 @@ import {
   parseLocalePack,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
-import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
-import {
-  artifactBrowserUiContribution,
-  clientPluginDirectory,
-  dispatchFileHandler,
-  manifestSettingsViews,
-  matchFileHandlers,
-  renderHomePluginPage,
-  renderPluginRail,
-  renderSideFiles,
-  sanitizePluginDirectory,
-} from "@molis-ai/molis-work-app-workbench";
+import { manifestSettingsViews, renderHomePluginPage, renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { artifactBrowserUiContribution, clientPluginDirectory, dispatchFileHandler, matchFileHandlers, renderSideFiles } from "@molis-ai/molis-work-app-workbench/testing";
 import { codeBundle, NOTES_CLIENT, packageAuthor, withActionNamespace } from "./fixtures/code-package.js";
 
 const PLUGIN_WORKBENCH_FACTORY_SCRIPT = browserExport("shell/plugin-workbench", "createPluginWorkbench");
@@ -147,19 +139,19 @@ test("S07 file_handlers: validates valid declarations with Postel unknown-key to
 
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: ["csv"], preview_view: "main" }] })),
-    /无效扩展名/,
+    /invalid extension/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".CSV"], preview_view: "main" }] })),
-    /无效扩展名/,
+    /invalid extension/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ mime_types: ["not-a-mime"], preview_view: "main" }] })),
-    /无效 MIME/,
+    /invalid MIME/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ preview_view: "main" }] })),
-    /至少需要声明 extensions 或 mime_types/,
+    /must declare at least one of extensions or mime_types/,
   );
   for (const handler of [
     { extensions: [".csv"] },
@@ -170,15 +162,15 @@ test("S07 file_handlers: validates valid declarations with Postel unknown-key to
   }
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"], preview_view: "missing-view" }] })),
-    /未在 ui\.views 中声明/,
+    /not declared in ui\.views/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"], import_action: "missing.action" }] })),
-    /未在 actions 中声明/,
+    /not declared in actions/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({ file_handlers: [{ extensions: [".csv"], export_action: "missing.export" }] })),
-    /未在 actions 中声明/,
+    /not declared in actions/,
   );
 });
 
@@ -729,7 +721,6 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
             artifact_type_id: IMPORTED_DOCUMENT_TYPE,
             schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
             producer_plugin_id: "system.artifacts",
-            producer_binding_signature: "builtin",
             owner_actor_id: "person",
             origin: { kind: "imported", file_name: "diagram.foo" },
             title: "diagram.foo",
@@ -833,8 +824,15 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     setItem: (k: string, v: string) => { storage.set(k, String(v)); },
     removeItem: (k: string) => { storage.delete(k); },
   };
+  let fileStream: AbortSignal | undefined;
   const molisWorkRequest = Object.assign(
-    async (url: string, opts: { body?: unknown; headers?: Record<string, string>; as?: string } = {}) => {
+    async (url: string, opts: { body?: unknown; headers?: Record<string, string>; as?: string; signal?: AbortSignal } = {}) => {
+      if (url === "/api/events") {
+        fileStream = opts.signal;
+        return new Promise<void>(resolve => opts.signal?.addEventListener("abort", () => resolve(), { once: true }));
+      }
+      // Nobody here takes work.
+      if (url.includes("/api/assistant/names")) return [];
       if (url.includes("/api/host/plugin-page-actions")) {
         actionRequests.push({ url, body: opts.body, headers: opts.headers ?? {} });
         return { ok: true, invoked: (opts.body as { reference?: { capability_id?: string } })?.reference?.capability_id };
@@ -914,6 +912,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     URL,
     URLSearchParams,
     AbortController,
+    AbortSignal,
     Uint8Array,
     encodeURIComponent,
     decodeURIComponent,
@@ -1089,8 +1088,10 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     await flush();
     assert.equal(openFileEvents.length, eventsBeforeUnknown, "unmatched file drop dispatches no handler");
   } finally {
+    doc.dispatchEvent(new MiniEvent("molis:side-shown", { detail: { tab: "files", open: false } }));
     MiniEl.prototype.dispatchEvent = origDispatch;
   }
+  assert.equal(fileStream?.aborted, true, "closing files releases its refresh stream");
 });
 
 // ============================================================================
@@ -1242,19 +1243,27 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   assert.equal(decodeURIComponent(uri).includes("script"), false);
   assert.equal(decodeURIComponent(uri).includes("onload"), false);
 
-  // Missing SVG file is refused with plugin.declaration_invalid
-  expectDeclarationRefusal(
-    () => readCodePackage(makeCodePayload(svgManifest)),
-    /assets\/plugin-icon\.svg/,
+  const workbenchPack = parseLocalePack(
+    readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
+    { owner: WORKBENCH_TEXT_OWNER },
   );
-
-  // Script-only / XXE SVG file is refused with plugin.declaration_invalid
-  expectDeclarationRefusal(
-    () => readCodePackage(makeCodePayload(svgManifest, {
-      "assets/plugin-icon.svg": `<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><rect x="0" y="0" width="10" height="10"/></svg>`,
-    })),
-    /C-05/,
-  );
+  assert.equal(workbenchPack.ok, true);
+  function expectIconRefusal(files: Record<string, string>, reason: string) {
+    assert.throws(() => runWithLocale("en", () => readCodePackage(makeCodePayload(svgManifest, files))), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "plugin.declaration_invalid");
+      assert.deepEqual(error.details, { problems: [{ path: "assets/plugin-icon.svg", reason }] });
+      return true;
+    });
+  }
+  const missing = workbenchPack.value.messages["workbench.code-package.problem.svg-missing"];
+  const invalid = workbenchPack.value.messages["workbench.code-package.problem.svg-invalid"];
+  assert.ok(typeof missing === "string" && typeof invalid === "string" && missing !== invalid);
+  expectIconRefusal({}, missing);
+  // C-05: invalid contents must be refused, distinct from an absent file.
+  expectIconRefusal({
+    "assets/plugin-icon.svg": `<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><rect x="0" y="0" width="10" height="10"/></svg>`,
+  }, invalid);
 
   // Traversal svg_path is refused at manifest validation (C-03)
   expectDeclarationRefusal(
@@ -1272,11 +1281,6 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
   assert.equal(clientEntry?.icon_svg_data_uri, uri);
 
-  const workbenchPack = parseLocalePack(
-    readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
-    { owner: WORKBENCH_TEXT_OWNER },
-  );
-  assert.equal(workbenchPack.ok, true);
   const restoreText = installTextForTest({ packs: [workbenchPack.ok ? workbenchPack.value : (() => { throw new Error("unreachable"); })()], locale: "en" });
   const railHtml = (() => {
     try {
@@ -1440,7 +1444,7 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   }
 });
 
-test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package declared SVG icons and agent skills cleanly", async t => {
+test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package declared SVG icons and Skills cleanly", async t => {
   const dir = await mkdtemp(join(tmpdir(), "molis-1132-svg-pack-"));
   const out = join(dir, "studio-out");
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -1457,17 +1461,8 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   const manifest = makeManifest({
     name: "SVG Pack Test",
     prompts: [{ prompt_id: "role", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Role" } }],
-    agent: {
-      roles: [{ role_id: "role", name: "Role" }],
-      skills: [{
-        skill_id: "helper",
-        name: "Helper",
-        summary: "Help",
-        description: "Helper skill",
-        body: "skills/helper/SKILL.md",
-        tools: ["read"],
-      }],
-    },
+    agent: { roles: [{ role_id: "role", name: "Role" }] },
+    methods: [{ skill_id: "helper", name: "Helper", summary: "Help", description: "Helper skill", applies_to: "both", body: "skills/helper/SKILL.md", tools: [] }],
     ui: {
       contributions: [`${PLUGIN_UUID}.main`],
       icon: { svg_path: "assets/icon.svg" },
@@ -1482,18 +1477,18 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   });
   await writeFile(join(srcDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
 
-  // 1. CLI bundlePluginProject packs SVG icons + agent.skills and passes readCodePackage end-to-end.
+  // 1. CLI bundlePluginProject packs SVG icons and Skills and passes readCodePackage end-to-end.
   const cliBundle = await bundlePluginProject(srcDir);
   const cliPaths = new Set(cliBundle.payload.files.map(file => file.path));
   assert.ok(cliPaths.has("assets/icon.svg"), "CLI packs ui.icon svg_path");
   assert.ok(cliPaths.has("assets/btn.svg"), "CLI packs toolbar_actions svg_path");
-  assert.ok(cliPaths.has("skills/helper/SKILL.md"), "CLI packs agent.skills body");
+  assert.ok(cliPaths.has("skills/helper/SKILL.md"), "CLI packs a Skill's body");
   const parsed = readCodePackage(cliBundle.payload);
   assert.ok(parsed.iconDataUris?.["assets/icon.svg"]?.startsWith("data:image/svg+xml;charset=utf-8,"));
   assert.ok(parsed.iconDataUris?.["assets/btn.svg"]?.startsWith("data:image/svg+xml;charset=utf-8,"));
-  assert.equal(parsed.agentSkillBodies?.length, 1);
-  assert.equal(parsed.agentSkillBodies?.[0]?.entry_id, "helper");
-  assert.ok(parsed.agentSkillBodies?.[0]?.body.includes("Help cleanly."));
+  assert.equal(parsed.agentBodies.length, 1);
+  assert.equal(parsed.agentBodies[0]?.entry_id, "helper");
+  assert.ok(parsed.agentBodies[0]?.body.includes("Help cleanly."));
 
   // 2. Studio buildDraft also copies declared SVG icons into its build outputs.
   const studioResult = await buildDraft({ root: srcDir, out });
@@ -1535,13 +1530,13 @@ test("ai-03 observation.coverage: parsePluginManifest accepts valid declarations
     () => parsePluginManifest(makeManifest({
       observation: { coverage: [{ fact: "action.call", entries: ["plugin"], state: "complete" }] },
     })),
-    /前缀/,
+    /prefix/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
       observation: { coverage: [{ fact: `${SECOND_UUID}.spoof`, entries: ["plugin"], state: "complete" }] },
     })),
-    /前缀/,
+    /prefix/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
@@ -1552,13 +1547,13 @@ test("ai-03 observation.coverage: parsePluginManifest accepts valid declarations
         ],
       },
     })),
-    /重复/,
+    /twice/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
       observation: { coverage: [{ fact: `${PLUGIN_UUID}.no_entries`, entries: [], state: "complete" }] },
     })),
-    /非空数组/,
+    /non-empty array/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({

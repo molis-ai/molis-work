@@ -4,7 +4,7 @@ import type { IntegrationProviderItem, PluginStartContext } from "@molis-ai/moli
 import type { PluginConnectionDescription } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl, ConnectorDriver, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { checkCandidateKey, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectionTenantOrigin, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
 import { connectorControl } from "./connector-control.js";

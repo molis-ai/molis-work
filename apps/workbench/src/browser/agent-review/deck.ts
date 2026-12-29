@@ -24,12 +24,12 @@ export const keyboardIn = (deck: HTMLElement) => !document.activeElement || docu
 
 const STATE_WORD: Record<DeckChoice, Word> = {
   approve: () => t.text("workbench.agent-review.deck-state-approve"), always: () => t.text("workbench.agent-review.deck-state-always"),
-  files: () => t.text("workbench.agent-review.deck-state-files"), skip: () => t.text("workbench.agent-review.deck-state-skip"),
+  files: () => t.text("workbench.agent-review.deck-state-files"), "no-more": () => t.text("workbench.agent-review.step-no-more"), skip: () => t.text("workbench.agent-review.deck-state-skip"),
   note: () => t.text("workbench.agent-review.deck-state-note"), fix: () => t.text("workbench.agent-review.checks-fix-first"),
   later: () => t.text("workbench.agent-review.deck-state-later"),
 };
 export const choiceWord = (choice: DeckChoice) => STATE_WORD[choice]();
-const RING: Record<DeckChoice, string> = { approve: "done", always: "done", files: "done", skip: "cancelled", note: "cancelled", fix: "cancelled", later: "paused" };
+const RING: Record<DeckChoice, string> = { approve: "done", always: "done", files: "done", "no-more": "done", skip: "cancelled", note: "cancelled", fix: "cancelled", later: "paused" };
 
 /**
  * 105-1b scheme D: a round's cards, one at a time. agent-review-surface.ts draws every card and this lays the person's state back on: each
@@ -40,6 +40,8 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   const pages = new Map<string, string>(), folded = new Set<string>(), open = new Set<string>(), submitting = new Set<string>();
   const returned = new Map<string, ReturnedCard>(), status = new Map<string, { text: string; alert: boolean; error?: unknown }>();
   const saidErrors = new WeakMap<Element, unknown>();
+  /** What was last read out for each round: a redraw writes the same words into a new line and says nothing. */
+  const readOut = new Map<string, string>();
 
   const chosen = (card: HTMLElement): DeckChoice | null => {
     const saved = memory.choice(cardId(card));
@@ -85,9 +87,12 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   const drawStatus = (deck: HTMLElement, unknown: boolean) => {
     const line = one(deck, "[data-deck-status]"), said = status.get(deckRun(deck)) ?? (unknown ? { text: t.text("common.error.outcome-unknown"), alert: true, error: undefined } : null);
     if (!line) return;
-    line.hidden = !said; line.setAttribute("role", said?.alert ? "alert" : "status"); line.toggleAttribute("data-follow-head", Boolean(said?.alert));
+    line.hidden = !said; line.toggleAttribute("data-follow-head", Boolean(said?.alert));
     if (!said?.error) { saidErrors.delete(line); write(line, said?.text ?? ""); }
     else if (saidErrors.get(line) !== said.error) { molisWorkRequest.show(line, said.error); saidErrors.set(line, said.error); }
+    const run = deckRun(deck), words = said ? line.textContent ?? "" : "";
+    if (words && readOut.get(run) !== words) window.molisAnnounce?.(words, { urgent: said!.alert });
+    if (words) readOut.set(run, words); else readOut.delete(run);
   };
   const drawCard = (card: HTMLElement, page: string, locked: boolean) => {
     const id = cardId(card), choice = chosen(card), blocked = locked || busy.has(id), note = noteOf(card).trim();
@@ -149,7 +154,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
       const note = one(row, "[data-deck-sum-note]"), said = choice === "note" ? noteOf(card).trim() : "";
       if (note) { note.hidden = !said; write(note, said ? t.text("workbench.agent-review.deck-quote", { text: said }) : ""); }
       row.disabled = locked;
-      if (choice === "approve" || choice === "always" || choice === "files") approve++; else if (choice === "later") later++; else if (choice) skip++;
+      if (choice === "approve" || choice === "always" || choice === "files" || choice === "no-more") approve++; else if (choice === "later") later++; else if (choice) skip++;
       deletes ||= danger;
     }
     const count = approve + skip, line = one(summary, "[data-deck-line]");

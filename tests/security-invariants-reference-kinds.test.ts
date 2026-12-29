@@ -7,7 +7,7 @@ import test from "node:test";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
-import { QUESTION_CARD_TYPES, effectivePluginManifests, hostReferenceKinds, projectReferenceKinds, referenceKindsPort } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES, effectivePluginManifests, hostReferenceKinds, projectReferenceKinds, referenceKindsPort } from "@molis-ai/molis-work-app-local-host/testing";
 import { stageDataAction } from "@molis-ai/molis-work-app-workbench";
 import { LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AgentReviewQueue, boundReferenceKinds, createPrologueNodeAdapter, type ReferenceKindCandidate } from "@molis-ai/molis-work-service-agent-host";

@@ -7,7 +7,8 @@ import { projectCatalogErrors as errors, type ProjectRecord } from "@molis-ai/mo
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { plainSegment, projectDatabasePath } from "./project-paths.js";
-import { hasTable, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
+import type { ProjectsSqliteDatabase, Row } from "./sqlite.js";
+import { sqliteTableExists, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 
 /** What default-location helpers need of a connection: the catalog's, or the upgrade step's. */
 interface ProjectOutputDatabase {
@@ -75,7 +76,7 @@ export function prepareProjectOutputDirectory(outputsDirectory: string, projectI
     try {
       found = lstatSync(at);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
       if (!make) return false;
       mkdirSync(at, { mode: 0o700 });
       found = lstatSync(at);
@@ -119,7 +120,7 @@ export async function removeProjectOutputDirectory(outputsDirectory: string, pro
 
 /** Inspect where the catalog's projects keep their databases without initializing the full catalog. */
 export function listProjectDatabasePaths(db: Pick<ProjectsSqliteDatabase, "prepare">, projectsDirectory: string): string[] {
-  if (!hasTable(db, "projects")) return [];
+  if (!sqliteTableExists(db, "projects")) return [];
   const rows = db.prepare("SELECT project_id FROM projects").all() as Array<{ project_id: string }>;
   return rows.map(row => projectDatabasePath(projectsDirectory, row.project_id));
 }
@@ -142,11 +143,11 @@ export function listCatalogWorkspaceRoots(
   partitionId?: string,
   workspaceId?: string,
 ): string[] {
-  if (!hasTable(db, "workspaces")) return [];
+  if (!sqliteTableExists(db, "workspaces")) return [];
   const filters: string[] = [], ids: string[] = [];
   if (partitionId !== undefined) { filters.push("m.project_id = ?"); ids.push(partitionId); }
   if (workspaceId !== undefined) { filters.push("w.workspace_id = ?"); ids.push(workspaceId); }
-  if (hasTable(db, "project_recycle")) filters.push("m.project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled = 1)");
+  if (sqliteTableExists(db, "project_recycle")) filters.push("m.project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled = 1)");
   const rows = db.prepare(`SELECT DISTINCT w.canonical_path FROM workspaces w
     JOIN workspace_project_memberships m ON m.workspace_id = w.workspace_id
     ${filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : ""}`).all(...ids) as Array<{ canonical_path?: unknown }>;
@@ -161,15 +162,13 @@ export function listCatalogWorkspaceRoots(
 /** Reads project entries of an installation's catalog before uninstall, without initializing anything. */
 export function listCatalogProjectsForUninstall(db: ProjectsSqliteDatabase, projectsDirectory: string): ProjectRecord[] {
   const rows = db.prepare(`
-    SELECT project_id, display_name, source, data_class, created_at, updated_at
+    SELECT project_id, display_name, created_at, updated_at
     FROM projects ORDER BY created_at, project_id
   `).all() as Row[];
   return rows.map((row) => ({
     project_id: String(row.project_id),
     display_name: String(row.display_name),
     database_path: projectDatabasePath(projectsDirectory, String(row.project_id)),
-    source: "created" as const,
-    data_class: "user",
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   }));

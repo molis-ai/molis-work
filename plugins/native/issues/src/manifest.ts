@@ -14,6 +14,7 @@ const ACTION_TEXT = {
   "issues.capture": ["issues.actions.capture.title", "issues.actions.capture.description"],
   "issues.discard": ["issues.actions.discard.title", "issues.actions.discard.description"],
   "issues.list": ["issues.actions.list.title", "issues.actions.list.description"],
+  "issues.search.entries": ["issues.actions.search-entries.title", "issues.actions.search-entries.description"],
   "issues.subject.read": ["issues.actions.subject-read.title", "issues.actions.subject-read.description"],
   "issues.read": ["issues.actions.read.title", "issues.actions.read.description"],
   "issues.create": ["issues.actions.create.title", "issues.actions.create.description"],
@@ -70,8 +71,8 @@ export const issuesManifest: PluginManifest = {
   permissions: [
     { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },
     { permission: "issues:write", reason: "记录、编辑和删除你的个人问题", reason_text: { key: "issues.permission.issues-write.reason" } },
-    { permission: "storage:private", reason: "在本机个人空间里保存你的问题记录", reason_text: { key: "issues.permission.storage-private.reason" } },
-    { permission: "model:invoke", reason: "在你触发时，帮录入或整理的问题起标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
+    { permission: "storage:private", reason: "在本机的当前空间保存你的问题记录", reason_text: { key: "issues.permission.storage-private.reason" } },
+    { permission: "model:invoke", reason: "在你记录或重新整理问题时，调用模型生成标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
   ],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: localizeManifestActions(ISSUES_ACTIONS, ACTION_TEXT),
   methods: issuesSkills.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools], body: skillBodyPath(method.skill_id) })),
@@ -109,10 +110,10 @@ export const issuesManifest: PluginManifest = {
     // A saved record's row: a search hit lands on it, and ⌘/Ctrl- or middle-click opens it as its own tab. A capture still on its way
     // has a row too, but it is not a record yet and opens only in the page that holds it.
     search_row: { selector: "[data-issue-id][data-issue-saved]", id_dataset: "issueId" }, contributions: [ISSUES_UI_CONTRIBUTION_ID], views: [
-      { view_id: "directory", slot: "navigator", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", order: 56 },
+      { view_id: "directory", slot: "navigator", title: "Issue", title_text: { key: "issues.directory.name" }, contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", order: 56 },
       // One record opens in a tab of its own (`molis-work:select-item`, answered by the page's detail; PTG-06, UXP-17).
-      { view_id: "issues", slot: "stage", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, accepts_objects: true, refresh: { revalidate_on_visible: true } },
-      { view_id: "capture", slot: "side", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", keys: "Mod+Shift+I", refresh: { revalidate_on_visible: true } },
+      { view_id: "issues", slot: "stage", title: "Issue", title_text: { key: "issues.directory.name" }, contribution_id: ISSUES_UI_CONTRIBUTION_ID, accepts_objects: true, refresh: { revalidate_on_visible: true } },
+      { view_id: "capture", slot: "side", title: "Issue", title_text: { key: "issues.directory.name" }, contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", keys: "Mod+Shift+I", refresh: { revalidate_on_visible: true } },
     ],
   },
 };

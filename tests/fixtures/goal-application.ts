@@ -9,7 +9,7 @@ import type { GoalEventAcknowledgementsApi, GoalInputBindingsApi, GoalsApplicati
 import type { GoalEventTrustedAuthority, GoalTreeProposalDecisionAuthority, RecordGoalUserDecisionInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { approvalOutcomeCollection, projectApprovalRules, projectReviewDecisions, readApprovalOutcome } from "@molis-ai/molis-work-service-permissions";
 import { GOALS_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
@@ -18,7 +18,7 @@ import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-mod
 import { ACCEPTANCE_PROVIDER_ID, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalAcceptanceReading, GoalHungRequirement } from "@molis-ai/molis-work-plugin-goals/contract";
 import {
-  createGoalsApplication, GOALS_PLUGIN_ID, GoalInputBindings, GoalsModule, GovernanceCollaborationModule, GovernanceEventDecisions, GovernanceProvenance, readMolisWorkSnapshot,
+  createGoalsApplication, createGovernanceEventDecisions, GOALS_PLUGIN_ID, GoalInputBindings, GoalsModule, GovernanceCollaborationModule, governanceProvenance, readMolisWorkSnapshot,
   type GoalsApplication,
 } from "./goals-modules.js";
 import { goalsSqlite, governanceSqlite, withLibraryPartition } from "./governance-sqlite.js";
@@ -26,7 +26,7 @@ import { goalsSqlite, governanceSqlite, withLibraryPartition } from "./governanc
 const approvalOwner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID } as const;
 type TestDecisionSubject = { kind: "goal" | "goal-tree-proposal"; id: string };
 
-/** Unit fixtures compose the owners directly. The Web and management tests exercise the real protected dispatch. */
+/** Unit fixtures compose the owners directly. The Web tests exercise the real protected dispatch. */
 export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date, goalsStore: LocalSqliteStorage = store) {
   let current: ProjectTrustedDecision | undefined;
   const history = (project: string) => projectReviewDecisions(store.db, project);
@@ -44,7 +44,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
     clock().toISOString(), () => undefined).record;
     return store.db.inTransaction ? run() : store.db.transaction(run).immediate();
   };
-  const provenance = new GovernanceProvenance();
+  const provenance = governanceProvenance;
   const finish = (project: string, id: string, kind: TestDecisionSubject["kind"]) => {
     const decisions = history(project), record = decisions.findCommitted(id);
     // The platform reads the result where Goals' Manifest declares it (44B).
@@ -63,7 +63,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
         return result;
       }).immediate();
     },
-    eventDecisions: new GovernanceEventDecisions((input: RecordGoalUserDecisionInput) => {
+    eventDecisions: createGovernanceEventDecisions((input: RecordGoalUserDecisionInput) => {
       const authority = provenance.validateEventDecisionAuthority(input.authority);
       return commit(input.project_id, { kind: "goal", id: input.goal_id }, authority, input.idempotency_key, input);
     }),
@@ -72,9 +72,9 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
       read(project: string, id: string) { return history(project).findCommitted(id); },
     },
     tree<T>(project: string, id: string, key: string, raw: GoalTreeProposalDecisionAuthority, input: unknown, run: () => T): T {
-      if (raw?.authority_source !== "web" && raw?.authority_source !== "management") return run();
+      if (raw?.authority_source !== "web") return run();
       const execute = () => goalsStore.db.transaction(() => {
-        const authority = provenance.validateEventDecisionAuthority({ ...raw, authority_source: raw.authority_source as "web" | "management" });
+        const authority = provenance.validateEventDecisionAuthority({ ...raw, authority_source: "web" });
         current = commit(project, { kind: "goal-tree-proposal", id }, authority, key, input);
         try {
           const result = run();

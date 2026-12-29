@@ -1,16 +1,18 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHostname, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SiteReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import {
-  isMaterialProxyConfigurationError, isMaterialSourceFailure, materialSourceErrors,
+  isMaterialSourceFailure, materialSourceErrors,
   type MaterialExtraction, type MaterialSource,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes, createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, createExecutionLifetime, isAbortError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { extractHomeMaterial, extractMaterial, materialErrors, type HomeMaterialOptions } from "./material-extraction.js";
+import { decodePageText } from "./material-text-core.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
 
 const MAX_PAGE_BYTES = 4 * 1024 * 1024, MAX_PAGE_REDIRECTS = 5;
@@ -70,7 +72,7 @@ function localPageUrl(value: string, reason = materialErrors.url): URL {
 
 /** A numeric loopback address needs no resolver; `localhost` must resolve to loopback addresses only, each of which is then connected to directly. */
 async function loopbackAddresses(url: URL, lookup: NonNullable<MaterialLocalPageOptions["lookup"]>): Promise<readonly LoopbackAddress[]> {
-  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  const host = bareHostname(url.hostname);
   if (host !== "localhost") return [{ address: host, family: host.includes(":") ? 6 : 4 }];
   let answers: readonly LoopbackAddress[];
   try { answers = await lookup(host); } catch { throw materialLocalPageErrors.not_local("Localhost did not resolve to a loopback address", { key: "workbench.material.error.local-unresolved" }); }
@@ -98,7 +100,7 @@ async function connectFirstLoopback(addresses: readonly LoopbackAddress[], url: 
   for (const { address } of addresses) {
     try { return await sendLocalPageRequest(url, address, signal); }
     catch (error) {
-      if (signal.aborted || (error as NodeJS.ErrnoException).code !== "ECONNREFUSED") throw error;
+      if (signal.aborted || errorCode(error) !== "ECONNREFUSED") throw error;
       last = error;
     }
   }
@@ -184,8 +186,8 @@ function checkAborted(options: MaterialSourceOptions): void {
 }
 
 function isSourceControlFailure(error: unknown): boolean {
-  if (isMaterialProxyConfigurationError(error)) return true;
-  if (error instanceof Error && error.name === "AbortError") return true;
+  if (isProxyConfigurationError(error)) return true;
+  if (isAbortError(error)) return true;
   if (error instanceof ActionError && (error.kind === "forbidden" || error.kind === "cancelled")) return true;
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code !== "string") return false;
@@ -252,7 +254,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
         extract: async material => effect(() => {
           extracting = true;
           current();
-          return (options.extractMaterial ?? extractHomeMaterial)(material, { signal, beforeEffect, pdfMode: "ocr" });
+          return (options.extractMaterial ?? extractHomeMaterial)(material, { signal, beforeEffect });
         }),
         text: (key, args) => readWorkbenchText(key, locale, args),
       }));
@@ -260,7 +262,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
       if (material && typeof material.text === "string" && material.coverage) return material;
     } catch (error) {
       current();
-      if (error instanceof ActionError && error.code.startsWith("material.source.")) throw error;
+      if ((error instanceof ActionError && error.code.startsWith("material.source.")) || isProxyConfigurationError(error)) throw error;
       // An unavailable reader leaves the already fetched article to the ordinary parser.
     } finally { lifetime.dispose(); }
   }
@@ -270,15 +272,15 @@ export async function readMaterialSource(source: string, options: MaterialSource
   const pasted = options.pastedLink === source;
   if (pasted && [204, 205].includes(response.status)) return { ...material, text: "", extractor: "public-text", coverage: coverage([], false) };
   if (pasted && (mime === "application/pdf" || file.endsWith(".pdf"))) {
-    const pdf = await extractHomeMaterial({ file_name: "source.pdf", blob: blobFromBytes(response.data) }, { ...options, pdfMode: "text" });
+    const pdf = await extractHomeMaterial({ file_name: "source.pdf", blob: blobFromBytes(response.data) }, options);
     return { ...pdf, ...material };
   }
   if (mime === "text/html" || mime === "application/xhtml+xml") {
-    const article = materialHTMLArticle(response.data.toString("utf8"));
+    const article = materialHTMLArticle(decodePageText(response.data, response.type));
     return { ...material, ...article, extractor: "public-html", coverage: coverage([readWorkbenchText("workbench.material.article-text", locale)], Boolean(article.text)) };
   }
   if (["text/plain", "text/markdown"].includes(mime) || (pasted && (["text/x-markdown", "application/json"].includes(mime) || mime.endsWith("+json") || /\.(?:md|markdown|json)$/u.test(file)))) {
-    const text = response.data.toString("utf8");
+    const text = decodePageText(response.data, response.type);
     return { ...material, text, extractor: "public-text", coverage: coverage([], !!text.trim()) };
   }
   throw materialSourceErrors.unsupported("Unsupported source content type", { key: "workbench.material.error.page-format" });

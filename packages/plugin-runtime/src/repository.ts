@@ -7,9 +7,9 @@ import type {
   PluginManifest,
   PluginRuntimeRepository,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionSchemaProblems } from "@molis-ai/molis-work-plugin-sdk";
+import { partitionSchemaProblems, rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { advanceReadCheckGeneration } from "./action-scope.js";
-import { freezeManifestWithDigest, pluginManifestDigest } from "./lifecycle.js";
+import { deepFreeze, freezeManifestWithDigest, pluginManifestDigest } from "./lifecycle.js";
 import { cloneRecord } from "./runtime-rules.js";
 
 export interface PluginRuntimeDatabase {
@@ -46,26 +46,22 @@ export function readPluginRuntimeRecord(db: Pick<PluginRuntimeDatabase, "prepare
 
 interface CachedInstalledManifest {
   readonly raw: string;
-  readonly digest: string;
-  readonly pluginId: string;
   readonly manifest: PluginManifest;
 }
 
-function deepFreeze<T>(value: T): T {
-  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
-  Object.freeze(value);
-  for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
-  return value;
-}
-
-const installedManifestCache = new WeakMap<object, Map<string, CachedInstalledManifest>>();
+/**
+ * Verified Manifests by their digest, for every connection of this process: a Home's table is read through many (a partition's readers open
+ * one for each read), and what a digest was verified over is the same text through any of them. The least recently used go first.
+ */
+const installedManifestCache = new Map<string, CachedInstalledManifest>();
+const INSTALLED_MANIFESTS_KEPT = 256;
 
 /**
  * Reads the persisted Manifest stored alongside an installation record when it still matches the record's UUID and manifest digest.
  * Replaces the retired release-artifact archive (`SLIM-14`) without keeping historical code bundles.
  *
  * Always queries SQLite live so any tampering or update in `plugin_runtime_installs` takes effect immediately; only skips
- * repeated `JSON.parse` + SHA-256 verification when the live `manifest_json` text and expected record identity are unchanged.
+ * repeated `JSON.parse` + SHA-256 verification when the live `manifest_json` text is the one this digest was verified over.
  */
 export function readInstalledManifest(
   db: Pick<PluginRuntimeDatabase, "prepare">,
@@ -82,40 +78,45 @@ export function readInstalledManifest(
       && !db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'plugin_runtime_installs'").get()) return null;
     throw error;
   }
-  let cache = installedManifestCache.get(db);
-  if (!row?.manifest_json) {
-    cache?.delete(installId);
-    return null;
-  }
-  const cached = cache?.get(installId);
-  if (cached && cached.raw === row.manifest_json && cached.digest === record.manifest_digest && cached.pluginId === record.plugin_id) {
+  if (!row?.manifest_json) return null;
+  const cached = installedManifestCache.get(record.manifest_digest);
+  if (cached && cached.raw === row.manifest_json && cached.manifest.plugin_uuid === record.plugin_id) {
+    installedManifestCache.delete(record.manifest_digest);
+    installedManifestCache.set(record.manifest_digest, cached);
     return cached.manifest;
   }
   let parsed: unknown;
-  try { parsed = JSON.parse(row.manifest_json); } catch { cache?.delete(installId); return null; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { cache?.delete(installId); return null; }
+  try { parsed = JSON.parse(row.manifest_json); } catch { return null; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const manifest = parsed as PluginManifest;
-  if (manifest.plugin_uuid !== record.plugin_id) { cache?.delete(installId); return null; }
+  if (manifest.plugin_uuid !== record.plugin_id) return null;
   try {
-    if (pluginManifestDigest(manifest) !== record.manifest_digest) { cache?.delete(installId); return null; }
-  } catch {
-    cache?.delete(installId);
-    return null;
-  }
+    if (pluginManifestDigest(manifest) !== record.manifest_digest) return null;
+  } catch { return null; }
   // Frozen with the digest just computed from it, so every later identity check of this object reads it instead of serializing it again.
   freezeManifestWithDigest(manifest, record.manifest_digest);
   deepFreeze(manifest);
-  if (!cache) {
-    cache = new Map();
-    installedManifestCache.set(db, cache);
-  }
-  cache.set(installId, { raw: row.manifest_json, digest: record.manifest_digest, pluginId: record.plugin_id, manifest });
+  installedManifestCache.set(record.manifest_digest, { raw: row.manifest_json, manifest });
+  if (installedManifestCache.size > INSTALLED_MANIFESTS_KEPT) installedManifestCache.delete(installedManifestCache.keys().next().value!);
   return manifest;
 }
 
 function readRecords(db: Pick<PluginRuntimeDatabase, "prepare">, table: string): PluginInstanceRecord[] {
   return db.prepare(`SELECT record_json FROM ${table} ORDER BY install_id`).all()
     .map(row => JSON.parse((row as { record_json: string }).record_json) as PluginInstanceRecord);
+}
+
+/** Runs `run` in a savepoint of its own: kept as a whole, or undone as a whole when it throws. */
+export function withSavepoint<T>(db: Pick<PluginRuntimeDatabase, "exec">, name: string, run: () => T): T {
+  db.exec(`SAVEPOINT ${name}`);
+  try {
+    const result = run();
+    db.exec(`RELEASE ${name}`);
+    return result;
+  } catch (error) {
+    rollbackPreservingError(error, () => db.exec(`ROLLBACK TO ${name}; RELEASE ${name}`));
+    throw error;
+  }
 }
 
 /** Appends only a trusted caller's SQLite attached schema name to a fixed table name. */
@@ -240,8 +241,9 @@ export class MemoryPluginRuntimeRepository implements PluginRuntimeRepository {
     return record ? cloneRecord(record) : null;
   }
 
-  list(): PluginInstanceRecord[] {
+  list(pluginId?: string): PluginInstanceRecord[] {
     return [...this.records.values()]
+      .filter(record => pluginId === undefined || record.plugin_id === pluginId)
       .map(cloneRecord)
       .sort((left, right) => compareCodeUnits(left.installed_at, right.installed_at)
         || compareCodeUnits(left.install_id, right.install_id));

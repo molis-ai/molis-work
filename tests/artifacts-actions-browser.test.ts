@@ -31,7 +31,8 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] }, sessionId);
     await waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 1");
     await click("[data-knowledge-import-submit]");
-    await waitFor("/导入了 1 个/.test(document.querySelector('[data-knowledge-import-status]').textContent)", 10_000);
+    await waitFor("document.querySelector('[data-knowledge-import-status]').textContent === '已导入 1 项，正在整理。'", 10_000);
+    assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] li.is-done').length"), 1);
     assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] .is-failed').length"), 0);
     await evaluate("document.querySelector('[data-knowledge-import-dialog]').close()");
     // The same file again is the same stored version.
@@ -64,7 +65,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   assert.equal(await b.goals.evaluate(fixedInput), true);
   assert.ok(b.localHost);
   const withCatalog = b.localHost.ensureWebCatalog(b.homeDirectory, openMolisWorkProjectCatalog).withCatalog;
-  const artifactEntry = '.plugin-rail-items button.plugin-rail-item[data-plugin-id="artifacts"][data-work-surface-open]';
+  const artifactEntry = '[data-project-panel] [data-work-surface-open=artifacts]';
   await withCatalog({ homeDirectory: b.homeDirectory }, async catalog => {
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(artifactEntry)}))`), true, "the platform has a real navigation entry");
     assert.throws(() => catalog.removeProjectPlugin({ project_id: projectId!, plugin_id: "artifacts", actor_id: "browser-owner" }), (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
@@ -93,6 +94,9 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await visit("/");
     await waitFor("document.documentElement.lang === 'en'");
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(artifactEntry)}).textContent.includes('Artifacts')`), true);
+    await click("[data-bar-menu=projects]");
+    await click("[data-project-more]");
+    await waitFor(`document.querySelector(${JSON.stringify(artifactEntry)})?.checkVisibility()`);
     await click(artifactEntry);
     await waitFor("document.body.dataset.desktopSurface === 'artifacts' && Boolean(document.querySelector('[data-artifact-directory] [data-frame-asset=artifact]'))");
     await click(`[data-artifact-directory] [data-frame-asset-id="${exact!.version_uuid}"]`);

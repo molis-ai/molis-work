@@ -48,8 +48,8 @@ export interface ArrangementProposal {
 
 export interface ArrangementState {
   target: ArrangementTargetKind;
-  /** What the space already has; null for a project not made yet. */
-  space: { title: string; plugins: ArrangementPlugin[]; roles: string[]; guidance: string[] } | null;
+  /** What the space already has; null for a project not made yet. `guidance` is null when it could not be read. */
+  space: { title: string; plugins: ArrangementPlugin[]; roles: string[]; guidance: string[] | null } | null;
   /** Every plugin on this computer a space can open. */
   available_plugins: ArrangementPlugin[];
   /** What the person chose to be read. Held and left-out files are never listed. */
@@ -98,7 +98,7 @@ const none = objectSchema({});
 
 const state = objectSchema({
   target: { enum: ["new_project", "personal", "project"] },
-  space: { oneOf: [objectSchema({ title: token, plugins: { type: "array", items: plugin }, roles: tokens, guidance: tokens }), nullValue] },
+  space: { oneOf: [objectSchema({ title: token, plugins: { type: "array", items: plugin }, roles: tokens, guidance: { oneOf: [tokens, nullValue], description: "What the project is told in every conversation. Null when it could not be read: say so instead of taking it for none." } }), nullValue] },
   available_plugins: { type: "array", items: plugin },
   materials: { type: "array", items: objectSchema({ label: token, title: { type: "string" }, chars: { type: "integer", minimum: 0 } }) },
   proposal: { oneOf: [proposal, nullValue] },
@@ -149,10 +149,26 @@ export const arrangementActions = {
   tidy: arrangementAction<Record<string, never>, { opened: true }>("arrangement.tidy.open", "Open the tidy-up page",
     "Open the page where the person tidies up this project: what is open now, a list of changes to look over, and one undo for all of it. When they ask to tidy, reorganize or slim down the project's plugins, roles or setup, offer this with suggest-action instead of changing those yourself.",
     "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
-      result_view: { summary: "整理页已打开", link: { label: "打开整理", href_template: "/onboarding?mode=new-project&project={project_id}&tidy" } } }),
+      result_view: {
+        summary: "Project organization page opened",
+        summary_text: { owner: "workbench", key: "workbench.action-result.arrangement-tidy-opened" },
+        link: {
+          label: "Open organization page",
+          label_text: { owner: "workbench", key: "workbench.action-result.open-tidy" },
+          href_template: "/onboarding?mode=new-project&project={project_id}&tidy",
+        },
+      } }),
   /** The other way out of an ordinary conversation: nothing is saved here, the person looks at what would be and saves it themselves. */
   setup: arrangementAction<Record<string, never>, { opened: true }>("arrangement.setup.open", "Look at this project as a setup to keep",
     "Open the view where the person looks over how this project is set up (open plugins, roles, workflows, how the panes stand) and keeps it as a setup to start other projects from. Documents, project guidance, chosen objects and accounts stay behind. When they ask to keep, save or reuse this arrangement, offer this with suggest-action; you cannot save it for them.",
     "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
-      result_view: { summary: "可以看一眼再存", link: { label: "看一眼再存", href_template: "/projects/{project_id}?save-setup" } } }),
+      result_view: {
+        summary: "Ready to review and save as a project template",
+        summary_text: { owner: "workbench", key: "workbench.action-result.arrangement-setup-ready" },
+        link: {
+          label: "Review and save template",
+          label_text: { owner: "workbench", key: "workbench.action-result.review-setup" },
+          href_template: "/projects/{project_id}?save-setup",
+        },
+      } }),
 };

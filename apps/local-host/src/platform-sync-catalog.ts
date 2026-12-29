@@ -53,16 +53,17 @@ export function isHostedPlatformPart(pluginId: string): boolean {
 /**
  * That Home-wide state the shell itself shows may have changed: the Home's appearance, its sync status, a connection authorization
  * a page is waiting for. The owner says so here; the Host that holds the Home's page bus passes it to `GET /api/events` as one
- * `platform` frame, and each page reads that state again with its own authority (nothing is polled). The word carries only its topic.
+ * `platform` frame, and each page reads that state again with its own authority (nothing is polled). The word carries only its topic,
+ * and the project when the change is of one project's discussion.
  */
-type Listener = (topic: PlatformShellTopic) => void;
+type Listener = (topic: PlatformShellTopic, project: string | null) => void;
 /** One Home, however its path is spelled. */
 const LISTENERS = homeListeners<Listener>("platform-changes");
 
-/** `topic` may have changed in `home`. Said synchronously after the owner's own write; the bus does the rest. */
-export function platformChanged(home: string, topic: PlatformShellTopic): void {
+/** `topic` may have changed in `home`, for `project` alone when one is named. Said synchronously after the owner's own write; the bus does the rest. */
+export function platformChanged(home: string, topic: PlatformShellTopic, project: string | null = null): void {
   for (const listener of LISTENERS.of(home)) {
-    try { listener(topic); } catch { /* one listener's fault stays its own; the write stands */ }
+    try { listener(topic, project); } catch { /* one listener's fault stays its own; the write stands */ }
   }
 }
 
@@ -77,9 +78,9 @@ export interface PlatformSyncCollection {
   readonly title: string;
   readonly title_key: string;
   readonly owner: "artifacts" | "publishing" | "characters" | "project-approvals" | "project-guidance" | "acceptance"
-    | "appearance" | "surfaces" | "home-layouts" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
+    | "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
   readonly store: "library" | "publishing" | "process" | "characters" | "approvals" | "guidance" | "acceptance"
-    | "appearance" | "surfaces" | "home-layouts" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
+    | "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
 }
 
 /**
@@ -95,8 +96,11 @@ export const publishingSyncSelection = { plugin_uuid: "system.publishing", colle
 /** The person's waiting list ("等你") and its history: the platform's own project collection, whichever plugin shows it (44B). */
 export const attentionSyncSelection = { plugin_uuid: "system.attention", collection_id: "attention" } satisfies SyncSelection;
 
+export const homeLayoutsSyncSelection = { plugin_uuid: "system.home-layouts", collection_id: "home_layouts" } satisfies SyncSelection;
+export const homePiecesSyncSelection = { plugin_uuid: "system.home-pieces", collection_id: "home_pieces" } satisfies SyncSelection;
+
 function personalConfiguration(
-  owner: "appearance" | "surfaces" | "home-layouts" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings",
+  owner: "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings",
   id: string, title: string, title_key: string,
 ): PlatformSyncCollection {
   return { owner, store: owner, title, title_key, selection: { plugin_uuid: "system." + owner, collection_id: id } };
@@ -117,6 +121,8 @@ export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
   personalConfiguration("appearance", "appearance", "Appearance preferences", "workbench.settings-sync.collection.appearance"),
   personalConfiguration("surfaces", "surfaces", "Surface compositions and layouts", "workbench.settings-sync.collection.surfaces"),
   personalConfiguration("home-layouts", "home_layouts", "My home layout", "workbench.settings-sync.collection.home-layouts"),
+  // What the person put on it: pictures, drawings, blocks and cards. Not a choice of its own: it follows home-layouts.
+  personalConfiguration("home-pieces", "home_pieces", "What I put on my home", "workbench.settings-sync.collection.home-pieces"),
   personalConfiguration("prompt-overrides", "prompt_overrides", "My prompt overrides", "workbench.settings-sync.collection.prompt-overrides"),
   personalConfiguration("blueprints", "blueprints", "My saved setups and scene drafts", "workbench.settings-sync.collection.blueprints"),
   personalConfiguration("judgment-rules", "judgment_rules", "Personal judgment rules", "workbench.settings-sync.collection.judgment-rules"),

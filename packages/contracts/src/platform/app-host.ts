@@ -112,8 +112,8 @@ export interface RuntimeProjectConnectionState {
   connection: MolisWorkRuntimeConnection | null;
   readonly explicit: boolean;
   observe(context: RuntimeWorkContext): "current" | "refresh_required";
-  /** Forgets the connection of this context's session; one held for another session stays. */
-  clear(context: RuntimeWorkContext, clearRefresh?: boolean): void;
+  /** A session can forget its own connection. A deleted project is gone in every session. */
+  clear(target: RuntimeWorkContext | { deleted_project_id: string }, clearRefresh?: boolean): void;
   accept(connection: MolisWorkRuntimeConnection | null, context: RuntimeWorkContext): void;
 }
 
@@ -159,7 +159,7 @@ export interface HostPluginCaller {
   readonly install_id: string;
   readonly actor_id: string;
   readonly project_id: string | null;
-  readonly declaration: Pick<import("./plugin.js").PluginDefinition, "manifest" | "prompt_bodies" | "agent_skills">;
+  readonly declaration: Pick<import("./plugin.js").PluginDefinition, "manifest" | "prompt_bodies">;
   /** Installation lifetime, also usable by the original Agent after this call ends. */
   readonly assertActive: () => void;
   /** Aborted synchronously when this plugin activation stops or is disabled (`C-09`). */

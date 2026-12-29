@@ -1,9 +1,8 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AssistantReviewDisplay } from "@molis-ai/molis-work-ui-host";
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import type { AssistantPendingReview, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantPendingReview, AssistantWorkView, AssistantReviewDisplay } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pageText } from "./fixtures/page-text.js";
 
 const say = pageText("zh");
@@ -40,7 +39,7 @@ test("PAS-15 S-24: review summaries and every field remain text, including code 
   assert.match(html, /data-mw-state="approval"/);
   assert.match(html, /data-assistant-review-glyph="terminal"/);
   const english = assistantReviewHtml(review, pageText("en"), display);
-  assert.match(english, /Confirm before running[\s\S]*Run a command[\s\S]*Allow once/);
+  assert.match(english, /Needs your decision[\s\S]*Run a command[\s\S]*Allow once/);
   assert.match(english, /<dt><span translate="no">&lt;script&gt;evil\(\)&lt;\/script&gt; &amp; &quot;quoted&quot;<\/span><\/dt>/);
   const originals = assistantReviewHtml(review, pageText("en"));
   assert.match(originals, /<dt><span translate="no">命令<\/span><\/dt>.*<dt><span translate="no">完整参数<\/span><\/dt>/s);

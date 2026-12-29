@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { BASELINE_REGISTRY, INTER_VARIABLE_ASSET_PATH, interVariableFontFilePath, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, notoSansSc500FontFilePath, notoSansSc600FontFilePath, notoSansScFontFilePath } from "@molis-ai/molis-work-design-system";
+import { BASELINE_REGISTRY, baselinePackageFile } from "@molis-ai/molis-work-design-system";
 import { inspectLocaleSet, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantBoardSamples, parseAssistantFrame } from "@molis-ai/molis-work-app-workbench/board";
 import { withPageText } from "./fixtures/page-text.js";
-import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host/testing";
 import { parseShippedLanguageFile } from "./fixtures/shipped-language-file.js";
 
 // The one table of what ships with the product (specs/font-and-skin-system/a-section-contract.md §1.3, §3.6). What a row says of a file, and that nothing ships without a row.
@@ -100,7 +100,7 @@ const serve = (pathname: string): Promise<{ status: number; type: string; body: 
 test("FSS-58 Local Host serves each row's route with the row's own file", async () => {
   const routed = RESOURCES.filter((row) => row.route !== undefined);
   const folioRoutes = FOLIO_ASSET_IDS.map(id => `/assets/${id.slice("font.".length)}.woff2`);
-  assert.deepEqual(routed.map((row) => row.route!).sort(), [INTER_VARIABLE_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, ...folioRoutes].sort());
+  assert.deepEqual(routed.map((row) => row.route!).sort(), ["inter-latin-variable", "noto-sans-sc-400", "noto-sans-sc-500-common", "noto-sans-sc-600-common"].map(name => `/assets/${name}.woff2`).concat(folioRoutes).sort());
   for (const row of routed) {
     const served = await serve(row.route!);
     assert.equal(served.status, 200, row.route);
@@ -112,10 +112,10 @@ test("FSS-58 Local Host serves each row's route with the row's own file", async 
 test("FSS-58 the two font rows keep Local Host off the path the release does not have", () => {
   // The files on disk come from the rows' path as the routes come from their route (#1976 review ② item 5).
   const fileOf = (id: string) => path.join(ROOT, directoryOf(RESOURCES.find((row) => row.id === id)!.package), RESOURCES.find((row) => row.id === id)!.path);
-  assert.equal(interVariableFontFilePath(), fileOf("font.inter-latin-variable"));
-  assert.equal(notoSansScFontFilePath(), fileOf("font.noto-sans-sc-400"));
-  assert.equal(notoSansSc500FontFilePath(), fileOf("font.noto-sans-sc-500-common"));
-  assert.equal(notoSansSc600FontFilePath(), fileOf("font.noto-sans-sc-600-common"));
+  assert.equal(baselinePackageFile("font.inter-latin-variable"), fileOf("font.inter-latin-variable"));
+  assert.equal(baselinePackageFile("font.noto-sans-sc-400"), fileOf("font.noto-sans-sc-400"));
+  assert.equal(baselinePackageFile("font.noto-sans-sc-500-common"), fileOf("font.noto-sans-sc-500-common"));
+  assert.equal(baselinePackageFile("font.noto-sans-sc-600-common"), fileOf("font.noto-sans-sc-600-common"));
 });
 
 test("FSS-58 a language directory's files parse, are the row's owner's, and agree with each other", () => {
@@ -181,7 +181,8 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
       import assert from "node:assert/strict";
       import { readFileSync } from "node:fs";
       import { runInNewContext } from "node:vm";
-      import { WEB_LOCALES, createWorkbenchLocale, renderWorkbenchDocument, workbenchLanguageResource, workbenchPlatformText } from "./dist/index.js";
+      import { WEB_LOCALES, createWorkbenchLocale, workbenchLanguageResource, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
+      import { renderWorkbenchDocument } from "@molis-ai/molis-work-app-workbench/testing";
       const word = "workbench.language.retry", escapedWord = process.argv[1];
       // Only the best-saving fragments of the whole pack get a marker (there are 47), so this one is long enough to stay among them as the shared dictionary grows.
       const keyFragment = "repeatedkeyfragment1234567890abcdefghij";
@@ -227,13 +228,18 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
         href, served: workbenchLanguageResource(href)?.href === href, word: workbenchPlatformText.pack("en-GB")?.messages[word], html: web.htmlLang(),
         intl: web.dateTimeLocale() }));
     `, escapedWord], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    // Check only startup. A later fixture read can also fail, and execFileSync echoes its entire script in a thrown error.
+    const startupFailure = () => execFileSync(process.execPath, ["--input-type=module", "-e", `
+      try { await import("@molis-ai/molis-work-app-workbench"); }
+      catch (error) { process.stdout.write(error.message); }
+    `], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     const text = "Try that again";
     writeFileSync(catalogPath, JSON.stringify({ ...catalog, languages: [...catalog.languages, descriptor] }));
-    assert.throws(probe, /en-GB\.json/, "a declared platform language with no pack stops startup");
+    assert.match(startupFailure(), /en-GB\.json/, "a declared platform language with no pack stops startup");
     const registeredPack = { ...pack, locale: descriptor.tag, direction: descriptor.direction, messages: { ...pack.messages, "workbench.language.retry": text } };
     const escaped = "Try <again>";
     writeFileSync(packPath, JSON.stringify({ ...registeredPack, messages: { ...registeredPack.messages, "workbench.language.retry": escaped } }));
-    assert.throws(probe, /workbench\.language\.retry/, "markup is still refused in a registered Workbench pack");
+    assert.match(startupFailure(), /en-GB\.json.*workbench\.language\.retry/, "markup is still refused in a registered Workbench pack");
     writeFileSync(packPath, JSON.stringify(registeredPack));
     // Normal SSR and all three startup assets work before the component board is ever opened.
     const boardDirectory = path.join(scratch, "resources/locales/catalog");
@@ -262,7 +268,7 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
     assert.deepEqual(authority(), { locale: "en-GB", name: "British English" }, "a registered language is one to reply in, by its own name, with no text of its own to write");
     const messages = { ...registeredPack.messages }; delete messages["workbench.language.retry"];
     writeFileSync(packPath, JSON.stringify({ ...registeredPack, messages }));
-    assert.throws(probe, /workbench\.language\.retry/, "an incomplete selected platform pack is refused");
+    assert.match(startupFailure(), /en-GB\.json.*workbench\.language\.retry/, "an incomplete selected platform pack is refused");
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 

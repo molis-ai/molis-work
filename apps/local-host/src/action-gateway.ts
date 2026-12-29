@@ -5,7 +5,7 @@ import { actionGatewayHomeId } from "./action-call-log.js";
 import { createMcpClientProof } from "./mcp-client-credentials.js";
 import { ActionError, type ActionClient, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, markCallRecorded, newCallId } from "@molis-ai/molis-work-kernel";
-import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorFromResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
 
 /** The resident Host's one internal loopback address; every forwarding process names what it asks for in `operation` (header and body). */
@@ -41,7 +41,7 @@ export class LocalActionGatewayClient implements ActionClient {
       ...(expectedInstance ? { instance_id: expectedInstance } : {}),
       capability: { capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) },
     }, caller);
-    if (typeof reply.instance_id !== "string" || !(reply.action === null || (reply.action && typeof reply.action === "object" && !Array.isArray(reply.action)))) {
+    if (typeof reply.instance_id !== "string" || !(reply.action === null || isRecord(reply.action))) {
       throw new ActionError("actions.transport_invalid", "Invalid action response", { text_key: "common.error.invalid" });
     }
     if (expectedInstance && reply.instance_id !== expectedInstance) {
@@ -59,7 +59,8 @@ export class LocalActionGatewayClient implements ActionClient {
     const callId = caller.call_id ?? currentCallId() ?? newCallId();
     const reply = await this.request({ operation: "invoke", instance_id: instance, call_id: callId,
       capability: { capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }, input }, caller, callId);
-    if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "Host replaced without replaying the call", { text_key: "workbench.action-gateway.error.replaced" });
+    // Another Host answered: the one that took the call may have carried it out.
+    if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "Host replaced without replaying the call", { text_key: "workbench.action-gateway.error.replaced", recovery: "check_result" });
     return reply.result as Output;
   }
   /** Only a refusal may be returned for an unlisted tool. The resident Host checks the client's current grant. */

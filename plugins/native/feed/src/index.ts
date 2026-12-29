@@ -79,7 +79,6 @@ export type { JudgmentAsked } from "./waiting-judgments.js";
 
 export { feedQueryActions, createFeedQueryHandlers, readLinkedFeedContext, type FeedDirectorySnapshot, type FeedStageData, type FeedReaderData } from "./query-actions.js";
 export { feedInformationPlanAction, feedInformationPlanContext, feedInformationPlanPrompt, checkedFeedInformationPlan, createFeedInformationPlanHandler, FEED_PLAN_DRAFT_TARGET, type FeedInformationPlan, type FeedInformationPlanState } from "./information-plan.js";
-export { createFeedRunsHandlers, feedRunsActions, feedRunsOverview, missedPullRunId } from "./platform-actions.js";
 export {
   defaultFeedCaptureOptionIds,
   FEED_ARCHIVE_OPTION_ID,

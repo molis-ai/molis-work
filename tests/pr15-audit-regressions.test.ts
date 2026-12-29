@@ -229,6 +229,7 @@ test("P1-16: readBackgroundTasks reports reviews.read failures in issues and pre
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: ["job:read"],
   };
   const failed = await readBackgroundTasks(caller, client, [view], {
+    open: async () => new Map(),
     read: async () => { throw new ActionError("agent.review_unreadable", "queue unreadable", { text_key: "" }); },
     decide: async () => { throw new Error("unused"); },
   });
@@ -238,6 +239,7 @@ test("P1-16: readBackgroundTasks reports reviews.read failures in issues and pre
   const ac = new AbortController();
   await assert.rejects(
     readBackgroundTasks({ ...caller, signal: ac.signal }, client, [view], {
+      open: async () => new Map(),
       read: async () => { ac.abort(new Error("cancelled read")); throw new Error("ignored"); },
       decide: async () => { throw new Error("unused"); },
     }),
@@ -280,7 +282,7 @@ test("P2-10 & G-06: conversation continue forwards acknowledgeUnknown, modelRece
   // 2. modelReceipts removes pending listener when cleanupSignal aborts
   const modelRequests: Parameters<typeof modelReceipts>[0]["modelRequests"] = new Set();
   const cleanup = new AbortController();
-  modelReceipts({ modelRequests }, "s-1", () => {}, undefined, undefined, undefined, cleanup.signal)("call-never-observed", () => false);
+  modelReceipts({ modelRequests }, "s-1", () => {}, undefined, undefined, cleanup.signal)("call-never-observed");
   assert.equal(modelRequests.size, 1);
   cleanup.abort();
   assert.equal(modelRequests.size, 0);

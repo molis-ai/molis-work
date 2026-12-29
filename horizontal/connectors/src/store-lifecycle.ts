@@ -1,16 +1,16 @@
-import { createHash, randomUUID } from "node:crypto";
-import { type ActionCallContext, ActionError, type InferActionInput, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { randomUUID } from "node:crypto";
+import { type ActionCallContext, ActionError, type InferActionInput, defineErrorCodes, pluginsBehind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { sqliteTableExists, createKeyedQueue, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { type HomeTables, SQLITE_BUSY_TIMEOUT_MS, type SqliteBaseline, createFileSecretStore, homeKey, idempotentSqliteSchema, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { dropHomeTable, existingHomeTable, homeListeners, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import {
-  CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore,
-  type ConnectorProtocolConfiguration, ConnectorProtocolStore, type ConnectorsDatabase, forgetPluginBindings, hasPluginBindings,
+  CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, connectionAuthorizationOf, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore,
+  type ConnectorProtocolConfiguration, ConnectorProtocolStore, type ConnectorsDatabase,
 } from "./store-connections.js";
 
 /** Latest technical facts, not configuration, grants, request bodies or business results. */
@@ -40,6 +40,17 @@ export class ConnectorObservationStore {
 }
 
 export type FailureClass = NonNullable<ConnectorCallObservation["failure_class"]>;
+
+export const REFRESH_REFUSED = "connector.refresh_refused";
+
+/** S-70, BM-1117: rename and pause change the revision, not the grant. Keep the check's actual revision and timestamp. */
+export function rejectedAuthorization(db: ConnectorsDatabase, row: Pick<ConnectorConnectionRecord, "connection_id" | "updated_at">,
+  check: ConnectorCheckObservation | null | undefined): boolean {
+  if (check?.code !== REFRESH_REFUSED || check.revision > row.updated_at) return false;
+  if (check.revision === row.updated_at) return true;
+  const authorized = connectionAuthorizationOf(db, row.connection_id);
+  return authorized !== null && authorized <= check.revision;
+}
 
 const listeners = homeListeners<(id: string) => void>("connector-changes");
 export const subscribeConnectorChanges = (home: string, listener: (id: string) => void): (() => void) => listeners.add(home, listener);
@@ -115,15 +126,10 @@ export async function withConnectorRequest<T>(home: string, id: string, signal: 
 
 /** Per-(Home, id) serialized async queue where each operation only awaits completion order of the previous one. */
 export function createSerializedQueue(mapError?: (error: unknown) => unknown) {
-  const queues = new Map<string, Promise<unknown>>();
+  const queue = createKeyedQueue();
   return async <T>(home: string, id: string, run: () => Promise<T>): Promise<T> => {
-    const key = requestKey(home, id);
-    const previous = queues.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => {}).then(run);
-    queues.set(key, next);
-    try { return await next; }
+    try { return await queue.run(requestKey(home, id), run); }
     catch (error) { throw mapError ? mapError(error) : error; }
-    finally { if (queues.get(key) === next) queues.delete(key); }
   };
 }
 
@@ -158,9 +164,6 @@ export function replacedOAuthShape(connection: Pick<ConnectorConnectionRecord, "
   return connection.auth_method === "oauth" && !apiOAuthConnectionId(connection.credential_ref ?? undefined);
 }
 
-/** What the settings page tells the person about such a connection. */
-export const REPLACED_OAUTH_NOTE = "workbench.connectors.error.replaced-auth";
-
 const CONNECTORS_SCHEMA = idempotentSqliteSchema(`${CONNECTOR_CONNECTIONS_SCHEMA}${CONNECTOR_PROTOCOLS_SCHEMA}${CONNECTOR_OBSERVATIONS_SCHEMA}
   CREATE TABLE IF NOT EXISTS connector_authorization_results (
     id TEXT PRIMARY KEY, state_hash TEXT UNIQUE NOT NULL, connection_id TEXT NOT NULL,
@@ -187,7 +190,7 @@ export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDataba
   registerHomeTables(CONNECTORS_HOME_TABLES);
   if (existingOnly) {
     return withHeldHomeSqlite(home, CONNECTORS_HOME_TABLES.block, CONNECTORS_BASELINE, db => {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_services'").get()) return undefined;
+      if (!sqliteTableExists(db, "connector_services")) return undefined;
       return work(db);
     }, { prepare: prepareConnectors, existingOnly: true });
   }
@@ -243,9 +246,10 @@ export function withConnectorConnections<T>(homeDirectory: string, operation: (s
       put: (ref, value) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().put(ref, value)),
       delete: (ref) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().delete(ref)),
     };
+    const observations = new ConnectorObservationStore(db);
     const store = new ConnectorConnectionStore(db, secrets, undefined, id => { invalidateConnectorRequests(homeDirectory, id); connectorHost().notices.settle(homeDirectory, id); },
-      binding => invalidateConnectorBindingRequests(homeDirectory, binding));
-    observationsOf.set(store, new ConnectorObservationStore(db));
+      binding => invalidateConnectorBindingRequests(homeDirectory, binding), row => rejectedAuthorization(db, row, observations.read(row.connection_id).check));
+    observationsOf.set(store, observations);
     return operation(store, <Protocol extends ConnectorProtocolConfiguration>(id: string) => new ConnectorProtocolStore(db).get<Protocol>(id));
   };
   if (!existingOnly) return withConnectorsStore(homeDirectory, run);
@@ -258,17 +262,6 @@ export function withConnectorConnections<T>(homeDirectory: string, operation: (s
 export function lastConnectorCheck(store: ConnectorConnectionStore, connectionId: string): ConnectorCheckObservation | null | undefined {
   const observations = observationsOf.get(store);
   return observations ? observations.read(connectionId).check ?? null : undefined;
-}
-
-/** Unbinds every slot one plugin name holds in one scope; the accounts stay. A Home without connectors is left as it is. */
-export function forgetConnectorPluginBindings(homeDirectory: string, scopeId: string, pluginId: string): number {
-  if (!hasConnectorsStore(homeDirectory)) return 0;
-  return withConnectorsStore(homeDirectory, db => forgetPluginBindings(db, scopeId, pluginId, binding => invalidateConnectorBindingRequests(homeDirectory, binding)));
-}
-
-/** Whether a scope holds any binding of the plugin's slots; reads only. */
-export function hasConnectorPluginBindings(homeDirectory: string, scopeId: string, pluginId: string): boolean {
-  return readConnectorsStore(homeDirectory, false, db => hasPluginBindings(db, scopeId, pluginId));
 }
 
 /**
@@ -292,13 +285,7 @@ export function boundToCallingPlugin(home: string, caller: ActionCallContext, co
 /** A plugin uses a Home connection only where bound to its own installation or shared with its project (C-09). */
 export function connectionAccess(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
   connectionId: string, capabilityId: string) {
-  const participants = [...new Set([
-    caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
-    caller.host_plugin?.plugin_id,
-    caller.delegated_by,
-    connectorHost().setOffByPluginPage(caller),
-    ...(caller.enclosing_plugins ?? []),
-  ])].filter((id): id is string => typeof id === "string" && id.length > 0);
+  const participants = pluginsBehind(caller, connectorHost().setOffByPluginPage(caller));
   if (!participants.length) {
     return caller.audience === "plugin" ? undefined : [];
   }
@@ -350,4 +337,4 @@ export const localSetupInput = { type: "object", properties: {
 export type LocalMcpSetupInput = InferActionInput<typeof localSetupInput>;
 
 export const mcpInputFingerprint = (schema: Record<string, unknown>) =>
-  createHash("sha256").update(canonicalJsonText(schema, "null")).digest("hex");
+  sha256CanonicalJson(schema);

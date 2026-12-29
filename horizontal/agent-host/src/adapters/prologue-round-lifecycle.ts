@@ -1,10 +1,9 @@
 import { settleOnBoard } from "./prologue-unknown-writes.js";
-import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { roundOver } from "./prologue-round-over.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
-import { COMPACTION } from "../run-prompts.js";
+import { COMPACTION_PAGE, COMPACTION_STRETCH } from "../run-prompts.js";
 import type { TrackTextRun } from "./prologue-inference.js";
 import { pushUniqueReceipt, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
@@ -27,10 +26,11 @@ import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { RunDeps, Started, Session } from "./prologue-node-port.js";
 import { roundMaterials } from "./prologue-round-setup.js";
+import { writeForWaiting } from "./prologue-wakes.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { goalAbles } from "./prologue-board-view.js";
-import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL, type AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
 
@@ -40,13 +40,26 @@ export interface CompactionConnection {
   pending?: ModelTarget;
 }
 
-/** Freeze the Manifest's emphasis with the role. Resolve the round's effective target for each snapshot. */
+const SUMMARIES = { stretch: COMPACTION_STRETCH, page: COMPACTION_PAGE };
+type Summary = keyof typeof SUMMARIES;
+/** Every summary `compactor` writes goes through `around`. */
+export function aroundSummaries(compactor: ContextCompactor, around: <Request extends Pick<Parameters<ContextCompactor>[0], "reportUsage">, Text>(
+  request: Request, write: (request: Request) => Promise<Text>, summary: Summary) => Promise<Text>): ContextCompactor {
+  const { limits, stretch, page } = compactor.segments!;
+  // Of a conversation that is written matter by matter no summary of the whole is asked for. The runtime's type wants one: it is the page's.
+  return Object.assign<ContextCompactor, Pick<ContextCompactor, "segments">>(request => around(request, async one => compactor(one), "page"), { segments: { limits,
+    stretch: request => around(request, async one => stretch(one), "stretch"), page: request => around(request, async one => page(one), "page") } });
+}
+
+/** Freeze the Manifest's emphasis with the role. Resolve the round's effective target for each summary. */
 export function createPrologueCompactor(input: {
   runtime: Pick<Runtime, "sessions">;
   connection: CompactionConnection;
   prompt: string;
   /** Cold calls take this limit. Same-prefix calls inherit it from the round, including after a model switch. */
   maxOutputTokens?: number;
+  /** The person has thinking off for the model it starts on: a cold call to that one does not think either. Another model may refuse the field. */
+  thinking?: "disabled";
   /** How long one cold call may take. Absent: the runtime's own limit. */
   timeoutMs?: number;
   selectPrompt?(prompt: OwnedPrompt): void;
@@ -92,24 +105,31 @@ export function createPrologueCompactor(input: {
       },
     };
   };
-  // On either path the SDK rejects a snapshot cut at the output limit and charges its usage to the round.
+  // On either path the SDK rejects a summary cut at the output limit and charges its usage to the round.
+  const [stretch, page] = [COMPACTION_STRETCH, COMPACTION_PAGE].map(({ body }) => composePrompt(body, input.prompt));
+  const first = input.connection.current;
   const compact = createSameModelCompactor({
     sessions,
     target: () => input.connection.current,
-    prompt: composePrompt(COMPACTION.body, input.prompt),
+    prompt: page!,
+    segments: { stretch: stretch!, page: page! },
     maxOutputTokens: input.maxOutputTokens,
+    get params() {
+      const { protocol, endpoint, model } = input.connection.current;
+      return input.thinking && protocol === first.protocol && endpoint === first.endpoint && model === first.model ? { thinking: input.thinking } : undefined;
+    },
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
-  return request => {
-    input.selectPrompt?.(COMPACTION);
-    return compact(request).catch(error => {
+  return aroundSummaries(compact, (request, write, summary) => {
+    input.selectPrompt?.(SUMMARIES[summary]);
+    return write(request).catch(error => {
       if (error?.code === "CANCELLED") throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-cancelled" });
       if (error?.code === "CONTEXT_COMPACTION_INVALID" || error?.code === "MODEL_OUTPUT_TRUNCATED") {
         throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-failed" });
       }
       throw error;
     });
-  };
+  });
 }
 
 /** A round from the moment the SDK started it to its end: attached to the live state, watched, reminded, controlled, and let go. */
@@ -143,6 +163,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
         at.exactPermissions.set(id, { ref, control });
       } } : {}), mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
     ables: goalAbles(input.provenance.frozen.execution, input.character.tools),
+    asked: input.original_input?.written_by === "person",
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
   // A round is live in its conversation until it ends, wherever it works. What a main round covers in a folder is its conversation's scope; a subtask's is its parent's.
@@ -171,6 +192,10 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const authorized = registered !== undefined && passes(registered.assertAuthority);
   if (type === "cancelled" || type === "tripped") onAborted();
   const current = end !== "stopped" && authorized;
+  // Tried again only as this round's own act: not once its caller is withdrawn (C-09), nor when a newer round of the session has the word.
+  // Asked of the caller alone: a round a guardrail stopped counts as stopping, and those who wait on it are told all the same.
+  const forWaiting = (what: Parameters<typeof writeForWaiting>[1], write: () => Promise<unknown>) => void writeForWaiting(deps.options.unwoken, what, session.ref.id, write,
+    () => { try { at.assertCallerCurrent(); return !state.liveSessions.has(session.ref.id); } catch { return false; } });
   actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
@@ -187,20 +212,21 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   else if (stoppedByPerson) deps.workGraphs.ended(started.run.ref, type, at.stoppedByPerson);
   if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
     state.liveSessions.delete(session.ref.id);
+    for (const notify of state.viewChanges) notify(session.ref.id);
     // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
     // stopped or withdrawn leaves that cell as it was: what it had in hand waits for the person's next step (S-18, C-09).
-    if (current) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
+    if (current) forWaiting("project-cell", () => deps.conversationBoards.project.ended(session.ref.id));
   }
   // The side panel stops saying the Assistant is using the page the moment its round is over. The SDK drops this run's
   // run-bound approvals itself when the run ends.
   void surface.release(end).catch(() => undefined);
   state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
   // A round that finished normally saw every message given to it; unanswered requests are settled.
-  if (at.projectDirectory && type === "completed" && current) void deps.messages.settle(session.ref.id).catch(() => undefined);
+  if (at.projectDirectory && type === "completed" && current) forWaiting("letters-settled", () => deps.messages.settle(session.ref.id));
   // A failure or a guardrail stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
   // A person's cancellation stays on its existing wait-cancellation path. A caller withdrawn by now writes neither (C-09):
   // its requests stay open, as a cancelled round's do, and its next round is reminded of them.
-  if (at.projectDirectory && type !== "completed" && type !== "cancelled" && authorized) void deps.messages.endUnanswered(session.ref.id, type).catch(() => undefined);
+  if (at.projectDirectory && type !== "completed" && type !== "cancelled" && authorized) forWaiting("letters-ended", () => deps.messages.endUnanswered(session.ref.id, type));
 }
 
 interface RoundLifecycle {
@@ -212,7 +238,7 @@ interface RoundLifecycle {
   readonly extensions?: { close(): Promise<void> };
   readonly codeIntelligence?: { close(): Promise<void> };
   readonly work?: PrologueWorkDelegation;
-  readonly assertCallerCurrent?: () => void;
+  readonly assertCallerCurrent: () => void;
   /**
    * Passes only for a round whose work the person ended while its caller stayed current: not revoked (its revocation signal or
    * the plugin's own), its work's permission not withdrawn or changed, and the original caller's own check still passing.
@@ -256,7 +282,6 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     void at.codeIntelligence?.close().catch(() => undefined);
     // Nothing more is computed for the round, and its reminders it never read are taken back (62-4B-1f).
     void at.reminders?.dispose().catch(() => undefined);
-    at.work?.release();
     at.onSettled?.();
     void deps.roundResources.expire(outputs).catch(() => undefined);
     roundEnded(deps, at, type);
@@ -334,7 +359,7 @@ export function roundReminders(deps: RunDeps, input: PrologueStartInput, switche
     withdraw: async steerId => {
       if ((await started.control.withdrawSteer(steerId)).outcome === "withdrawn") return;
       await session.withdrawQueuedInput(steerId).catch((error: unknown) => {
-        if ((error as { code?: string }).code !== "SESSION_INPUT_NOT_QUEUED") throw error;
+        if (errorCode(error) !== "SESSION_INPUT_NOT_QUEUED") throw error;
       });
     },
   });
@@ -346,7 +371,6 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
   readonly stopping: { current: Promise<void> | undefined; replyOnly?: true }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
-  readonly idleRun: () => string | undefined;
   readonly hostStop: () => PrologueHostStop | undefined;
 }): Awaited<ReturnType<PrologueRuntimePort["startAgentRun"]>> {
   const { started, actionController } = at;
@@ -363,7 +387,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           if (event.type === "usage" || event.type === "usage-recorded") {
             const receipt: PrologueUsageReceipt = event.receipt;
             listener({ ...event, receipt });
-          } else if (event.type === "failed" && (event.error.reason === "idle-timeout" || (event.error.code === "MODEL_NETWORK_FAILED" && at.idleRun() === started.run.ref.id))) {
+          } else if (event.type === "failed" && event.error.reason === "idle-timeout") {
             listener({ ...event, error: { ...event.error, stop_category: "model-idle" } });
           } else {
             listener(projectHostInput(deps.index, input.session_id, projectPeerNotice(deps.runtime, at.session.ref, event)));
@@ -380,7 +404,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       get state() {
         const state = control.state;
         if (state === "running" || state === "pausing" || state === "paused" || state === "sleeping") return publishedControl;
-        if (state === "reconcile-required" && (at.actionReviews.hasReconciledResult || deps.state.settledRuns.has(started.run.ref.id))
+        if (state === "reconcile-required" && deps.state.settledRuns.has(started.run.ref.id)
           && !deps.runtime.effects.openEffects().some(effect => effect.proposal.origin?.run === started.run.ref.id)) return "failed";
         return state;
       },
@@ -401,9 +425,9 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       pause: () => control.pause(), resume: () => control.resume(),
       // The new model's key is exchanged first; the runtime refuses a target or frozen settings it cannot carry.
       beforeModelSwitch: deps.effects.beforeEffect,
+      get sight() { return at.surface.sight; },
       switchModel: async (target, beforeAccept) => {
         const credentialRef = await deps.credentials.modelRefFor(target.credential_ref);
-        if (target.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
         await deps.effects.beforeEffect();
         const connection = { protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef };
         await control.switchModel(connection, { beforeAccept: () => {
@@ -417,9 +441,8 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       steer: input => deps.effects.untilInputReceipt(() => control.steer(input)),
       withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),
       subscribe(listener) {
-        const controlSubscription = control.subscribe(listener), receiptSubscription = at.actionReviews.observeReconciliation(listener);
-        const saidSubscription = deps.state.settledRuns.observe(started.run.ref.id, listener);
-        return () => { controlSubscription(); receiptSubscription(); saidSubscription(); };
+        const controlSubscription = control.subscribe(listener), settledSubscription = deps.state.settledRuns.observe(started.run.ref.id, listener);
+        return () => { controlSubscription(); settledSubscription(); };
       },
     },
   };

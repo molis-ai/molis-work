@@ -1,7 +1,8 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml as esc, icon, listArg, renderAlert, renderBadge, renderButton, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard,
+import { escapeHtml as esc, icon, listArg, renderAlert, renderBadge, renderButton, renderDirectoryButton, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard,
   renderStatusMark, renderTextarea, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { READ_WORD } from "../model.js";
 import type { BriefChange, BriefProposal, BriefVersion, BriefVersionHead, Cite, Claim, NextMark, NextOption, SourceRow } from "../model.js";
 import type { BriefView } from "../store.js";
 
@@ -14,7 +15,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
+  "bindDirectoryPage" | "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
   & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
@@ -89,13 +90,6 @@ const SECTION_WORD = {
   sources: "work-brief.sec.sources",
 } as const;
 const PRODUCER_WORD = { assistant: "work-brief.version.by.assistant", person: "work-brief.version.by.person", task: "work-brief.version.by.task" } as const;
-const READ_WORD = {
-  none: "work-brief.read.none",
-  ok: "work-brief.read.ok",
-  stale: "work-brief.read.stale",
-  unauthorized: "work-brief.read.unauthorized",
-  unreadable: "work-brief.read.unreadable",
-} as const;
 const CLAIM_CHANGE_WORD = { added: "work-brief.change.claim.added", removed: "work-brief.change.claim.removed", reworded: "work-brief.change.claim.reworded" } as const;
 const CITE_CHANGE_WORD = {
   added: "work-brief.change.cite.added",
@@ -184,8 +178,10 @@ function versionControl(page: BriefPage, view: BriefView): string {
 
 function headerActions(page: BriefPage, view: BriefView | null): string {
   const refreshing = page.state.busy === "refresh";
-  return `<div class="wb-head-actions">${view?.version ? versionControl(page, view) : ""}${
-    act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })}<span class="wb-help" data-help-slot></span></div>`;
+  const refresh = view?.version || page.state.error
+    ? act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })
+    : "";
+  return `<div class="wb-head-actions">${renderDirectoryButton()}${view?.version ? versionControl(page, view) : ""}${refresh}<span class="wb-help" data-help-slot></span></div>`;
 }
 
 function banner(page: BriefPage, view: BriefView): string {
@@ -356,7 +352,7 @@ export function renderBrief(page: BriefPage): string {
   if (!view) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null), panel: loadingLine() });
   if (!view.version) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, view),
     panel: renderEmpty({ icon: "note", title: uiText.text("work-brief.empty.title"), body: uiText.text("work-brief.empty.body"),
-      action: `<div class="mw-empty__actions">${act(uiText.text("work-brief.empty.refresh"), "refresh", { variant: "primary", size: "md", icon: "refresh", disabled: Boolean(state.busy) })}${act(uiText.text("work-brief.empty.ask"), "ask", { size: "md", icon: "sparkles" })}</div>` }) });
+      action: `<div class="mw-empty__actions">${act(uiText.text(state.busy === "refresh" ? "work-brief.page.refreshing" : "work-brief.empty.refresh"), "refresh", { variant: "primary", size: "md", icon: "refresh", loading: state.busy === "refresh", disabled: Boolean(state.busy) })}${act(uiText.text("work-brief.empty.ask"), "ask", { size: "md", icon: "sparkles" })}</div>` }) });
   const version = view.version, old = Boolean(state.old);
   const body = `${banner(page, view)}${section("sources", sources(version))}${section("now", claims(page, view))}${
     old ? "" : section("attention", attention(version)) + section("changes", changes(view)) + section("next", next(page, view))}`;

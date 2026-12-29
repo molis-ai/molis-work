@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { openHomelessInstallStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 const sharedRepositories = new WeakMap<PluginRuntimeDatabase, PluginRuntimeRepository>();
 
@@ -55,14 +56,20 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
   };
 }
 
+// SQLite's in-memory name must be recognized before path.resolve turns it into a file in the current directory.
+function libraryPath(db: PluginRuntimeDatabase): string | undefined {
+  const file = "name" in db ? db.name : undefined;
+  return typeof file === "string" && file !== "" && file !== ":memory:" ? path.resolve(file) : undefined;
+}
+
 /**
  * The Home of a partition's library opened outside the assembly (a restore, a read of a closed project), by its file: `<Home>/projects/<id>/`
  * (including `<Home>/projects/personal/`) in a Home with a storage space. None for any other connection.
  */
 export function partitionHomeOf(db: PluginRuntimeDatabase): string | undefined {
-  const file = (db as { readonly name?: unknown }).name;
-  if (typeof file !== "string" || file === "" || file === ":memory:") return undefined;
-  const partition = partitionOfDatabasePath(path.resolve(file));
+  const file = libraryPath(db);
+  if (!file) return undefined;
+  const partition = partitionOfDatabasePath(file);
   return partition && existsSync(path.join(partition.homeDirectory, "storage-space.json")) ? partition.homeDirectory : undefined;
 }
 
@@ -120,8 +127,7 @@ export function homelessInstallDatabase(db: PluginRuntimeDatabase): PluginRuntim
   if (isPartitionConnection(db) || partitionHomeOf(db) !== undefined) throw new Error("Partition installations must use the Home installation table");
   let installs = homeless.get(db);
   if (!installs) {
-    const file = (db as { readonly name?: unknown }).name;
-    installs = openHomelessInstallStore(typeof file === "string" && file !== "" ? path.resolve(file) : undefined);
+    installs = openHomelessInstallStore(libraryPath(db));
     homeless.set(db, installs);
   }
   return installs;
@@ -133,7 +139,7 @@ const ownInstallTable = new WeakMap<PluginRuntimeDatabase, boolean>();
 function holdsInstallTable(db: PluginRuntimeDatabase): boolean {
   let holds = ownInstallTable.get(db);
   if (holds === undefined) {
-    holds = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get() !== undefined;
+    holds = sqliteTableExists(db, "plugin_runtime_installs");
     ownInstallTable.set(db, holds);
   }
   return holds;

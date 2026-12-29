@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { EventEmitter } from "node:events";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { NotificationChannelDeclaration } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -48,7 +48,7 @@ export function readPartitionReachSync(home: string, partitionId: string): Parti
   return withCatalogReach(home, (_projects, reachOf) => {
     try { return reachOf(partitionId); }
     catch (error) {
-      if ((error as { code?: string }).code === "catalog.project_not_found") return null;
+      if (errorCode(error) === "catalog.project_not_found") return null;
       throw error;
     }
   });
@@ -126,7 +126,7 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
       if (lstatSync(current).isSymbolicLink()) throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
     } catch (error) {
       if (error instanceof ActionError) throw error;
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
+      if (errorCode(error) === "ENOENT") break;
       throw error;
     }
   }
@@ -140,7 +140,7 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
 /**
  * A reminder a per-partition plugin's due entry raised (batch 108): its overview table's reminder time, or an entry it registered, fell due,
  * the platform woke only that plugin in that partition, and this is what the person is told, once
- * (`notifications/reminders.ts`).
+ * (`notifications/person-notices.ts`).
  */
 export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"> {
   readonly partition_id: string;

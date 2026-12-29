@@ -128,6 +128,14 @@ test("nested, fenced-backtick and unclosed <pre> blocks stay fenced and inject n
   assert.doesNotMatch(renderRichText(unclosed), /<a\b|<h[1-6]\b/iu);
 });
 
+test("P2-9: <pre> lines with 1-3 leading spaces before CommonMark block markers stay literal under { markdown: false, links: true }", () => {
+  const src = "<pre>  # Heading\n   - item\n  + plus\n  * star\n  > quote\n  1. ordered\n   2) paren\n   ---\n&nbsp;&nbsp;# NbspHeading\n\u200b# ZwspHeading</pre>";
+  const out = htmlText(src, { markdown: false, links: true }).text;
+  const rendered = renderRichText(out);
+  assert.doesNotMatch(rendered, /<(?:h[1-6]|ul|ol|blockquote|hr)\b/iu, rendered);
+  assert.equal(flat(seen(out)), "# Heading - item + plus * star > quote 1. ordered 2) paren --- # NbspHeading # ZwspHeading");
+});
+
 test("text made to be slow is read once from start to end", { timeout: 60_000 }, () => {
   const made = ["<style ".repeat(150_000), `<style>${"/*".repeat(500_000)}`, "<div>".repeat(200_000), `<li><table>${"<div></li>".repeat(100_000)}`, "<".repeat(1_000_000),
     "x<b>".repeat(250_000), "&#20320;".repeat(120_000), `<p ${"a ".repeat(400_000)}`, "\u200b".repeat(1_000_000), "<!--".repeat(250_000), "<textarea>".repeat(100_000),

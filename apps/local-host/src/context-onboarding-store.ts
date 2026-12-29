@@ -5,8 +5,7 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { receiveFile } from "./received-file.js";
 import {
-  withHomeDatabase, homeTransaction, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type
-  PartitionLibrary,
+  withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary,
 } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,8 +16,8 @@ import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/servic
 import type { ReplacedProposal } from "@molis-ai/molis-work-service-blueprints";
 import type { ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -33,7 +32,14 @@ export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
 });
 
 /** A ready-made scene or a saved setup (`sceneIdOf`), and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
-export interface ScenePick { scene_id: string; answer?: AgentQuestionAnswer | null }
+export interface ScenePick {
+  scene_id: string;
+  answer?: AgentQuestionAnswer | null;
+  /** Only the person's edits. Until they edit a field, the template supplies it in the current language. */
+  title?: string;
+  first_task?: string;
+  personal?: boolean;
+}
 
 /** Only structured facts go into a journey. Its reader supplies the language, even when resuming after a restart. */
 export interface ContextFailure {
@@ -47,7 +53,7 @@ export function contextFailure(error: unknown): ContextFailure {
     const key = error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? platformErrorKind(error.code) ?? "internal"];
     return { code: error.code, text_key: key, ...(error.text_args ? { text_args: error.text_args } : {}) };
   }
-  if (error instanceof Error && error.name === "AbortError") return { code: "actions.cancelled", text_key: "common.error.cancelled" };
+  if (isAbortError(error)) return { code: "actions.cancelled", text_key: "common.error.cancelled" };
   return { code: "actions.execution_failed", text_key: "common.error.internal" };
 }
 
@@ -261,7 +267,7 @@ export const CONTEXT_ONBOARDING_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
   schema: "CREATE TABLE IF NOT EXISTS context_onboarding_journeys (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);",
-  // The journeys of a deleted project go with it; their staged files go to the Home's blobs/ and are collected there (BL-onboarding-journeys-project-deleted).
+  // The journeys of a deleted project go with it; their staged files go once the rows are gone (`removeIdleJourneyStaging`).
   forgetProject: { id: "context-onboarding", label: null, forget: (db, projectId) => {
     db.prepare("DELETE FROM context_onboarding_journeys WHERE json_extract(body, '$.project_id') = ?").run(projectId);
   } },
@@ -308,7 +314,7 @@ class ContextJourneyStore {
       ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId ?? null, projectId ?? null) as { body: string } | undefined;
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
-    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
+    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? (j.pick?.personal ? undefined : j.pick?.title) ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
   }
   /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
   sessionJourneys(projectId: string) {
@@ -437,10 +443,10 @@ export async function hasStagedText(home: string, id: string, text: StagedText):
 }
 
 /** The rounds that have staging on disk, by journey id. */
-export async function stagedJourneyIds(home: string): Promise<{ id: string; modified_ms: number }[]> {
+export async function stagedJourneyIds(home: string): Promise<string[]> {
   const root = join(home, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys");
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-  return Promise.all(entries.filter(entry => entry.isDirectory()).map(async entry => ({ id: entry.name, modified_ms: (await stat(join(root, entry.name))).mtimeMs })));
+  return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
 }
 
 /** The round is adopted: what it staged goes. */
@@ -487,22 +493,4 @@ export function partTitle(title: string, part: number, parts: number, max: numbe
   const suffix = parts > 1 ? uiText.text("workbench.context-onboarding-service.part-k-n", { k: part, n: parts }) : "";
   const characters = [...title], room = max - [...suffix].length;
   return (characters.length <= room ? title : characters.slice(0, room - 1).join("") + "…") + suffix;
-}
-
-/** Adapt the Home SQLite handle to the Ledger, joining an existing transaction. */
-export function ledgerDatabase(db: ReturnType<typeof openHomeSqliteDatabase>): ContextLedgerDatabase {
-  const run = <T>(operation: () => T): T =>
-    db.isTransaction ? operation() : homeTransaction(db, operation as () => HomeDatabaseResult<T>, "Context ledger");
-  return {
-    exec: sql => db.exec(sql),
-    prepare: sql => {
-      const statement = db.prepare(sql);
-      return {
-        run: (...values) => statement.run(...values as Parameters<typeof statement.run>),
-        get: (...values) => statement.get(...values as Parameters<typeof statement.get>),
-        all: (...values) => statement.all(...values as Parameters<typeof statement.all>),
-      };
-    },
-    transaction: <T>(operation: () => T) => Object.assign(() => run(operation), { immediate: () => run(operation) }),
-  };
 }

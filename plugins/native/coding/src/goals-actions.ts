@@ -46,7 +46,8 @@ export interface GoalStateFacts {
   goal_id: string;
   project_id: string;
   goal_event_cursor: number;
-  agreement: { version: number; [field: string]: unknown };
+  agreement: { version: number; updated_at: string | null; updated_by_person: boolean; [field: string]: unknown };
+  current_decisions?: readonly { recorded_at: string; [field: string]: unknown }[];
   [field: string]: unknown;
 }
 

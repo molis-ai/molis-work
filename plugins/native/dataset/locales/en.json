@@ -132,6 +132,7 @@
     "dataset.row.first": "Add first row",
     "dataset.row.none": "No rows yet.",
     "dataset.row.view": "Rows",
+    "dataset.save.refresh-failed": "Your last edit was saved, but the table couldn’t refresh.",
     "dataset.save.failed": "Couldn’t save. Your edits are still on this page.",
     "dataset.save.retry": "Retry save",
     "dataset.save.saved": "Saved",

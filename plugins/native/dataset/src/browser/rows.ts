@@ -50,6 +50,7 @@ export function installRows(page: DatasetPage): void {
       if (s.read !== read || page.unsaved() || s.saveRun) continue;
       s.query = query;
       s.read = next;
+      s.pendingCheck = null;
       page.remember(next, true);
       return true;
     }

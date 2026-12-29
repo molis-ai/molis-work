@@ -78,7 +78,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 
 const initialState = (): DatasetState => ({
   records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, autosave: null, saveNote: false,
-  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, query: "", removedRows: new Set(), removal: null, pageSeq: 0, totals: null, grouped: false, unconfirmed: null, columnAsks: new Map(),
+  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, query: "", removedRows: new Set(), removal: null, pageSeq: 0, totals: null, grouped: false, pendingCheck: null, columnAsks: new Map(),
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };

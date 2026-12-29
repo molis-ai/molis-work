@@ -17,7 +17,8 @@ export async function catchUp(page: DatasetPage, written: Pick<DatasetTable, "id
     });
     // Another page or a save came in meanwhile: that is the page to read again.
     if (s.read !== read) continue;
-    if (!latest) return false;
+    // An ordinary page cannot settle a pending edit whose row may have left the filter.
+    if (!latest || s.pendingCheck && page.unsaved()) return false;
     page.bringIn(latest);
     return true;
   }

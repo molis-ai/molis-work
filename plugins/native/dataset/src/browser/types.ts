@@ -120,8 +120,8 @@ export interface DatasetState {
   /** The figures under the table, and the column its rows are gathered by while they are shown that way. */
   totals: Totals | null;
   grouped: boolean;
-  /** The save that failed got no answer: whether it was stored is looked up before anything is sent again. */
-  unconfirmed: Draft | null;
+  /** Check the attempted edits after a lost reply, or just the later edits after a confirmed concurrent save. */
+  pendingCheck: { sent: Draft; confirmed: boolean } | null;
   /** The columns asked for and not answered yet, each with its one-time key: the same ask sent again carries the same key until its column is added. */
   readonly columnAsks: Map<string, string>;
 }

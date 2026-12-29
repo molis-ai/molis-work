@@ -114,6 +114,7 @@
     "dataset.row.first": "添加第一行",
     "dataset.row.none": "还没有数据行。",
     "dataset.row.view": "明细",
+    "dataset.save.refresh-failed": "上次修改已保存，暂时无法刷新数据表。",
     "dataset.save.failed": "未能保存，修改仍保留在本页。",
     "dataset.save.retry": "重新保存",
     "dataset.save.saved": "已保存",

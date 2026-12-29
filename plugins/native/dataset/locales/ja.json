@@ -124,6 +124,7 @@
     "dataset.row.first": "最初の行を追加",
     "dataset.row.none": "まだ行がありません。",
     "dataset.row.view": "明細",
+    "dataset.save.refresh-failed": "前回の変更は保存されましたが、表を再読み込みできませんでした。",
     "dataset.save.failed": "保存できませんでした。編集内容はこのページに残っています。",
     "dataset.save.retry": "再保存",
     "dataset.save.saved": "保存済み",

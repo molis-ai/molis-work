@@ -497,6 +497,27 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
 
 const PLAN_WORDS = "document.querySelector('.ob-plan').textContent", CHOOSE = ".ob-plan [data-code-folder]";
 const zh = pageText("zh");
+test("118-3 the industry scene leaves an unanswered topic for the person, through to the composer", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, click, waitFor, press, evaluate } = page;
+  const watch = PICKED("2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23");
+  await go(NEW); await waitFor(on("ask"));
+  await click(watch); await waitFor(on("asking"));
+  const chosen = await evaluate<string>(text("[data-option='2']"));
+  await click("[data-option='2']"); await press("Enter"); await waitFor(on("plan"));
+  assert.ok(chosen && (await evaluate<string>(text("#ob-first-word"))).includes(chosen));
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click(watch); await waitFor(on("asking"));
+  assert.equal(await evaluate(text(".ob-continue [data-slot=button-label]")), zh("workbench.arrange.skip"));
+  await press("Enter"); await waitFor(on("plan"));
+  assert.equal(await evaluate(text("#ob-first-word")), "");
+  await press("Enter"); await enter(page);
+  await waitFor("!!document.querySelector('[data-assistant-composer] textarea')");
+  assert.equal(await evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "");
+  assert.equal(await evaluate("sessionStorage.getItem('molis-work:first-task')"), null);
+  assert.equal(page.model.requests.length, 0);
+});
 const defaultCodeFolder = `${PLAN_WORDS}.includes(${JSON.stringify(zh("workbench.arrange.plan.code-folder", { folder: zh("workbench.arrange.talk.folder-pick") }))})`;
 /** Where the project's work goes by default, as its settings say. */
 const defaultFolder = async ({ evaluate, web }: JourneyPage) => {

@@ -116,6 +116,7 @@ function createLandingActions(
     const task = page.tidy ? "" : readState().firstTask().trim();
     if (handedOver()) forgetFirstTask();
     else if (task) keepFirstTask(landing(), task);
+    else if (!page.tidy && readState().scene?.ask?.first_task_on_skip === "blank" && readFirstTask(landing())) forgetFirstTask();
   };
   const goIn = () => {
     const journey = journeyOf(), home = inProject(landing()) + "/";

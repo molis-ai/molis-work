@@ -7214,6 +7214,7 @@
         "other": "以下の {n} 項目を補足してください"
       }
     },
+    "workbench.arrange.talk.write-later": "スキップすると最初のメッセージは空欄になり、あとで自分で書けます。",
     "workbench.arrange.talk.leave": "これらは任意です。スキップすると標準の既定値で設定します。",
     "workbench.arrange.talk.needed": "必須の質問にお答えください。ほかはスキップできます。",
     "workbench.arrange.talk.own": "自分で入力",

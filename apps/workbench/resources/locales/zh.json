@@ -7259,6 +7259,7 @@
         "other": "请补充以下 {n} 项信息"
       }
     },
+    "workbench.arrange.talk.write-later": "跳过后，首条消息会留空，你可以自己写。",
     "workbench.arrange.talk.leave": "这些问题均可跳过，跳过后将按常用默认项配置。",
     "workbench.arrange.talk.needed": "请回答必填问题，其他问题可以跳过。",
     "workbench.arrange.talk.own": "自行输入",

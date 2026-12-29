@@ -9,7 +9,7 @@ import { failureText, type Journey, type Talk, type TalkRound } from "./state.js
 
 export interface Reply { indexes: Set<number>; words: string; own?: boolean }
 /** What is asked now: by the Assistant in its round, or by the ready-made scene the person picked. */
-export interface Asking { prompt: string; questions: readonly AgentQuestion[] }
+export interface Asking { prompt: string; questions: readonly AgentQuestion[]; blankOnSkip?: boolean }
 export interface TalkHost extends AskHost {
   talk(): Talk | null;
   asking(): Asking | undefined;
@@ -44,9 +44,12 @@ export function packAnswer({ ask }: Pack, answer: NonNullable<Journey["pick"]>["
   const option = ask?.options[(answer?.indexes?.[0] ?? 0) - 1];
   return option ? words(option) : answer?.other ?? (typeof answer?.value === "string" ? answer.value : "");
 }
-/** The scene's sentence for a space whose question was answered, or its own one when it was left. */
-export const packWords = (pack: Pack, field: "title" | "first_task", answer: string, words: AskHost["words"]): string =>
-  pack.ask && answer ? words(pack.ask[field]).split(BLUEPRINT_ANSWER).join(answer) : pack[field] ? words(pack[field]) : "";
+/** Keep the scene title on a skip. Only use its example when it stands on its own. */
+export function packWords(pack: Pack, field: "title" | "first_task", answer: string, words: AskHost["words"]): string {
+  if (pack.ask && answer) return words(pack.ask[field]).split(BLUEPRINT_ANSWER).join(answer);
+  if (field === "first_task" && pack.ask?.first_task_on_skip === "blank") return "";
+  return pack[field] ? words(pack[field]) : "";
+}
 
 const FIELD: Partial<Record<AgentQuestion["type"], string>> = { number: "number", date: "date", datetime: "datetime-local" };
 function field(question: AgentQuestion, reply?: Reply): string {
@@ -86,11 +89,11 @@ export function talkView(host: TalkHost): Step {
     const { questions } = pending, answered = questions.some(question => given(host.replies.get(question.index)));
     // What the Assistant makes of it is the headline. One that runs on is read as the paragraph it is.
     const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length });
-    const leave = say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
+    const leave = say(pending.blankOnSkip ? "workbench.arrange.talk.write-later" : questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
     return { id: "talk", view: "asking", back: true, left: before + spoken(esc(lead), long ? why : leave,
       `${long ? `<p class="ob-quiet">${esc(leave)}</p>` : ""}<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure + cost),
       ...(packs ? { right: otherWays(host) } : {}),
-      actions: primary(say(answered ? "workbench.arrange.talk.done" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
+      actions: primary(say(answered ? "workbench.arrange.talk.done" : pending.blankOnSkip ? "workbench.arrange.skip" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
   }
   if (host.waiting() || !round) return { id: "talk", view: "thinking", left: before + spoken(esc(say(page.decide ? "workbench.arrange.talk.deciding" : "workbench.arrange.talk.thinking")) + thinking, say("workbench.arrange.talk.soon")),
     actions: page.decide ? "" : secondary(say("workbench.arrange.talk.skip"), "decide") };

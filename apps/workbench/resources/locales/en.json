@@ -7864,6 +7864,7 @@
         "other": "Please answer {n} clarifying questions"
       }
     },
+    "workbench.arrange.talk.write-later": "Skip to leave the first message blank and write your own later.",
     "workbench.arrange.talk.leave": "All questions are optional; skipping uses recommended defaults.",
     "workbench.arrange.talk.needed": "Answer the required questions. You can skip the rest.",
     "workbench.arrange.talk.own": "Enter custom answer",

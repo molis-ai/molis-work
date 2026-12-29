@@ -258,6 +258,8 @@ test("118-3 a scene may say where it goes and ask one thing; what it asks is che
   const ask = { prompt: key("ask.prompt"), options: [key("ask.ai"), key("ask.energy")], title: key("ask.title"), first_task: key("ask.first") };
   const asking = { ...blueprint, place: "personal", ask } as Blueprint;
   assert.deepEqual(inspectBlueprint(asking, packageOptions), []);
+  assert.deepEqual(inspectBlueprint({ ...asking, ask: { ...ask, first_task_on_skip: "blank" } }, packageOptions), []);
+  rejectAt({ ...asking, ask: { ...ask, first_task_on_skip: "make a choice" } }, "$.ask.first_task_on_skip");
   assert.deepEqual(inspectBlueprint({ ...asking, ask: { ...ask, options: [] } }, packageOptions), [], "without options it is written");
   rejectAt({ ...asking, place: "project" }, "$.place", /personal/);
   rejectAt({ ...asking, ask: { ...ask, required: true } }, "$.ask.required");

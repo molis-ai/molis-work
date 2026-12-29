@@ -314,7 +314,10 @@ export function createFlow(host: FlowHost) {
   const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.scene_id : proposalAt();
   const pack = () => state.packs.find(one => sceneIdOf(one.source) === journeyOf().pick?.scene_id);
   const planAhead = () => Boolean(journeyOf().pick);
-  const packAsks = (): Asking | undefined => { const picked = pack(), questions = picked ? packQuestions(picked, wordsOfPack) : []; return questions.length ? { prompt: "", questions } : undefined; };
+  const packAsks = (): Asking | undefined => {
+    const picked = pack(), questions = picked ? packQuestions(picked, wordsOfPack) : [];
+    return questions.length ? { prompt: "", questions, blankOnSkip: picked?.ask?.first_task_on_skip === "blank" } : undefined;
+  };
   const asking = (): Asking | undefined => { const { pick } = journeyOf(), question = questionOf(state.talk); return pick ? (pick.answer === undefined ? packAsks() : undefined) : question && { prompt: question.prompt, questions: question.questions! }; };
   const saidWish = () => state.talk?.rounds.some(round => round.text === journeyOf().wish?.trim()) ?? false;
   const unsettled = () => { const journey = journeyOf(); return awaited() || journey.phase === "reading" || journey.phase === "adopting" || journey.oauth_status === "pending" || running() || journey.phase === "arranging" && journey.drafts?.status === "pending"; };

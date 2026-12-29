@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
+import { keepFirstTask, readFirstTask } from "../apps/workbench/src/browser/first-task.js";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { folderTaker, planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
@@ -10,8 +11,10 @@ import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type 
 
 const ASKS = "11111111-1111-4111-8111-111111111111", CODE = "22222222-2222-4222-8222-222222222222", CODING = "33333333-3333-4333-8333-333333333333", BOTH = "44444444-4444-4444-8444-444444444444";
 const words = (literal: string) => ({ literal });
+const TOPIC = "55555555-5555-4555-8555-555555555555";
 const pack = (plugin_id: string, rest: { plugins?: string[] } & Record<string, unknown>) => ({ source: { kind: "package", plugin_id, version: "1", digest: "d" }, title: words("一套"), work: words("做事"), first_task: words("先做这件"), part_ids: ["one"], plugins: [], ...rest });
 const PACKS = [
+  pack(TOPIC, { ask: { prompt: words("行业？"), options: [words("交通")], title: words("{answer}观察"), first_task: words("跟进{answer}"), first_task_on_skip: "blank" } }),
   pack(ASKS, { place: "personal", ask: { prompt: words("盯哪个？"), options: [words("甲"), words("乙")], title: words("{answer}观察"), first_task: words("跟进{answer}") } }),
   pack(CODE, { plugins: [CODING] }),
   pack(BOTH, { plugins: [CODING], ask: { prompt: words("叫什么？"), options: [], title: words("{answer}网站"), first_task: words("做{answer}") } }),
@@ -290,6 +293,29 @@ test("118-3 a scene the person picked speaks for itself: what the Assistant said
   assert.equal(gaps(), true);
   await flow.back(); await flow.choosePack(CODE);
   assert.deepEqual([page.at, gaps()], ["plan", false]);
+});
+
+test("118-3 leaving the topic open keeps the message empty after a reload and when the project opens", async t => {
+  const round = openRound(t, "", () => ({ target: { kind: "project", project_id: "made" }, adoption_id: "a", steps: [] }));
+  const { flow } = round;
+  await flow.load(); await flow.choosePack(TOPIC);
+  flow.replies.set(1, { indexes: new Set([1]), words: "" });
+  await flow.answer();
+  assert.deepEqual([flow.title(), flow.firstTask()], ["交通观察", "跟进交通"]);
+  await flow.back(); await flow.choosePack(TOPIC);
+  flow.replies.set(1, { indexes: new Set(), words: "材料 $&  与设备" });
+  await flow.answer();
+  assert.equal(flow.firstTask(), "跟进材料 $&  与设备");
+  await flow.back(); await flow.choosePack(TOPIC); await flow.answer();
+  assert.deepEqual([flow.title(), flow.firstTask()], ["一套", ""]);
+  const next = round.open().flow;
+  await next.load();
+  assert.equal(next.firstTask(), "");
+  keepFirstTask("made", "earlier example");
+  await next.adopt();
+  assert.equal(next.adopting().state, "done");
+  next.land();
+  assert.deepEqual([round.opened, readFirstTask("made"), round.said], [["/projects/made/"], null, []]);
 });
 
 test("118-3 a new project the person named is made, also by a scene that usually goes in the personal space", async t => {

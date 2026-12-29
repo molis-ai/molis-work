@@ -921,6 +921,82 @@ test("UXP-13 attachment: late partial-read failure after confirmation leaves onl
   assert.equal(page.cards[0]?.title, page.text("workbench.placement.linked-to-target", { noun: "Goal", target: "a  # | 🔵" }));
 });
 
+async function matterPage(t: import("node:test").TestContext, answer?: (path: string, body: Record<string, unknown>) => Promise<unknown>) {
+  resetEnv();
+  const noop = () => {};
+  const provide = (target: object, properties: Record<string, unknown>) => {
+    for (const [key, value] of Object.entries(properties)) {
+      const old = Object.getOwnPropertyDescriptor(target, key);
+      t.after(() => {
+        if (old) Object.defineProperty(target, key, old);
+        else Reflect.deleteProperty(target, key);
+      });
+      Object.defineProperty(target, key, { value, configurable: true });
+    }
+  };
+  provide(globalThis, {
+    requestAnimationFrame: () => 0, HTMLInputElement: class {}, HTMLTextAreaElement: class {},
+    matchMedia: () => ({ matches: true }), innerHeight: 700, innerWidth: 1000, addEventListener: window.addEventListener,
+    sessionStorage: { getItem: () => null, setItem: noop }, MutationObserver: class { observe() {} disconnect() {} },
+  });
+  provide(doc, { head: doc.createElement("head"), createElementNS: (_ns: string, tag: string) => doc.createElement(tag) });
+  provide(FakeElement.prototype, { getAnimations: () => [], showPopover: noop, hidePopover: noop });
+  const { createMatters } = await import("../apps/workbench/src/browser/matters/entry.js");
+  const subject = { kind: "document", id: "same" };
+  const source = { surface: "pages", id: "same", title: "Source" };
+  const item = { item_id: "one", name: "Agenda", source: subject };
+  const view = {
+    mainline: { revision: "r1", current: null, items: [item], groups: [{ group_id: "g", name: "Now", items: [{ item_id: "one", pinned: false }] }],
+      completed: [], completed_total: 0, first: null, orders: [] },
+    resolved: { one: { item_id: "one", source: subject, open: source, light: false, state: "ok", title: item.name, plugin_title: "Pages" } },
+    subject_items: { "document:same": "one" }, task_items: {}, sources: [], makes: [], counts: { groups: {}, items: {} },
+  };
+  const line = {
+    ready: true, tasks: [], putOffs: [],
+    events: [{ id: "evt", subject, title: source.title, summary: "Check", wing: "now", placement: "active", rank: 0,
+      occurred_at: "2026-12-25T10:00:00.000Z", needs_attention: true, waiting: true,
+      origin: { icon: "file-text", title: "Pages" }, open: { kind: "item", ...source }, tasks: { running: 0, waiting: 0, refs: [] } }],
+  };
+  const opened: unknown[] = [], errors: unknown[] = [], undo: { message: string; run(): void }[] = [];
+  const entry = (kind: string, surface: string) => ({ state: "ok", title: kind, subject: { kind, id: "same" },
+    kind_label: "", origin: "held", removable: true, open: { surface, id: "same", title: kind } });
+  const matters = createMatters({
+    projectId: "proj", view: { read: () => view, state: () => "ready", refresh: async () => null, changed: noop },
+    line: { read: () => line, whole: noop, changed: noop, questions: () => "" },
+    column: { list: null, isOpen: () => false, lend: noop, changed: noop },
+    front: () => null, pluginTitle: (surface: string) => surface,
+    call: async (path: string, body: Record<string, unknown>) => {
+      if (path === "/api/mainline/items/contents/view") return { entries: [entry("note", "notes"), entry("chapter", "pages")] };
+      return answer?.(path, body);
+    },
+    openPlace: (place: unknown) => opened.push(place), openObject: async (subject: unknown) => opened.push(subject),
+    openPage: noop, putIn: noop, heard: noop, ask: noop, toast: (error: unknown) => errors.push(error),
+    undoable: (message: string, run: () => void) => undo.push({ message, run }),
+  } as never);
+  const show = async () => {
+    const root = doc.createElement("main");
+    doc.body.append(root);
+    matters.show(root as never, true);
+    doc.body.focus();
+    matters.openItem("one", "all");
+    doc.body.focus();
+    await flush();
+    return root;
+  };
+  return { matters, show, opened, errors, undo };
+}
+
+test("MLC-06 opening two linked objects with the same id stays with each selected source", async t => {
+  const { show, opened } = await matterPage(t);
+  const root = await show();
+  for (const kind of ["note", "chapter", "document"]) root.querySelector('[data-mt-thing="' + kind + ':same"]')!.click();
+  assert.deepEqual(opened, [
+    { kind: "item", surface: "notes", id: "same", title: "note" },
+    { kind: "item", surface: "pages", id: "same", title: "chapter" },
+    { kind: "item", surface: "pages", id: "same", title: "Source" },
+  ]);
+});
+
 const SAMPLE_WORK = {
   work_id: "w-1",
   revision: 1,

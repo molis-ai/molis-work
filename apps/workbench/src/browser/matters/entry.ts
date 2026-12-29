@@ -641,7 +641,16 @@ export function createMatters(host: MattersHost) {
     for (const id of new Set(visible)) if (id && view().resolved[id]) void load(id);
     if (related.itemId && !visible.includes(related.itemId)) related.load();
   };
-  const openThing = (id: string, entry: MainlineContentEntryView) => { const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id); if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject); };
+  const openThing = (id: string, { subject, open }: MainlineContentEntryView) => {
+    if (!open) return void host.openObject(subject);
+    const step = path().now.find(one => {
+      if (one.item_id !== id || one.subject.kind !== subject.kind || one.subject.id !== subject.id) return false;
+      const place = placeOf(one);
+      return place?.surface === open.surface && place.id === open.id;
+    });
+    if (step) goTo(step);
+    else host.openPlace({ kind: "item", ...open });
+  };
   /** Whether there is more to a matter than the things in it, from what is known now: opening one waits for nobody. */
   const bears = (id: string) => view().mainline.orders.some(({ first, then }) => first === id || then === id) || Boolean(relations.read().found?.relations.some(({ a, b }) => a.item_id === id || b.item_id === id));
   const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.shown && state.face === "line" && state.open === key && !bears(id) ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok" && only[0]!.subject.kind !== "workspace_folder") { state.open = ""; draw(); openThing(id, only[0]!); } };

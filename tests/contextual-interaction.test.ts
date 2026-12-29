@@ -462,6 +462,34 @@ test("a side choice only prepares a preview on the left, two confirmations share
 });
 
 // ---- kernel ------------------------------------------------------------------------------------------------------
+test("the selection bar and More show the target action’s cost before use and preserve other providers and refusals", () => {
+  const { viewOf } = browserModule("contextual/view");
+  const render = (cost: "none" | "metered" | "unknown", language: "en" | "zh" | "ja", mine: string, available = true) => {
+    const actions = directory().map(item => item.capability_id === "pages.ai" ? view(pages, item.capability_id, { execution: { cost } }, available) : item);
+    const candidates = fragmentCandidates(actions, focus());
+    const plan = planContextualLayout({ focus: focus(), candidates });
+    const bar = viewOf({ plan, receipt: {} }, "judged", mine, pageText(language));
+    const key = keyOf(candidates, "explain");
+    const shown = bar.actions.find((item: { key: string }) => item.key === key);
+    const listed = bar.more.at(-1).items.find((item: { key: string }) => item.key === key);
+    return { shown, listed };
+  };
+  for (const language of ["zh", "en", "ja"] as const) {
+    const cost = pageText(language)("common.presentation.cost");
+    const { shown, listed } = render("metered", language, pages.provider_id);
+    assert.equal(shown.badge, cost);
+    assert.equal(listed.note, cost);
+    const other = render("metered", language, goals.provider_id);
+    assert.ok(other.shown.badge.includes(pages.title) && other.shown.badge.includes(cost));
+    assert.equal(other.listed.note, other.shown.badge);
+    for (const free of ["none", "unknown"] as const) assert.equal(render(free, language, pages.provider_id).shown.badge, "");
+    const refused = render("metered", language, goals.provider_id, false);
+    assert.equal(refused.shown, undefined);
+    assert.equal(refused.listed.disabled, true);
+    assert.equal(refused.listed.note, `${pages.title} 已停用`);
+  }
+});
+
 test("candidates come only from the directory and fit granularity, role and availability", () => {
   const range = fragmentCandidates(directory(), focus());
   assert.deepEqual(range.map(item => item.offer_id).sort(), ["concise", "counter", "explain", "relate"]);

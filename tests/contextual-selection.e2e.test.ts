@@ -145,10 +145,28 @@ test("selecting a real passage automatically highlights the choice from the regi
         range.selectNodeContents(node.firstChild);
         return range.getBoundingClientRect().right <= node.getBoundingClientRect().right;
       })()`), "the word label fits the button");
+      if (preferred === "counter") {
+        const note = `${button}.querySelector('.mw-ctx__badge')`;
+        assert.equal(await evaluate(`${note}?.innerText`), words("common.presentation.cost"));
+        assert.ok(await evaluate(`(() => {
+          const fee = ${note}, box = fee.getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && fee.scrollWidth <= fee.clientWidth && fee.scrollHeight <= fee.clientHeight;
+        })()`), `the cost is readable at ${width}px in ${locale}`);
+      }
       if (process.env.BL_SCREENSHOT_DIR && i !== 3) {
         const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
         await writeFile(`${process.env.BL_SCREENSHOT_DIR}/selection-${preferred}-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
       }
+    }
+    if (preferred === "counter") {
+      const notes = await evaluate<string[]>(`(() => {
+        const key = ${button}.dataset.key;
+        ${button}.closest('.mw-ctx').querySelector('[data-more]').click();
+        return [...document.querySelectorAll('.mw-ctx-menu [data-key]')]
+          .filter(item => item.dataset.key === key).map(item => item.querySelector('small')?.innerText);
+      })()`);
+      assert.ok(notes.length && notes.every(note => note === words("common.presentation.cost")));
+      assert.equal(writingRequests, 0);
     }
   }
 });

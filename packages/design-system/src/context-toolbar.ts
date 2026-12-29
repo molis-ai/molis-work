@@ -87,6 +87,7 @@ export const CONTEXT_TOOLBAR_STYLES = `
 .mw-ctx .mw-btn[data-emphasis=true] { color: var(--accent-strong); }
 .mw-ctx[data-tight] [data-key] { flex-shrink: 1; min-width: 44px; }
 .mw-ctx[data-tight] [data-key] > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mw-ctx[data-tight] [data-key]:has(.mw-ctx__badge) { height: auto; flex-direction: column; gap: 1px; white-space: normal; line-height: 1.25; overflow-wrap: anywhere; }
 .mw-ctx-menu, .mw-ctx-panel { overflow: auto; border: 0; border-radius: var(--r-card, 12px); box-shadow: var(--shadow), inset 0 1px 0 var(--edge-highlight, transparent); }
 .mw-ctx-menu { z-index: 52; min-width: 200px; max-height: 45dvh; padding: 6px; }
 .mw-ctx-menu__item { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--r-control, 8px); background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
@@ -169,7 +170,7 @@ if (key) n.dataset.key = key;
 return n;
 };
 const more = (extra) => {
-const title = (text) => h("p", { class: "mw-ctx-menu__label", text }), act = (a) => entry(a.label, a.note, a.disabled, () => host.choose(a.key), a.key), out = [];
+const title = (text) => h("p", { class: "mw-ctx-menu__label", text }), act = (a) => entry(a.label, a.note || a.badge, a.disabled, () => host.choose(a.key), a.key), out = [];
 if (extra.length) out.push(title(readText("workbench.context-toolbar.suggested")), ...extra.map(act));
 for (const g of view.more || []) out.push(title(g.title), ...g.items.map(act));
 if (view.assistant) out.push(h("div", { class: "mw-ctx-menu__gap", role: "separator" }), title(readText("workbench.context-toolbar.assistant")), entry(readText("workbench.context-toolbar.bring-assistant"), "", 0, () => host.assistant()));

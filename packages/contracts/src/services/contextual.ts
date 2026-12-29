@@ -242,6 +242,8 @@ export interface ContextualCandidate {
   readonly action: { readonly capability_id: string; readonly provider_id: string };
   readonly provider_title: string;
   readonly available: boolean;
+  /** The action this choice runs explicitly declares usage-based charges. */
+  readonly metered?: true;
   readonly reason?: string;
   /** `object`: a whole-object action (整篇) offered while only part of the object is in hand; it acts on all of it. */
   readonly scope?: "object";

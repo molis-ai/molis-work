@@ -79,7 +79,7 @@ export function fragmentCandidates(directory: readonly ActionView[], focus: Surf
       const availability = !view.availability.available ? view.availability : target?.availability
         ?? { available: false as const, code: "actions.missing", reason: "Offer action missing or inaccessible", text_key: "common.error.not-found" };
       return { key: fragmentCandidateKey(source, choice), offer_id: choice.offer_id, title: choice.title, intent: choice.intent, apply,
-        hint: choice.hint, source, action, provider_title: view.provider.title, ...candidateAvailability(availability, effect),
+        hint: choice.hint, source, action, provider_title: view.provider.title, ...candidateAvailability(availability, effect, target),
         ...(whole ? { scope: "object" as const } : {}) };
     });
   });
@@ -104,7 +104,7 @@ function subjectCandidates(directory: readonly ActionView[], kind: string, focus
     const effect: EffectClass = target ? target.action.effect : "local_write";
     return { key: choice.key, offer_id: choice.offer_id, title: choice.title, intent: "advance" as const, apply: effect === "read" ? "result" as const : "record" as const,
       hint: target?.action.description ?? "", source: { capability_id: choice.source.capability_id, provider_id: choice.source.provider_id! },
-      action, provider_title: choice.provider_title, ...candidateAvailability(choice.availability, effect), origin: "subject" as const };
+      action, provider_title: choice.provider_title, ...candidateAvailability(choice.availability, effect, target), origin: "subject" as const };
   });
 }
 
@@ -441,20 +441,20 @@ const placeOf = (focus: SurfaceFocus): SurfacePlace => focus.place ?? "main";
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 
 /** Keep a refusal's words with the candidate, without copying arbitrary provider fields onto it. */
-function candidateAvailability(state: ActionAvailability, effect: EffectClass): ActionAvailability {
+function candidateAvailability(state: ActionAvailability, effect: EffectClass, target: ActionView | undefined): ActionAvailability & Pick<ContextualCandidate, "metered"> {
   if (!state.available) {
     return { available: false, code: state.code, reason: state.reason, ...(state.kind && { kind: state.kind }),
       ...(state.text_key && { text_key: state.text_key }), ...(state.text_args && { text_args: state.text_args }) };
   }
   return isIrreversible(effect)
     ? { available: false, code: "actions.unavailable", reason: "Irreversible actions cannot be suggested", text_key: "workbench.kernel.error.irreversible" }
-    : { available: true };
+    : { available: true, ...(target?.action.execution?.cost === "metered" && { metered: true as const }) };
 }
 
 function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { title: string; verb: string; describe: string; effect?: "creates" | "proposes" }, id: string, own: boolean, position?: SurfaceLanding["position"]): ContextualCandidate {
   const reference = actionReferenceOf(view);
   return { key: destinationKey(kind, view, id), offer_id: id, title: declared.verb, intent: "capture", apply: "record", hint: declared.describe,
-    source: reference, action: reference, provider_title: view.provider.title, ...candidateAvailability(view.availability, view.action.effect),
+    source: reference, action: reference, provider_title: view.provider.title, ...candidateAvailability(view.availability, view.action.effect, view),
     origin: kind, ...(position ? { position } : {}), ...(declared.effect === "proposes" ? { always_card: true as const } : {}), ...(own ? { own: true as const } : {}) };
 }
 

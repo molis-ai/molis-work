@@ -1,6 +1,6 @@
 {
-  "revision": "13424f760d349be3451488b4c3025c2e2bf82848",
-  "generatedAt": "2026-12-29T08:37:30Z",
+  "revision": "e349089351f739bb9efbb952d06bc195e3d50c25",
+  "generatedAt": "2026-12-29T08:48:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8983,7 +8983,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/13424f760d349be3451488b4c3025c2e2bf82848/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e349089351f739bb9efbb952d06bc195e3d50c25/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10142,14 +10142,6 @@
     {
       "number": 4594,
       "title": "122-3 ⑥ 助理读了内容提出事项关联：后台和事项页"
-    },
-    {
-      "number": 4600,
-      "title": "让 Coding 已翻到的帮手结果随原轮刷新，重试后可验收"
-    },
-    {
-      "number": 4601,
-      "title": "验证收起右栏和窄窗讨论前确认受测栏位可见"
     },
     {
       "number": 4604,

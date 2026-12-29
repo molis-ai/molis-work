@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ExactRef } from "@prologue/sdk";
 import { stableRefOf } from "@molis-ai/molis-work-contracts/modules/characters";
-import { ActionError, type ActionDefinition, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";

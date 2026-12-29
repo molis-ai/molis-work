@@ -220,6 +220,7 @@ export class JellyStore {
   constructor(private readonly db: PluginDatabaseTransaction) {}
   /** What this write did to the entries and notes, for whoever waits for one of them. */
   readonly changes = new ObjectChanges();
+  get requests() { return this.db.requests; }
   private one<K extends JellyRowKind>(kind: K, sql: string, parameters: readonly unknown[] = []): JellyRows[K] | null {
     const row = this.db.get(sql, parameters as never);
     return row ? decodeJellyRow(kind, row) : null;

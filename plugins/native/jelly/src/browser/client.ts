@@ -285,6 +285,12 @@ async function openEntry(ctx: EntryCtx, id: string): Promise<void> {
   }
 }
 
+function repeatRequest(draft: Draft): string {
+  const value = written(draft);
+  if (draft.repeatSave?.written !== value) draft.repeatSave = { written: value, request_id: crypto.randomUUID() };
+  return draft.repeatSave.request_id;
+}
+
 async function saveEntry(ctx: EntryCtx): Promise<void> {
   const { state, view, host } = ctx;
   readDraftForm(state.draft, view);
@@ -331,18 +337,13 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
       if (draft.rule) await call(host, "jelly.series.create", { series: { ...fields, rule: draft.rule, time_zone: draft.zone } });
       else created = (await call<{ item?: JellyItem }>(host, "jelly.item.create", { item: zoned })).item?.id;
     } else if (entry.series_id && !draft.rule) {
-      await stopRepeating(ctx, entry, zoned);
+      await stopRepeating(ctx, entry, patch, repeatRequest(draft));
     } else if (entry.series_id) {
       if (newRule) Object.assign(patch, { rule: draft.rule, time_zone: draft.zone });
       if (Object.keys(patch).length) await call(host, "jelly.series.update", { id: entry.series_id, original_date: entry.original_date, scope, patch });
     } else if (draft.rule) {
-      // The one-off entry becomes the first of a series. It goes only once the series is there.
-      const { series } = await call<{ series: JellySeries }>(host, "jelly.series.create", { series: { ...fields, rule: draft.rule, time_zone: draft.zone } });
-      try { await call(host, "jelly.item.delete", { id: entry.id }); }
-      catch (error) {
-        await call(host, "jelly.series.delete", { id: series.id, original_date: series.start_date, scope: "all" });
-        throw error;
-      }
+      await call(host, "jelly.item.repeat", { id: entry.id, patch, rule: draft.rule, request_id: repeatRequest(draft),
+        ...(draft.zone === null ? {} : { time_zone: draft.zone }) });
     } else if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
     state.draft = null;
     if (!state.dayNote.dirty && !state.dayNote.saving) state.selected = draft.start_date;
@@ -358,14 +359,14 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
 }
 
 /** "Do not repeat": this occurrence stays as an entry of its own, the ones before it stay as they are, and later ones go. Undo brings the series back. */
-async function stopRepeating(ctx: EntryCtx, entry: JellyOccurrence, fields: Record<string, unknown>): Promise<void> {
-  const { host } = ctx;
-  const { item, creation_token } = await call<{ item: JellyItem; creation_token: string }>(host, "jelly.item.create", { item: { ...fields, completed: entry.completed_at !== null } });
-  const discard = () => call(host, "jelly.item.discard", { id: item.id, creation_token });
-  let restore: JellyRestoreReceipt;
-  try { ({ restore } = await call<{ restore: JellyRestoreReceipt }>(host, "jelly.series.delete", { id: entry.series_id, original_date: entry.original_date, scope: "thisAndFuture" })); }
-  catch (error) { await discard(); throw error; }
-  ctx.toast(uiText.text("jelly.repeat.stopped", { date: shortDate(item.start_date) }), () => { void discard().then(() => undoRows(ctx, restore)).catch(ctx.fail); });
+async function stopRepeating(ctx: EntryCtx, entry: JellyOccurrence, patch: Record<string, unknown>, request_id: string): Promise<void> {
+  const { item, undo } = await call<{ item: JellyItem; undo?: unknown }>(ctx.host, "jelly.series.stop",
+    { id: entry.series_id, original_date: entry.original_date, patch, request_id });
+  const message = uiText.text("jelly.repeat.stopped", { date: shortDate(item.start_date) });
+  if (!undo) { ctx.host.showToast(message); return; }
+  ctx.toast(message, () => {
+    void call(ctx.host, "jelly.series.resume", undo).then(() => ctx.refresh()).catch(ctx.fail);
+  });
 }
 
 async function undoRows(ctx: EntryCtx, rows: JellyRestoreReceipt): Promise<void> {

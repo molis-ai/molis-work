@@ -481,6 +481,7 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
   const paintCard = (card: KnowledgeCardRecord, editing: boolean) => paintCardBox(cardBox, card, editing, stateText);
   const showCard = async (kind: string, id: string, request: Selection) => {
     cardBox.hidden = true;
+    delete cardBox.cardRecord;
     cardBox.replaceChildren();
     let card = null;
     try {
@@ -501,8 +502,9 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
     paintCard(card, false);
   };
   const cardAction = async (action: string | undefined, control: HTMLInputElement) => {
-    const card = cardBox.cardRecord;
+    const card = cardBox.cardRecord, request = current();
     if (!card) return;
+    const stillHere = () => current() === request && cardBox.cardRecord === card;
     let updated: KnowledgeCardRecord | null = null;
     const status = cardBox.querySelector?.<HTMLElement>("[data-side-card-error]");
     if (status) {
@@ -528,9 +530,13 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
           subject: card.subject,
           excluded: control.checked,
         });
-      if (updated && cardBox.cardRecord === card) paintCard(updated, false);
+      if (updated && stillHere()) {
+        // The person can start editing before this reply. Keep the live fields and their pending save.
+        if (cardBox.querySelector("[data-side-card-form]")) cardBox.cardRecord = updated;
+        else paintCard(updated, false);
+      }
     } catch (error) {
-      if (cardBox.cardRecord === card) {
+      if (stillHere()) {
         if (control && action === "exclude") control.checked = !control.checked;
         showCardError(cardBox, error);
       }
@@ -553,8 +559,10 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
   cardBox.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target as CardForm,
-      card = cardBox.cardRecord;
+      card = cardBox.cardRecord, request = current();
     if (!card) return;
+    const save = form.querySelector<HTMLButtonElement>("[type=submit]")!;
+    if (save.disabled) return;
     const status = form.querySelector?.<HTMLElement>("[data-side-card-error]");
     if (status) {
       status.hidden = true;
@@ -574,17 +582,15 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
       paintCard(card, false);
       return;
     }
-    const save = form.querySelector<HTMLButtonElement>("[type=submit]")!;
-    if (save.disabled) return;
     save.disabled = true;
     try {
       const next = await post<KnowledgeCardRecord>("/api/knowledge/edit", { subject: card.subject, ...change });
-      if (cardBox.cardRecord === card && form.isConnected) {
+      if (current() === request && form.isConnected) {
         if (JSON.stringify(snapshot()) === JSON.stringify(sent)) paintCard(next, false);
         else cardBox.cardRecord = next;
       }
     } catch (error) {
-      if (cardBox.cardRecord === card && form.isConnected) showCardError(form, error);
+      if (current() === request && form.isConnected) showCardError(form, error);
     } finally {
       save.disabled = false;
     }

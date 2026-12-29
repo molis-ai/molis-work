@@ -4579,7 +4579,7 @@
     "workbench.agent-review.hand-once": "今回のみ許可",
     "workbench.agent-review.hand-once-desc": "この作業のみ任せます。完了後に修正を依頼することもできます。",
     "workbench.agent-review.hand-once-work-desc": "この作業のみ任せます。次回も確認します。",
-    "workbench.agent-review.hand-always": "今後も許可",
+    "workbench.agent-review.hand-always": "常に許可",
     "workbench.agent-review.hand-always-desc": "このプロジェクトでは、今後確認せずに作業を任せます。必要に応じてフォルダーの選択を求めます。「設定 › 権限と許可」でいつでも取り消せます。",
     "workbench.agent-review.hand-always-work-desc": "このプロジェクトでは、今後確認せずに作業を任せます。フォルダーの指定がなければ、プロジェクトの既定のフォルダーを使います。「設定 › 権限と許可」でいつでも取り消せます。",
     "workbench.agent-review.hand-no": "許可しない",

@@ -39,10 +39,10 @@ type SessionStore = Pick<AssistantStore, "get" | "update" | "relations">;
 type SessionWork = StoredWork & { executor: { kind: "plugin"; session_id: string } };
 
 /** A session the executor just opened for this work is its own from here on, and linked to it. */
-export function carriedIn(store: SessionStore, actorId: string, work: StoredWork, { title, session_kind }: Pick<WorkExecutor["provider"], "title" | "session_kind">, { session_id, runtime_session_id }: WorkExecutorSessionOpened): SessionWork {
+export function carriedIn(store: SessionStore, actorId: string, work: StoredWork, { session_kind }: Pick<WorkExecutor["provider"], "session_kind">, { session_id, runtime_session_id }: WorkExecutorSessionOpened): SessionWork {
   if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
   const opened = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id, runtime_session_id } });
-  store.relations.link(identity(opened), "session", { kind: session_kind, id: session_id, revision: null }, `「${title}」的会话承接这项工作`);
+  store.relations.link(identity(opened), "session", { kind: session_kind, id: session_id, revision: null }, "assistant.session");
   return opened as SessionWork;
 }
 

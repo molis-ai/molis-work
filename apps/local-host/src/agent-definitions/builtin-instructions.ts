@@ -30,5 +30,5 @@ export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: strin
   "system:calendar": { module: "calendar", title: "重复规则" },
   "system:computer": { module: "computer", title: "电脑控制" },
   "system:surfaces": { module: "surfaces", title: "首页" },
-  "system:assistant": { module: "assistant", title: "个人工作助理" },
+  "system:assistant": { module: "assistant", title: "Assistant" },
 };

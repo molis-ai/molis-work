@@ -265,7 +265,7 @@ export class AssistantOutcomes {
     const text = (value: unknown) => typeof value === "string" && value.trim() && value.length <= 200 ? value.trim() : null;
     const kind = text(object?.kind), id = text(object?.id), from = text(source?.title) ?? text(source?.surface);
     if (!kind || !id || !from) throw assistantErrors.invalid("Missing result subject or origin", { key: "common.error.invalid" });
-    this.store.relations.link(identity(work), "result", { kind, id, revision: revisionOf(typeof object?.version === "number" || typeof object?.version === "string" ? object.version : undefined) }, `${from} 交回`);
+    this.store.relations.link(identity(work), "result", { kind, id, revision: revisionOf(typeof object?.version === "number" || typeof object?.version === "string" ? object.version : undefined) }, `assistant.returned:${text(source?.surface) ?? from}`);
     this.store.notices.raise("done", workPartition(work), { work_id: work.work_id, text: assistantWords("workbench.assistant-notice.result", { from, title: work.title }) }, `${work.work_id}:result:${kind}:${id}:${String(object?.version ?? "")}`);
     return this.link.read(workId);
   }
@@ -287,7 +287,7 @@ export class AssistantOutcomes {
       ? this.store.relations.forWork(identity(work)).find(({ relation, object }) => relation === "result" && object.kind === kind && object.id === id)?.object.revision : undefined;
     const revision = result.revision ?? kept ?? null;
     this.store.relations.link(identity(work), "result", { kind, id, revision },
-      `${view.provider.title} · ${view.action.title}`);
+      `assistant.action:${view.provider.provider_id}/${view.capability_id}`);
     const title = titleIn(output, id, view.action.result_subject ? view.action.result_subject.id : undefined);
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
     // Only the runtime says which round it was. Without its word the object stays the work's, under no round.

@@ -1,4 +1,4 @@
-import { COMPACTION, modelPersona, TASKBOARD_PROMPT } from "./run-prompts.js";
+import { COMPACTION_PAGE, modelPersona, TASKBOARD_PROMPT } from "./run-prompts.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE, promptKey } from "@molis-ai/molis-work-service-prompts";
@@ -394,7 +394,7 @@ export class AgentHost implements AgentHostApi {
         dispatch.add({ key: promptKey(owner_id ?? pluginId, prompt_id), hash, user_revision: user_revision ?? null });
       }
       return Object.assign(dispatch, { summary(promptId: string) {
-        if (promptId === COMPACTION.prompt_id) return "";
+        if (promptId === COMPACTION_PAGE.prompt_id) return "";
         try {
           const { body, use } = register.inForce(pluginId, promptId);
           dispatch.add(use, promptId);

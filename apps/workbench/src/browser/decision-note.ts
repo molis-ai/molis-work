@@ -4,6 +4,12 @@ const drafts = new Map<string, string>();
 const given = new WeakMap<HTMLTextAreaElement, string>();
 const fieldOf = (root: ParentNode) => root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
 
+/** Opening the revision field or trying to send it empty does not answer the question. */
+export function answersDecision(target: Element, question: Element | null): boolean {
+  const role = target.closest<HTMLElement>("[data-decision-answer]")?.dataset.decisionAnswer;
+  return role ? role !== "revise" : Boolean(target.closest("[data-decision-send]") && question && fieldOf(question)?.value.trim());
+}
+
 /** The question an answer is written to, at the version the person sees. */
 export function noteKey(inside: Element): string | null {
   const part = inside.closest<HTMLElement>("[data-task-decision]");

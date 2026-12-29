@@ -155,7 +155,9 @@ export class ScheduleRuntime {
     try {
       const task = await this.write(authority, (tx, touched) => {
         const now = getTask(tx, id);
-        if (now && (asked === "now" || (now.enabled && (now.run_at === null || now.run_at === dueAt)))
+        // A new repeat can replace this slot while the wake waits for authority. Keep times the registry already
+        // handed out under this rule, including a time due before the computer changed its time zone.
+        if (now && (asked === "now" || (now.enabled && (now.run_at === null ? this.waiting().get(id) === dueAt : now.run_at === dueAt)))
           && (beginRun(tx, id, dueAt, stamp()) || getRun(tx, id, dueAt)?.state === "starting")) return now;
         touched(id);
         return null;

@@ -259,6 +259,30 @@ test("125-4b turned off or changed just before its time, it is let go or carried
   assert.deepEqual([...bench.works.values()].map(work => work.input.text), ["新的说法"]);
 });
 
+test("Schedule skips an old wake if the person moves it to a new repeat during authorization", async t => {
+  const bench = await scheduleBench(t);
+  const due_at = "2026-12-14T15:00:00.000Z";
+  const once = await bench.create({ at: due_at }), repeating = await bench.create({ repeat: daily("23:00") });
+  bench.set(due_at);
+  for (const { id } of [once, repeating]) {
+    // The registry already handed this time to the plugin. Move it through the public action just before the run starts.
+    let changed = false;
+    await bench.call({ capability_id: "schedule.times.wake" }, { entry_key: "task:" + id, due_at }, {
+      audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID },
+      beforeEffect: async () => {
+        if (changed) return;
+        changed = true;
+        await bench.call(scheduleActions.update, { task_id: id, instructions: "明早再看", repeat: daily("08:00") });
+      },
+    });
+    const task = await bench.item(id);
+    assert.deepEqual([task.next_at, task.runs], ["2026-12-15T00:00:00.000Z", []]);
+  }
+  assert.equal(bench.works.size, 0);
+  await bench.at("2026-12-15T00:00:00.000Z");
+  assert.deepEqual([...bench.works.values()].map(work => work.input.text), ["明早再看", "明早再看"]);
+});
+
 test("125-4b a run cut off by the Host's stop is said once, not also as a time nobody was there for", async t => {
   const bench = await scheduleBench(t), task = await bench.create({ repeat: daily("23:00") }), due_at = "2026-12-14T15:00:00.000Z";
   bench.db.prepare("INSERT INTO schedule_runs (timer_id, due_at, state, started_at) VALUES (?, ?, 'starting', ?)").run(task.id, due_at, due_at);

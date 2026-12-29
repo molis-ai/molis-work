@@ -53,7 +53,7 @@ export function mount(root: HTMLElement): void {
       root.querySelector<HTMLElement>(on.memoryReader ? `[data-memory-reader="${CSS.escape(on.memoryReader)}"]` : `[data-memory-pref="${on.memoryPref}"]`)?.focus({ preventScroll: true });
     if (!busy) on = undefined;
     at("unfinished").hidden = !unfinished;
-    at("unfinished-count").textContent = say("workbench.settings-memory.unfinished-hint", { count: unfinished });
+    at("unfinished-count").textContent = [say("workbench.settings-memory.unfinished-hint", { count: unfinished }), say("workbench.memory-page.tidy-scope")].join(" ");
   }
   async function load(): Promise<void> {
     const mine = ++reading;

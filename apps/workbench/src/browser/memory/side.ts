@@ -174,7 +174,7 @@ function renderTidiedMemory(board: MemoryBoard, at: Shown): string {
   if (!tidied) return `<p class="memory-hint" role="${at.failure ? "alert" : "status"}">${e(at.failure ? molisWorkRequest.text(at.failure) : say("workbench.memory-page.reading"))}</p>`;
   const ask = board.waiting === null ? `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.asks-unread"))}</p>` : askHtml(board, board.waiting) || pairHtml(tidied.pairs) || `<p class="memory-hint">${e(say("workbench.memory-page.tidied-nothing"))}</p>`;
   return `${ask}${tidied.changes.length ? heading(say("workbench.memory-page.tidied-done")) + `<ul class="memory-dids" role="list">${tidied.changes.map(didHtml).join("")}</ul>` : ""}
-    <p class="memory-hint memory-foot">${e([say("workbench.memory-page.tidied-foot"), tidied.last_upkeep ? say("workbench.memory-page.tidied-last", { date: shortDay(tidied.last_upkeep.at) }) : ""].filter(Boolean).join(" "))}</p>
+    <p class="memory-hint memory-foot">${e([say("workbench.memory-page.tidied-foot"), say("workbench.memory-page.tidy-scope"), tidied.last_upkeep ? say("workbench.memory-page.tidied-last", { date: shortDay(tidied.last_upkeep.at) }) : ""].filter(Boolean).join(" "))}</p>
     <div class="memory-actions">${act(say("workbench.memory-page.tidy-now"), "tidy", "", { variant: "ghost" })}${act(say("workbench.memory-page.settings"), "settings", "", { variant: "ghost" })}</div>`;
 }
 

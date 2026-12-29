@@ -1942,6 +1942,7 @@
     "workbench.memory-page.tidied-last": "Last cleaned up on {date}.",
     "workbench.memory-page.tidied-now": "Cleanup complete",
     "workbench.memory-page.tidy-now": "Clean up now",
+    "workbench.memory-page.tidy-scope": "Cleanup resumes pending deletions across spaces and reviews enabled memories. Checking for duplicates and conflicts may send memory text, IDs, types and sources to the model. Charges may apply.",
     "workbench.memory-page.settings": "Memory settings",
     "workbench.memory-page.did-kept": "Saved “{text}”",
     "workbench.memory-page.did-reworded": "Updated to “{text}”",
@@ -16848,7 +16849,7 @@
     "workbench.settings-memory.from-changes": "Learn from your choices",
     "workbench.settings-memory.from-changes-hint": "When you repeatedly accept or skip the same kind of page suggestion, AI asks whether to remember that preference. A single action won’t trigger it.",
     "workbench.settings-memory.tidy": "Merge duplicate memories automatically",
-    "workbench.settings-memory.tidy-hint": "Automatically merge duplicate memories when idle. You can undo a merge. Turn this off to review each pair first. Your own text stays unchanged.",
+    "workbench.settings-memory.tidy-hint": "Automatically merge duplicates recorded by AI during cleanup. You can undo a merge. When off, you still see duplicates and choose which to keep. Your own text stays unchanged.",
     "workbench.settings-memory.follow": "Custom settings for this project",
     "workbench.settings-memory.follow-hint": "The options above use this project’s settings.",
     "workbench.settings-memory.follow-again": "Restore project defaults",
@@ -16891,7 +16892,7 @@
         "other": "{count} deletions are incomplete. The affected memories are already inaccessible."
       }
     },
-    "workbench.settings-memory.unfinished-go-on": "Finish deleting",
+    "workbench.settings-memory.unfinished-go-on": "Resume deletion and cleanup",
     "workbench.settings-skills.enabled-by-person": "Enabled by you",
     "workbench.settings-skills.enabled-by-system": "Enabled by system",
     "workbench.settings-skills.file-bytes": "{size} B",

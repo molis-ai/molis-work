@@ -577,6 +577,8 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
   await page.click(save);
   const first = page.underWay("POST", "/out-rules");
   await page.returnToSource();
+  await page.click(save);
+  assert.equal(page.sent.length, 1, "an in-flight keyword save still belongs to this source");
   name.value = "Second draft";
   page.edit(keyword, "  New  words ");
   page.edit(treatment, "inbox");
@@ -588,8 +590,14 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
   assert.equal(page.sent.length, 1);
   await page.click(save);
   const next = page.underWay("POST", "/out-rules");
-  assert.deepEqual(next.body, { name: "Second draft", contains: "New  words", source_id: "source-1", admission: "inbox", judgment: null });
-  await finish(next, {});
+  const { request_id, ...submitted } = next.body as { request_id: string };
+  assert.ok(request_id && request_id !== (first.body as { request_id: string }).request_id);
+  assert.deepEqual(submitted, { name: "Second draft", contains: "New  words", source_id: "source-1", admission: "inbox", judgment: null });
+  await finish(next, new Error("Lost receipt"));
+  await page.click(save);
+  const retry = page.underWay("POST", "/out-rules");
+  assert.deepEqual(retry.body, next.body);
+  await finish(retry, {});
   assert.equal(keyword.value, "");
 });
 
@@ -656,7 +664,9 @@ for (const locale of ["zh", "en", "ja"]) {
     const expected = { type: "holds", instructions, yes: labels[0]!.textContent, no: labels[1]!.textContent };
     assert.deepEqual(asked, [expected, expected]);
     const { request } = await saveRule(), [saved] = service.list();
-    assert.deepEqual(request.body, { source_id: "source-1", name: instructions, admission: "inbox", contains: "",
+    const { request_id, ...submitted } = request.body as { request_id: string };
+    assert.ok(request_id);
+    assert.deepEqual(submitted, { source_id: "source-1", name: instructions, admission: "inbox", contains: "",
       judgment: { capability_id: "functions.rule." + saved!.function_key, provider_id: "system.functions" } });
     await finish(request, {});
     assert.deepEqual((await service.invoke(saved!.function_key, "one")).suggested_behavior_ids, ["inbox.admit"]);
@@ -747,6 +757,20 @@ for (const [delay, preview, value] of [
   await finish(enabled.request, {});
 });
 
+test("a direct enable cannot bind a judgment edited before its update reply arrived", async t => {
+  const { page, natural, edit, save, pending, service, submitted } = await naturalRulePage(t, { delay: "update", hold: "A" });
+  await page.click(natural);
+  edit("A");
+  await page.click(save);
+  const { id } = service.list()[0]!;
+  service.update(id, { instructions: "External" });
+  pending.resolve(); await settle();
+  const enabled = submitted();
+  assert.equal(enabled.instructions(), "A");
+  assert.equal(service.get(id).instructions, "External");
+  await finish(enabled.request, {});
+});
+
 test("leaving during the judgment lookup stops a preview before changing the rule", async t => {
   const { tryRule, pending, page, previews, service } = await naturalRulePage(t, { delay: "get", hold: "A" });
   await tryRule("A");
@@ -788,6 +812,9 @@ for (const state of ["enabled", "missing", "disabled", "edited"]) test("a lost e
   const { page, save, saveRule, service, description, previews, status } = await previewedRule(t);
   const { request } = await saveRule();
   const { judgment } = request.body as { judgment: ActionReference };
+  await page.returnToSource();
+  await page.click(save);
+  assert.equal(page.sent.at(-1) === request, true, "no second submission during an in-flight enable");
   await finish(request, new Error("Lost reply"));
   await page.returnToSource();
   await page.click(save);

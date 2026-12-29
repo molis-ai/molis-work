@@ -70,8 +70,8 @@ const match = { type: "object", description: "A new or enabled rule needs at lea
 export type FeedOutRuleMatch = InferActionInput<typeof match>;
 export const ruleFields = { name: { type: "string", minLength: 1 }, match, enabled: { type: "boolean" },
   judgment: { anyOf: [reference, { type: "null" }] }, admission: { enum: ["suggest", "inbox"] } } as const;
-export const createRuleInput = object(ruleFields, ["name", "match"]);
-export type FeedOutRuleWrite = InferActionInput<typeof createRuleInput>;
+export const createRuleInput = object({ ...ruleFields, request_id: id }, ["name", "match"]);
+export type FeedOutRuleWrite = Omit<InferActionInput<typeof createRuleInput>, "request_id">;
 
 export const linkedContextInput = { type: "object", properties: { goal_id: { type: "string", minLength: 1 }, item_id: { type: "string", minLength: 1 } }, required: ["goal_id"] } as const;
 export type LinkedContextInput = InferActionInput<typeof linkedContextInput>;

@@ -217,8 +217,9 @@ const requestMatch = (body: Readonly<Record<string, unknown>>): FeedOutRuleMatch
 });
 type RuleRequest = Omit<FeedOutRuleWrite, "judgment"> & { judgment?: unknown };
 
-export function parseFeedOutRuleWrite(body: Readonly<Record<string, unknown>>): RuleRequest {
+export function parseFeedOutRuleWrite(body: Readonly<Record<string, unknown>>): RuleRequest & { request_id?: string } {
   return {
+    ...(typeof body.request_id === "string" ? { request_id: body.request_id } : {}),
     ...(typeof body.name === "string" ? { name: body.name } : { name: "" }),
     enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
     ...("judgment" in body ? { judgment: body.judgment } : {}),

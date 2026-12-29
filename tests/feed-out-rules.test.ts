@@ -304,14 +304,18 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   });
   assert.equal(deletedBound.status, 200);
 
-  const createdRule = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "发布相关", contains: "launch" }),
+  const request_id = crypto.randomUUID();
+  const submit = (contains = "launch") => webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "发布相关", contains, request_id }),
   });
+  const [createdRule, repeated] = await Promise.all([submit(), submit()]);
   assert.equal(createdRule.status, 201);
   const createdBody = await createdRule.json() as { rule: { rule_id: string; enabled: boolean; match: { contains?: string } } };
   assert.equal(createdBody.rule.match.contains, "launch");
+  assert.equal(repeated.status, 201);
+  assert.deepEqual(await repeated.json(), createdBody);
+  assert.equal((await submit("changed")).ok, false, "a different keyword is a different request");
 
   const listed = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(listed.status, 200);
@@ -326,11 +330,13 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   assert.equal(patched.status, 200);
   const patchedBody = await patched.json() as { rule: { enabled: boolean } };
   assert.equal(patchedBody.rule.enabled, false);
+  assert.equal((await submit()).ok, false, "never re-enable or claim success for a changed rule");
 
   const deleted = await webFetch(`${origin}${prefix}${FEED_API}/out-rules/${encodeURIComponent(createdBody.rule.rule_id)}`, {
     method: "DELETE",
   });
   assert.equal(deleted.status, 200);
+  assert.equal((await submit()).ok, false, "do not restore a deleted rule from a missing reply");
   const after = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(((await after.json()) as { rules: unknown[] }).rules.length, 0);
 

@@ -143,35 +143,59 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
   await page.loadList();
 }
 
-/** Says the table was replaced. What was there was kept as a version, so one press has it back (Decision 60: undone, not confirmed first). */
-function sayReplaced(page: DatasetPage, message: string, { dataset: { id, version: written }, replaced_version_id: version }: Replaced): void {
-  if (!version) { page.showNote(message); return; }
-  page.showNote("");
-  page.host.showToast(message, { duration: "long", undo: () => void page.work.inTurn(async () => {
-    const result = await takeVersion(page, id, version, written);
-    if (result.undo_skipped) {
-      page.host.showToast(uiText.text("dataset.undo.changed", { title: datasetDisplayTitle(result.dataset) }));
-      await catchUp(page, result.dataset);
-    } else if (page.s.selected?.id === id) page.showNote(uiText.text("dataset.version.rolled-back"));
-    else page.host.showToast(uiText.text("dataset.version.rolled-back"));
-    await page.loadList();
-  }).catch((error: unknown) => page.showFailure(error)) });
+/** The receipt, not a later read, identifies what the replacement took out and the only write it can undo. */
+async function readReplacement(page: DatasetPage, message: string, { dataset: { id, version: written }, replaced_version_id: previous }: Replaced) {
+  if (previous) {
+    page.showNote("");
+    page.host.showToast(message, { duration: "long", undo: () => void page.work.inTurn(() => takeVersion(page, id, previous, written))
+      .catch((error: unknown) => page.showFailure(error)) });
+  }
+  const receipt = { written, note: previous ? null : message };
+  try { return { ...receipt, table: await page.readRows(id) }; }
+  catch (error) { return { ...receipt, table: null, error }; }
+}
+
+async function showReplacement(page: DatasetPage, taken: Awaited<ReturnType<typeof readReplacement>>): Promise<void> {
+  const { table, note, written } = taken;
+  if (table) {
+    const filling = page.fillEditor(table), seq = page.s.editorSeq;
+    if (note) page.showNote(note);
+    try { await filling; }
+    catch (error) {
+      if (!page.scope.alive || page.s.editorSeq !== seq) return;
+      if (note) page.host.showToast(note);
+      page.showFailure(error);
+    }
+  } else {
+    // Do not offer the previous cells for editing. Closing keeps drafts and leaves a newer read or edits alone.
+    if (!page.unsaved() && !page.s.saveRun && (page.s.read?.version ?? 0) < written) page.closeEditor();
+    if (note) page.host.showToast(note);
+    page.showFailure(taken.error);
+  }
 }
 
 /** Puts a version in the table's place; the open editor follows when it still shows this table. */
-async function takeVersion(page: DatasetPage, id: string, versionId: string | undefined, undoOf?: number): Promise<Replaced> {
+async function takeVersion(page: DatasetPage, id: string, versionId: string | undefined, undoOf?: number): Promise<void> {
   page.scope.assertCurrent();
   const { s } = page, seq = s.editorSeq;
   const shown = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === id;
-  const { reply, table } = await page.replacing(async () => {
+  const taken = await page.replacing(async () => {
     if (shown()) await page.save();
     page.scope.assertCurrent();
     const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId, ...(undoOf === undefined ? {} : { undo_of: undoOf }) });
-    return { reply, table: shown() && !reply.undo_skipped ? await page.readRows(id) : null };
+    page.scope.assertCurrent();
+    if (reply.undo_skipped) {
+      page.host.showToast(uiText.text("dataset.undo.changed", { title: datasetDisplayTitle(reply.dataset) }));
+      await catchUp(page, reply.dataset);
+      return null;
+    }
+    const message = uiText.text("dataset.version.rolled-back");
+    if (!shown()) { page.host.showToast(message); return null; }
+    // Offer Undo for an explicit restore, never recursively for Undo itself.
+    return readReplacement(page, message, undoOf === undefined ? reply : { dataset: reply.dataset });
   });
-  page.scope.assertCurrent();
-  if (table && shown()) await page.fillEditor(table);
-  return reply;
+  if (taken && shown()) await showReplacement(page, taken);
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 type CsvBody = { csv: string; restore_export_quotes?: boolean };
@@ -193,28 +217,10 @@ async function replaceWithCsv(page: DatasetPage, id: string, current: () => bool
     if (!current()) return null;
     submitted();
     page.el.bench.removeAttribute("data-stage-new");
-    const message = uiText.text("dataset.import.done", { count: reply.dataset.rows.length });
-    if (reply.replaced_version_id) sayReplaced(page, message, reply);
-    try { return { reply, message, table: await page.readRows(id) }; }
-    catch (error) { return { reply, message, table: null, error }; }
+    return readReplacement(page, uiText.text("dataset.import.done", { count: reply.dataset.rows.length }), reply);
   });
   if (!taken || !current() || page.s.selected?.id !== id) return;
-  const { reply, message, table } = taken;
-  if (table) {
-    const filling = page.fillEditor(table), seq = page.s.editorSeq;
-    if (!reply.replaced_version_id) page.showNote(message);
-    try { await filling; }
-    catch (error) {
-      if (!page.scope.alive || page.s.editorSeq !== seq) return;
-      if (!reply.replaced_version_id) page.host.showToast(message);
-      page.showFailure(error);
-    }
-  } else {
-    // Do not offer the pre-import cells for editing. Closing keeps drafts and leaves a newer read or edits alone.
-    if (!page.unsaved() && !page.s.saveRun && (page.s.read?.version ?? 0) < reply.dataset.version) page.closeEditor();
-    if (!reply.replaced_version_id) page.host.showToast(message);
-    page.showFailure(taken.error);
-  }
+  await showReplacement(page, taken);
   if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
@@ -317,13 +323,6 @@ async function saveVersion(page: DatasetPage): Promise<void> {
   page.showNote(uiText.text("dataset.version.saved"));
 }
 
-async function rollBack(page: DatasetPage, versionId: string | undefined): Promise<void> {
-  const id = page.s.selected!.id;
-  const reply = await takeVersion(page, id, versionId);
-  sayReplaced(page, uiText.text("dataset.version.rolled-back"), reply);
-  await page.loadList();
-}
-
 async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void> {
   const { el, s } = page;
   const seq = s.editorSeq, table = s.selected!, discard = found.hasAttribute("data-stage-discard-new");
@@ -394,7 +393,7 @@ const COMMANDS: readonly Command[] = [
   withOpen("[data-dataset-export-csv]", exportCsv),
   withOpen("[data-dataset-export-json]", exportJson),
   withOpen("[data-dataset-snapshot]", saveVersion),
-  withOpen("[data-dataset-rollback]", (page, found) => rollBack(page, found.closest<HTMLElement>("[data-version-id]")?.dataset.versionId)),
+  withOpen("[data-dataset-rollback]", (page, found, { id }) => takeVersion(page, id, found.closest<HTMLElement>("[data-version-id]")?.dataset.versionId)),
   withOpen("[data-dataset-delete]", deleteTable),
 ];
 

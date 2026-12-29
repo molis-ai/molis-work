@@ -1499,6 +1499,47 @@ for (const failedRead of ["/rows", "/versions", "/datasets"]) {
   });
 }
 
+for (const operation of ["restore", "undo"]) for (const failedRead of ["/rows", "/versions"]) {
+  test("Dataset keeps the confirmed " + operation + " when reading " + failedRead + " fails", { timeout: 45_000 }, async t => {
+    let writes = 0, failed = false;
+    const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+      const path = new URL(url, "http://localhost").pathname;
+      if (init.method === "POST" && path.endsWith("/rollback")) {
+        const result = await next();
+        writes++;
+        return result;
+      }
+      if (writes && !failed && init.method !== "POST" && path.endsWith(failedRead)) {
+        failed = true;
+        throw Object.assign(new Error("read unavailable"), { callId: "dataset-after-restore" });
+      }
+      return next();
+    } });
+    const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
+    const ready = () => f.bench.getAttribute("aria-busy") === "false";
+    f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
+    await f.wait(() => ready() && find("title").value === f.a.title, "open A");
+    const csv = "Name\nFirst";
+    find("csv").value = csv;
+    find("import").click();
+    await f.wait(() => ready() && f.toasts.length === 1 && !!find("rollback"), "initial replacement");
+    if (operation === "restore") find("rollback").click();
+    else f.toasts[0]!.undo!();
+    await f.wait(() => failed && ready(), "restore succeeded but refreshing failed");
+    assert.equal(toCsv(f.readStored(f.a.id)), toCsv(f.a));
+    assert.equal(writes, 1);
+    assert.equal(f.toasts[1]?.text, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.version.rolled-back"));
+    assert.ok(f.bench.querySelector('[data-molis-call-id="dataset-after-restore"]'));
+    assert.equal(find("stage-workspace").hidden, failedRead === "/rows");
+    if (operation === "restore") {
+      f.toasts[1]!.undo!();
+      await f.wait(() => ready() && writes === 2, "undo the confirmed restore");
+      assert.equal(toCsv(f.readStored(f.a.id)), csv);
+    } else assert.equal(f.toasts[1]!.undo, undefined);
+    assert.deepEqual(f.readStored(f.b.id), f.b);
+  });
+}
+
 test("a queued CSV paste uses the text and restore choice at the press and keeps the next draft", { timeout: 45_000 }, async t => {
   const release = Promise.withResolvers<void>();
   t.after(() => release.resolve());

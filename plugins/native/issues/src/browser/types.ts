@@ -1,5 +1,5 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import type { DraftStore, DraftUpdateOptions, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { CreatedIssue, Issue, IssueImage, IssueSummary } from "../store.js";
 import type { IssueNote } from "./note.js";
 
@@ -152,7 +152,7 @@ export interface IssuesPage {
   remember(): void;
   shots(items: IssueImage[], editable: boolean): string;
   paint(): void;
-  pictures(change?: (items: IssueImage[]) => IssueImage[]): Promise<void>;
+  pictures(change?: (items: IssueImage[]) => IssueImage[], options?: DraftUpdateOptions): Promise<void>;
   stopReview(): Promise<void>;
   reviewIssue(): Promise<void>;
   submit(): Promise<void>;

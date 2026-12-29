@@ -15,6 +15,7 @@
     "issues.capture.unconfirmed": "草稿已保留。",
     "issues.capture.undone": "已撤销",
     "issues.capture.undone-restored": "已撤销，内容已恢复到输入框",
+    "issues.capture.undone-unsaved": "已撤销，但截图草稿未能保存到本机。离开前请保留原图。",
     "issues.capture.unfinished": "上次整理未完成。你可以继续编辑草稿。",
     "issues.capture.unfinished-shots": "截图未恢复，请重新添加。",
     "issues.composer.add-shot": "添加截图",

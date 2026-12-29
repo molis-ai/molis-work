@@ -96,7 +96,7 @@ function mount(t: TestContext, { lose = false, pick = false, locale = "zh", titl
     toast(message: string, undo?: () => Promise<void>) { notices.push({ message, undo }); },
     composerDraft: { clear() {}, save() {} }, async pictures(change: (items: IssueImage[]) => IssueImage[]) { page.state.images = change(page.state.images); },
     draft() { return !!page.state.current && !("version" in page.state.current); },
-    paint() {}, fit() {}, primary() {}, shots() { return ""; },
+    paint() {}, ready() {}, fit() {}, primary() {}, shots() { return ""; },
     flag(note: string) { $("flag").textContent = note; },
     pick(type: string) { editor.dataset.type = type; },
     values() { return { type: editor.dataset.type ?? "", title: titleInput.value, description: detailInput.value, images: page.state.edits }; },
@@ -321,4 +321,15 @@ test("Issues discards an unchanged draft only after confirmation and a successfu
   assert.equal(p.store.list({}).items.length, 0);
   assert.equal(p.models(), 1);
   assert.equal(p.notices[0]?.message, p.word("issues.capture.abandoned"));
+});
+
+test("Issues undo does not overwrite the next input's spaces and line breaks", async t => {
+  const p = mount(t);
+  await p.page.submit();
+  const next = "  \n  ";
+  p.desc.value = next;
+  await p.notices[0]!.undo!();
+  assert.equal(p.store.list({}).items.length, 0);
+  assert.equal(p.desc.value, next);
+  assert.equal(p.notices.at(-1)?.message, p.word("issues.capture.undone"));
 });

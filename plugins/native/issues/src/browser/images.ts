@@ -114,10 +114,10 @@ export function installImages(page: IssuesPage): void {
 
   // Screenshots are the page's draft (`page.drafts`), kept locally within this installation; no business record is created.
   // `update` applies each change to the latest value so concurrent views merge cleanly via CAS retry and undo on failure.
-  page.pictures = async (change) => {
+  page.pictures = async (change, options = { undoOnFailure: true }) => {
     try {
       let entry = await page.drafts.read<IssueImage[]>(DRAFT_KEY);
-      if (change) entry = await page.drafts.update<IssueImage[]>(DRAFT_KEY, (items) => change(items ?? []), { undoOnFailure: true });
+      if (change) entry = await page.drafts.update<IssueImage[]>(DRAFT_KEY, (items) => change(items ?? []), options);
       state.images = entry.value ?? [];
       if (!change) return;
       try { await entry.saved; } finally { state.images = entry.value ?? []; }

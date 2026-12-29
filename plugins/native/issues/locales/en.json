@@ -15,6 +15,7 @@
     "issues.capture.unconfirmed": "Your draft is still here.",
     "issues.capture.undone": "Undone",
     "issues.capture.undone-restored": "Undone. The draft is back in the editor.",
+    "issues.capture.undone-unsaved": "Undone. The screenshot draft couldn’t be saved on this device. Keep the original images before leaving.",
     "issues.capture.unfinished": "You can continue editing this unfinished draft.",
     "issues.capture.unfinished-shots": "Screenshots couldn’t be restored. Add them again.",
     "issues.composer.add-shot": "Add screenshot",

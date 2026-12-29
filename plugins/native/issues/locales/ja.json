@@ -15,6 +15,7 @@
     "issues.capture.unconfirmed": "下書きは残っています。",
     "issues.capture.undone": "元に戻しました",
     "issues.capture.undone-restored": "記録を取り消し、内容を入力欄に戻しました",
+    "issues.capture.undone-unsaved": "記録を取り消しました。スクリーンショットの下書きをこの端末に保存できませんでした。移動する前に元の画像を保管してください。",
     "issues.capture.unfinished": "前回の整理は完了していません。下書きの編集を続けられます。",
     "issues.capture.unfinished-shots": "スクリーンショットを復元できませんでした。もう一度追加してください。",
     "issues.composer.add-shot": "スクリーンショットを追加",

@@ -382,21 +382,48 @@ async function releaseDraft(page: IssuesPage, item: Pending): Promise<Issue | nu
   }
 }
 
+function withoutSubmitted(items: IssueImage[], submittedImages: IssueImage[]): IssueImage[] {
+  const left = items.slice();
+  for (const sent of submittedImages) {
+    const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
+    if (index >= 0) left.splice(index, 1);
+  }
+  return left;
+}
+
 async function undoCapture(page: IssuesPage, issue: Issue, item: Pending, creationToken: string): Promise<void> {
   const { el, state } = page;
   await page.api("discard", { id: issue.id, creation_token: creationToken });
   state.rows = state.rows.filter((row) => row.id !== issue.id);
   page.render();
-  if (!el.desc.value.trim() && !state.images.length) {
+  const empty = () => !el.desc.value && !state.importing;
+  if (!empty() || state.images.length || state.restoring) { page.toast(t.text("issues.capture.undone")); return; }
+  // The other view may have started another report since this page last read the composer.
+  // Keep the only remaining copy of the pictures in this frame if local storage fails.
+  let restore = false, failed = false;
+  state.restoring = true;
+  page.ready();
+  try {
+    await page.pictures(items => {
+      restore = !items.length && empty();
+      return restore ? item.images : items;
+    }, { undoOnFailure: false });
+    if (restore && !empty()) {
+      restore = false;
+      if (item.images.length) await page.pictures(items => withoutSubmitted(items, item.images));
+    }
+  } catch (error) {
+    if (isAbort(error)) return;
+    failed = true;
+  } finally { state.restoring = false; page.paint(); }
+  if (restore && empty()) {
     el.desc.value = item.text;
-    const restored = page.pictures(() => item.images);
     page.composerDraft.save();
     page.paint();
     page.fit(el.desc);
     el.desc.focus();
-    page.toast(t.text("issues.capture.undone-restored"));
-    await restored;
-  } else page.toast(t.text("issues.capture.undone"));
+  }
+  page.toast(failed ? t.text("issues.capture.undone-unsaved") : restore ? t.text("issues.capture.undone-restored") : t.text("issues.capture.undone"));
 }
 
 async function closeEditor(page: IssuesPage): Promise<void> {
@@ -507,14 +534,7 @@ export function installCapture(page: IssuesPage): void {
     page.paint();
     page.fit(el.desc);
     el.desc.focus();
-    const handOver = () => page.pictures(items => {
-      const left = items.slice();
-      for (const sent of item.images) {
-        const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
-        if (index >= 0) left.splice(index, 1);
-      }
-      return left;
-    });
+    const handOver = () => page.pictures(items => withoutSubmitted(items, item.images));
     await organizeCapture(page, item, item.images.length ? handOver : undefined);
   };
   // A list refresh can miss this record on a later page, and the held row hides its saved counterpart.

@@ -36,9 +36,11 @@ interface SyncCtx {
   retry: HTMLElement;
   state: State | null;
   busy: boolean;
+  disabled: Array<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>;
   dirty: boolean;
   listSnapshot: string | null;
   readGeneration: number;
+  actionGeneration: number;
   loading: boolean;
   retryAction?: () => void;
   structure: string | null;
@@ -131,7 +133,7 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
   let body: HTMLElement | undefined, partition = "", pageRead = 0;
   const live = (token: number, generation: number) =>
     ctx.root.isConnected && ctx.conflictGroups.get(ns) === group && token === pageRead &&
-    ctx.readGeneration === generation && ctx.state?.policy?.spaceId === space;
+    ctx.actionGeneration === generation && ctx.state?.policy?.spaceId === space;
   const queryPage = (cursor?: Cursor | null) => {
     const query = new URLSearchParams({ namespace: ns });
     if (partition) query.set("partition", partition);
@@ -144,14 +146,15 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     const more = ctx.dialogViews.button("workbench.settings-sync.load-more", async () => {
       if (more.disabled || ctx.busy) return;
       more.disabled = true;
-      const token = ++pageRead, generation = ctx.readGeneration;
+      const token = ++pageRead, generation = ctx.actionGeneration;
       try {
         const next = await queryPage(page.nextConflict);
         if (!live(token, generation) || !more.isConnected) return;
         if (next.available === false) return ctx.render(next);
         if (next.restarted && !body) {
+          const read = ctx.readGeneration;
           const fresh = await ctx.request("");
-          if (live(token, generation)) ctx.render(fresh);
+          if (live(token, generation) && read === ctx.readGeneration) ctx.render(fresh);
           return;
         }
         const extra = pageNodes(next);
@@ -162,7 +165,11 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
           ctx.error.hidden = false;
           molisWorkRequest.show(ctx.error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
         }
-      } finally { more.disabled = ctx.busy; }
+      } finally {
+        // An action started during paging skipped this already disabled button.
+        if (ctx.busy) ctx.disabled.push(more);
+        else more.disabled = false;
+      }
     });
     nodes.push(more);
     return nodes;
@@ -180,7 +187,9 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     rows.push(label, body);
     body.append(...pageNodes(collection));
     filter.addEventListener("change", async () => {
-      const token = ++pageRead, generation = ++ctx.readGeneration;
+      // Discard an older full-page read, but leave other collections independent.
+      ctx.readGeneration++;
+      const token = ++pageRead, generation = ctx.actionGeneration;
       partition = filter.value;
       partitionBody.hidden = true;
       try {
@@ -457,10 +466,10 @@ export function mount(root: HTMLElement) {
       return;
     }
     const target = space();
-    ctx.busy = true; ctx.retryAction = undefined; ctx.readGeneration++;
+    ctx.busy = true; ctx.retryAction = undefined; ctx.readGeneration++; ctx.actionGeneration++;
     retryReplacesDraft = Boolean(replaceDraft);
     error.hidden = true; retry.hidden = true;
-    const disabled: Array<HTMLInputElement | HTMLButtonElement | HTMLSelectElement> = [];
+    const disabled = ctx.disabled;
     root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("button,input,select").forEach((el) => { if (!el.disabled) { el.disabled = true; disabled.push(el); } });
     try {
       const data = await work();
@@ -486,14 +495,18 @@ export function mount(root: HTMLElement) {
           : automatic ? readText("workbench.settings-sync.enable-unconfirmed") : readText("workbench.settings-sync.disable-unconfirmed"));
       }
       if (propagate) throw failure;
-    } finally { ctx.busy = false; for (const el of disabled) if (el.isConnected) el.disabled = false; }
+    } finally {
+      ctx.busy = false;
+      for (const el of disabled) if (el.isConnected) el.disabled = false;
+      disabled.length = 0;
+    }
   };
   const page: SyncPage = { root, error, space, request, act };
   const dialogViews = dialogs(root, error, space);
   const { cloudHistory, openTrash } = historyViews(page, dialogViews);
   const ctx: SyncCtx = {
     root, form, fields, status, account, error, retry, state: null, busy: false, dirty: false, listSnapshot: null,
-    readGeneration: 0, loading: false, structure: null, collectionInputs: [], collectionCounts: [], conflictGroups: new Map(),
+    readGeneration: 0, actionGeneration: 0, disabled: [], loading: false, structure: null, collectionInputs: [], collectionCounts: [], conflictGroups: new Map(),
     request, page, dialogViews, cloudHistory, compare: compareVersions(page, dialogViews), resetQuota: () => {}, runNow,
     render: (data) => renderSyncState(ctx, data),
     async load() {

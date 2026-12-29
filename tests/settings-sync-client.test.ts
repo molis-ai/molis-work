@@ -280,6 +280,92 @@ test('PCSYNC-16 a late conflict comparison never covers the chosen version or re
   }
 });
 
+const conflictCollection = (name: string) => ({
+  selection: { plugin_uuid: name, collection_id: 'items' }, title: name,
+  pending: 0, decisionCount: 101, waitingCount: 0,
+  partitions: [{ id: 'a', title: 'Alpha' }, { id: 'b', title: 'Beta' }],
+  conflicts: [{ key: 'first', title: 'First', reason: 'changed' }],
+  nextConflict: { key: 'first', waiting: false, snapshot: 'original' },
+});
+const conflictStatus = (...names: string[]) => {
+  const collections = names.map(conflictCollection);
+  return { available: true, device: {}, policy: { spaceId: 's', revision: 1, selections: collections.map(c=>c.selection) },
+    progress: { selected: collections.length }, unavailable: [], collections };
+};
+
+test('PCSYNC-16 project filters and pages in separate collections do not supersede each other', async () => {
+  for (const paging of [false, true]) {
+    const root = new Element(), { realm, find } = syncDialogs(), status = conflictStatus('Notes','Plans');
+    const first = Promise.withResolvers<unknown>(), reads: URL[] = [];
+    const page = (title: string) => ({ conflicts: [{ key: title, title, reason: 'changed' }], nextConflict: null });
+    browserModule('settings/sync/entry', { ...realm, t: { text: pageText('en') },
+      async molisWorkRequest(path: string) {
+        if (path === '/api/sync') return status;
+        reads.push(new URL(path,'http://localhost'));
+        return reads.length === 1 ? first.promise : page('In Beta');
+      },
+    }).mount(root);
+    await settle();
+    const [notes, noteRows, plans, planRows] = root.querySelector('[data-sync-conflicts]').children;
+    const filter = (label: Element, value: string) => {
+      const select = label.children[0]!;
+      select.value = value;
+      select.listeners.get('change')!();
+    };
+    if (paging) {
+      const more = noteRows!.children.at(-1)!;
+      Object.assign(more, { before(...nodes: Element[]) { noteRows!.children.splice(-1,0,...nodes); } });
+      more.listeners.get('click')!();
+    } else filter(notes!, 'a');
+    filter(plans!, 'b');
+    await settle();
+    first.resolve(page('In Alpha'));
+    await settle();
+    assert.deepEqual(reads.map(url=>Object.fromEntries(url.searchParams)), [
+      { namespace: '["Notes","items"]', ...(paging ? { after:'first', waiting:'false', snapshot:'original' } : { partition:'a' }) },
+      { namespace: '["Plans","items"]', partition:'b' },
+    ]);
+    assert.ok(find(noteRows!, 'Notes · In Alpha'));
+    assert.ok(find(planRows!, 'Plans · In Beta'));
+    assert.equal(notes!.children[0]!.value, paging ? '' : 'a');
+    assert.equal(plans!.children[0]!.value, 'b');
+  }
+});
+
+test('PCSYNC-16 paging remains available when a sync finishes before or after a stale page', async () => {
+  for (const during of [true, false]) {
+    const root = new Element(), { realm, find } = syncDialogs(), status = conflictStatus('Notes');
+    const page = Promise.withResolvers<unknown>(), action = Promise.withResolvers<unknown>();
+    const paths: string[] = [];
+    browserModule('settings/sync/entry', { ...realm, t: { text: pageText('en') },
+      async molisWorkRequest(path: string) {
+        if (path === '/api/sync') return status;
+        paths.push(path.split('?')[0]!);
+        return path === '/api/sync/run' ? action.promise : page.promise;
+      },
+    }).mount(root);
+    await settle();
+    const body = root.querySelector('[data-sync-conflicts]').children[1]!;
+    const more = body.children.at(-1)!;
+    Object.assign(root, { querySelectorAll: () => [more] });
+    Object.assign(more, { before(...nodes: Element[]) { body.children.splice(-1,0,...nodes); } });
+    more.listeners.get('click')!();
+    assert.equal(more.disabled, true);
+    root.querySelector('[data-sync-run]').listeners.get('click')!();
+    const result = { conflicts: [{ key: 'next', title: 'Next', reason: 'changed' }], nextConflict: null };
+    if (during) { page.resolve(result); await settle(); assert.equal(more.disabled, true); }
+    action.resolve(status);
+    await settle();
+    if (!during) { page.resolve(result); await settle(); }
+    assert.equal(find(body,'Notes · Next'), undefined);
+    assert.equal(more.disabled, false);
+    more.listeners.get('click')!();
+    await settle();
+    assert.ok(find(body,'Notes · Next'));
+    assert.deepEqual(paths,['/api/sync/conflicts','/api/sync/run','/api/sync/conflicts']);
+  }
+});
+
 test('PCSYNC-20 a late project list cannot reopen a dismissed trash dialog or replace the latest result', async () => {
   const root = new Element(), text = pageText('en');
   const first = Promise.withResolvers<unknown>(), second = Promise.withResolvers<unknown>();

@@ -1,5 +1,5 @@
 import { PLUGIN_MARKET_CATEGORIES, stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_HOME_VIEW_HEIGHTS, UI_VIEW_GROUPS, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { isValidFileHandlerExtension, isValidFileHandlerMimeType } from "@molis-ai/molis-work-plugin-sdk";
@@ -114,6 +114,7 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
     ...(view.slot === "side" && typeof view.keys === "string" && SIDE_KEYS.test(view.keys) ? { keys: view.keys } : {}),
     ...(view.slot === "side" && view.context_binding === "focused-object" ? { context_binding: view.context_binding } : {}),
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
+    ...(view.slot === "home" && view.home_height && (UI_HOME_VIEW_HEIGHTS as readonly string[]).includes(view.home_height) ? { home_height: view.home_height } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
     ...(view.group && (UI_VIEW_GROUPS as readonly string[]).includes(view.group) ? { group: view.group } : {}),
     // Every plugin's navigator view may declare a rail placement equally (zero built-in runtime privilege).

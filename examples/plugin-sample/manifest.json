@@ -226,6 +226,17 @@
         }
       },
       {
+        "view_id": "glance",
+        "slot": "home",
+        "icon": "note",
+        "contribution_id": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench",
+        "title": "Notes at a glance",
+        "title_text": {
+          "key": "notes.glance.title"
+        },
+        "home_height": "short"
+      },
+      {
         "view_id": "detail",
         "slot": "side",
         "icon": "note",
@@ -1308,6 +1319,7 @@
         "execution": {
           "cost": "none"
         },
+        "input_type": "molis.presentation.block.request.v1",
         "output_type": "molis.presentation.block.series.v1",
         "input_schema": {
           "type": "object",
@@ -1923,7 +1935,8 @@
         "description": "Makes a blank sample note.",
         "invalidates": [
           "view:workbench",
-          "view:checklist"
+          "view:checklist",
+          "view:glance"
         ],
         "audiences": [
           "user"
@@ -2003,7 +2016,8 @@
         "description": "Read the text of one file (PDF, Word, Excel, web page, text and other formats the platform reads) and keep it as a sample note. Tells whether only part of it was read.",
         "invalidates": [
           "view:workbench",
-          "view:checklist"
+          "view:checklist",
+          "view:glance"
         ],
         "scheduling": "concurrent",
         "audiences": [
@@ -3419,7 +3433,8 @@
         "description": "Write one sample note: a short title, and its text when there is more to say than the title.",
         "invalidates": [
           "view:workbench",
-          "view:checklist"
+          "view:checklist",
+          "view:glance"
         ],
         "audiences": [
           "user",

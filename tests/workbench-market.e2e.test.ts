@@ -23,6 +23,8 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
     await click("[data-bar-menu=plugins]");
     await click("[data-bar-panel=plugins] [data-plugin-id=market]");
     await waitFor("document.querySelector('.plugin-market-body')?.checkVisibility() && !document.querySelector('[data-market-project]').disabled");
+    await waitFor("document.querySelector('[data-plugin-events-status]:not(.mw-loading)')?.textContent.trim()");
+    assert.equal(await evaluate("document.querySelector('[data-plugin-events]').checkVisibility()"), false, "a new project has no notification history");
     assert.equal(await evaluate("document.documentElement.lang.split('-')[0]"), lang);
     for (const theme of ["light", "dark"]) {
       await evaluate(`localStorage.setItem("molis-work:theme", "${theme}"); molisWorkPreferences.sync()`);
@@ -85,6 +87,31 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
   await click(card + " [data-market-membership=available]");
   await waitFor(`document.querySelector('${card} [data-market-membership=added]:enabled') && document.querySelector('${card} [data-market-open]').checkVisibility()`, 30_000);
   assert.ok(await evaluate("window.landed"), "the card of the newly added plugin receives the landing feedback");
+  const installed = "[data-market-installed]";
+  const shortcut = `[data-market-focus="${plugin}"]`;
+  await waitFor(`document.querySelector('${installed} summary')?.checkVisibility()`);
+  assert.equal(await evaluate(`document.querySelector('${installed}').open`), false);
+  assert.ok(await evaluate(`Number(document.querySelector('[data-market-installed-count]').textContent) === document.querySelectorAll('[data-market-focus]').length`));
+  await search(`document.querySelector('${card} h3').textContent`);
+  assert.equal(await evaluate(`document.querySelector('${installed}').checkVisibility()`), false);
+  await search("''");
+  await click(installed + " summary");
+  await waitFor(`document.querySelector('${shortcut}')?.checkVisibility()`);
+  await click(shortcut);
+  await waitFor(`document.activeElement.matches('${card}')`);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, sessionId);
+  }
+  await waitFor(`document.activeElement.matches('${card} [data-market-open]')`);
+  await setViewport(390, 840, true);
+  for (const selector of [installed + " summary", shortcut]) {
+    assert.ok(await evaluate(`document.querySelector('${selector}').getBoundingClientRect().height >= 44`), selector);
+  }
+  assert.equal(await evaluate(`(() => {
+    document.dispatchEvent(new CustomEvent("molis-work:plugin-events-reveal"));
+    return document.querySelector("[data-plugin-events]").checkVisibility();
+  })()`), true, "show the requested section while loading");
+  await waitFor("document.activeElement.matches('[data-plugin-events-heading]') && document.activeElement.checkVisibility()");
 });
 
 test("the judgment editor scrolls its fields with the previous and next actions still in view", { timeout: 120_000 }, async t => {

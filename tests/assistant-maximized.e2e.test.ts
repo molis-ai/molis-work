@@ -24,6 +24,13 @@ const helpers = `window.one = selector => document.querySelector(selector);
   });
   window.editor = one("[data-assistant-composer] textarea");`;
 
+const projectReceiver = `(() => {
+  const label = one("[data-assistant-composer] [data-composer-receiver]");
+  const title = document.body.dataset.projectTitle;
+  return !!title && label?.checkVisibility() && label.textContent.includes(title)
+    && label.getBoundingClientRect().left >= 0 && label.getBoundingClientRect().right <= innerWidth;
+})()`;
+
 test("maximizing borrows the project directory and the same editor across conversation changes", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], { replyText: "先验证首次接入，再验证返回对话时草稿有没有保留。\n\n**周三** 核对模型接入流程。\n\n**周五** 验证两段对话之间来回切换，文字和引用都回到原处。" });
   if (!page) return;
@@ -39,6 +46,7 @@ test("maximizing borrows the project directory and the same editor across conver
   const before = await evaluate("box()");
   const directory = await evaluate("one('[data-workspace]').dataset.directory");
   await click("[data-assistant-expand]");
+  await waitFor(projectReceiver);
   const checkAxis = async () => {
     const centers = await evaluate<number[]>(`[".assistant-main", "[data-assistant-composer]"].map(selector => {
       const node = one(selector), r = bounds(selector), css = getComputedStyle(node);
@@ -112,6 +120,7 @@ test("maximizing borrows the project directory and the same editor across conver
   await waitFor("bounds('.assistant-main').width > 800");
   await click("[data-assistant-retract]");
   await waitFor("!one('.assistant-directory') && shown('[data-assistant-expand]')");
+  assert.equal(await evaluate("shown('[data-assistant-composer] [data-composer-receiver]')"), false, "returning to the project removes the duplicate destination");
   assert.equal(await evaluate("one('[data-workspace]').dataset.directory"), directory);
   assert.deepEqual(await evaluate("box()"), before);
   assert.equal(await evaluate("editor===one('[data-assistant-composer] textarea') && editor.value==='保留我的草稿'"), true);
@@ -542,6 +551,7 @@ test("WLN-41: the app mark stays centered above the greeting, leaving the input 
         && mark.top >= bounds('.immersive-titlebar').bottom && mark.bottom <= greeting.top
         && greeting.bottom <= bounds(capsule).top && document.documentElement.scrollWidth <= innerWidth;
     })()`), true, `the Molis Work mark and greeting fit at ${width}px`);
+    assert.equal(await page.evaluate(projectReceiver), true, `a new conversation shows the current project at ${width}px`);
     await shot(page, "greeting-" + width + "-" + theme);
   }
   await page.setViewport(680, 420);

@@ -1,5 +1,6 @@
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
+import { PLACEMENT_LINE_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LINGGUANG_PLUGIN_ID } from "./contract.js";
 
 export const LINGGUANG_UI_CONTRIBUTION_ID = "io.molis.work.lingguang.ui.v1";
@@ -12,10 +13,8 @@ export const lingguangUiContribution: UiPageContribution = definePrimaryPageCont
   ],
 });
 
-export const LINGGUANG_STYLES = `
+export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
   [data-work-surface="${LINGGUANG_PLUGIN_ID}"] { --plugin-tint: var(--ink-soft); }
-  .lingguang-placement-line { margin: 2px 0 10px; }
-  [data-lingguang-empty]:not([hidden]) ~ .lingguang-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
   /* The list: what it is, how it begins, where it went and when, under each other from spark to spark. */

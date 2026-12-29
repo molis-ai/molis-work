@@ -233,7 +233,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   await assert.rejects(file("Archive.zip", Buffer.from("PK")), { code: "notes.file_unsupported" }, "a ZIP is for readDocuments, not extract");
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
-  // Decision 130: a page shows what the sample declares, asking the platform and not the sample by name.
+  // Decision 132: a page shows what the sample declares, asking the platform and not the sample by name.
   const surfaces = async <O>(definition: { capability_id: string }, input: unknown) =>
     await home.host.actionClient(project.reference).invoke({ ...person, permissions: [...person.permissions, "dataset:read", "images:read"] }, { capability_id: definition.capability_id, provider_id: SURFACES_PROVIDER_ID }, input) as O;
   const { blocks } = await surfaces<{ blocks: SurfaceBlockOffer[] }>(surfaceCompositionActions.blocks, {});
@@ -1061,7 +1061,7 @@ test("a local settings form keeps typed changes across the directory and reports
         responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(failure)).toString("base64") });
       const link = "document.querySelector('[data-plugin-setting-editor] output a[data-molis-failure-step=reconnect]')";
       await frame.waitFor(`${link}?.checkVisibility()`);
-      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connectors");
+      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connections");
       assert.equal(await frame.evaluate(link + ".innerText"), await page.evaluate("globalThis.t.text('common.recovery.reconnect')"));
       assert.equal(await frame.evaluate(value), draft);
     } finally {

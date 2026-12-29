@@ -16,7 +16,7 @@ export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessi
 export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-parts.js";
 /** Memory scene classification and session-binding role protocol helpers (PEQ-09). */
 
-export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMemorySessionScene, MEMORY_SCENE_SCHEMA, MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE, MEMORY_SESSION_SCENE_SCHEMA, type MemoryPluginScene, type MemoryScene, memorySceneOfCaller } from "./memory-parts.js";
+export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMemorySessionScene, MEMORY_SCENE_SCHEMA, MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE, type MemoryPluginScene, type MemoryScene, memorySceneOfCaller } from "./memory-parts.js";
 export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-parts.js";
 
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
@@ -93,7 +93,6 @@ export type MemoryConsumer = "assistant" | "agent" | "ui" | "plugin" | "mcp";
 export const MEMORY_KINDS: readonly MemoryKind[] = ["preference", "convention", "fact", "experience"];
 export const MEMORY_SOURCES: readonly MemorySource[] = ["said", "accepted", "auto", "imported", "manual", "plugin"];
 export const MEMORY_CONSUMERS: readonly MemoryConsumer[] = ["assistant", "agent", "ui", "plugin", "mcp"];
-export const MEMORY_LIFECYCLES = ["session", "short-term", "long-term"] as const;
 export interface MemoryAssociatedObject { plugin_id: string; kind: string; id: string }
 
 /**

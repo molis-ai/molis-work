@@ -15,7 +15,7 @@ export {
   connectorAccountActionProvider, connectorAccountActions, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
   type ManagedConnectorView, managementErrors,
 } from "./actions.js";
-export { connectorMethodsOf, createAgentConnectorPorts } from "./agent-connector-ports.js";
+export { connectorMethodsOf, createAgentConnectorPorts, modelKeyPage } from "./agent-connector-ports.js";
 export {
   checkCli, cliAvailability, cliCall, cliLoginJob, connectCli, connectorCli, ConnectorCliError, connectPreparedCli, inspectCliConnection,
   preparedCliRequest, readCliIdentity, startCliLogin, submitLocalMcpSetup,

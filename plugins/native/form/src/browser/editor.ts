@@ -1,5 +1,5 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRecordList, showListFailure, showModelReason, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, sameItemOrder } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -170,58 +170,28 @@ const renderQuestions = (page: FormPage, questions: readonly FormQuestion[] | un
 
 // --- Directory list & editor lifecycle ---
 
-const fixedCell = (record: DirectoryEntry) =>
-  fixedVersionCell(record.fixed_ordinal, record.fixed_ordinal ? uiText.text("form.fixed.label", { version: record.fixed_ordinal }) : "");
-
-const listRow = (page: FormPage, record: DirectoryEntry) => {
-  const item = make("article", "mw-stage-item creative-artifact-row");
-  const row = document.createElement("button");
-  row.type = "button";
-  row.className = "mw-stage-entry directory-list-row" + (page.sel?.id === record.id ? " is-selected" : "");
-  row.dataset.formId = record.id;
-  if (record.status === "closed") row.dataset.dimmed = "";
-  row.setAttribute("aria-selected", String(page.sel?.id === record.id));
-  const leading = make("span", "mw-stage-leading");
-  const displayTitle = formTitle(record);
-  const title = make("strong", "", displayTitle);
-  title.title = displayTitle;
-  leading.append(title);
-  const published = record.status === "published";
-  const status = make("span", "mw-status mw-status--plain mw-status--" + (published ? "progress" : "quiet") + " mw-entry-status");
-  status.dataset.mwState = published ? "running" : record.status === "closed" ? "stopped" : "idle";
-  status.textContent = published ? uiText.text("form.list.collecting") : record.status === "closed" ? uiText.text("form.collect.stopped") : uiText.text("form.collect.off");
-  row.append(
-    leading,
-    textCell("plugin-stage-fact", uiText.text("form.list.question-count", { count: (record.questions || []).length })),
-    textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
-    status,
-    fixedCell(record),
-  );
-  item.append(row);
-  return item;
-};
-
-/** Repaints the rows, keeping the list where it was scrolled to. */
-const renderList = (page: FormPage) => page.rowsSettled(page.drawRows ??= () => drawList(page));
-
-const drawList = (page: FormPage) => {
-  const top = page.list?.scrollTop || 0;
-  if (page.empty) page.empty.hidden = page.directory.records.length > 0;
-  page.one<HTMLButtonElement>("[data-form-more]")!.hidden = page.directory.next === null;
-  if (page.directory.records.some(record => record.fixed_ordinal)) page.rowsEl.dataset.hasFixed = "";
-  else delete page.rowsEl.dataset.hasFixed;
-  page.rowsEl.replaceChildren();
-  page.directory.records.forEach((record) => page.rowsEl.append(listRow(page, record)));
-  if (page.list) page.list.scrollTop = top;
-};
-
-const markSelected = (page: FormPage, id: string) => {
-  page.list?.querySelectorAll<HTMLElement>("[data-form-id]").forEach((row) => {
-    const on = row.dataset.formId === id;
-    row.classList.toggle("is-selected", on);
-    row.setAttribute("aria-selected", String(on));
-  });
-};
+/** The directory's rows and which one is open. */
+export const formList = (page: FormPage) => createRecordList<DirectoryEntry>({
+  list: page.list, rows: page.rowsEl, empty: page.empty, idKey: "formId", signal: page.host.scope.signal,
+  records: () => page.directory.records, selected: () => page.sel?.id,
+  row: record => {
+    const published = record.status === "published", closed = record.status === "closed";
+    const status = make("span", "mw-status mw-status--plain mw-status--" + (published ? "progress" : "quiet") + " mw-entry-status");
+    status.dataset.mwState = published ? "running" : closed ? "stopped" : "idle";
+    status.textContent = published ? uiText.text("form.list.collecting") : closed ? uiText.text("form.collect.stopped") : uiText.text("form.collect.off");
+    return {
+      title: formTitle(record),
+      dimmed: closed,
+      cells: [
+        textCell("plugin-stage-fact", uiText.text("form.list.question-count", { count: (record.questions || []).length })),
+        textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
+        status,
+      ],
+      fixed: version => uiText.text("form.fixed.label", { version }),
+    };
+  },
+  drawn: () => { page.one<HTMLButtonElement>("[data-form-more]")!.hidden = page.directory.next === null; },
+});
 
 const resetEditing = (page: FormPage) => {
   clearTimeout(page.saveTimer);
@@ -235,6 +205,7 @@ const resetEditing = (page: FormPage) => {
 };
 
 export const fillEditor = (page: FormPage, record: FormRecord) => {
+  page.bench.removeAttribute("data-stage-new");
   resetEditing(page);
   const switching = page.sel?.id !== record.id;
   if (switching) {
@@ -262,12 +233,12 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
   watchSave(page);
   page.titleInput.value = record.title;
   window.molisFit?.(page.titleInput);
-  paintStatus(page, record);
   page.descriptionInput.value = record.description || "";
   window.molisFit?.(page.descriptionInput);
   renderQuestions(page, record.questions);
+  paintStatus(page, record);
   renderPreview(page, record);
-  markSelected(page, record.id);
+  page.rows.markSelected(record.id);
   if (switching) { page.draft?.resume(); window.molisFit?.(page.aiPrompt); }
 };
 
@@ -278,20 +249,21 @@ export const closeEditor = (page: FormPage) => {
   page.draft?.suspend();
   page.sel = null;
   page.bench.querySelector("[data-form-kept]")?.setAttribute("data-draft-kept", "");
+  page.bench.removeAttribute("data-stage-new");
   page.bench.setAttribute("data-expanded", "false");
   page.workspace.hidden = true;
   publishContext(page);
 };
 
-/** The open form changed (saved, published, versioned): keep it in the list and repaint; `redraw` refills the editor too. */
-const remember = (page: FormPage, record: FormRecord, redraw: boolean) => {
+/** A saved change, including generated questions, ends the opportunity to discard an untouched form. */
+const remember = (page: FormPage, record: FormRecord) => {
+  page.bench.removeAttribute("data-stage-new");
   page.sel = record;
   page.directory.applyChanges(new Map([[record.id, record]]));
-  renderList(page);
+  page.rows.render();
   page.titleEl.textContent = formTitle(record);
   paintStatus(page, record);
-  markSelected(page, record.id);
-  if (redraw) fillEditor(page, record);
+  page.rows.markSelected(record.id);
 };
 
 const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
@@ -300,7 +272,7 @@ const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
   const payload = await page.request<FormList>("GET", pagePath("", more ? DEFAULT_PAGE_SIZE : directory.depth, more ? directory.next : null), undefined, signal);
   if (signal.aborted) return;
   directory.applyPage(payload, more);
-  renderList(page);
+  page.rows.render();
   paintModel(page, payload.ai_available === true, payload.ai_unavailable_reason);
 };
 
@@ -332,7 +304,7 @@ export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) =>
     if (!changes.size) return;
     page.directory.applyChanges(changes);
     if (opened) fresh = changes.get(opened.id);
-    renderList(page);
+    page.rows.render();
   } else {
     await readList(page, false, signal);
     if (signal.aborted || !opened) return;
@@ -345,7 +317,7 @@ export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) =>
       await page.savePromise.catch(() => {});
       if (signal.aborted) return;
       page.directory.applyChanges(new Map([[opened.id, null]]));
-      renderList(page);
+      page.rows.render();
     }
     if (page.sel?.id === opened.id && !hasUnsaved(page)) { closeEditor(page); page.draft?.forget(opened.id); }
     return;
@@ -362,35 +334,13 @@ export const paintModel = (page: FormPage, available: boolean, reasonText?: stri
   page.aiAvailable = available;
   page.aiUnavailableReason = reasonText || "";
   page.one<HTMLButtonElement>("[data-form-generate-ai]")!.disabled = !page.aiAvailable || Boolean(page.draft?.busy());
-  const reason = page.one("[data-form-ai-reason]")!;
-  reason.hidden = page.aiAvailable;
-  reason.replaceChildren(document.createTextNode(page.aiUnavailableReason || uiText.text("form.ai.no-model")));
-  if (!page.aiAvailable) {
-    const link = make("a", "", uiText.text("form.ai.open-settings"));
-    link.href = "/settings/models";
-    reason.append(document.createTextNode(" "), link);
-  }
+  showModelReason(page.one("[data-form-ai-reason]")!, { available, reason: page.aiUnavailableReason || uiText.text("form.ai.no-model"), settingsLabel: uiText.text("form.ai.open-settings") });
 };
 
 // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
-export const listFailed = (page: FormPage, error: unknown) => {
-  if (!page.host.scope.alive || isAbort(error)) return;
-  if (page.empty) page.empty.hidden = true;
-  const box = make("div", "mw-empty mw-empty--error");
-  box.setAttribute("role", "alert");
-  box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
-  box.querySelector("strong")!.textContent = uiText.text("form.list.failed-title");
-  const text = box.querySelector("p")!;
-  const show = (failure: unknown) => molisWorkRequest.show(text, failure, uiText.text("form.list.failed-hint"), { retry });
-  const retry = () => {
-    if (!page.host.scope.alive || !box.isConnected) return;
-    const button = text.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
-    if (button) button.disabled = true;
-    void loadList(page).then(() => { if (page.host.scope.alive) box.remove(); }, next => { if (page.host.scope.alive && box.isConnected && !isAbort(next)) show(next); });
-  };
-  show(error);
-  page.rowsEl.replaceChildren(box);
-};
+export const listFailed = (page: FormPage, error: unknown) => showListFailure(page.rowsEl, error, {
+  empty: page.empty, title: uiText.text("form.list.failed-title"), hint: uiText.text("form.list.failed-hint"), signal: page.host.scope.signal, load: () => loadList(page),
+});
 
 // --- Autosave & reread ---
 
@@ -405,7 +355,7 @@ export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent
   page.titleInput.value = fieldAfterSave(unchangedLines(read.title, page.titleInput.value), read.title, form.title);
   window.molisFit?.(page.titleInput);
   if (unchangedLines(read.description, page.descriptionInput.value) === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
-  remember(page, form, false);
+  remember(page, form);
 };
 
 /**
@@ -501,6 +451,7 @@ export const queueSave = (page: FormPage) => {
   const seq = page.editorSeq;
   // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
   if (page.saveError) page.saveError = null;
+  page.bench.removeAttribute("data-stage-new");
   page.editRev += 1;
   page.autosave?.markDirty();
   if (page.sel) paintStatus(page, page.sel);

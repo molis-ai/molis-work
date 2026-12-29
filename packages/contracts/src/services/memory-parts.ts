@@ -180,7 +180,6 @@ export const isMemoryPluginScene = (value: unknown): value is MemoryPluginScene 
 /** A memory scene as a schema. */
 export const MEMORY_SCENE_SCHEMA = { anyOf: [{ enum: ["assistant", "common"] }, { type: "string", pattern: SCENE_NAME_PATTERN, not: { enum: ["agent", "both"] } }] } as const;
 /** The scene of a business session whose memory is managed: the Assistant's, or a plugin's own (never `common`). */
-export const MEMORY_SESSION_SCENE_SCHEMA = { anyOf: [{ const: "assistant" }, { type: "string", pattern: SCENE_NAME_PATTERN, not: { enum: ["common", "agent", "both"] } }] } as const;
 export const isMemorySessionScene = (value: unknown): value is MemoryScene => value === "assistant" || isPluginSceneName(value);
 
 /** Typed action-role protocol for reading a plugin session's runtime binding (`memory-session-binding`, PEQ-09). */

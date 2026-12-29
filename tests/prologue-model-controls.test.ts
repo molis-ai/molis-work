@@ -16,7 +16,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
  */
 const sse = (text: string, tool?: { name: string; input: object }) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 5, output_tokens: 0 } } });
+  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 30, cache_read_input_tokens: 8, cache_creation_input_tokens: 2, output_tokens: 0 } } });
   if (tool) {
     emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: "call-1", name: tool.name, input: {} } });
     emit("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } });
@@ -301,6 +301,7 @@ test("PA-24 / D-53: an OpenAI-compatible round with thinking degrades cleanly to
   const done = await f.settle(handle.ref);
   assert.equal(done.phase, "completed");
   assert.deepEqual(done.model_switch, { now: "o3-pro", now_provider_id: "p" });
+  assert.equal(done.usage.context?.coverage, "partial-estimated", "an unreported input remains an estimate when cache counts are missing");
   assert.equal(f.requests[1]!.body.model, "o3-pro");
   assert.equal(f.requests[1]!.body.reasoning_effort, "medium");
 
@@ -319,4 +320,11 @@ test("PA-24 / D-53: an OpenAI-compatible round with thinking degrades cleanly to
   assert.deepEqual(done2.model_switch, { now: "claude", now_provider_id: "p" });
   assert.equal(f2.requests[1]!.body.model, "claude");
   assert.deepEqual(f2.requests[1]!.body.output_config, { effort: "medium" });
+  await f2.adapter.close();
+  const reopened = await f2.reopen();
+  try {
+    const saved = await reopened.read(handle2.ref);
+    assert.deepEqual([done2, saved].map(view => view.usage.context?.tokens), [40, 40],
+      "the new model reports 30 input, 8 cache reads and 2 cache writes separately, live and after restart");
+  } finally { await reopened.close(); }
 });

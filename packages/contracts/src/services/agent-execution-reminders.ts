@@ -46,5 +46,3 @@ export type AgentExecutionReminderFacts =
 export type AgentStructureChange =
   | { readonly path: string; readonly change: "new-module" }
   | { readonly path: string; readonly change: "dependencies"; readonly added: readonly string[]; readonly removed: readonly string[]; readonly local: readonly string[] };
-
-export type AgentExecutionReminderKind = AgentExecutionReminderFacts["kind"];

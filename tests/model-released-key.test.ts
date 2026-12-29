@@ -35,6 +35,8 @@ test("ASC-57 换密钥或移除供应商后，没人在用的旧密钥留着并�
       return body;
     };
     const connections = async () => (await (await fetch(`${origin}/api/settings/connectors/connections`)).json() as { connections: Array<{ connection_id: string; revision: string }> }).connections;
+    const removeUnused = (id: string) => fetch(`${origin}/api/settings/connectors/connections/${encodeURIComponent(id)}/manage`, {
+      method: "POST", headers: headers(), body: JSON.stringify({ action: "remove", only_if_unused: true }) });
 
     // A first key: nothing was let go of.
     assert.equal((await save("alpha", { api_key: first })).released_key, undefined);
@@ -62,13 +64,18 @@ test("ASC-57 换密钥或移除供应商后，没人在用的旧密钥留着并�
     assert.equal(back.released_key?.connection_id, secondConnection.connection_id);
     assert.equal(back.released_key?.revision, secondConnection.revision);
 
+    // The first window still offers the key that deleting beta released. Another window has just reused it for alpha.
+    const refused = await removeUnused(removal.released_key!.connection_id);
+    assert.equal(refused.status, 409);
+    assert.equal((await connections()).length, 2);
+    assert.equal((await save("alpha", {})).released_key, undefined);
+
     // Removing it goes through the connection's own removal. A rename made meanwhile does not stop it: on one machine the last
     // save stands, and nothing compares revisions any more (SUP-02).
     const renamed = await fetch(`${origin}/api/settings/connectors/connections/${encodeURIComponent(secondConnection.connection_id)}`, {
       method: "PATCH", headers: headers(), body: JSON.stringify({ display_name: "Renamed meanwhile" }) });
     assert.equal(renamed.status, 200);
-    const gone = await fetch(`${origin}/api/settings/connectors/connections/${encodeURIComponent(secondConnection.connection_id)}/manage`, {
-      method: "POST", headers: headers(), body: JSON.stringify({ action: "remove" }) });
+    const gone = await removeUnused(secondConnection.connection_id);
     assert.equal(gone.status, 200);
     assert.deepEqual((await connections()).map((row) => row.connection_id), [held.connection_id]);
     // alpha still runs on the key it uses.

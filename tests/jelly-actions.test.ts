@@ -12,7 +12,7 @@ import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/plat
 import { actionInputSubject, actionReachesAudience, actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, JellyStore, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "../plugins/native/jelly/src/index.js";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -21,9 +21,11 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { createNotesController, type NotesDeps } from "../plugins/native/jelly/src/browser/notes.js";
 import { blankNote, type JellyState } from "../plugins/native/jelly/src/browser/util.js";
-import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { transactionalStore, openPartitionLibraryDatabase } from "./fixtures/partition-library.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
+
+const openJellyStore = transactionalStore(JELLY_PLUGIN_ID, db => new JellyStore(db));
 
 const zone = "Asia/Shanghai";
 function fixture(t: { after(fn: () => Promise<void>): void }) {

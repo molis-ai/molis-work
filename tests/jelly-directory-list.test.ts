@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createJellyActionHandlers, jellyManifest as manifest, jellySearchActions, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
-import { noteRest } from "../plugins/native/jelly/src/ui.js";
+import { noteRest } from "../plugins/native/jelly/dist/ui.js";
 import { openJellyStore } from "./fixtures/plugin-home-stores.js";
 
 test("the directory shows only notes by last edit with the same Markdown title as the notes tab", async t => {

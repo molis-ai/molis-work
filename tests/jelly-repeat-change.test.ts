@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createJellyActionHandlers, jellyManifest, jellyActions as a } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, JellyStore, createJellyActionHandlers, jellyManifest, jellyActions as a } from "../plugins/native/jelly/src/index.js";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { jellyWorkEventsAction } from "../plugins/native/jelly/src/presentation.js";
@@ -12,7 +12,9 @@ import { pagePack } from "./fixtures/page-text.js";
 import { createNotesController } from "../plugins/native/jelly/src/browser/notes.js";
 import { bindSelectItem, createEntryOpener } from "../plugins/native/jelly/src/browser/client.js";
 import { blankNote, type Draft, type JellyHost, type JellyState } from "../plugins/native/jelly/src/browser/util.js";
-import { openJellyStore } from "./fixtures/plugin-home-stores.js";
+import { transactionalStore } from "./fixtures/partition-library.js";
+
+const openJellyStore = transactionalStore(JELLY_PLUGIN_ID, db => new JellyStore(db));
 
 function calendar(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "jelly-repeat-"));

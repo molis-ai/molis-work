@@ -17,6 +17,8 @@ import { getDoc, toMarkdown } from "../plugins/native/pages/src/editor-browser.j
 import { bindComments } from "../plugins/native/pages/src/comment-editor-client.js";
 import { PAGES_PLUGIN_ID, type PagesBody } from "../plugins/native/pages/src/contract.js";
 import { mountPagesLanding } from "../plugins/native/pages/src/landing-editor.js";
+import { PagesStore } from "../plugins/native/pages/src/store.js";
+import { atomically, openPartition, sqlOf } from "./fixtures/partition-library.js";
 import { pageText } from "./fixtures/page-text.js";
 
 
@@ -322,9 +324,12 @@ function commentReply(doc: EditorState["doc"], kind: string) {
 }
 
 test("saving a note from the columns menu survives reopening, side panel extraction and internal copy", async t => {
-  const { openPagesStore } = await import("./fixtures/plugin-home-stores.js");
   const home = await mkdtemp(join(tmpdir(), "pages-columns-"));
-  let store = openPagesStore(home, "a");
+  const open = () => {
+    const { db } = openPartition(home, "a", PAGES_PLUGIN_ID);
+    return new PagesStore(sqlOf(db, "a", PAGES_PLUGIN_ID), "a", new Map(), atomically(db), () => db.close());
+  };
+  let store = open();
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const column = (text: string) => s.node("column", null, s.node("paragraph", null, s.text(text)));
   const body = s.node("doc", null, s.node("column_list", null, [column("甲"), column("乙")]));
@@ -348,7 +353,7 @@ test("saving a note from the columns menu survives reopening, side panel extract
   await accept();
   store.update(page.id, { body: getDoc({ view } as never) as PagesBody, read_version: page.version, edited_blocks: [id] });
   store.close();
-  store = openPagesStore(home, "a");
+  store = open();
   const saved = store.get(page.id);
   const reopened = s.nodeFromJSON(saved.body), columns = reopened.child(0);
   assert.equal(columns.attrs.note, note);

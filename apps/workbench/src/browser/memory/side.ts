@@ -18,13 +18,15 @@ import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver
 
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 const line = (name: string, control: string, hint = "") => `<div class="memory-line"><span>${e(name)}${hint ? `<small>${e(hint)}</small>` : ""}</span>${control}</div>`;
+// Compare further edits to the text being saved, even when the editor was redrawn during the write.
+const baseline = (original: string, draft?: Unsaved) => draft && draft.why === undefined ? draft.text : original;
 /** Words the person changes where they stand: saved when they leave them, put back with Escape. */
-const editable = (label: string, field: string, text: string, className = "", mine?: Unsaved) => `<p class="memory-edit ${className}" contenteditable="plaintext-only" role="textbox" aria-multiline="true" spellcheck="false" aria-label="${e(label)}" data-memory-edit="${field}" data-was="${e(text)}">${e(mine?.text ?? text)}</p>${
-    mine ? `<p class="memory-hint" role="alert">${e(mine.why)}</p><div class="memory-actions">${act(say("workbench.memory-page.save-again"), "save-again", field)}${act(say("workbench.memory-page.save-not"), "save-not", field, { variant: "ghost" })}</div>` : ""}`;
+const editable = (label: string, field: string, text: string, className = "", mine?: Unsaved) => `<p class="memory-edit ${className}" contenteditable="plaintext-only" role="textbox" aria-multiline="true" spellcheck="false" aria-label="${e(label)}" data-memory-edit="${field}" data-was="${e(baseline(text, mine))}">${e(mine?.text ?? text)}</p>${
+    mine?.why !== undefined ? `<p class="memory-hint" role="alert">${e(mine.why)}</p><div class="memory-actions">${act(say("workbench.memory-page.save-again"), "save-again", field)}${act(say("workbench.memory-page.save-not"), "save-not", field, { variant: "ghost" })}</div>` : ""}`;
 const toggle = (name: string, act: string, arg: string, checked: boolean, hint = "") => line(name, renderSwitch({ checked, attrs: { "aria-label": name, "data-memory-switch": act, "data-memory-arg": arg } }), hint);
 
-/** What the person wrote and could not be saved, with why. `told`: the person has been told of it where they went on to. */
-interface Unsaved { text: string; why: string; told?: boolean }
+/** The last text submitted, until saved. A failure leaves the text in place, with the reason. */
+interface Unsaved { text: string; why?: string; told?: boolean }
 interface Shown {
   target: SideTarget;
   item?: MemoryItem;
@@ -134,7 +136,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   const from = guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
   const mode = placeMode(row.spaces);
   const scope = mode === "everywhere" ? say("workbench.memory-page.where-everywhere") : mode === "personal" ? say("workbench.memory-page.where-personal")
-    : globalThis.format.list(row.spaces.map(id => board.projects.find(p => p.project_id === id)?.display_name ?? say("common.text.unavailable")));
+    : globalThis.format.list.text(row.spaces.map(id => board.projects.find(p => p.project_id === id)?.display_name ?? say("common.text.unavailable")));
   const role = row.character ? say("workbench.memory-page.only-for", { name: row.character.title }) : say("workbench.memory-page.anyone");
   const who = whoHtml(board, row.character);
   const work = typeof ref === "object" && ref?.kind === "work" ? ref : undefined;
@@ -145,7 +147,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
     ${item?.last_used ? `<p class="memory-hint">${e(say("workbench.memory-page.last-used", { what: item.last_used.title, date: shortDay(item.last_used.at) }))}</p>` : ""}
     ${row.state === "disabled" ? `<div class="memory-said"><span>${e(say("workbench.memory-page.put-away", { why: awayWords(row) }))}</span>${over ? "" : `<footer>${act(say("workbench.memory-page.put-back"), "put-back", id)}</footer>`}</div>` : ""}
     ${over ? "" : `${memorySetting("scope", "folder", say("workbench.memory-page.where"), scope, "<div data-memory-places></div>")}${who && memorySetting("role", "user", say("workbench.memory-page.who"), board.characters ? role : say("common.text.unavailable"), who)}`}
-    ${memorySetting("cards", "tag", say("workbench.memory-page.on-cards"), globalThis.format.list(on.map(cardPath)) || say("workbench.memory-page.unfiled"), `<div class="memory-chips">${on.map(one => `<span class="memory-chip">${e(cardPath(one))}${glyphAct(say("workbench.memory-page.take-off", { card: one.card.name }), "x", "take-off", one.card.card_id)}</span>`).join("") || `<span class="memory-hint">${e(say("workbench.memory-page.unfiled"))}</span>`}${glyphAct(say("workbench.memory-page.one-more-card"), "plus", "place", "", { attrs: { "aria-expanded": String(!!at.placing) } })}</div>
+    ${memorySetting("cards", "tag", say("workbench.memory-page.on-cards"), globalThis.format.list.text(on.map(cardPath)) || say("workbench.memory-page.unfiled"), `<div class="memory-chips">${on.map(one => `<span class="memory-chip">${e(cardPath(one))}${glyphAct(say("workbench.memory-page.take-off", { card: one.card.name }), "x", "take-off", one.card.card_id)}</span>`).join("") || `<span class="memory-hint">${e(say("workbench.memory-page.unfiled"))}</span>`}${glyphAct(say("workbench.memory-page.one-more-card"), "plus", "place", "", { attrs: { "aria-expanded": String(!!at.placing) } })}</div>
     ${at.placing ? `<div class="memory-choose">${board.categories.map(category => ({ category, left: category.cards.filter(card => !row.cards.includes(card.card_id)) })).filter(({ left }) => left.length).map(({ category, left }) => `<p class="memory-hint">${e(category.name)}</p>${left.map(card => act(card.name, "put-on", card.card_id, { variant: "ghost" })).join("")}`).join("")}</div>` : ""}
     `)}
     ${memorySetting("expiry", "calendar", say("workbench.memory-page.how-long"), row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.always"), `${segments(say("workbench.memory-page.how-long"), "keep-for", [["always", say("workbench.memory-page.always")], ["until", row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.until-a-day")]], at.dating || row.expires_at ? "until" : "always", savingExpiry.has(id))}
@@ -358,10 +360,16 @@ function bindMemorySideEvents(ctx: SideContext): void {
     const field = (event.target as Element).closest<HTMLElement>("[data-memory-edit]");
     // Drawn anew under the person's hands, it is not them leaving it.
     if (!field?.isConnected) return;
-    const next = (field.textContent ?? "").trim(), was = field.dataset.was ?? "", name = field.dataset.memoryEdit!;
-    if (next === was.trim()) { if (unsaved.delete(writtenAt(target(), name))) settled(paint); return; }
-    if (next === kept(name)?.text) return;
+    const name = field.dataset.memoryEdit!, last = kept(name);
+    const next = (field.textContent ?? "").trim(), was = baseline(field.dataset.was ?? "", last);
+    if (next === was.trim()) {
+      if (last?.why !== undefined) { unsaved.delete(writtenAt(target(), name)); settled(paint); }
+      return;
+    }
+    if (next === last?.text) return;
     if (!next && name !== "keeps" && name !== "open_when") { field.textContent = was; return; }
+    // While the answer is pending, typing the original words again is also an edit.
+    field.dataset.was = next;
     void save(name, next, was);
   });
 }
@@ -375,7 +383,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   const kept = (field: string) => unsaved.get(writtenAt(target(), field));
   /** Somewhere else by now, the person is told what was not saved: their words are still where they wrote them. */
   const tellUnsaved = (left: SideTarget) => {
-    for (const [at, one] of unsaved) if (!one.told && at.startsWith(writtenAt(left, ""))) { one.told = true; window.molisToast?.(say("workbench.memory-page.not-saved", { why: one.why }), { tone: "error" }); }
+    for (const [at, one] of unsaved) if (one.why !== undefined && !one.told && at.startsWith(writtenAt(left, ""))) { one.told = true; window.molisToast?.(say("workbench.memory-page.not-saved", { why: one.why }), { tone: "error" }); }
   };
 
   /** An answer that arrives while something here is pressed is drawn once the press is over: drawn at once it would take the press away. */
@@ -436,25 +444,22 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     try { await request; if (done) window.molisToast?.(done); } catch (error) { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }
     await Promise.all([store.load(), load()]);
   };
-  const saving = new Map<string, symbol>();
   const save = async (name: string, text: string, was: string) => {
     const at = shown, one = target(), written = writtenAt(one, name);
     if (!at || one?.view !== "one" && one?.view !== "card" && one?.view !== "category") return;
     // A late result belongs to the words it submitted, never to a later failed draft.
-    const mine = Symbol();
-    saving.set(written, mine);
+    const mine: Unsaved = { text };
+    unsaved.set(written, mine);
     try {
       // Reworded by the person, it is theirs: upkeep leaves it alone from now on.
       if (one.view === "one") await applyChange({ memory_id: one.id, action: "update", text }, say("workbench.memory-page.yours-now"));
       else await applyCards({ action: "edit", id: one.id, [name]: text }, say("workbench.memory-page.saved"), { action: "edit", id: one.id, [name]: was });
-      if (saving.get(written) === mine) unsaved.delete(written);
+      if (unsaved.get(written) === mine) unsaved.delete(written);
     } catch (error) {
-      if (saving.get(written) !== mine) return;
-      unsaved.set(written, { text, why: molisWorkRequest.text(error) });
+      if (unsaved.get(written) !== mine) return;
+      mine.why = molisWorkRequest.text(error);
       if (shown?.target !== one) tellUnsaved(one);
       void store.load();
-    } finally {
-      if (saving.get(written) === mine) saving.delete(written);
     }
     if (shown === at) await load();
   };

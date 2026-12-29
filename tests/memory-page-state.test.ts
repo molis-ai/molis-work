@@ -3,7 +3,8 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { pageText } from "./fixtures/page-text.js";
+import { runInNewContext } from "node:vm";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 const t = { text: pageText("zh") };
 const globals = () => ({ t, crypto, document: new EventTarget(), CustomEvent, Intl, URL });
@@ -221,7 +222,7 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
   };
   const page = { ...root, addEventListener: (name: string, fn: (event: unknown) => void) => events.set("page-" + name, fn), closest: () => null };
   const realm = {
-    ...globals(), document, format: { date: (at: string, style: Parameters<typeof formatDate>[1]) => formatDate(at, style, locale) }, t: { text: pageText(locale) },
+    ...globals(), document, ...runInNewContext(pageTextScript(locale) + "\n({ t, format })", { document }),
     window: Object.assign(new EventTarget(), { molisToast: (message: string) => notices.push(message) }),
     molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }),
     molisMemorySide: undefined as typeof import("../apps/workbench/src/browser/memory/side.js").mountMemorySide | undefined,
@@ -272,7 +273,10 @@ test("a saved edit remains on the memory page and beside it after a failed refre
   let text = "old", fail = false, writes = 0;
   const waiting = Promise.withResolvers<void>();
   const { root, page, press, edit, refresh } = await memoryViews(async (path, init) => {
-    if (path === "/api/memory/board") { if (fail) throw new Error("offline"); return boardOf(text); }
+    if (path === "/api/memory/board") {
+      if (fail) throw new Error("offline");
+      return { ...boardOf(text), rows: [{ ...memoryRow(text), spaces: ["p"] }], projects: [{ project_id: "p", display_name: "Books & Tea" }] };
+    }
     if (path === "/api/memory/items/m") return { item: { ...memoryRow(text), evidence: [], version: 1 } };
     assert.equal(path, "/api/memory/change");
     await waiting.promise;
@@ -281,6 +285,7 @@ test("a saved edit remains on the memory page and beside it after a failed refre
     return { memory: { ...memoryRow(text), evidence: [], version: 2 }, change: { undoable: true, change_id: "a" } };
   });
   assert.ok(root.innerHTML.includes(text) && page.innerHTML.includes(text));
+  assert.ok(root.innerHTML.includes("<span>Books &amp; Tea</span>"));
   edit(text, "first  change 🍵");
   await refresh();
   fail = true;
@@ -301,8 +306,9 @@ test("a saved edit remains on the memory page and beside it after a failed refre
   }
 });
 
-for (const rejected of [true, false]) test(`a late memory edit keeps the newer ${rejected ? "draft" : "receipt"}`, async () => {
+for (const latest of ["draft", "receipt", "original"]) test(`a late memory edit keeps the newer ${latest}`, async () => {
   const late = Promise.withResolvers<void>();
+  const rejected = latest === "draft", next = latest === "original" ? "old" : "later";
   let text = "old";
   const { root, page, edit } = await memoryViews(async (path, init) => {
     if (path === "/api/memory/board") { if (text !== "old") throw new Error("offline"); return boardOf(text); }
@@ -315,12 +321,13 @@ for (const rejected of [true, false]) test(`a late memory edit keeps the newer $
     if (first) await late.promise;
     return { memory, change: { undoable: true, change_id: memory.text } };
   });
-  edit("old", "earlier"); edit("old", "later");
+  edit("old", "earlier"); edit("old", next);
   await setImmediate();
   late.resolve(); await setImmediate();
-  assert.ok(root.innerHTML.includes("later"));
+  assert.equal(text, rejected ? "earlier" : next);
+  assert.ok(root.innerHTML.includes(next));
   assert.equal(root.innerHTML.includes(t.text("workbench.memory-page.save-again")), rejected);
-  assert.ok(page.innerHTML.includes(rejected ? "earlier" : "later"));
+  assert.ok(page.innerHTML.includes(text));
 });
 
 for (const visit of ["same", "elsewhere", "back", "closed", "retry"]) test("an erase receipt follows only the original open memory: " + visit, async () => {

@@ -46,7 +46,13 @@ export const ISSUES_STYLES = `
 .issues-editor .mw-toggle-group{justify-self:start;max-width:100%;flex-wrap:wrap}
 .issues-editor textarea[name=description]{min-height:120px}
 .issues-editor .issues-bar{padding-block:8px}
-/* The capture frame can be as narrow as the side tools. Let the type names and actions take another line, not the title's width. */
+[data-issue-side] .issues-home{padding:4px 12px 24px}
+[data-issue-side] .issues-composer{background:var(--control-fill);border-color:var(--line);border-radius:16px}
+[data-issue-side] .issues-composer:focus-within{border-color:var(--control-ring)}
+[data-issue-side] .issues-list{margin-top:12px}
+[data-issue-side] .issues-row{padding:10px 6px}
+[data-issue-side] .issues-row strong{line-height:1.55}
+/* Wrap commands below the editable title in narrow views. */
 @media(max-width:360px){
   .issues-home,.issues-page{padding-inline:8px}
   .issues-detail-bar,.issues-bar{flex-wrap:wrap}

@@ -912,16 +912,16 @@ const PAGES_COMMENT_STYLES = `
     [hidden] { display: none !important; }
     :is(p, h2, figure, blockquote) { margin: 0; }
     .pages-comment-context { display: contents; }
-    .pages-comment-context > header { flex: none; display: grid; gap: 12px; padding: 4px 18px 10px; }
+    .pages-comment-context > header { flex: none; display: grid; gap: 10px; padding: 4px 16px 12px; }
     .pages-comment-document {
       display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-soft);
       svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
-      h2 { font: inherit; font-weight: var(--weight-control); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+      h2 { font: inherit; font-weight: var(--weight-control); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     }
     .mw-toggle-group { display: flex; min-width: 0; }
     .mw-toggle-group > button { flex: 1 1 0; min-width: 0; font-family: inherit; cursor: pointer; }
     :is([data-comment-discussion], [data-comment-notes]) {
-      flex: 1 1 0; min-height: 86px; overflow: auto; padding: 0 18px 12px;
+      flex: 1 1 0; min-height: 86px; overflow: auto; padding: 0 16px 12px;
     }
     [data-comment-start] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
     [data-comment-start][data-empty=true], [data-comment-notes]:has(> .pages-comment-empty) {
@@ -984,7 +984,7 @@ const PAGES_COMMENT_STYLES = `
     [data-comment-discussion][hidden] ~ :is([data-comment-scope], [data-comment-unsaved]) { display: none; }
     [data-comment-unsaved] { display: flex; align-items: center; gap: 6px; }
     .pages-comment-composer {
-      background: var(--paper); border-radius: var(--r-composer); box-shadow: var(--lift-2);
+      background: var(--control-fill); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line);
       padding: 10px 9px 8px;
       &:has([data-comment-draft]:focus) { outline: var(--focus-stroke); }
       [data-comment-draft] {

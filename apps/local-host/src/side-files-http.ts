@@ -4,7 +4,7 @@ import { ARTIFACT_SUBJECT_KIND, isImportedDocumentVersion, parseArtifactSubjectI
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
   ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource,
-  isFileEntriesSource, isSubjectReader, type ActionDefinition, type ActionSubject, type ActionSubjectContext,
+  isFileEntriesSource, isSubjectReader, type ActionDefinition, type ActionProgressEvent, type ActionSubject, type ActionSubjectContext,
   type ActionView, type BoundActionClient, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -297,11 +297,12 @@ export function invokePersonPageAction<Input, Output>(
   input: Input,
   signal?: AbortSignal,
   readsMaterial = false,
+  on_progress?: (event: ActionProgressEvent) => void,
 ): Promise<Output> {
   const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: `web:${randomUUID()}` });
   const permissions = readsMaterial ? [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS] : LOCAL_OWNER_PERMISSIONS;
   const client = bindLocalWebActions(host, project, permissions, { signal, user_action: () => action });
-  return withProtectedHostAction(action, () => client.invoke(definition, input));
+  return withProtectedHostAction(action, () => client.invoke(definition, input, undefined, on_progress ? { on_progress } : undefined));
 }
 
 /**

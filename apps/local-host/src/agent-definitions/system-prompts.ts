@@ -155,6 +155,14 @@ export const RECURRENCE_READ = definePlatformPrompt({
   body: promptBody("calendar.recurrence-read"),
 });
 
+/** The person asks how their open matters bear on each other (`relations.check`, 122-3). */
+export const RELATIONS_CHECK = definePlatformPrompt({
+  owner_id: "system:mainline", prompt_id: "relations.check", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-mainline-prompt.relations-check.title" }, purpose: { key: "workbench.agent-mainline-prompt.relations-check.purpose" },
+  used_by: [{ key: "workbench.agent-mainline-prompt.relations-check.used-by-1" }],
+  body: promptBody("relations.check"),
+});
+
 /** The person says how the home should be arranged, or what to draw on it (decision 132). */
 const SURFACES_OWNER = "system:surfaces";
 export const HOME_ARRANGE = definePlatformPrompt({

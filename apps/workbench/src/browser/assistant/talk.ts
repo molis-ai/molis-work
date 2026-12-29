@@ -67,7 +67,7 @@ export function createTalk({ island, panel, workspace, session, signal, starters
     hello.toggleAttribute("data-tight", start && hello.getBoundingClientRect().top < panel.getBoundingClientRect().top);
     // The bar's own keys step back where the input needs their place. They return with the space or the floating sheet.
     const box = slot.getBoundingClientRect();
-    for (const side of sides) side.toggleAttribute("data-talk-crowded", !start && [...side.querySelectorAll("button, a")].some(key => {
+    for (const side of sides) side.toggleAttribute("data-talk-crowded", [...side.querySelectorAll("button, a")].some(key => {
       const at = key.getBoundingClientRect();
       return at.width > 0 && at.right + 8 > box.left && at.left - 8 < box.right && at.bottom > box.top && at.top < box.bottom;
     }));

@@ -26,7 +26,7 @@ export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purg
 export { AssistantRelations, identity, type OpenRelationsLedger } from "./assistant-relations.js";
 export {
   assistantActionContext, assistantActionOwners, assistantActionRows, assistantActionScope, assistantContributions,
-  assistantRoundActions, mayBeGiven,
+  assistantRefused, assistantRoundActions, mayBeGiven,
 } from "./assistant-round-actions.js";
 export { assistantSetupMaterial } from "./assistant-round-materials.js";
 export { assistantRunningActions, assistantRunningRegistration } from "./assistant-running.js";

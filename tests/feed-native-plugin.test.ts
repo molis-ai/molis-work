@@ -3,7 +3,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildSync } from "esbuild";
+import { buildSync, transformSync } from "esbuild";
 
 import {
   FEED_PLUGIN_ID,
@@ -818,7 +818,10 @@ function cssRules(css: string): Array<{ prelude: string; body: string }> {
 }
 
 test("The Feed stylesheet keeps every rule whole: no selector list runs into the next rule, and the reader keeps its own block", () => {
-  const rules = cssRules(FEED_STYLES);
+  // Inspect every selector, including the reader and list rules nested under the stage.
+  const sheet = transformSync(FEED_STYLES, { loader: "css", supported: { nesting: false } });
+  assert.deepEqual(sheet.warnings, []);
+  const rules = cssRules(sheet.code);
   for (const { prelude } of rules) {
     assert.doesNotMatch(prelude, /,\s*$/, `a selector list ends in a comma and swallowed the next rule: ${prelude.slice(-80)}`);
     if (!prelude.startsWith("@")) assert.doesNotMatch(prelude, /@\w/, `a selector swallowed an at-rule: ${prelude.slice(-80)}`);

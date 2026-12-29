@@ -3,18 +3,17 @@ import test, { type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DecideProjectGuidanceProposalInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { matchSelector, parseMiniHtml } from "./fixtures/mini-element.js";
+import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 // Minimal in-memory DOM + globalThis stubs installed before importing browser modules
 // (several modules capture `globalThis.t` at module-evaluation time).
 
-type EventListenerFn = (event: FakeEvent) => void;
-
 class FakeEvent {
   readonly type: string;
-  target: FakeElement | null = null;
+  [key: string]: unknown;
+  target?: MiniElement;
   defaultPrevented = false;
   stopped = false;
   readonly detail?: unknown;
@@ -28,349 +27,124 @@ class FakeEvent {
   stopPropagation() { this.stopped = true; }
 }
 
-class FakeClassList {
-  private readonly items = new Set<string>();
-  constructor(private readonly owner: FakeElement) {}
-  syncFromString(value: string) {
-    this.items.clear();
-    for (const part of value.split(/\s+/u).filter(Boolean)) this.items.add(part);
-  }
-  toString() { return [...this.items].join(" "); }
-  add(...names: string[]) { for (const n of names) if (n) this.items.add(n); this.owner._className = this.toString(); }
-  remove(...names: string[]) { for (const n of names) this.items.delete(n); this.owner._className = this.toString(); }
-  contains(name: string) { return this.items.has(name); }
-  toggle(name: string, force?: boolean) {
-    const on = force === undefined ? !this.items.has(name) : Boolean(force);
-    if (on) this.items.add(name); else this.items.delete(name);
-    this.owner._className = this.toString();
-    return on;
-  }
-}
-
-function camelToKebab(camel: string): string {
-  return camel.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
-}
-
 function parseSimpleHtml(doc: FakeDocument, html: string) {
-  return [...parseMiniHtml(html, tag => doc.createElement(tag)).children];
+  return parseMiniHtml(html, tag => doc.createElement(tag));
 }
 
-class FakeEvents {
-  readonly listeners = new Map<string, EventListenerFn[]>();
-  addEventListener(type: string, fn: EventListenerFn) {
-    const list = this.listeners.get(type) ?? [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-  removeEventListener(type: string, fn: EventListenerFn) {
-    const list = this.listeners.get(type);
-    if (!list) return;
-    const idx = list.indexOf(fn);
-    if (idx >= 0) list.splice(idx, 1);
-  }
-  dispatchEvent(event: FakeEvent) {
-    for (const fn of [...(this.listeners.get(event.type) ?? [])]) fn(event);
+// Keep the same event through bubbling so callers can stop it and the sender can see preventDefault.
+class FakeNode extends MiniElement {
+  onclick?: (event: FakeEvent) => void;
+  override dispatchEvent(input: Parameters<MiniElement["dispatchEvent"]>[0]) {
+    const event = input instanceof FakeEvent ? input : Object.assign(new FakeEvent(input.type), input);
+    event.target ??= this;
+    for (let node: MiniElement | null = this; node && !event.stopped; node = node.parentElement) {
+      for (const listener of [...node.listeners.get(event.type) ?? []]) listener(event);
+      if (event.type === "click" && node instanceof FakeNode) node.onclick?.(event);
+    }
     return !event.defaultPrevented;
   }
 }
 
-class FakeElement extends FakeEvents {
-  readonly tagName: string;
-  readonly ownerDocument: FakeDocument;
-  readonly attributes = new Map<string, string>();
-  readonly children: FakeElement[] = [];
-  readonly classList: FakeClassList;
-  parentElement: FakeElement | null = null;
-  _className = "";
-  _text = "";
-  _value = "";
+// All elements, including parsed forms, use the shared DOM. Settings also need selection,
+// default values, document focus and cancellable events that bubble through a form.
+class FakeElement extends FakeNode {
   defaultValue = "";
-  checked = false;
   defaultChecked = false;
   selected = false;
   defaultSelected = false;
-  open = false;
-  tabIndex = 0;
-  type = "";
-  readonly style = Object.assign({} as Record<string, string>, {
-    setProperty(name: string, value: string) { Object.assign(this, { [name]: value }); },
-  });
   selectionStart = 0;
   selectionEnd = 0;
   setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
-  scrollTop = 0;
-  onclick: ((ev: unknown) => unknown) | null = null;
-  readonly options: FakeElement[] = [];
-
-  readonly dataset: Record<string, string>;
-
-  constructor(tagName: string, ownerDocument: FakeDocument) {
-    super();
-    this.tagName = tagName.toUpperCase();
-    this.ownerDocument = ownerDocument;
-    this.classList = new FakeClassList(this);
-    const self = this;
-    this.dataset = new Proxy({} as Record<string, string>, {
-      has(_, prop) { return typeof prop === "string" && self.attributes.has(`data-${camelToKebab(prop)}`); },
-      get(_, prop) {
-        if (typeof prop !== "string") return undefined;
-        return self.attributes.get(`data-${camelToKebab(prop)}`);
-      },
-      set(_, prop, val) {
-        if (typeof prop === "string") self.setAttribute(`data-${camelToKebab(prop)}`, String(val));
-        return true;
-      },
-      deleteProperty(_, prop) {
-        if (typeof prop === "string") self.removeAttribute(`data-${camelToKebab(prop)}`);
-        return true;
-      },
-    });
+  constructor(tag: string, readonly ownerDocument: FakeDocument) {
+    super(tag);
+    Object.assign(this.style, { setProperty: (name: string, value: string) => { this.style[name] = value; } });
+    if (this.tagName === "SELECT") {
+      let value = "";
+      Object.defineProperty(this, "value", {
+        get: () => this.options.find(option => option.selected)?.value ?? this.options[0]?.value ?? value,
+        set: (next: string) => {
+          value = String(next);
+          for (const option of this.options) option.selected = option.value === value;
+        },
+      });
+    }
   }
-
-  get className() { return this._className; }
-  set className(val: string) { this._className = val; this.classList.syncFromString(val); this.attributes.set("class", val); }
-
+  get options() { return this.children.filter(child => child.tagName === "OPTION"); }
+  override append(...nodes: (MiniElement | string)[]) {
+    super.append(...nodes);
+    if (this.tagName !== "SELECT") return;
+    const options = this.options;
+    if (options.length === 1) options[0]!.defaultSelected = options[0]!.selected = true;
+    const chosen = options.findLast(option => option.selected);
+    if (chosen && !this.hasAttribute("multiple")) for (const option of options) option.selected = option === chosen;
+  }
+  override setAttribute(name: string, value: string) {
+    super.setAttribute(name, value);
+    if (name === "type") this.type = value;
+    if (name === "value") this.defaultValue = value;
+    if (name === "checked") this.defaultChecked = true;
+    if (name === "selected") this.defaultSelected = this.selected = true;
+  }
   get id() { return this.getAttribute("id") ?? ""; }
-  set id(val: string) { this.setAttribute("id", val); }
-
+  set id(value: string) { this.setAttribute("id", value); }
   get name() { return this.getAttribute("name") ?? ""; }
-  set name(val: string) { this.setAttribute("name", val); }
-
+  set name(value: string) { this.setAttribute("name", value); }
   get role() { return this.getAttribute("role") ?? ""; }
-  set role(val: string) { this.setAttribute("role", val); }
-
-  get title() { return this.getAttribute("title") ?? ""; }
-  set title(val: string) { this.setAttribute("title", val); }
-
+  set role(value: string) { this.setAttribute("role", value); }
   get ariaLabel() { return this.getAttribute("aria-label") ?? ""; }
-  set ariaLabel(val: string) { this.setAttribute("aria-label", val); }
-
-  get hidden() { return this.attributes.has("hidden"); }
-  set hidden(val: boolean) { if (val) this.attributes.set("hidden", ""); else this.attributes.delete("hidden"); }
-
-  get disabled() { return this.attributes.has("disabled"); }
-  set disabled(val: boolean) { if (val) this.attributes.set("disabled", ""); else this.attributes.delete("disabled"); }
-
-  get required() { return this.attributes.has("required"); }
-  set required(val: boolean) { if (val) this.attributes.set("required", ""); else this.attributes.delete("required"); }
-
-  get value() {
-    if (this.tagName === "SELECT") {
-      const sel = this.options.find((o) => o.selected) ?? this.options[0];
-      return sel ? sel.value : this._value;
-    }
-    return this._value;
-  }
-  set value(val: string) {
-    this._value = String(val);
-    if (this.tagName === "SELECT") {
-      for (const o of this.options) o.selected = o.value === this._value;
-    }
-  }
-
+  set ariaLabel(value: string) { this.setAttribute("aria-label", value); }
   get valueAsNumber() { return Number(this.value); }
-
-  get isConnected() {
-    let curr: FakeElement | null = this;
-    while (curr.parentElement) curr = curr.parentElement;
-    return curr === this.ownerDocument.documentElement;
-  }
-
-  get firstElementChild() { return this.children[0] ?? null; }
-  get nextElementSibling(): FakeElement | null {
-    if (!this.parentElement) return null;
-    const idx = this.parentElement.children.indexOf(this);
-    return idx >= 0 ? (this.parentElement.children[idx + 1] ?? null) : null;
-  }
-  get childElementCount() { return this.children.length; }
-
-  get textContent(): string {
-    return this._text + this.children.map((c) => c.textContent).join("");
-  }
-  set textContent(val: string) {
-    for (const c of this.children) c.parentElement = null;
-    this.children.length = 0;
-    this._text = String(val ?? "");
-  }
-
-  get innerHTML(): string { return this.textContent; }
-  set innerHTML(html: string) {
-    this.replaceChildren(...parseSimpleHtml(this.ownerDocument, String(html ?? "")));
-  }
-
-  get outerHTML(): string {
-    const attrs = [...this.attributes.entries()].map(([k, v]) => v === "" ? ` ${k}` : ` ${k}="${v}"`).join("");
-    return `<${this.tagName.toLowerCase()}${attrs}>${this.textContent}</${this.tagName.toLowerCase()}>`;
-  }
-
-  get content() {
-    const frag = this.ownerDocument.createElement("#fragment");
-    for (const c of this.children) frag.children.push(c);
-    return frag;
-  }
-
   get elements() {
-    const byName = new Map<string, FakeElement>();
-    for (const node of this.querySelectorAll("input, select, textarea")) {
-      const name = node.getAttribute("name");
-      if (name) byName.set(name, node);
-    }
-    return { ...Object.fromEntries(byName), namedItem: (name: string) => byName.get(name) ?? null };
+    const fields = new Map(this.querySelectorAll("input[name], select[name], textarea[name]").map(field => [field.name, field]));
+    return { ...Object.fromEntries(fields), namedItem: (name: string) => fields.get(name) ?? null };
   }
 
-  add(option: FakeElement) {
-    this.append(option);
+  override get children() { return super.children as FakeElement[]; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get firstElementChild() { return this.children[0] ?? null; }
+  override get innerHTML() { return super.innerHTML; }
+  override set innerHTML(html: string) {
+    this.replaceChildren(...parseSimpleHtml(this.ownerDocument, html).childNodes);
   }
-
-  setAttribute(name: string, value: string) {
-    const lowered = name.toLowerCase();
-    this.attributes.set(lowered, String(value));
-    if (lowered === "class") { this._className = String(value); this.classList.syncFromString(this._className); }
-    if (lowered === "type") this.type = String(value);
-    if (lowered === "value") { this._value = String(value); this.defaultValue = String(value); }
-    if (lowered === "checked") { this.checked = true; this.defaultChecked = true; }
-    if (lowered === "selected") { this.selected = true; this.defaultSelected = true; }
-  }
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name.toLowerCase()) ?? null;
-  }
-  hasAttribute(name: string) { return this.attributes.has(name.toLowerCase()); }
-  removeAttribute(name: string) {
-    const lowered = name.toLowerCase();
-    this.attributes.delete(lowered);
-    if (lowered === "class") { this._className = ""; this.classList.syncFromString(""); }
-  }
-  toggleAttribute(name: string, force?: boolean) {
-    const on = force === undefined ? !this.hasAttribute(name) : Boolean(force);
-    if (on) this.setAttribute(name, ""); else this.removeAttribute(name);
-    return on;
-  }
-
-  append(...nodes: Array<FakeElement | string>) {
-    for (const node of nodes) {
-      if (typeof node === "string") { this._text += node; continue; }
-      node.remove();
-      node.parentElement = this;
-      this.children.push(node);
-      if (this.tagName === "SELECT" && node.tagName === "OPTION") {
-        if (node.selected && !this.hasAttribute("multiple")) for (const prior of this.options) prior.selected = false;
-        this.options.push(node);
-        if (this.options.length === 1 && !node.selected) { node.selected = true; node.defaultSelected = true; }
-      }
-    }
-  }
-  prepend(...nodes: Array<FakeElement | string>) {
-    for (const node of nodes.reverse()) {
-      if (typeof node === "string") { this._text = node + this._text; continue; }
-      node.remove();
-      node.parentElement = this;
-      this.children.unshift(node);
-    }
+  get outerHTML() {
+    const attrs = [...this.attrs].map(([key, value]) => ' ' + key + '="' + value + '"').join("");
+    return '<' + this.localName + attrs + '>' + this.innerHTML + '</' + this.localName + '>';
   }
   set outerHTML(html: string) {
-    this.before(...parseSimpleHtml(this.ownerDocument, html));
+    this.before(...parseSimpleHtml(this.ownerDocument, html).children);
     this.remove();
   }
-  before(...nodes: FakeElement[]) {
-    for (const node of nodes) this.parentElement?.insertBefore(node, this);
+  get content() {
+    const fragment = this.ownerDocument.createElement("#fragment");
+    fragment.childNodes.push(...this.childNodes);
+    return fragment;
   }
-  after(node: FakeElement) {
-    if (!this.parentElement) return;
-    const idx = this.parentElement.children.indexOf(this);
-    if (idx >= 0) {
-      node.remove();
-      node.parentElement = this.parentElement;
-      this.parentElement.children.splice(idx + 1, 0, node);
-    }
+  before(...nodes: FakeElement[]) { for (const node of nodes) this.parentNode?.insertBefore(node, this); }
+  after(node: FakeElement) { this.parentNode?.insertBefore(node, this.nextElementSibling); }
+  prepend(...nodes: FakeElement[]) {
+    const first = this.firstChild;
+    for (const node of nodes) this.insertBefore(node, first);
   }
-  insertBefore(node: FakeElement, ref: FakeElement | null) {
-    node.remove();
-    node.parentElement = this;
-    const idx = ref ? this.children.indexOf(ref) : -1;
-    if (idx >= 0) this.children.splice(idx, 0, node);
-    else this.children.push(node);
-    return node;
-  }
-  insertAdjacentHTML(_pos: string, html: string) {
-    for (const node of parseSimpleHtml(this.ownerDocument, html)) this.append(node);
-  }
-  replaceChildren(...nodes: Array<FakeElement | string>) {
-    for (const c of this.children) c.parentElement = null;
-    this.children.length = 0;
-    this.options.length = 0;
-    this._text = "";
-    this.append(...nodes);
-  }
-  remove() {
-    if (!this.parentElement) return;
-    const idx = this.parentElement.children.indexOf(this);
-    if (idx >= 0) this.parentElement.children.splice(idx, 1);
-    this.parentElement = null;
-  }
-
-  contains(other: FakeElement | null): boolean {
-    let curr: FakeElement | null = other;
-    while (curr) {
-      if (curr === this) return true;
-      curr = curr.parentElement;
-    }
-    return false;
-  }
-  matches(selector: string) { return matchSelector(this, selector); }
-  closest(selector: string): FakeElement | null {
-    let curr: FakeElement | null = this;
-    while (curr) {
-      if (matchSelector(curr, selector)) return curr;
-      curr = curr.parentElement;
-    }
-    return null;
-  }
-  querySelectorAll(selector: string): FakeElement[] {
+  insertAdjacentHTML(_position: string, html: string) { this.append(...parseSimpleHtml(this.ownerDocument, html).childNodes); }
+  override querySelectorAll(selector: string) {
     if (selector.startsWith(":scope > ")) return this.children.filter(child => child.matches(selector.slice(9)));
-    const out: FakeElement[] = [];
-    const walk = (node: FakeElement) => {
-      for (const child of node.children) {
-        if (matchSelector(child, selector)) out.push(child);
-        walk(child);
-      }
-    };
-    walk(this);
-    return out;
+    return super.querySelectorAll(selector) as FakeElement[];
   }
-  querySelector(selector: string): FakeElement | null {
-    return this.querySelectorAll(selector)[0] ?? null;
-  }
+  override querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
 
-  override dispatchEvent(event: FakeEvent) {
-    if (!event.target) event.target = this;
-    let curr: FakeElement | null = this;
-    while (curr && !event.stopped) {
-      for (const fn of [...(curr.listeners.get(event.type) ?? [])]) fn(event);
-      if (event.type === "click") curr.onclick?.(event);
-      curr = curr.parentElement;
-    }
-    return !event.defaultPrevented;
-  }
-  click() {
-    this.dispatchEvent(new FakeEvent("click"));
-  }
-  focus() { this.ownerDocument.activeElement = this; }
-  scrollIntoView() { /* Geometry is exercised in the browser. */ }
-  showModal() { this.open = true; }
-  close() { this.open = false; this.dispatchEvent(new FakeEvent("close")); }
-  checkVisibility() { return !this.hidden; }
-  getBoundingClientRect() { return { top: 10, bottom: 50, left: 0, right: 100, width: 100, height: 40 }; }
-  isEqualNode(other: FakeElement) { return this.outerHTML === other.outerHTML; }
-  cloneNode() { return this; }
+  // Some tests deliberately dispatch to a disabled button to check the write guard.
+  override click() { this.dispatchEvent(new FakeEvent("click")); }
+  override focus() { this.ownerDocument.activeElement = this; }
+  override getBoundingClientRect() { return { top: 10, bottom: 50, left: 0, right: 100, width: 100, height: 40 }; }
 }
 
-class FakeDocument extends FakeEvents {
+class FakeDocument extends FakeNode {
   readonly documentElement: FakeElement;
   readonly body: FakeElement;
   readonly location = { pathname: "/projects/p-1", search: "" };
   activeElement: FakeElement;
   constructor() {
-    super();
+    super("#document");
     this.documentElement = new FakeElement("html", this);
     this.documentElement.setAttribute("lang", "en");
     this.body = new FakeElement("body", this);
@@ -378,23 +152,22 @@ class FakeDocument extends FakeEvents {
     this.activeElement = this.body;
   }
   createElement(tag: string) { return new FakeElement(tag, this); }
-  createTextNode(text: string) { const el = new FakeElement("#text", this); el._text = text; return el; }
-  querySelector(sel: string) { return this.documentElement.querySelector(sel); }
-  querySelectorAll(sel: string) { return this.documentElement.querySelectorAll(sel); }
+  createTextNode(text: string) { const el = new FakeElement("#text", this); el.textContent = text; return el; }
+  override querySelector(sel: string) { return this.documentElement.querySelector(sel); }
+  override querySelectorAll(sel: string) { return this.documentElement.querySelectorAll(sel); }
   getElementById(id: string) { return this.querySelector(`#${id}`); }
 }
 
 class FakeOption extends FakeElement {
   constructor(text: string, value?: string) {
     super("option", doc);
-    this._text = text;
-    this._value = value ?? text;
-    this.defaultValue = this._value;
+    this.textContent = text;
+    this.value = this.defaultValue = value ?? text;
   }
 }
 
 const doc = new FakeDocument();
-const windowEvents = new FakeEvents();
+const windowEvents = new FakeNode("#window");
 
 interface ShownCall { target: FakeElement; error: unknown; fallback?: string; steps?: Record<string, unknown> }
 const shownCalls: ShownCall[] = [];
@@ -472,6 +245,11 @@ function clickAndWait(button: Pick<HTMLElement, "click">) {
   return flush();
 }
 
+function submitAndWait(form: FakeElement) {
+  form.dispatchEvent(new FakeEvent("submit"));
+  return flush();
+}
+
 function setField(field: FakeElement, value: string, event: "input" | "change" = "input") {
   field.value = value;
   field.dispatchEvent(new FakeEvent(event));
@@ -527,24 +305,32 @@ function override(t: TestContext, target: object, properties: Record<string, unk
   }
 }
 
+class FakeFormData {
+  constructor(private form: FakeElement) {}
+  get(name: string) {
+    const fields = this.form.querySelectorAll('[name="' + name + '"]');
+    return fields.find(field => !field.disabled && (field.checked || !["radio", "checkbox"].includes(field.type)))?.value ?? null;
+  }
+}
+
+function selectRadio(inputs: FakeElement[], input: FakeElement | undefined) {
+  assert.ok(input, "the requested option is still available");
+  assert.equal(input.disabled, false);
+  // Clicking the selected radio signals an explicit choice without a change event.
+  if (input.checked) return input.click();
+  for (const other of inputs) if (other.name === input.name) other.checked = other === input;
+  input.dispatchEvent(new FakeEvent("change"));
+}
+
 function mockPlacementForm(t: TestContext) {
-  override(t, globalThis, { FormData: class {
-    constructor(private form: FakeElement) {}
-    get(name: string) {
-      return this.form.querySelectorAll('input[name="' + name + '"]').find(input => input.checked)?.value ?? null;
-    }
-  } });
+  override(t, globalThis, { FormData: FakeFormData });
   const form = () => doc.querySelector("dialog form")!;
   const options = () => form().querySelectorAll("input");
   const select = (value: string) => {
-    const input = options().find(input => input.value === value);
-    assert.ok(input, "the requested option is still available");
-    if (input.checked) return input.click();
-    for (const other of options().filter(other => other.name === input.name)) other.checked = other === input;
-    input.dispatchEvent(new FakeEvent("change"));
+    const inputs = options();
+    selectRadio(inputs, inputs.find(input => input.value === value));
   };
-  const submit = async () => { form().dispatchEvent(new FakeEvent("submit")); await flush(); };
-  return { form, options, select, submit };
+  return { form, options, select, submit: () => submitAndWait(form()) };
 }
 
 async function openPlacementProject(t: TestContext, action: "use-in-project" | "move" | "copy") {
@@ -619,6 +405,10 @@ test("UXP-13 placement removes an unavailable destination and waits for a fresh 
   assert.deepEqual(calls.map(call => call.destination), ["two", "three"]);
 });
 
+const attachSpaces = () => ({ spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] });
+const attachment = (project_id: string, id: string, mode?: "fixed") => ({
+  path: "attach", body: { object: placementObject, project_id, target: { kind: "goal", id }, ...(mode ? { mode } : {}) },
+});
 const attachPage = (ids: string[], next_cursor: string | null = null) => ({
   kinds: [{ kind: "goal", noun: "Goal", targets: ids.map(id => ({ id, title: id + "  # | 🔵", current: false })), next_cursor }],
 });
@@ -634,12 +424,16 @@ async function openAttachForm(
   const text = workbenchText(locale);
   type Action = { label: string; run(): void };
   const cards: { title: string; actions: Action[] }[] = [], writes: unknown[] = [];
+  const reads: string[] = [];
   await bindToTarget({
     t: text, here: () => "home", panel: () => ({}), dirty() {}, draw() {},
     card(title: string, _detail: unknown, actions: Action[]) { cards.push({ title, actions }); },
     async api(path: string, body: { project_id: string; cursor?: string }) {
-      if (path === "spaces") return names ? names() : { spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] };
-      if (path === "attach-targets") return read(body.project_id, body.cursor);
+      if (path === "spaces") return names ? names() : attachSpaces();
+      if (path === "attach-targets") {
+        reads.push(body.project_id);
+        return read(body.project_id, body.cursor);
+      }
       writes.push({ path, body });
     },
   } as never, {
@@ -649,7 +443,7 @@ async function openAttachForm(
     ],
   } as never);
   const button = (key: string) => controls.form().querySelectorAll("button").find(button => button.textContent === text(key));
-  return { ...controls, text, cards, writes, button };
+  return { ...controls, text, cards, writes, reads, button };
 }
 
 for (const locale of ["zh", "en", "ja"]) {
@@ -671,12 +465,11 @@ for (const locale of ["zh", "en", "ja"]) {
 
   test("UXP-13 attachment: retry only missing targets, keep the chosen item and version in " + locale, async t => {
     const loaded = Promise.withResolvers<unknown>();
-    const reads: string[] = [];
+    let attempts = 0;
     const page = await openAttachForm(t, locale, async (project, cursor) => {
-      reads.push(project);
       if (project === "home") return attachPage(["a", "b"]);
       if (cursor) { assert.equal(cursor, "p2"); return attachPage(["c"]); }
-      if (reads.length < 4) throw makeError("offline");
+      if (++attempts < 3) throw makeError("offline");
       return loaded.promise;
     });
     const retry = () => page.button("common.control.retry");
@@ -688,16 +481,14 @@ for (const locale of ["zh", "en", "ja"]) {
     page.select("home|goal|b");
     page.select("fixed");
     await respond(loaded, attachPage(["b"], "p2"));
-    assert.deepEqual(reads, ["home", "two", "two", "two"]);
+    assert.deepEqual(page.reads, ["home", "two", "two", "two"]);
     assert.equal(retry(), undefined);
     assert.ok(!page.form().textContent.includes(page.text("workbench.placement.targets-unread")));
     await clickAndWait(page.button("workbench.placement.load-more")!);
     assert.ok(page.form().textContent.includes("c  # | 🔵"));
     assert.deepEqual(page.writes, []);
     await page.submit();
-    assert.deepEqual(page.writes, [{ path: "attach", body: {
-      object: placementObject, project_id: "home", target: { kind: "goal", id: "b" }, mode: "fixed",
-    } }]);
+    assert.deepEqual(page.writes, [attachment("home", "b", "fixed")]);
   });
 }
 
@@ -716,11 +507,7 @@ test("UXP-13 attachment: the target owner reports links added or removed since t
 test("UXP-13 attachment: recovering missing locations keeps an explicit choice between same-name targets", async t => {
   const loaded = Promise.withResolvers<unknown>();
   let attempts = 0;
-  const reads: string[] = [];
-  const page = await openAttachForm(t, "ja", async project => {
-    reads.push(project);
-    return attachPage(["same"]);
-  }, async () => {
+  const page = await openAttachForm(t, "ja", async () => attachPage(["same"]), async () => {
     if (!attempts++) throw makeError("offline");
     return loaded.promise;
   });
@@ -731,16 +518,14 @@ test("UXP-13 attachment: recovering missing locations keeps an explicit choice b
   page.button("common.control.retry")!.click();
   page.select("two|goal|same");
   page.select("fixed");
-  await respond(loaded, { spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] });
-  assert.deepEqual(reads, ["home", "two"]);
+  await respond(loaded, attachSpaces());
+  assert.deepEqual(page.reads, ["home", "two"]);
   assert.ok(!page.form().textContent.includes(page.text("workbench.placement.location-unavailable")));
   const selected = page.form().querySelectorAll('input[name="target"]').filter(input => input.checked);
   assert.equal(selected.length, 1);
   assert.ok(selected[0]!.closest("label")!.textContent.includes(page.text("workbench.placement.project-name", { name: "two" })));
   await page.submit();
-  assert.deepEqual(page.writes, [{ path: "attach", body: {
-    object: placementObject, project_id: "two", target: { kind: "goal", id: "same" }, mode: "fixed",
-  } }]);
+  assert.deepEqual(page.writes, [attachment("two", "same", "fixed")]);
 });
 
 for (const explicit of [false, true]) {
@@ -755,28 +540,23 @@ for (const explicit of [false, true]) {
     await clickAndWait(page.button("workbench.placement.load-more")!);
     assert.equal(page.form().querySelectorAll('input[name="target"]').length, 2);
     await page.submit();
-    assert.deepEqual(page.writes, explicit ? [{ path: "attach", body: {
-      object: placementObject, project_id: "home", target: { kind: "goal", id: "first" },
-    } }] : []);
+    assert.deepEqual(page.writes, explicit ? [attachment("home", "first")] : []);
   });
 }
 
 test("UXP-13 attachment: wait for the source project before reading other targets", async t => {
-  const reads: string[] = [];
-  const page = await openAttachForm(t, "en", async project => {
-    reads.push(project);
-    if (reads.length === 1) throw makeError("offline");
+  let attempts = 0;
+  const page = await openAttachForm(t, "en", async () => {
+    if (!attempts++) throw makeError("offline");
     return attachPage(["a"]);
   });
-  assert.deepEqual(reads, ["home"]);
+  assert.deepEqual(page.reads, ["home"]);
   page.cards[0]?.actions[0]?.run();
   await flush();
-  assert.deepEqual(reads, ["home", "home", "two"]);
+  assert.deepEqual(page.reads, ["home", "home", "two"]);
   page.select("two|goal|a");
   await page.submit();
-  assert.deepEqual(page.writes, [{ path: "attach", body: {
-    object: placementObject, project_id: "two", target: { kind: "goal", id: "a" },
-  } }]);
+  assert.deepEqual(page.writes, [attachment("two", "a")]);
 });
 
 test("UXP-13 attachment: late partial-read failure after confirmation leaves only the result", async t => {
@@ -791,9 +571,7 @@ test("UXP-13 attachment: late partial-read failure after confirmation leaves onl
   await page.submit();
   assert.equal(page.form(), null);
   await refuse(late, makeError("offline"));
-  assert.deepEqual(page.writes, [{ path: "attach", body: {
-    object: placementObject, project_id: "home", target: { kind: "goal", id: "a" },
-  } }]);
+  assert.deepEqual(page.writes, [attachment("home", "a")]);
   assert.equal(page.cards.length, 1);
   assert.equal(page.cards[0]?.title, page.text("workbench.placement.linked-to-target", { noun: "Goal", target: "a  # | 🔵" }));
 });
@@ -1010,13 +788,11 @@ async function directoryPanel(t: TestContext, initial: string[] | null = []) {
   const { provide } = mockMatterDom(t);
   const { renderProjectDirectoriesSection } = await import("../apps/workbench/src/project-settings-folds.js");
   const { bindProjectDirectories } = await import("../apps/workbench/src/browser/project-directories.js");
-  const html = renderProjectDirectoriesSection(sdkUi.t.text, "/projects/p");
-  doc.body.innerHTML = html;
+  doc.body.innerHTML = renderProjectDirectoriesSection(sdkUi.t.text, "/projects/p");
   const root = doc.querySelector("[data-project-directories]")!;
   for (const template of root.querySelectorAll("template[data-pd]")) {
-    const selector = "template[data-pd=" + template.dataset.pd + "]";
     provide(template.content.firstElementChild!, {
-      cloneNode: () => parseSimpleHtml(doc, html)[0]!.querySelector(selector)!.content.firstElementChild,
+      cloneNode: () => parseSimpleHtml(doc, template.innerHTML).firstElementChild,
     });
   }
   const field = root.querySelector("[name=path]")!;
@@ -1125,7 +901,10 @@ test("project directories retry a failed read without submitting a draft and kee
     createElement: tag => document.createElement(tag), readText: sdkUi.t.text,
     copy: async () => {}, setTimeout, clearTimeout: () => {},
   });
-  view.install({ documentElement: { dataset: {} }, addEventListener: (type, run) => page.root.addEventListener(type, run) });
+  view.install({
+    documentElement: { dataset: {} },
+    addEventListener: (type, run) => page.root.addEventListener(type, event => run({ target: event.target })),
+  });
   page.provide(molisWorkRequestMock, { show: view.show });
   const add = page.form.querySelector("[type=submit]")!;
   page.edit("/folders/Draft");
@@ -1197,17 +976,12 @@ async function projectNames(t: TestContext) {
   };
   provide(doc, { importNode: (node: FakeElement) => node });
   provide(globalThis, {
-    FormData: class {
-      constructor(private form: FakeElement) {}
-      get(name: string) { return this.form.querySelector(`[name="${name}"]`)!.value; }
-    },
+    FormData: FakeFormData,
     molisWorkRereadSettings: async () => { main.innerHTML = render(await saves.at(-1)!.promise); },
     DOMParser: class {
       parseFromString(source: string) {
         const page = new FakeDocument();
         page.body.innerHTML = source;
-        const list = page.querySelector(".project-panel-list")!;
-        Object.assign(list, { childNodes: list.children });
         return page;
       }
     },
@@ -1218,9 +992,8 @@ async function projectNames(t: TestContext) {
   const form = (id: string) => main.querySelector('[data-project-rename="' + id + '"]')!;
   const field = (id: string) => form(id).querySelector("input")!;
   const select = (id: string) => {
-    const radio = main.querySelector("[name=project-focus][value=" + id + "]")!;
-    radio.checked = true;
-    radio.dispatchEvent(new FakeEvent("change"));
+    const choices = main.querySelectorAll("[name=project-focus]");
+    selectRadio(choices, choices.find(input => input.value === id));
   };
   const type = (id: string, name: string) => typeIn(field(id), name);
   const submit = () => form("a").dispatchEvent(new FakeEvent("submit"));
@@ -1238,7 +1011,6 @@ async function createProject(t: TestContext, locale = "en") {
     receipts.push({ message, action: options.action }) });
   const form = page.main.querySelector("[data-project-create]")!;
   const input = form.querySelector("input")!;
-  page.provide(input, { checkVisibility: () => input.isConnected && !input.closest("[hidden]") });
   const edit = (name: string) => typeIn(input, name);
   const submit = () => form.dispatchEvent(new FakeEvent("submit"));
   page.select("create");
@@ -1469,8 +1241,7 @@ test("project guidance retains the chosen entry, content and reason across a lat
   await finish();
   assert.equal(content.value, "My own draft  +  相談");
   assert.equal(reason.value, "My reason");
-  form.dispatchEvent(new FakeEvent("submit"));
-  await flush();
+  await submitAndWait(form);
   assert.deepEqual(writes, [["/projects/p1/api/project-guidance/g1", {
     action: "edit", kind: "context", content: "My own draft  +  相談", reason: "My reason",
   }]]);
@@ -1510,8 +1281,8 @@ test("project guidance leaves Escape to the input method until composition ends"
   content.value = "文字";
   reason.value = "選択中";
   const escape = (fields: object) => Object.assign(new FakeEvent("keydown"), { key: "Escape" }, fields);
-  const outer: FakeEvent[] = [];
-  editor.parentElement!.addEventListener("keydown", event => outer.push(event));
+  let outer = 0;
+  editor.parentElement!.addEventListener("keydown", () => { outer++; });
   for (const [field, key] of [[content, escape({ isComposing: true })], [reason, escape({ keyCode: 229 })]] as const) {
     field.focus();
     field.dispatchEvent(key);
@@ -1521,7 +1292,7 @@ test("project guidance leaves Escape to the input method until composition ends"
     assert.equal(content.value, "文字");
     assert.equal(reason.value, "選択中");
   }
-  assert.equal(outer.length, 0);
+  assert.equal(outer, 0);
   reason.dispatchEvent(escape({}));
   assert.equal(editor.hidden, true);
   assert.equal(doc.activeElement, edit);
@@ -1630,7 +1401,6 @@ async function guidancePage(t: TestContext, locale: string, content = "Original"
       const root = page.createElement("div");
       root.innerHTML = source;
       const main = root.querySelector("main")!;
-      Object.assign(main, { childNodes: main.children });
       Object.assign(main.querySelector("form")!, { reset() {} });
       return root;
     };
@@ -1668,8 +1438,7 @@ for (const action of ["edit", "deactivate"]) test("standalone project guidance r
   if (action === "edit") {
     await click("[data-guidance-edit]");
     setField(get("[name=content]"), "My edit");
-    form.dispatchEvent(new FakeEvent("submit"));
-    await flush();
+    await submitAndWait(form);
   } else await clickAndWait(stop);
   const saved = action === "edit" ? text("workbench.settings.new-project-guidance-revision-active") : text("workbench.settings.project-guidance-was-deactivated-will-no-longer-be");
   for (const attempt of [1, 2]) {
@@ -1714,8 +1483,7 @@ for (const changed of [true, false]) test("project guidance edited while disable
   assert.equal(page.querySelector("[data-guidance-editor-description]")!.textContent, text("workbench.project-guidance.edit-restores"));
   setField(page.querySelector("[name=content]")!, "新的");
   if (!changed) guidance.update("p1", "other", { guidance_id, action: "edit", kind: "context", content: "新的", idempotency_key: "same" });
-  page.querySelector("[data-guidance-form]")!.dispatchEvent(new FakeEvent("submit"));
-  await flush();
+  await submitAndWait(page.querySelector("[data-guidance-form]")!);
   assert.equal(notice(), changed ? text("workbench.settings.new-project-guidance-revision-active") : text("workbench.project-guidance.unchanged"));
   assert.equal(undo().hidden, !changed);
   const view = guidance.read("p1");
@@ -1904,12 +1672,6 @@ test("project guidance ignores a read returning after the person switched, reope
 
 test("MLC-06 an open project chooser updates a renamed suffix and keeps the project selected", async t => {
   const { noop, provide } = mockMatterDom(t);
-  const make = doc.createElement.bind(doc);
-  provide(doc, { createElement: (tag: string) => {
-    const node = make(tag);
-    Object.assign(node.style, { setProperty: noop });
-    return Object.defineProperty(node, "firstChild", { get: () => node.firstElementChild });
-  } });
   provide(globalThis, {
     DOMRect: class {
       constructor(readonly left: number, readonly top: number, readonly width: number, readonly height: number) {}
@@ -2090,8 +1852,7 @@ for (const renamed of [false, true]) {
     assert.equal(input.value, value);
     if (renamed) input.value = value + "New";
     const name = input.value.trim();
-    form.dispatchEvent(new FakeEvent("submit"));
-    await flush();
+    await submitAndWait(form);
     assert.ok(!form.isConnected);
     const request = writes[0]!.body.request_id, next = writes[1]!.body.request_id;
     assert.ok(typeof request === "string" && request && typeof next === "string" && next);
@@ -2389,8 +2150,7 @@ test("settings assistant preferences preserves user draft on save failure and co
 
   // User edits draft -> save fails -> draft MUST stay "42".
   countInput.value = "42";
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
-  await flush();
+  await submitAndWait(lookbackForm);
   assert.equal(countInput.value, "42", "save failure must not overwrite draft with latest server value");
   assert.equal(lookbackErr.hidden, false);
   assert.equal(lookbackErr.getAttribute("role"), "alert");
@@ -2398,14 +2158,12 @@ test("settings assistant preferences preserves user draft on save failure and co
   // Conflict reload updates latest revision while keeping draft "42".
   saveError = makeError("setting conflict", { code: "assistant.setting_conflict" });
   serverRev = "rev-2";
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
-  await flush();
+  await submitAndWait(lookbackForm);
   assert.equal(countInput.value, "42", "conflict reload must keep dirty user draft");
 
   // Next submit uses fresh rev-2 and saves draft "42".
   saveError = null;
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
-  await flush();
+  await submitAndWait(lookbackForm);
   assert.deepEqual(sentRevs, ["rev-1", "rev-1", "rev-2"]);
   assert.equal(countInput.value, "42");
 });
@@ -2710,12 +2468,11 @@ test("inline matter materials ignore stale replies, distinguish errors from empt
   const state = { things: new Map(), failed: new Set<string>() };
   const calls: string[] = [], warnings: unknown[] = [];
   type Contents = { entries: import("../apps/workbench/src/browser/mainline-ui.js").MainlineContentEntryView[] };
-  let reply!: (value: Contents) => void;
-  const delayed = new Promise<Contents>(resolve => { reply = resolve; });
+  const delayed = Promise.withResolvers<Contents>();
   const reader = createDetailReader({
     async read(id) {
       calls.push(id);
-      if (calls.length === 1) return delayed;
+      if (calls.length === 1) return delayed.promise;
       if (calls.length === 2) throw makeError("temporarily unavailable");
       return { entries: [] };
     },
@@ -2723,7 +2480,7 @@ test("inline matter materials ignore stale replies, distinguish errors from empt
   }, state, () => {});
   const older = reader.load("guide");
   await reader.load("guide");
-  reply({ entries: [{
+  delayed.resolve({ entries: [{
     title: "No longer shared", subject: { kind: "work_item", id: "old" }, state: "ok", origin: "held",
     removable: true, kind_label: "Item", plugin_title: null, open: null,
   }] });
@@ -2763,20 +2520,17 @@ test("the menu keeps the draft after a failed create and retries the same plugin
   assert.equal(calls.length, 0, "neither whitespace nor confirming a candidate submits");
   input.dispatchEvent(new FakeEvent("compositionend"));
   submit();
-  submit();
-  await flush();
+  await submitAndWait(form);
   assert.deepEqual(errors, [failure], "only the first submission ran");
   assert.equal(input.value, title);
   assert.equal(form.hidden, false);
   assert.deepEqual(calls[0]?.create_as, { kind: "note", name: title });
   assert.ok(calls[0]?.request_id);
   sources([{ ...source, label: "Notes" }]);
-  submit();
-  await flush();
+  await submitAndWait(form);
   assert.deepEqual(calls[1], calls[0]);
   setField(input, "Invite speakers");
-  submit();
-  await flush();
+  await submitAndWait(form);
   assert.notEqual(calls[2]?.request_id, calls[0]?.request_id);
   sources([{ ...source, create: false }]);
   assert.ok(form.querySelector("[data-ml-create-types]")!.hidden);
@@ -2791,13 +2545,11 @@ test("the menu keeps the draft after a failed create and retries the same plugin
   box.querySelector("[data-ml-create-open]")!.click();
   assert.equal(notice.hidden, false);
   assert.equal(form.querySelector('[data-ml-create-kind=""]')!.getAttribute("aria-pressed"), "true");
-  submit();
-  await flush();
+  await submitAndWait(form);
   assert.deepEqual(calls[3], { name: "Invite speakers" });
   form.querySelector('[data-ml-create-kind="note"]')!.click();
   assert.equal(notice.hidden, true);
-  submit();
-  await flush();
+  await submitAndWait(form);
   assert.deepEqual(calls[4], calls[2], "explicitly reselecting the same type retries its own request");
 });
 
@@ -2912,8 +2664,7 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
   };
   const first = trigger("a"), second = trigger("b"), requests: { path: string; body: unknown }[] = [];
   const material = (id: string, title: string) => ({ subject: { kind: "note", id }, title, state: "ok", origin: "held", removable: true });
-  let resolveFirst!: (response: unknown) => void;
-  const pending = new Promise(resolve => { resolveFirst = resolve; });
+  const pending = Promise.withResolvers<unknown>();
   let offline = true;
   const contents = createMatterContents({
     view: {
@@ -2923,7 +2674,7 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
     call: async (path: string, body: { item_id?: string }) => {
       requests.push({ path, body });
       if (!body.item_id) return {};
-      if (body.item_id === "a") return pending;
+      if (body.item_id === "a") return pending.promise;
       if (offline) throw new Error("offline");
       return {
         entries: [material("list", "Guest list"), { ...material("private", "Hidden title"), state: "denied" }],
@@ -2940,8 +2691,7 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
   assert.ok(panel.querySelector("[data-ref-retry]"));
   offline = false;
   await clickAndWait(panel.querySelector("[data-ref-retry]")!);
-  resolveFirst({ entries: [material("stale", "Venue address")] });
-  await flush();
+  await respond(pending, { entries: [material("stale", "Venue address")] });
   assert.equal(panel.querySelector("#mt-owner")?.textContent, "Tickets");
   assert.ok(panel.textContent.includes("Guest list") && panel.textContent.includes("Invitation"));
   assert.ok(!panel.textContent.includes("Hidden title") && !panel.textContent.includes("Venue address"));
@@ -3836,11 +3586,8 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   const radios = () => root().querySelectorAll("[data-kit-skill] input");
   const selectedState = () => radios().find(el => el.checked)?.value;
   const set = async (state: string) => {
-    const radio = radios().find(el => el.value === state);
-    assert.ok(radio);
-    assert.equal(radio.disabled, false);
-    for (const choice of radios()) choice.checked = choice === radio;
-    radio.dispatchEvent(new FakeEvent("change"));
+    const choices = radios();
+    selectRadio(choices, choices.find(input => input.value === state));
     await flush();
   };
   const assertWrites = (...writes: string[][]) => assert.deepEqual(settings,
@@ -3992,7 +3739,11 @@ async function savingSkill(t: TestContext, issue: "before-write" | "race" | "und
   };
   await first();
   await ui.set("manual");
-  return { ...ui, get, first, second, reload, noticeAction: () => click("[data-kit-notice] button") };
+  const assertChoice = (state: string) => {
+    assert.equal(ui.stored(), state);
+    assert.equal(ui.selectedState(), state);
+  };
+  return { ...ui, get, first, second, reload, assertChoice, noticeAction: () => click("[data-kit-notice] button") };
 }
 
 for (const after of ["stay", "return", "refused", "replace", "reject replacement", "undo", "reload"]) test("Kit keeps each Skill's last saved setting and Undo: " + after, async t => {
@@ -4025,14 +3776,13 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
       writes.push(["shared", "manual"]);
     }
   } else if (replace) {
-    assert.equal(ui.selectedState(), "off");
-    assert.equal(ui.stored(), "off");
+    ui.assertChoice("off");
     if (after !== "replace") {
       await ui.noticeAction();
       writes.push(["shared", "manual"]);
     }
   } else {
-    assert.equal(ui.get("[data-kit-notice] button") === latest, true, "the older reply cannot take over another Skill's notice");
+    assert.equal(ui.get("[data-kit-notice] button"), latest, "the older reply cannot take over another Skill's notice");
   }
   const expected = after === "replace" ? "off" : "manual";
   if (after === "stay") {
@@ -4045,8 +3795,7 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
     assert.equal(ui.selectedState(), "off");
   }
   await ui.first();
-  assert.equal(ui.selectedState(), expected);
-  assert.equal(ui.stored(), expected);
+  ui.assertChoice(expected);
   ui.assertWrites(...writes);
 });
 
@@ -4060,22 +3809,31 @@ for (const state of ["off", "manual"]) test("Kit drops the old Undo after anothe
   await clickAndWait(stale);
   ui.assertWrites(["shared", "manual"]);
   assert.equal(ui.get("[data-kit-notice]").hidden, true);
-  assert.equal(ui.stored(), state);
-  assert.equal(ui.selectedState(), state);
+  ui.assertChoice(state);
 });
 
-test("Kit keeps a setting changed elsewhere after Undo applied but before its receipt arrived", async t => {
-  const ui = await savingSkill(t, "lost");
-  await ui.noticeAction();
-  assert.equal(ui.stored(), undefined);
+for (const pending of ["save", "Undo"]) test("Kit keeps the choice made elsewhere while waiting for " + pending, async t => {
+  const undo = pending === "Undo";
+  const ui = await savingSkill(t, undo ? "lost" : "race");
+  if (undo) {
+    await ui.noticeAction();
+    assert.equal(ui.stored(), undefined);
+  }
   ui.elsewhere("off");
   await ui.reload();
-  assert.equal(ui.selectedState(), "off");
+  if (undo) assert.equal(ui.selectedState(), "off");
+  else ui.assertWrites(["shared", "manual"]);
   await respond(ui.save, undefined);
-  ui.assertWrites(["shared", "manual"], ["shared", "inherit"]);
-  assert.equal(ui.stored(), "off");
-  assert.equal(ui.selectedState(), "off");
-  assert.equal(ui.checks(), 1);
+  ui.assertChoice("off");
+  if (undo) {
+    ui.assertWrites(["shared", "manual"], ["shared", "inherit"]);
+    assert.equal(ui.checks(), 1);
+  } else {
+    await ui.set("auto");
+    await ui.noticeAction();
+    ui.assertWrites(["shared", "manual"], ["shared", "auto"], ["shared", "off"]);
+    ui.assertChoice("off");
+  }
 });
 
 for (const after of ["late", "unknown", "lost", "check failed"]) test("Kit restores what actually took effect before my next choice: " + after, async t => {
@@ -4088,7 +3846,7 @@ for (const after of ["late", "unknown", "lost", "check failed"]) test("Kit resto
   ui.assertWrites(...writes);
   if (after === "check failed") ui.fail();
   if (after === "late") await respond(ui.save, undefined);
-  else await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
+  else await refuse(ui.save, makeError("Undo status unknown", { recovery: "check_result" }));
   if (after === "check failed") {
     ui.assertWrites(...writes);
     assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, "Check failed");
@@ -4096,8 +3854,7 @@ for (const after of ["late", "unknown", "lost", "check failed"]) test("Kit resto
   }
   assert.equal(ui.get("[data-kit-notice] button").textContent, "Undo");
   assert.equal(ui.reads(), 1);
-  assert.equal(ui.stored(), "off");
-  assert.equal(ui.selectedState(), "off");
+  ui.assertChoice("off");
   ui.assertWrites(...writes, ["shared", "off"]);
   await ui.noticeAction();
   const manual = after === "unknown";
@@ -4107,20 +3864,6 @@ for (const after of ["late", "unknown", "lost", "check failed"]) test("Kit resto
   assert.equal(ui.checks(), after === "late" ? 0 : after === "check failed" ? 2 : 1);
 });
 
-test("Kit keeps the newer choice seen during a save and uses it for the next Undo", async t => {
-  const ui = await savingSkill(t, "race");
-  ui.elsewhere("off");
-  await ui.reload();
-  await respond(ui.save, undefined);
-  assert.equal(ui.stored(), "off");
-  assert.equal(ui.selectedState(), "off");
-  await ui.set("auto");
-  await ui.noticeAction();
-  ui.assertWrites(["shared", "manual"], ["shared", "auto"], ["shared", "off"]);
-  assert.equal(ui.stored(), "off");
-  assert.equal(ui.selectedState(), "off");
-});
-
 for (const after of ["check", "reload before", "reload during", "switch"]) test("Kit restores only the intended Skill: " + after, async t => {
   const ui = await savingSkill(t, "undo");
   if (after === "reload before") await ui.reload();
@@ -4128,7 +3871,7 @@ for (const after of ["check", "reload before", "reload during", "switch"]) test(
   if (after === "reload during") await ui.reload();
   if (after === "switch") { await ui.second(); await ui.first(); }
   if (after === "check") {
-    await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
+    await refuse(ui.save, makeError("Undo status unknown", { recovery: "check_result" }));
     assert.ok(ui.get("[data-kit-notice]").textContent.includes("Undo status unknown"));
     ui.elsewhere("off");
     ui.fail();
@@ -4153,6 +3896,7 @@ async function sceneDraftPage(t: TestContext, locale = "en", value: unknown = "B
   const parts = ["a", "b"].map(id => ({ part_id: id, title: { literal: "Title " + id }, layer: "project", decision: "update", candidates: [], consequences: [],
     proposal: { kind: "setting", key: "example." + id, value: id === "a" ? value : "Before b" } }));
   const initial = { preview_id: "preview1", source, target: { kind: "current_project" }, parts };
+  const draft = { source, blueprint: { title: { literal: "Notes" }, parts } };
   const previews: PendingCall[] = [];
   const applies: Array<{ preview_id: string; part_ids: string[]; request_id: string }> = [];
   const events: string[] = [];
@@ -4160,7 +3904,7 @@ async function sceneDraftPage(t: TestContext, locale = "en", value: unknown = "B
   const applied = Promise.withResolvers<unknown>();
   let event: (raw: string, kind: string) => void;
   requestHandler = async (path, init) => {
-    if (path === api + "draft?id=draft1") return { draft: { source, blueprint: { title: { literal: "Notes" }, parts } } };
+    if (path === api + "draft?id=draft1") return { draft };
     if (path.startsWith(api + "events")) { events.push(path); return { ok: true, body: {} }; }
     if (path === api + "preview") return recordCall(previews, path, init?.body);
     if (path === api + "apply") {
@@ -4174,7 +3918,7 @@ async function sceneDraftPage(t: TestContext, locale = "en", value: unknown = "B
     document: doc, HTMLElement: FakeElement, URLSearchParams, crypto, AbortController, Error, addEventListener: window.addEventListener,
     location: { search: fromDraft ? "?scene=&draft=draft1" : "?scene=&preview=preview1" }, history,
   });
-  const snapshot = () => event(JSON.stringify({ preview: initial, draft: { source, blueprint: { title: { literal: "Notes" }, parts } } }), "snapshot");
+  const snapshot = () => event(JSON.stringify({ preview: initial, draft }), "snapshot");
   const stream = (_: unknown, controls: { message(raw: string, kind: string): void }) => {
     event = controls.message;
     if (!previews.length) snapshot();
@@ -4215,7 +3959,10 @@ async function sceneDraftPage(t: TestContext, locale = "en", value: unknown = "B
     preview: initial, record: { title: { literal: "Adopted" }, target: { kind: "project", project_id: "p" }, request, adoption_id: "already" },
     status: { apply_steps: [{ part_id: "a", state: "not_started" }, { part_id: "b", state: "skipped", reason: "not_selected" }] },
   }), "snapshot");
-  return { words, field, type, click, applies, previews, resolve, choose, choices, snapshot, applied, accepted, events,
+  const assertApplied = (preview_id: string, part_ids: string[]) => {
+    assert.deepEqual(applies.map(({ preview_id, part_ids }) => ({ preview_id, part_ids })), [{ preview_id, part_ids }]);
+  };
+  return { words, field, type, click, applies, previews, resolve, choose, choices, snapshot, applied, accepted, events, assertApplied,
     error: () => doc.querySelector("[data-scene-error]")! };
 }
 
@@ -4263,9 +4010,7 @@ test("Scene review keeps later edits through an update, a rejection and a second
   await ui.resolve("A  + B and C");
   assert.equal(ui.field().value, "A  + B and C");
   await ui.click("Apply 2 selected");
-  assert.equal(ui.applies.length, 1);
-  assert.equal(ui.applies[0]!.preview_id, "preview4");
-  assert.deepEqual(ui.applies[0]!.part_ids, ["a", "b"]);
+  ui.assertApplied("preview4", ["a", "b"]);
   assert.deepEqual(ui.previews.map(p => (p.body as { changes: Array<{ proposal: { value: string } }> }).changes.at(-1)!.proposal.value),
     ["A  + B", "A  + B and C", "A  + B and C"]);
 });
@@ -4280,9 +4025,7 @@ for (const skip of [true, false]) test("Scene review applies the confirmed previ
   ui.snapshot();
   assert.equal(ui.field().value, skip ? "After" : "Before a");
   await ui.click(skip ? "Apply 1 selected" : "Apply 2 selected");
-  assert.equal(ui.applies.length, 1);
-  assert.equal(ui.applies[0]!.preview_id, "preview1");
-  assert.deepEqual(ui.applies[0]!.part_ids, skip ? ["b"] : ["a", "b"]);
+  ui.assertApplied("preview1", skip ? ["b"] : ["a", "b"]);
   assert.equal(ui.previews.length, 0);
   assert.ok(ui.choices().every(i => i.disabled));
   await respond(ui.applied, { adoption_id: "adopted", target: { kind: "project", project_id: "p" }, steps: [{ part_id: "b", state: "applied" }] });
@@ -4293,17 +4036,14 @@ for (const skip of [true, false]) test("Scene review applies the confirmed previ
 test("Scene review restores the chosen radio but does not select the item on preview refresh", async t => {
   const ui = await sceneDraftPage(t, "en", true);
   const radios = () => doc.querySelectorAll("[data-scene-main] fieldset input");
-  const [on, off] = radios();
-  on!.checked = false;
-  off!.checked = true;
-  off!.dispatchEvent(new FakeEvent("change"));
+  const choices = radios();
+  selectRadio(choices, choices[1]);
   ui.choose(0, false);
   assert.deepEqual(radios().map(el => el.checked), [false, true]);
   await ui.click("Update preview");
   await ui.resolve(false);
   await ui.click("Apply 1 selected");
-  assert.deepEqual(ui.applies[0]!.part_ids, ["b"]);
-  assert.equal(ui.applies[0]!.preview_id, "preview2");
+  ui.assertApplied("preview2", ["b"]);
 });
 
 test("Scene review keeps the original request when adoption is confirmed during a preview update", async t => {
@@ -4330,7 +4070,7 @@ test("Scene review leaves a malformed value in the editor until it can be previe
   await ui.click("Update preview");
   await ui.resolve({ count: 2 });
   await ui.click("Apply 2 selected");
-  assert.equal(ui.applies[0]!.preview_id, "preview2");
+  ui.assertApplied("preview2", ["a", "b"]);
 });
 
 async function startSceneTarget(t: TestContext, locale: string) {

@@ -487,7 +487,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   const documentElement = { style: { setProperty: (name: string, value: string) => applied.set(name, value) } };
   const script = iframe.srcdoc.split("<script>")[1]!.split("</script>")[0]!;
   vm.runInNewContext(script, {
-    document: { documentElement }, window: { addEventListener() {}, parent: { postMessage() {} } },
+    document: { documentElement }, window: { addEventListener() {}, parent: { postMessage() {} } }, navigator: {},
     MessageChannel: class { port1 = { start() {} }; port2 = {}; },
   });
   assert.deepEqual(applied, new Map([

@@ -14,6 +14,11 @@ export function readPagesText(key: string | undefined, fallback: string, args?: 
   return args ? fallback.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => (name in args ? String(args[name]) : match)) : fallback;
 }
 
+/** The text of an inline document reference, without putting a display name into its stored title. */
+export function mentionTitle(node: Node): string {
+  return String(node.attrs.title || readPagesText("pages.doc.untitled", "Untitled"));
+}
+
 /** The body of a new, empty document. Kept apart from `document.ts`, which raises errors: the editor's browser bundle imports this one. */
 export const EMPTY_PAGES_BODY: PagesBody = {
   type: "doc",

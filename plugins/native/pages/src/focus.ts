@@ -2,6 +2,7 @@ import { Fragment, type Node, type Slice } from "prosemirror-model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { pagesSchema } from "./schema.js";
+import { mentionTitle } from "./schema-attrs.js";
 import { wholeEnds } from "./whole-characters.js";
 
 /**
@@ -117,7 +118,7 @@ function roleOfNode(node: Node): PagesFocusRole {
 /** A paragraph separator alone would omit the line breaks and document references within a paragraph. */
 export function pagesRangeText(doc: Node, from: number, to: number, separator = "\n"): string {
   return doc.textBetween(from, to, separator,
-    leaf => leaf.type.name === "hard_break" ? "\n" : leaf.type.name === "page_mention" ? "@" + String(leaf.attrs.title || "") : "");
+    leaf => leaf.type.name === "hard_break" ? "\n" : leaf.type.name === "page_mention" ? "@" + mentionTitle(leaf) : "");
 }
 
 /** The headings above a position, outermost first, as the reader sees them (the focus and the landing both name a place by them). */

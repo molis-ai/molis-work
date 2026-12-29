@@ -1,5 +1,5 @@
 import { Fragment, Mark, Node, Slice } from "prosemirror-model";
-import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
+import { bookmarkLabel, cardText, imageAlt, mentionTitle, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 import { nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { blocksFromMarkdown } from "./written-markdown.js";
@@ -36,7 +36,7 @@ function inlineToMarkdown(node: Node, writing: Writing, cell = false): string {
   }
   if (node.type.name === "hard_break") return "\n";
   if (node.type.name === "page_mention") {
-    const title = String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
+    const title = node.attrs.page_id ? mentionTitle(node) : String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
     return "@" + (cell ? cellText(title) : title);
   }
   let out = "";

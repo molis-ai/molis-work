@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorState, type Plugin, TextSelection, type Transaction } from "prosemirror-state";
 import { mentionKey, mentionPlugin, slashPlugin } from "../plugins/native/pages/src/editor-insert-menu.js";
+import { mentionNodeView } from "../plugins/native/pages/src/editor-nodes.js";
+import { readPagesFocus } from "../plugins/native/pages/src/focus.js";
+import { documentMarkdown } from "../plugins/native/pages/src/markdown.js";
 import { pagesSchema } from "../plugins/native/pages/src/schema.js";
+import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 test("leaving a literal path does not delete it as a dismissed slash command", t => {
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => ({}) } });
@@ -33,6 +37,38 @@ test("Escape dismisses a command or mention without deleting the typed query", t
   }
   dismiss("/code", slashPlugin(key => key));
   dismiss("@张三", mentionPlugin({}));
+});
+
+test("an untitled mention uses its visible name before adjacent text and keeps the empty stored title", t => {
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => Object.assign(new EventTarget(), { setAttribute() {} }) } });
+  t.after(() => Reflect.deleteProperty(globalThis, "document"));
+  for (const locale of ["zh", "en", "ja"]) {
+    const packs = [shippedPagePack("pages", locale)];
+    const translate = pageTextForPacks(locale, packs);
+    const name = translate("pages.doc.untitled");
+    for (const typed of ["@", "@" + name]) withPagePacks(locale, packs, () => {
+      const page = { id: "private-page-id", title: "" };
+      const menu = mentionPlugin({ pages: () => [page], translate });
+      const view = {
+        state: EditorState.create({ schema: pagesSchema, plugins: [menu] }),
+        dispatch(tr: Transaction) { this.state = this.state.apply(tr); },
+        focus() {},
+      };
+      const enter = menu.props.handleKeyDown!;
+      view.dispatch(view.state.tr.insertText(typed));
+      enter.call(menu, view as Parameters<typeof enter>[0], { key: "Enter", preventDefault() {} } as KeyboardEvent);
+      view.dispatch(view.state.tr.insertText("乙"));
+      const doc = view.state.doc, mention = doc.child(0).child(0);
+      assert.equal(mention.type.name, "page_mention");
+      const shown = mentionNodeView(mention, { translate }).dom.textContent;
+      assert.equal(shown, "@" + name);
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 1, doc.child(0).nodeSize - 1)));
+      assert.equal(readPagesFocus(view.state)?.targets[0]?.text, shown + "乙");
+      assert.equal(documentMarkdown(doc.toJSON(), { draft: true }), shown + "乙");
+      assert.deepEqual({ ...mention.attrs }, { page_id: "private-page-id", title: "" });
+      assert.equal(page.title, "");
+    });
+  }
 });
 
 test("placing the caret after an existing slash or at sign never consumes it on the next move", t => {

@@ -250,6 +250,11 @@ export function slashPlugin(translate: Translate | undefined) {
 
 export function mentionPlugin(options: PagesEditorMountOptions) {
   const translate = options.translate;
+  const titleOf = (item: PagesListItem) => item.title || t(translate, "pages.doc.untitled");
+  const itemsFor = (query: string) => {
+    const needle = query.trim().toLowerCase();
+    return (options.pages?.() ?? []).filter(item => !needle || titleOf(item).toLowerCase().includes(needle)).slice(0, 8);
+  };
   return new Plugin({
     key: mentionKey,
     state: {
@@ -292,7 +297,7 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
         if (view.composing || composing(event)) return false;
         const value = mentionKey.getState(view.state);
         if (!value?.open) return false;
-        const items = filterPages(options.pages?.() ?? [], value.query);
+        const items = itemsFor(value.query);
         const action = menuKey(event.key, items.length);
         if (action === "pass") return false;
         if (action === "close") {
@@ -334,7 +339,7 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
             menu.hidden = true;
             return;
           }
-          const items = filterPages(options.pages?.() ?? [], value.query);
+          const items = itemsFor(value.query);
           menu.hidden = false;
           const renderKey = JSON.stringify(items);
           if (renderKey !== rendered || !menu.childNodes.length) {
@@ -344,7 +349,7 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
               const button = document.createElement("button");
               button.type = "button";
               button.className = "pages-slash-item" + (index === value.index ? " is-on" : "");
-              button.innerHTML = `<span class="pages-slash-icon">${dsIcon("note")}</span><strong>${escapeHtml(item.title)}</strong>`;
+              button.innerHTML = `<span class="pages-slash-icon">${dsIcon("note")}</span><strong>${escapeHtml(titleOf(item))}</strong>`;
               button.addEventListener("mouseenter", () => {
                 const current = mentionKey.getState(view.state);
                 if (!current?.open) return;
@@ -371,11 +376,6 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
       };
     },
   });
-}
-
-function filterPages(pages: readonly PagesListItem[], query: string): PagesListItem[] {
-  const needle = query.trim().toLowerCase();
-  return pages.filter((item) => !needle || item.title.toLowerCase().includes(needle)).slice(0, 8);
 }
 
 function insertMention(view: EditorView, from: number, to: number, item: PagesListItem): void {

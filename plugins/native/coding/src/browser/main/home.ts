@@ -137,7 +137,7 @@ function drawHome(page: Page): void {
   paint(list, found.length ? homeListHtml(found)
     : needle ? `<p class="coding-home__none">${uiText("coding.home.no-match")} <button type="button" class="mw-btn mw-btn--link" data-coding-search-clear>${uiText("coding.home.clear")}</button></p>`
     : s.stateLoaded ? welcomeHtml(workPlace(page)) : "");
-  q("[data-coding-home-kept]").hidden = !known.length && !s.homeFold;
+  q("[data-coding-home-kept]").hidden = !known.length && !s.homeFold && !s.state.show_kept;
   renderFold(page);
   holdExamples(page);
 }

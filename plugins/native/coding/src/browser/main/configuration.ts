@@ -25,7 +25,7 @@ export function noteSessionChange(page: Page, session: SessionRecord): void {
   const tracker = stateTracker(page), { s } = page;
   tracker.changed.set(session.session_id, { record: session, afterSeq: tracker.seq });
   const others = s.state.sessions.filter(item => item.session_id !== session.session_id);
-  s.state = { ...s.state, sessions: session.archived ? others : [session, ...others] };
+  s.state = { ...s.state, sessions: session.archived ? others : [session, ...others], show_kept: session.archived || s.state.show_kept };
 }
 
 /** Puts the session's remembered start (intent, model, directory, effort) back on the composer. */
@@ -148,7 +148,8 @@ async function readState(page: Page) {
     else if (entry.record.archived) removed.add(id);
     else if (!result.sessions.some(item => item.session_id === id)) missing.push(entry.record);
   }
-  s.state = missing.length || removed.size ? { ...result, sessions: [...missing, ...result.sessions.filter(item => !removed.has(item.session_id))] } : result;
+  s.state = missing.length || removed.size ? { ...result, sessions: [...missing, ...result.sessions.filter(item => !removed.has(item.session_id))],
+    show_kept: removed.size > 0 || result.show_kept } : result;
   s.stateLoaded = true;
   const afterRecord = s.current ? s.state.sessions.find(item => item.session_id === s.current) : undefined;
   retitle(page, s.current, before, afterRecord ? sessionTitle(afterRecord) : undefined);

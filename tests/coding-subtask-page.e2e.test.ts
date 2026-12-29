@@ -199,6 +199,21 @@ test("a conversation moved to the right column stays there while its list opens 
   await page.wait("document.querySelectorAll('[data-tab-pane]').length===2", { timeoutMs: 30_000 });
 });
 
+test("the archived list restores the last conversation without using the undo toast", { timeout: 120_000 }, async t => {
+  const { frame, id, read } = await openConversation(t, () => cogniaModelResponse("Done."));
+  await frame.click("#coding-head-more-button");
+  await frame.click("[data-coding-archive]");
+  await frame.waitFor("document.querySelector('[data-coding-sessions] [data-coding-welcome]')?.checkVisibility()", 30_000);
+  const folded = '[data-coding-home-fold="archived"]', restore = `[data-coding-restore="${id}"]`;
+  await frame.click(folded);
+  await frame.click(restore);
+  const row = `[data-coding-sessions] [data-coding-session="${id}"]`;
+  await frame.waitFor(`document.querySelector('${row}')?.checkVisibility() && !document.querySelector('${restore}')`, 30_000);
+  await frame.click(row);
+  await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(id)}`, 30_000);
+  assert.equal((await read()).status, 200);
+});
+
 test("Coding lets the person accept a retried helper on both sides of the conversation window", { timeout: 150_000 }, async t => {
   let round = 0, retry = false;
   const handed = new Set<number>();

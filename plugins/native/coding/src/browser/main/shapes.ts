@@ -350,6 +350,8 @@ export interface SkillChoice {
 /** `GET /state`: the project's sessions, models, directories and the runtime's roles. */
 export interface StateRead {
   sessions: SessionRecord[];
+  /** A fold can still be opened when the only active session is the empty composer. */
+  show_kept?: boolean;
   models: ModelChoice[];
   /** The model a session that has none yet starts with. */
   starting_model?: ModelChoice | null;

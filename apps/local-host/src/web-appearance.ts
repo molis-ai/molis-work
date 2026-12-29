@@ -222,18 +222,8 @@ export function arriveAtProjectPage(request: IncomingMessage, response: ServerRe
   return true;
 }
 
-export type MovedSettingsAddresses = Readonly<Record<string, { readonly path: string; readonly query: Readonly<Record<string, string>> }>>;
-
 export async function redirectSettingsAddress(request: IncomingMessage, response: ServerResponse, url: URL,
-  homeDirectory: string | undefined, projects: () => Promise<readonly { project_id: string }[]>,
-  movedAddresses: MovedSettingsAddresses): Promise<boolean> {
-  const moved = Object.hasOwn(movedAddresses, url.pathname) ? movedAddresses[url.pathname] : undefined;
-  if (request.method === "GET" && moved) {
-    for (const [name, value] of Object.entries(moved.query)) url.searchParams.set(name, value);
-    response.writeHead(302, { location: `${moved.path}${url.search}`, "cache-control": "no-store" });
-    response.end();
-    return true;
-  }
+  homeDirectory: string | undefined, projects: () => Promise<readonly { project_id: string }[]>): Promise<boolean> {
   if (!homeDirectory || !isTopLevelNavigation(request) || !SETTINGS_PATH.test(url.pathname)) return false;
   if (url.pathname === "/settings/update" && url.searchParams.get("desktop") === "running") return false;
   const known = await projects();

@@ -474,7 +474,9 @@ function outlineSections(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, Su
 }
 
 function nextSection(data: SurfaceHomeDisplay, shown: readonly Shown[], controls: Map<string, HomeControl>, primary = true, count: number = BLOCK_ROWS.next): string {
-  const steps = shown.filter(entry => readable(entry.row) && entry.item.actions.some(action => action.ref === "open")).slice(0, count).map((entry, index) => {
+  const available = shown.filter(entry => readable(entry.row) && entry.item.actions.some(action => action.ref === "open"));
+  const waiting = available.filter(entry => entry.waiting);
+  const steps = (waiting.length ? waiting : available).slice(0, count).map((entry, index) => {
     const key = subjectKey(entry.row.owner, entry.row.subject), id = controlKey(key, "next-open");
     controls.set(id, objectControl(entry.row, "open"));
     const title = entry.row.declaration.fields.find(field => field.role === "title");
@@ -484,7 +486,7 @@ function nextSection(data: SurfaceHomeDisplay, shown: readonly Shown[], controls
       button: { label: home("workbench.home.open"), variant: index === 0 && primary ? "primary" as const : "secondary" as const, attrs: { "data-home-control": id } },
       attrs: { "data-home-next": key } };
   });
-  return steps.length ? renderFirstPageSection({ title: home("workbench.home.next"), attrs: { "data-home-group": "next" }, body: renderFirstPageNext(steps) }) : "";
+  return steps.length ? renderFirstPageSection({ title: home(waiting.length ? "workbench.home.next" : "workbench.home.resume"), attrs: { "data-home-group": "next" }, body: renderFirstPageNext(steps) }) : "";
 }
 
 function pageLede(data: SurfaceHomeDisplay): { owner: string; lede: SurfaceLede; open?: NonNullable<SurfacePluginCard["open"]> } | undefined {

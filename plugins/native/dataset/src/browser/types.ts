@@ -174,7 +174,7 @@ export interface DatasetPage {
   turnTo(place: Place, query?: string): Promise<boolean>;
   loadTotals(more?: boolean): Promise<void>;
   // Installed by the editor part.
-  fillEditor(record: Dataset): Promise<void>;
+  fillEditor(record: Dataset, createdVersion?: number): Promise<void>;
   closeEditor(): void;
   /** Brings a newer table into the open editor in place: what the person typed since `read` stays. `sent` is what the Host then held. */
   bringIn(record: Dataset, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;

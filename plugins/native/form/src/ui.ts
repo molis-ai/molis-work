@@ -83,7 +83,17 @@ export const FORM_STYLES = `
     &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -2px); }
   }
   .form-option-add { margin-inline-start: 24px; }
-  .form-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; > .mw-btn { flex: none; margin-inline-end: 8px; } }
+  .form-add-row {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px;
+    > strong { grid-column: 1 / -1; font-size: 13px; font-weight: 500; }
+    > .form-add-type { min-height: 36px; color: var(--ink); border: 1px solid var(--line); overflow-wrap: anywhere; }
+  }
+  @container plugin-stage (max-width: 679px) {
+    .form-add-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .form-add-row > .form-add-type { min-height: 44px; }
+  }
+  @media (pointer: coarse) { .form-add-row > .form-add-type { min-height: 44px; } }
+  .form-prompt:has([data-form-ai-prompt]:placeholder-shown) [data-form-generate] { display: none; }
 
   .form-assist { display: grid; gap: 12px; padding: 16px; border-radius: var(--r-card); background: var(--surface-soft); }
   .form-prompt { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; > .mw-btn { flex: none; } > .form-field { flex: 1 1 16rem; min-width: min(100%, 16rem); } }

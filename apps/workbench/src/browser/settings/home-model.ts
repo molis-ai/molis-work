@@ -160,11 +160,8 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
     } catch {
       return false;
     }
-    if (
-      url.origin !== location.origin ||
-      !["/settings/models", "/settings/connectors", "/settings/connections", "/settings/subscription"].includes(url.pathname)
-    )
-      return false;
+    if (url.origin !== location.origin) return false;
+    if (!["/settings/models", "/settings/connections", "/settings/subscription"].includes(url.pathname)) return false;
     if (!dialog.open) dialog.showModal();
     void load(url.pathname + keptQuery(url.search, url.pathname));
     return true;

@@ -90,7 +90,7 @@ function paintPopDate(page: TodoPage, datePop: HTMLElement, calendar: HTMLElemen
   page.$("[data-todo-date-clear]").hidden = !date || name === "since";
 }
 
-function paintPopLinks(page: TodoPage, host: HTMLElement, linkSearch: HTMLInputElement, nextLinkPage: string | null, loadMore: (cursor: string) => void): void {
+function paintPopLinks(page: TodoPage, linkSearch: HTMLInputElement, nextLinkPage: string | null, loadMore: (cursor: string) => void): void {
   const item = page.state.selected, box = page.$("[data-todo-link-list]"), query = linkSearch.value.trim().toLowerCase();
   box.replaceChildren();
   if (!item) return;
@@ -114,7 +114,10 @@ function paintPopLinks(page: TodoPage, host: HTMLElement, linkSearch: HTMLInputE
     more.addEventListener("click", () => loadMore(nextLinkPage));
     box.append(more);
   } else if (!pool.length) box.append(make("p", "todo-none", uiText.text(query ? "todo.link.no-match" : "todo.link.nothing-to-link")));
-  host.querySelectorAll<HTMLElement>("[data-todo-link-relation]").forEach(button => {
+}
+
+function paintRelation(page: TodoPage): void {
+  page.el.workspace.querySelectorAll<HTMLElement>("[data-todo-link-relation]").forEach(button => {
     const on = button.dataset.todoLinkRelation === page.state.linkRelation;
     button.classList.toggle("is-current", on);
     button.setAttribute("aria-checked", String(on));
@@ -149,21 +152,31 @@ function installPops(page: TodoPage): void {
     anchor.setAttribute("aria-expanded", "false");
     if (focusBack) anchor.focus();
   };
-  const readPool = async (signal?: AbortSignal, cursor?: string) => {
+  const linkError = page.$("[data-todo-link-error]");
+  const readPool = async (signal?: AbortSignal, cursor?: string, fromPicker = false) => {
     const selected = state.selected, ticket = ++poolRead;
     if (!selected) return;
     const query = new URLSearchParams({ view: "all", q: linkSearch.value.trim() });
     if (cursor) query.set("cursor", cursor);
-    const data = await page.request<ListPayload>("GET", "/items?" + query, undefined, signal);
-    if (signal?.aborted || ticket !== poolRead || state.selected?.id !== selected.id || open?.name !== "link") return;
+    const current = () => !page.host.scope.signal.aborted && !signal?.aborted && ticket === poolRead && state.selected?.id === selected.id && open?.name === "link";
+    linkError.hidden = true;
+    let data: ListPayload;
+    try { data = await page.request<ListPayload>("GET", "/items?" + query, undefined, signal); }
+    catch (error) {
+      if (!current() || isAbort(error)) return;
+      linkError.hidden = false;
+      molisWorkRequest.show(linkError, error, uiText.text("todo.result.unavailable"), { retry: () => { if (current()) loadChoices(cursor); } });
+      place();
+      if (!fromPicker) throw error;
+      return;
+    }
+    if (!current()) return;
     state.linkPool = cursor ? state.linkPool.concat(data.items) : [...data.items];
     nextLinkPage = data.next_cursor;
-    paintPopLinks(page, host, linkSearch, nextLinkPage, loadChoices);
+    paintPopLinks(page, linkSearch, nextLinkPage, loadChoices);
     place();
   };
-  const loadChoices = (cursor?: string) => {
-    void readPool(page.host.scope.signal, cursor).catch(error => { if (!page.host.scope.signal.aborted && !isAbort(error)) page.detailFailure(error); });
-  };
+  const loadChoices = (cursor?: string) => { void readPool(page.host.scope.signal, cursor, true); };
   page.refreshLinkPool = async signal => { if (open?.name === "link") await readPool(signal); };
   const show = (anchor: HTMLElement) => {
     const name = anchor.dataset.todoPopOpen ?? "", again = open?.anchor === anchor;
@@ -171,7 +184,7 @@ function installPops(page: TodoPage): void {
     if (again || !state.selected) return;
     const pop = page.$(`[data-todo-pop="${CSS.escape(name in DATE_NAMES ? "date" : name)}"]`);
     if (name in DATE_NAMES) { const at = civil(dateOf(page, name).date || todayOf(page)); month = { year: at.getFullYear(), month: at.getMonth() }; paintPopDate(page, datePop, calendar, timeInput, month, name); }
-    else if (name === "link") { linkSearch.value = ""; state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }
+    else if (name === "link") { paintRelation(page); linkSearch.value = ""; state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }
     open = { pop, anchor, name };
     pop.hidden = scrim.hidden = false;
     anchor.setAttribute("aria-expanded", "true");
@@ -187,7 +200,7 @@ function installPops(page: TodoPage): void {
     if (!open.pop.contains(target)) { page.closePop(); return false; }
     const { name } = open;
     const relation = target.closest<HTMLElement>("[data-todo-link-relation]");
-    if (relation) { state.linkRelation = relation.dataset.todoLinkRelation ?? "related"; paintPopLinks(page, host, linkSearch, nextLinkPage, loadChoices); return true; }
+    if (relation) { state.linkRelation = relation.dataset.todoLinkRelation ?? "related"; paintRelation(page); return true; }
     if (!(name in DATE_NAMES)) return false;
     const { date, time } = dateOf(page, name);
     const quick = target.closest<HTMLElement>("[data-todo-date-quick]");

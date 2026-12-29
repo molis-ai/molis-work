@@ -169,6 +169,7 @@ const detailPaneHtml = () => `
       <div class="mw-popover todo-pop todo-link-pop" data-todo-pop="link" role="group" aria-label="${uiText("todo.link.add")}" hidden>
         <div class="mw-toggle-group" data-slot="toggle-group" role="radiogroup" aria-label="${uiText("todo.link.relation")}">${Object.keys(RELATIONS).map((value, index) => `<button class="mw-toggle${index ? "" : " is-current"}" type="button" role="radio" aria-checked="${!index}" data-todo-link-relation="${value}">${uiText(RELATIONS[value]!)}</button>`).join("")}</div>
         <label class="mw-input-group">${icon("search")}<input class="mw-input" type="search" data-todo-link-search placeholder="${uiText("todo.link.search")}" aria-label="${uiText("todo.link.search")}"></label>
+        <p class="todo-none" data-todo-link-error role="status" hidden></p>
         <div class="todo-link-list" data-todo-link-list role="listbox" aria-label="${uiText("todo.link.add")}"></div>
       </div>
       <div class="todo-toast" data-todo-toast hidden><div class="mw-toast" data-slot="toast" role="status"><span data-todo-toast-text></span><button class="mw-toast__action" type="button" data-todo-undo hidden>${uiText("todo.action.undo")}</button></div></div>

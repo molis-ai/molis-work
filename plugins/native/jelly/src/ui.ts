@@ -40,18 +40,40 @@ export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows, reaso
 
 export const excerpt = (body: string) => [...body.replace(/\s+/gu, " ").trim()].slice(0, 200).join("");
 
-/** A line without the marks Markdown opens it with (heading, quote, list, task box) or puts around its words. */
-const plain = (line: string): string =>
-  line.trim().replace(/^(?:#+\s*|>\s*|[-+*]\s+)+/u, "").replace(/^\[[ xX]\]\s+/u, "").replace(/[*`>_]/gu, "");
+/** Display only. Only a block prefix followed by whitespace or a matching pair around a whole line is formatting. */
+const unprefixed = (line: string): string =>
+  line.trim().replace(/^(?:#{1,6}|>|[-+*](?:\s+\[[ xX]\])?)\s+/u, "");
+const wrappers = ["**", "__", "`", "*", "_"];
+function plain(line: string): string {
+  const text = unprefixed(line);
+  for (const mark of wrappers) {
+    if (text.length <= 2 * mark.length || !text.startsWith(mark) || !text.endsWith(mark)) continue;
+    const inner = text.slice(mark.length, -mark.length);
+    if (inner.trim() === inner && !inner.includes(mark)) return inner;
+  }
+  return text;
+}
 
 /** A note's name as lists show it: its title, else its whole first line with the Markdown marks rendered away; CSS shortens the row. */
 export const noteName = (note: { title: string; body: string }): string =>
   note.title.trim() || plain(note.body.trim().split("\n", 1)[0]!);
 
 /** What follows the name in a note's excerpt, so a list row never says the same words twice. */
-export const noteRest = (note: { name: string; excerpt: string }): string => {
-  const text = plain(note.excerpt), name = note.name.replace(/\s+/gu, " ");
-  return plain(text.startsWith(name) ? text.slice(name.length) : text).replace(/(^|\s)\[[ xX]\]\s/gu, "$1");
+export const noteRest = (note: { title: string; name: string; excerpt: string }): string => {
+  const name = note.name.replace(/\s+/gu, " "), text = note.excerpt;
+  const startsWith = (line: string, prefix: string) => line === prefix || line.startsWith(prefix + " ");
+  if (startsWith(text, name)) return plain(text.slice(name.length));
+  const unmarked = unprefixed(text);
+  // A long first line can fill the whole excerpt. The name itself is always complete.
+  if (!note.title.trim() && name.length > unmarked.length) return "";
+  if (name.length <= unmarked.length) {
+    for (const mark of ["", ...wrappers]) {
+      const heading = mark + name + mark;
+      if (startsWith(unmarked, heading)) return plain(unmarked.slice(heading.length));
+      if (!note.title.trim() && heading.startsWith(unmarked)) return "";
+    }
+  }
+  return plain(text);
 };
 
 export const JELLY_STYLES = `

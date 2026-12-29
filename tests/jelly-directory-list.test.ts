@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { createJellyActionHandlers, jellyManifest as manifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { createJellyActionHandlers, jellyManifest as manifest, jellySearchActions, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
+import { noteRest } from "../plugins/native/jelly/src/ui.js";
 import { openJellyStore } from "./fixtures/plugin-home-stores.js";
 
 test("the directory shows only notes by last edit with the same Markdown title as the notes tab", async t => {
@@ -37,4 +38,25 @@ test("the directory shows only notes by last edit with the same Markdown title a
   }], more: 0 });
   const found = await boundActions.invoke(jellySearchActions.directoryList, { limit: 1, search: "NEW" });
   assert.deepEqual(found.sections.flatMap(section => section.rows.map(row => row.id)), ["a"], "a note is searchable by its text as on the notes page");
+
+  // JPRV-03 Both surfaces read the same first line, with operators and identifiers left intact.
+  const long = "文".repeat(220);
+  for (const [title, first, rest, name, after = rest] of [
+    ["", "#4518 2*3 > CAM_A", "2*3*4 > 5 & <x>", "#4518 2*3 > CAM_A"],
+    ["", "# **Draft**", "Version_1 > 0", "Draft"],
+    ["", "# #4518", "内容", "#4518"],
+    ["# 原名", "# 原名", "<your name> & CAM_A", "# 原名"],
+    ["Plan", "Planet", "Earth", "Plan", "Planet Earth"],
+    ["", long, "另一行", long, ""],
+  ]) {
+    const body = first + "\n" + rest;
+    const { note } = await boundActions.invoke(jellyActions.saveNote, { title, body });
+    const directory = await boundActions.invoke(jellySearchActions.directoryList, { limit: 10 });
+    const row = directory.sections.flatMap(group => group.rows).find(row => row.id === note.id);
+    const summary = (await boundActions.invoke(jellyActions.notes, {})).items.find(row => row.id === note.id)!;
+    assert.equal(row?.title, name);
+    assert.equal(summary.name, name);
+    assert.equal(noteRest(summary), after);
+    assert.equal((await boundActions.invoke(jellyActions.note, { id: note.id })).note.body, body);
+  }
 });

@@ -225,7 +225,7 @@ export function bindKnowledgePicker(): void {
   /** The live reference a listed folder file was taken as, by its id. */
   const fileRefs = new Map<string, string>();
   /** Ticked files still being read for this request: the choice is whole only once each is in it or refused. */
-  const reading = new Set<string>();
+  const reading = new Map<string, symbol>();
   const boxes = new Map<HTMLInputElement, Row>();
   let preview = 0, partial = false, next: number | undefined;
   const resetSource = () => { $<HTMLSelectElement>("source").replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), "")); };
@@ -248,6 +248,8 @@ export function bindKnowledgePicker(): void {
     const previous = file ? fileRefs.get(file) : undefined;
     if (!chosen.has(key) && !previous && max !== undefined && chosen.size >= max) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
     if (file) {
+      // Choosing the whole preview settles this file. A pending tick cannot bring it back after removal.
+      reading.delete(file);
       if (previous) chosen.delete(previous);
       fileRefs.set(file, key);
     }
@@ -321,17 +323,18 @@ export function bindKnowledgePicker(): void {
   }
 
   async function takeFile(row: Row): Promise<void> {
-    const owner = asked;
-    if (!row.file || reading.has(row.file)) return;
-    reading.add(row.file); paintChosen();
+    const file = row.file;
+    if (!asked || !file || reading.has(file)) return;
+    const ticket = Symbol(), current = () => !!asked && reading.get(file) === ticket;
+    reading.set(file, ticket); paintChosen();
     try {
       const read = await request()<{ read_revision: string; title: string }>(prefix() + "/api/materials/read",
-        { body: { ref: { subject: { kind: FILE, id: row.file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
-      if (!owner || asked !== owner) return;
-      const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
-      if (!fileRefs.has(row.file)) choose({ ref, title: row.title });
-    } catch (error) { if (owner && asked === owner) { $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
-    finally { if (asked === owner) { reading.delete(row.file); paintChosen(); } }
+        { body: { ref: { subject: { kind: FILE, id: file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
+      if (!current()) return;
+      const ref: MaterialRef = { subject: { kind: FILE, id: file }, pin: { mode: "current", read_revision: read.read_revision } };
+      choose({ ref, title: row.title });
+    } catch (error) { if (current()) { $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
+    finally { if (current()) { reading.delete(file); paintChosen(); } }
   }
 
   const tick = (row: Row, box: HTMLInputElement) => {

@@ -82,6 +82,41 @@ test("changing the source while a tick is pending keeps a single checked file an
   assert.deepEqual(await b.evaluate("[k('confirm').disabled, k('chosen').children.length]"), [true,0]);
 });
 
+for (const fail of [false, true]) test(`removing the whole preview supersedes its earlier tick even if that read ${fail ? "fails during reselection" : "arrives late"}`, { timeout: 90_000 }, async t => {
+  const b = await picker(t); if (!b) return;
+  await b.evaluate(`(() => {
+    const request = molisWorkRequest;
+    window.pending = [];
+    window.tick = n => k("list").querySelectorAll("input")[n];
+    window.molisWorkRequest = Object.assign(async (path, init) => {
+      if (path.includes("/knowledge/glob")) return { more: false, files: ["work", "other"].map(folder =>
+        ({ subject: { kind: "workspace_file", id: folder + ":report.md" }, workspace_name: folder, path: "report.md" })) };
+      if (path.endsWith("/materials/read")) {
+        const read = Promise.withResolvers(); pending.push(read); return read.promise;
+      }
+      return request(path, init);
+    }, request);
+    ready.resolve(); files();
+  })()`);
+  await b.waitFor("tick(1)");
+  await b.evaluate("k('open').click()");
+  await b.waitFor("k('preview-body').textContent === 'OLD'");
+  await b.evaluate(`tick(0).click(); tick(1).click(); document.querySelector('[data-picker-materials=add]').click();
+    k('chosen').querySelector('button').click();`);
+  assert.deepEqual(await b.evaluate("[pending.length, tick(0).checked, tick(0).disabled, tick(1).disabled, k('chosen').children.length]"), [2, false, false, true, 0]);
+  if (fail) await b.evaluate("tick(0).click(); pending[0].reject(new Error('old read'))");
+  else await b.evaluate("pending[0].resolve({read_revision:'a'.repeat(64)})");
+  await b.evaluate("pending[1].resolve({read_revision:'b'.repeat(64)})");
+  await b.waitFor("!tick(1).disabled && tick(1).checked");
+  assert.deepEqual(await b.evaluate("[tick(0).checked, tick(0).disabled, k('status').getAttribute('role'), k('chosen').children.length]"), [fail, fail, "status", 1]);
+  if (!fail) await b.evaluate("tick(0).click()");
+  await b.evaluate("pending[2].resolve({read_revision:'c'.repeat(64)})");
+  await b.waitFor("!k('confirm').disabled");
+  await b.evaluate("k('confirm').click()");
+  assert.deepEqual(await b.evaluate("replies[0].items.map(item => [item.ref.subject.id, item.ref.pin.read_revision])"),
+    [["other:report.md", "b".repeat(64)], ["work:report.md", "c".repeat(64)]]);
+});
+
 test("each request starts with all sources, typing invalidates earlier rows before debounce", { timeout: 90_000 }, async t => {
   const b = await picker(t); if (!b) return;
   await b.evaluate("k('source').value = 'Atlas'; k('source').dispatchEvent(new Event('change')); ask('next')");

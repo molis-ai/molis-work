@@ -502,8 +502,7 @@ export const detail = (
   );
   header.append(
     title,
-    el("p", "kit-source", [skill.pack.title, skill.pack.publisher_label,
-      readText(skill.pack.scope === "home" ? "workbench.index.personal-space" : "workbench.settings-skills.current-project")].filter(Boolean).join(" · ")),
+    el("p", "kit-source", [skill.pack.title, skill.pack.publisher_label].filter(Boolean).join(" · ")),
     el("p", "kit-description", skill.description),
     el(
       "p",

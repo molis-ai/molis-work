@@ -1,7 +1,6 @@
 import type { UiAppearanceChoice, UiAppearanceSelection, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkbenchAppearance, WorkbenchAppearanceChoices } from "../settings-appearance.js";
 import { appearanceRef, ensureAppearanceSheet, mountDocumentAppearance, readDocumentAppearance, setAppearanceScope } from "./appearance-view.js";
-import { subscribeShellEvents } from "./shell-event-stream.js";
 
 const uiText = globalThis.t;
 const path = "/api/ui/appearance";
@@ -243,7 +242,7 @@ function mount(initial: WorkbenchAppearance): void {
     // A page drawn without the stream's cursor cannot replay what changed before it joined: it reads once on joining.
     const fromCursor = Boolean(document.querySelector('meta[name="molis-work-event-cursor"]'));
     let lost = !fromCursor;
-    stream = subscribeShellEvents({
+    stream = globalThis.molisWorkSubscribeShellEvents!({
       frame(frame) {
         if (frame.kind === "reset" || frame.kind === "platform" && frame.topic === "appearance") changed();
       },

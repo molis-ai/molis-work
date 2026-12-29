@@ -44,115 +44,104 @@ class DetailElement {
 }
 
 test("R3-5 knowledge detail Undo clears matching stale draft while preserving newer mid-flight edits and unrelated drafts", async () => {
-  const savedGlobals = {
-    document: (globalThis as { document?: unknown }).document,
-    HTMLTextAreaElement: (globalThis as { HTMLTextAreaElement?: unknown }).HTMLTextAreaElement,
-    t: (globalThis as { t?: unknown }).t,
-    format: (globalThis as { format?: unknown }).format,
+  const { renderDetail } = browserModule("knowledge/settings-page", {
+    document: { createElement: (tag: string) => new DetailElement(tag) },
+    HTMLTextAreaElement: class {},
+    t: { text: pageText("zh") },
+    format: { number: String, list: { text: (items: string[]) => items.join(", ") } },
+  }) as typeof import("../apps/workbench/src/browser/knowledge/settings-page.js");
+
+  const baseCard: KnowledgeCardRecord = {
+    project_id: "proj-1",
+    subject: { kind: "page", id: "undo-card-1" },
+    source_key: "pages",
+    provider_id: "pages",
+    plugin_id: "pages",
+    plugin_title: "Pages",
+    title: "Original Title",
+    brief: "Original Brief",
+    keywords: ["alpha"],
+    outline: [],
+    edited: [],
+    excluded: false,
+    state: "ready",
+    revision: "1",
+    organized_revision: "1",
+    content_policy: "context",
+    unstructured_reply: false,
+    error: null,
+    suggestion: null,
+    updated_at: "2026-10-01T00:00:00Z",
+    organized_at: "2026-10-01T00:00:00Z",
+    open: null,
   };
-  try {
-    Object.assign(globalThis, {
-      document: { createElement: (tag: string) => new DetailElement(tag) },
-      HTMLTextAreaElement: class {},
-      t: { text: (key: string) => key },
-      format: { number: (n: number) => String(n), list: { text: (items: string[]) => items.join(", ") } },
-    });
-    const { renderDetail } = await import("../apps/workbench/src/browser/knowledge/settings-page.ts");
 
-    const baseCard: KnowledgeCardRecord = {
-      project_id: "proj-1",
-      subject: { kind: "page", id: "undo-card-1" },
-      source_key: "pages",
-      provider_id: "pages",
-      plugin_id: "pages",
-      plugin_title: "Pages",
-      title: "Original Title",
-      brief: "Original Brief",
-      keywords: ["alpha"],
-      outline: [],
-      edited: [],
-      excluded: false,
-      state: "ready",
-      revision: "1",
-      organized_revision: "1",
-      content_policy: "context",
-      unstructured_reply: false,
-      error: null,
-      suggestion: null,
-      updated_at: "2026-10-01T00:00:00Z",
-      organized_at: "2026-10-01T00:00:00Z",
-      open: null,
-    };
+  let currentCard = { ...baseCard };
+  let undoAction: (() => Promise<void> | void) | undefined;
+  let holdEdit: PromiseWithResolvers<void> | null = null;
 
-    let currentCard = { ...baseCard };
-    let undoAction: (() => Promise<void> | void) | undefined;
-    let holdEdit: PromiseWithResolvers<void> | null = null;
+  const host = {
+    api: async <T>(path: string, body?: Record<string, unknown>): Promise<T> => {
+      if (path.startsWith("/receipts")) return { total: 0, receipts: [] } as T;
+      if (holdEdit) await holdEdit.promise;
+      currentCard = {
+        ...currentCard,
+        ...(typeof body?.title === "string" ? { title: body.title } : {}),
+        ...(typeof body?.brief === "string" ? { brief: body.brief } : {}),
+      };
+      return currentCard as T;
+    },
+    replaced(card: KnowledgeCardRecord) { currentCard = card; },
+    organize: async () => {},
+    fail: (error: unknown) => { throw error; },
+    toast: (_text: string, onUndo?: () => Promise<void> | void) => { undoAction = onUndo; },
+  };
 
-    const host = {
-      api: async <T>(path: string, body?: Record<string, unknown>): Promise<T> => {
-        if (path.startsWith("/receipts")) return { total: 0, receipts: [] } as T;
-        if (holdEdit) await holdEdit.promise;
-        currentCard = {
-          ...currentCard,
-          ...(typeof body?.title === "string" ? { title: body.title } : {}),
-          ...(typeof body?.brief === "string" ? { brief: body.brief } : {}),
-        };
-        return currentCard as T;
-      },
-      replaced(card: KnowledgeCardRecord) { currentCard = card; },
-      organize: async () => {},
-      fail: (error: unknown) => { throw error; },
-      toast: (_text: string, onUndo?: () => Promise<void> | void) => { undoAction = onUndo; },
-    };
+  const box1 = renderDetail(currentCard, host) as unknown as DetailElement;
+  const title1 = box1.find(node => node.dataset.knowledgeField === "title")!;
+  const brief1 = box1.find(node => node.dataset.knowledgeField === "brief")!;
+  const form1 = box1.find(node => node.tagName === "FORM")!;
 
-    const box1 = renderDetail(currentCard, host) as unknown as DetailElement;
-    const title1 = box1.find(node => node.dataset.knowledgeField === "title")!;
-    const brief1 = box1.find(node => node.dataset.knowledgeField === "brief")!;
-    const form1 = box1.find(node => node.tagName === "FORM")!;
+  title1.value = "Updated Title";
+  title1.dispatch("input");
+  form1.dispatch("submit");
+  await settle();
+  assert.equal(currentCard.title, "Updated Title");
+  assert.ok(undoAction, "Save registered an Undo callback");
 
-    title1.value = "Updated Title";
-    title1.dispatch("input");
-    form1.dispatch("submit");
-    await settle();
-    assert.equal(currentCard.title, "Updated Title");
-    assert.ok(undoAction, "Save registered an Undo callback");
+  // Stale draft on title AND unrelated draft on brief before clicking Undo.
+  title1.value = "Stale Draft After Save";
+  title1.dispatch("input");
+  brief1.value = "Unrelated Brief Draft";
+  brief1.dispatch("input");
 
-    // Stale draft on title AND unrelated draft on brief before clicking Undo.
-    title1.value = "Stale Draft After Save";
-    title1.dispatch("input");
-    brief1.value = "Unrelated Brief Draft";
-    brief1.dispatch("input");
+  await undoAction!();
+  assert.equal(currentCard.title, "Original Title");
 
-    await undoAction!();
-    assert.equal(currentCard.title, "Original Title");
+  // Re-rendering after Undo shows undone title cleanly while keeping unrelated brief draft.
+  const box2 = renderDetail(currentCard, host) as unknown as DetailElement;
+  assert.equal(box2.find(node => node.dataset.knowledgeField === "title")!.value, "Original Title");
+  assert.equal(box2.find(node => node.dataset.knowledgeField === "brief")!.value, "Unrelated Brief Draft");
 
-    // Re-rendering after Undo shows undone title cleanly while keeping unrelated brief draft.
-    const box2 = renderDetail(currentCard, host) as unknown as DetailElement;
-    assert.equal(box2.find(node => node.dataset.knowledgeField === "title")!.value, "Original Title");
-    assert.equal(box2.find(node => node.dataset.knowledgeField === "brief")!.value, "Unrelated Brief Draft");
+  // Brand-new edit typed WHILE Undo is in flight is preserved.
+  const title2 = box2.find(node => node.dataset.knowledgeField === "title")!;
+  const form2 = box2.find(node => node.tagName === "FORM")!;
+  title2.value = "Second Save";
+  title2.dispatch("input");
+  form2.dispatch("submit");
+  await settle();
+  assert.equal(currentCard.title, "Second Save");
 
-    // Brand-new edit typed WHILE Undo is in flight is preserved.
-    const title2 = box2.find(node => node.dataset.knowledgeField === "title")!;
-    const form2 = box2.find(node => node.tagName === "FORM")!;
-    title2.value = "Second Save";
-    title2.dispatch("input");
-    form2.dispatch("submit");
-    await settle();
-    assert.equal(currentCard.title, "Second Save");
+  holdEdit = Promise.withResolvers<void>();
+  const undoFlight = Promise.resolve(undoAction!());
+  title2.value = "Typed During Undo Flight";
+  title2.dispatch("input");
+  holdEdit.resolve();
+  holdEdit = null;
+  await undoFlight;
 
-    holdEdit = Promise.withResolvers<void>();
-    const undoFlight = Promise.resolve(undoAction!());
-    title2.value = "Typed During Undo Flight";
-    title2.dispatch("input");
-    holdEdit.resolve();
-    holdEdit = null;
-    await undoFlight;
-
-    const box3 = renderDetail(currentCard, host) as unknown as DetailElement;
-    assert.equal(box3.find(node => node.dataset.knowledgeField === "title")!.value, "Typed During Undo Flight");
-  } finally {
-    Object.assign(globalThis, savedGlobals);
-  }
+  const box3 = renderDetail(currentCard, host) as unknown as DetailElement;
+  assert.equal(box3.find(node => node.dataset.knowledgeField === "title")!.value, "Typed During Undo Flight");
 });
 
 for (const outcome of ["ready", "offline", "another filter", "undo", "more"]) {

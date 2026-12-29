@@ -3,7 +3,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentCompactionChoice, AgentCompactionExecution, AgentConversationCompactResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { type ContextCompactor, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
+import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { modelIdleMsOf, runModelParams } from "./prologue-common.js";
@@ -11,7 +11,7 @@ import { recordIdleCompaction } from "./prologue-run-observation.js";
 import { effectiveCompactionAboveTokens, effectiveContextWindow } from "./prologue-frozen.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-node-port.js";
-import { createPrologueCompactor } from "./prologue-round-lifecycle.js";
+import { aroundSummaries, createPrologueCompactor } from "./prologue-round-lifecycle.js";
 import { conversationCharacterId, heldRoot, lastRan } from "./prologue-round-setup.js";
 import { pluginRevocationSignal } from "./prologue-run.js";
 import type { PrologueUsageReceipt } from "./prologue-stream.js";
@@ -41,7 +41,7 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
   if (!model) throw new ActionError("actions.model_required", "No model configured for the compaction", { text_key: "common.error.model-required" });
   const window = effectiveContextWindow(model.context_tokens, DEFAULT_CONTEXT_WINDOW_TOKENS);
   const context = window && { ...window, ...(model.compact_at_percent === undefined ? {} : { compact_at_percent: model.compact_at_percent }) };
-  const { maxOutputTokens } = runModelParams(model, undefined, undefined, window?.window_tokens);
+  const { maxOutputTokens, thinking } = runModelParams(model, undefined, undefined, window?.window_tokens);
   const target = { protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef: await deps.credentials.modelRefFor(model.credential_ref) };
 
   const done = new AbortController();
@@ -63,8 +63,8 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
 
   const receipts: Array<{ callId: string; receipt: PrologueUsageReceipt }> = [];
   const compactor = createPrologueCompactor({ runtime, prompt: compaction.prompt, connection: { current: target }, timeoutMs: MAX_TIMER_MS,
-    ...(maxOutputTokens !== undefined && { maxOutputTokens }), ...(deps.trackTextRun && { trackTextRun: deps.trackTextRun }), ...(select && { selectPrompt: clause => { select(clause); } }) });
-  const counted: ContextCompactor = request => compactor({ ...request, reportUsage: async entry => { receipts.push(entry); await request.reportUsage?.(entry); } });
+    ...(maxOutputTokens !== undefined && { maxOutputTokens }), ...(thinking === "disabled" && { thinking }), ...(deps.trackTextRun && { trackTextRun: deps.trackTextRun }), ...(select && { selectPrompt: clause => { select(clause); } }) });
+  const counted = aroundSummaries(compactor, (request, write) => write({ ...request, reportUsage: async entry => { receipts.push(entry); await request.reportUsage?.(entry); } }));
   /** What it spent is on record however it ended. The conversation's own total is written only while the caller is still current (C-09). */
   const settle = async (outcome: "compacted" | "nothing" | "failed", code?: string) => {
     try { recordIdleCompaction(deps.options.observeRun?.({ owner: index.owner }), session_id, { provider: model.protocol, model_id: model.model }, outcome, receipts, code); }

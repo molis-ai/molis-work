@@ -320,6 +320,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     const opener = await evaluate<string | null>(`(() => {
       const node = document.querySelector(${JSON.stringify(selector)});
       const panel = node?.closest('[data-bar-panel]');
+      if (node?.closest('[data-project-actions][hidden]')) return '[data-project-more]';
       if (panel?.hidden) return '[data-bar-menu="' + panel.dataset.barPanel + '"]';
       if (node?.closest('#mw-account-menu[hidden]')) return '[data-bar-you]';
       if (node?.closest('[data-work-pop][hidden]')) return '[data-work-state]';

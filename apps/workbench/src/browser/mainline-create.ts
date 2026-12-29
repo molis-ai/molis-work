@@ -14,7 +14,7 @@ interface CreateHost {
 export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
   const title = e(t.text("workbench.mainline.new-item"));
   const nameLabel = e(t.text("workbench.mainline.new-item-placeholder"));
-  box.innerHTML = `<button class="mw-menu__item" type="button" data-ml-create-open>${icon("plus")}<span>${title}</span></button>
+  box.innerHTML = `<button class="mw-menu__item" type="button" data-ml-create-open aria-label="${title}" title="${title}">${icon("plus")}<span>${title}</span></button>
     <form class="mw-input-group ml-create-form" aria-label="${title}" data-ml-create-form hidden>
       <input class="mw-input" type="text" data-mainline-create-input placeholder="${nameLabel}" aria-label="${nameLabel}" autocomplete="off">
       <button class="ml-icon-btn" type="button" data-ml-create-close aria-label="${e(t.text("common.control.close"))}">${icon("x")}</button>
@@ -31,7 +31,7 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
   let attempt: { kind: string; name: string; id: string } | undefined;
 
   const setOpen = (on: boolean, focus = true) => {
-    open.querySelector("span")!.textContent = t.text(input.value.trim() ? "workbench.mainline.resume-draft" : "workbench.mainline.new-item");
+    open.ariaLabel = open.title = open.querySelector("span")!.textContent = t.text(input.value.trim() ? "workbench.mainline.resume-draft" : "workbench.mainline.new-item");
     open.hidden = on;
     form.hidden = !on;
     if (focus) (on ? input : open).focus();

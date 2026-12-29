@@ -110,10 +110,16 @@ function applyEdits(source, edits) {
  * directive prologue and only wrap it if there are keys to share. */
 export function poolModuleLiterals(file, result, valueLiteral) {
   const edits = [];
-  poolScope(file, { byBytes: true, members: true, names: identifierNames(file), edits, valueLiteral });
+  const names = identifierNames(file);
+  poolScope(file, { byBytes: true, members: true, names, edits, valueLiteral });
   if (!edits.length) return;
   edits.push(result);
-  return 'export default (()=>{' + applyEdits(file.text, edits) + '\n})();';
+  // Local parameters let esbuild shorten repeated references. Keep the module in
+  // its own scope so declarations like "const String" can still shadow a builtin.
+  const builtins = ['Math', 'Object', 'JSON', 'Array', 'String', 'Number', 'Promise', 'encodeURIComponent']
+    .filter(name => names.has(name)).join(',');
+  const factory = '(()=>{' + applyEdits(file.text, edits) + '\n})()';
+  return 'export default ' + (builtins ? `((${builtins})=>${factory})(${builtins})` : factory) + ';';
 }
 
 function expressionString(node) {

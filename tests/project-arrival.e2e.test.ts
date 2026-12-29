@@ -16,13 +16,40 @@ import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
-import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
+import { markNativeWindow, NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
 
 /** The width sweeps treat windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
 const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
   command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
 import { renderMolisWorkProjectIndex } from "./workbench-renderer-fixture.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
+
+test("native navigation keeps the window buttons on the same center line as each page's controls", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, origin, projectId, navigate, setViewport, evaluate } = browser;
+  await markNativeWindow(command, sessionId);
+  for (const [path, controls] of [
+    ["/", [".arrival-brand > svg", "[data-global-search-open]"]],
+    ["/onboarding?mode=new-project", [".arrival-brand > svg", "#cx-skip"]],
+    [`/projects/${projectId}/`, ["[data-directory-toggle]"]],
+    // This settings page opens on its own. Ordinary settings links open inside the workbench.
+    ["/settings/update?desktop=running", [".project-preferences-chrome > span", ".project-preferences-chrome > a"]],
+  ] as const) {
+    await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
+    for (const width of [1180, 760, 460, 761, 1600]) {
+      await setViewport(width, 760);
+      const [bar, ...items] = await evaluate<{ left: number; y: number }[]>(`["header[data-tauri-drag-region]", ...${JSON.stringify(controls)}].map(selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return { left: rect.left, y: rect.top + rect.height / 2 };
+      })`);
+      const center = width > 760 ? 26 : 24;
+      assert.equal(bar.y, center, `${path} at ${width}px would move the native buttons`);
+      assert.equal(items[0].left, 88, `${path} at ${width}px would move the first control`);
+      items.forEach(({ y }, i) => assert.ok(Math.abs(y - center) <= 1, `${path} at ${width}px: ${controls[i]} is centered at ${y}`));
+    }
+  }
+});
 
 // The project list in a real browser (docs/design/whole-product, 项目入口): names set like a film's credits, one of them in focus, one
 // line under them, the workbench's bar. These follow a person through it — which name is in focus, what the keys and the pointer do,
@@ -184,13 +211,18 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
     await command("Network.setCookie", { name: "molis_work_locale", value: lang, url: origin }, sessionId);
     await navigate(() => command("Page.navigate", { url }, sessionId));
     assert.deepEqual(documents.at(-1), { status: 503, mimeType: "text/html" });
+    // This static error page can reach DOMContentLoaded before its stylesheet arrives.
+    await waitFor("document.readyState === 'complete'");
     assert.equal(await evaluate("document.documentElement.lang"), lang === "zh" ? "zh-CN" : "en");
     assert.equal(await evaluate("document.querySelector('main h2')?.innerText"), heading);
     assert.equal(await evaluate("document.querySelector('main p')?.innerText"), guidance);
     assert.equal(await evaluate("document.querySelector('main a[href]')?.innerText"), retry);
     assert.equal(await evaluate("[...document.querySelectorAll('main h2, main p, main a[href]')].every(node => node.checkVisibility())"), true);
     assert.doesNotMatch(await evaluate<string>("document.documentElement.outerHTML"), /actions\.service_unavailable|synthetic catalog failure|catalog\.sqlite/u);
-    if (width < 600) assert.ok(await evaluate<number>("document.querySelector('main a[href]').getBoundingClientRect().height") >= 44);
+    if (width < 600) {
+      const size = await evaluate<{ width: number; height: number }>("document.querySelector('main a[href]').getBoundingClientRect().toJSON()");
+      assert.ok(size.width >= 44 && size.height >= 44, `Retry target was ${size.width} × ${size.height}`);
+    }
     await assertLayoutClean(evaluate, `workbench 503 (${lang}, ${width}px, ${scheme})`);
   }
 

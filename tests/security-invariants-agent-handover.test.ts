@@ -34,12 +34,12 @@ import { endPartsOfTurnedOff } from "../apps/local-host/dist/plugin-subagent-rec
 import { mayWork } from "../apps/local-host/dist/may-run-agents.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { workTakers } from "../apps/local-host/dist/work-takers.js";
-import { assistantBackgroundTasks } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
-import { WorkExecutor } from "../apps/local-host/dist/work-executor.js";
+import { assistantBackgroundTasks } from "../horizontal/assistant/dist/assistant-line-actions.js";
+import { WorkExecutor } from "../horizontal/assistant/dist/work-executor.js";
 import { executorInputActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-host-store.js";
 import { currentPluginInvocation, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
 import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";

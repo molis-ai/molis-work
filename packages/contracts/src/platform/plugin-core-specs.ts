@@ -112,6 +112,12 @@ export const SURFACE_BROWSER_PERMISSION = "surface:browser";
  */
 export const AGENT_SIDE_PANEL_PERMISSION = "agent:side-panel";
 
+/** The permission under which the platform's AI works for a plugin: its own conversations and rounds, and what it asks of the Assistant. */
+export const AGENT_RUN_PERMISSION = "agent:run";
+
+/** The permission to read the files of the project's folders, which are the person's own. */
+export const WORKSPACE_READ_PERMISSION = "workspace:read";
+
 /**
  * Where a provider's own routes are served: `/api/plugins/<id>` for a plugin, `/api/platform/<name>` for a platform part the runtime
  * hosts (`system.shelf` → `/api/platform/shelf`, 第 44B 批).

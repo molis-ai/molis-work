@@ -171,24 +171,14 @@ function fileWrites(run: WriteRun) {
         candidates.push({ item, at, path: matched[0]!.path || path, turnIndex: targetTurn, receiptFiles: matched, bucketKey: `${targetTurn}:#${item.file_number}` });
         continue;
       }
-      if (hasCheck) {
-        candidates.push({ item, at, path, turnIndex: -1, bucketKey: `unmatched:${at}` });
-      }
-      continue;
-    }
-
-    // 2. Match by unified normalized path within the owning turn window.
-    if (lastTurnForPath.has(path)) {
+    } else if (lastTurnForPath.has(path)) {
+      // 2. Match by unified normalized path only when there is no file number match.
       const targetTurn = seq === undefined ? lastTurnForPath.get(path)! : ownTurnIndex;
       const matched = targetTurn >= 0 ? turns[targetTurn]!.byPath.get(path) : undefined;
       if (matched?.length) {
         candidates.push({ item, at, path, turnIndex: targetTurn, receiptFiles: matched, bucketKey: `${targetTurn}:p:${path}` });
         continue;
       }
-      if (hasCheck) {
-        candidates.push({ item, at, path, turnIndex: -1, bucketKey: `unmatched:${at}` });
-      }
-      continue;
     }
 
     // 3. Never drop a completed write that carries an after-write check receipt (e.g. failed/cancelled/unreadable) due to path mismatch.

@@ -117,8 +117,18 @@ test("every displayed official method has an executable host adapter and configu
         assert.ok(html.includes(`data-protocol="${method.kind}" data-protocol-service="${service.connector_id}"`));
       }
     }
-    assert.ok(html.includes(`data-connector-item="${service.connector_id}"`));
+    assert.equal(html.includes(`data-connector-item="${service.connector_id}"`), service.connector_id !== "model-api", service.connector_id);
   }
+  // Model keys are managed in personal model settings. A protected setup request still has its own form.
+  assert.ok(!html.includes('data-connector-token="model-api"'));
+  const setup = renderDirectory({ connectors: HOST_CONNECTOR_DIRECTORY, connector_setup: {
+    id: "key-request", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+    setup: { service_id: "model-api", method: "token", display_name: "Model provider" },
+  } });
+  assert.ok(setup.includes('data-setup-id="key-request"'));
+  assert.ok(setup.includes('data-connector-auth="model-api"'));
+  assert.ok(setup.includes('data-connector-token="model-api"'));
+  assert.ok(!setup.includes('data-connector-item='));
 });
 
 test("ASC-28: the directory distinguishes default MCP authentication from client registration and names key links in the active language", async () => {

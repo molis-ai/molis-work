@@ -16,6 +16,7 @@ import type { RoundState } from "./prologue-node-kit.js";
 import { forgetKept } from "./prologue-pictures.js";
 import { acknowledgeWrites, checkHandoffWrite, type createPrologueRecovery, handoffWrites, parentsFirst, purgeConversations, queuedInput, readHandoffWrite } from "./prologue-recovery.js";
 import { sameSessionOwner, SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { sessionSearchPort } from "./prologue-session-search.js";
 import { stageSupplement } from "./prologue-subagents.js";
 import { heldByWrite, unsettledBelow } from "./prologue-unknown-writes.js";
 import type { createWorkGraphs } from "./prologue-work-graphs.js";
@@ -314,6 +315,7 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
         } catch (unreadable) { return [{ session_id, changed_at, unreadable }]; }
       })).then(rows => rows.flat()) };
     },
+    search: sessionSearchPort(deps),
     async readStatus(id) {
       const saved = await deps.recovery.restore(id, true);
       return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs } : undefined;

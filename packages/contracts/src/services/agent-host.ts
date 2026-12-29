@@ -36,6 +36,7 @@ export type {
   AgentSessionLifecycleCapability,
   AgentHandoffWrite,
   AgentConversationEnded,
+  AgentFoundPassage,
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";

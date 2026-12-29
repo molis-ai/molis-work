@@ -158,7 +158,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .project-preferences-chrome { height: 48px; padding-inline: 24px 10px; }
     .settings-location > span { display: none; }
     .settings-location > button {
-      display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; margin-inline-start: -8px;
+      display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; margin-inline-start: -8px;
       border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink-soft); font: 500 14px/1.4 var(--font); cursor: pointer;
     }
     .settings-location > button svg { width: 14px; height: 14px; color: var(--muted); }
@@ -190,7 +190,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
       display: flex; gap: 4px; margin-inline-start: auto; padding: 0; border: 0; box-shadow: none; flex: none;
     }
     .kit-reading-bar .settings-location > button { font-size: 13px; margin: 0; }
-    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; min-height: 44px; font-size: 13px; }
+    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; font-size: 13px; }
     .kit-detail .mw-list-detail__up:has(.kit-return) [data-slot="button-label"] { display: none; }
     .kit-detail .kit-return { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     body:has(.kit-reading-bar) .settings-navigation--codex:popover-open { inset-inline: auto 12px; }

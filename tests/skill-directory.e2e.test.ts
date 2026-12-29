@@ -230,12 +230,14 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
     assert.equal(await page.evaluate("document.querySelector('.kit-rail').checkVisibility()"), false);
     await capture("reading-" + width);
     await visibleWidth();
-    assert.ok(await page.evaluate(`(() => {
-      const back = document.querySelector(".kit-detail [data-list-up]").getBoundingClientRect();
-      const menu = document.querySelector(".kit-detail .settings-location button").getBoundingClientRect();
-      return !document.querySelector('.settings-navigation').checkVisibility() && back.right <= menu.left
-        && Math.abs(back.top - menu.top) < 2 && document.querySelector('.kit-detail h3').getBoundingClientRect().top < 90;
-    })()`), "back and directory share one row above the title");
+    const row = await page.evaluate<{ hidden: boolean; gap: number; offset: number; titleTop: number; back: number; menu: number }>(`(() => {
+      const box = selector => document.querySelector(".kit-detail " + selector).getBoundingClientRect();
+      const back = box("[data-list-up]"), menu = box(".settings-location button");
+      return { hidden: !document.querySelector('.settings-navigation').checkVisibility(), gap: menu.left - back.right,
+        offset: Math.abs(back.top - menu.top), titleTop: box("h3").top, back: back.height, menu: menu.height };
+    })()`);
+    assert.ok(row.hidden && row.gap >= 0 && row.offset < 2 && row.titleTop < 90 && row.back === row.menu,
+      "back and directory share one row above the title at " + width + "px: " + JSON.stringify(row));
     if (width === 390) {
       await openDirectory();
       await capture("nav-menu");

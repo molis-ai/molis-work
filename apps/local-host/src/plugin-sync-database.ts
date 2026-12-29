@@ -12,7 +12,7 @@ import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdge
 import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
-import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncConflictIndex, syncSectionsTracking, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
 import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { withAttentionExtras } from "@molis-ai/molis-work-service-attention";
@@ -220,7 +220,7 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
       if (!hasApprovalOutcomes(collection)) return;
       const approvals = pluginSyncAuthority(port.home, projectApprovalSyncSelection);
       approvals.project(projectId);
-      const hasLocalDecisions = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_review_decisions'").get() !== undefined;
+      const hasLocalDecisions = sqliteTableExists(db, "project_review_decisions");
       if (hasLocalDecisions) {
         verifyPluginApprovalLinks(db, projectId, identity, collection, facts, previous?.());
       } else if (port.approvalDb) {

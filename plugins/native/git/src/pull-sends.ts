@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { ActionError, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type TrustedReviewOffer, withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { createPartitionStores, type PartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPartitionStores, type PartitionStores, actionReferenceOf, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { gitErrors, gitRefusal, vcsUnavailable } from "./errors.js";
 import { readGitSummary } from "./operations.js";
 import type { PullMessage, PullSend, SendAsk } from "./schemas.js";
@@ -154,7 +153,7 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     async ask(workspaceId: string, what: SendAsk): Promise<PullSend> {
       const { where } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase(), number = "number" in what ? what.number : null;
       const head = what.kind === "create" ? await pushedHead(workspaceId, where, what.base) : null;
-      const { action, target, input: asked } = made(what, where, head), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
+      const { action, target, input: asked } = made(what, where, head), id = sha256Json([repository, number, what.kind, target]).slice(0, 40);
       return shown(await stores().write(store => {
         const now = store.find(id);
         if (now?.state === "sending" || now?.state === "unknown") throw gitRefusal("The last one sent here is not settled", { key: "git.error.sends.unsettled" }, gitErrors.changed);
@@ -180,7 +179,7 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
       return {
         request: { summary: view.action.title, requirements: [], approver: { kind: "person" }, expires_at: null, choices: [{ id: "send", label: { key: "git.cap.pulls-send.title" }, availability: { available: true }, accepts: [], returns: [] }] },
         target: { subject: { kind: "git_send", id: row.id }, version }, round_id: version,
-        commands: { send: { id: row.id, version: row.version, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input } },
+        commands: { send: { id: row.id, version: row.version, action: actionReferenceOf(view), input } },
       };
     },
     /** Sends what the person approved, once. The decision is kept with the row before anything goes out. */

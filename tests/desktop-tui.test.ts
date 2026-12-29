@@ -12,7 +12,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import test from "node:test";
+import test, { after } from "node:test";
 import { WebSocket, type RawData } from "ws";
 
 
@@ -42,6 +42,14 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { readGoalPage } from "./fixtures/goals-stage.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
+
+const temporaryDirectories: string[] = [];
+function temporaryDirectory(prefix: string): string {
+  const made = mkdtempSync(join(tmpdir(), prefix));
+  temporaryDirectories.push(made);
+  return made;
+}
+after(() => { for (const made of temporaryDirectories) rmSync(made, { recursive: true, force: true }); });
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
 
@@ -358,7 +366,7 @@ function addProjectChildRelation(
 }
 
 async function catalogFixture() {
-  const homeDirectory = mkdtempSync(join(tmpdir(), "molis-work-desktop-tui-"));
+  const homeDirectory = temporaryDirectory("molis-work-desktop-tui-");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   try {
     const created = await catalog.createProject({
@@ -433,7 +441,7 @@ test("PTY environment keeps Molis Work identity and drops host Node/editor flags
 });
 
 test("nvm major-version aliases resolve to an installed Node bin", () => {
-  const nvmDir = mkdtempSync(join(tmpdir(), "molis-work-nvm-alias-"));
+  const nvmDir = temporaryDirectory("molis-work-nvm-alias-");
   mkdirSync(join(nvmDir, "alias", "lts"), { recursive: true });
   mkdirSync(join(nvmDir, "versions", "node", "v24.9.0", "bin"), { recursive: true });
   mkdirSync(join(nvmDir, "versions", "node", "v24.14.0", "bin"), { recursive: true });
@@ -468,7 +476,7 @@ test("PTY PATH still finds node when NVM_BIN is absent", () => {
 });
 
 test("Web and Desktop share one project workbench; Desktop only adds native chrome hooks", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-work-desktop-render-"));
+  const directory = temporaryDirectory("molis-work-desktop-render-");
   const databasePath = join(directory, "demo.db");
   await seedDemoGoals(databasePath);
   const store = new LocalProjectDatabase(databasePath);
@@ -985,7 +993,7 @@ test("local executables resolve only to absolute executable files, never through
   assert.equal(resolveLocalExecutable("./sh", "/bin"), null);
   assert.equal(resolveLocalExecutable("bin/sh", "/"), null);
   assert.equal(resolveLocalExecutable("sh\0", "/bin"), null);
-  const cwdBin = mkdtempSync(join(tmpdir(), "molis-work-relative-path-"));
+  const cwdBin = temporaryDirectory("molis-work-relative-path-");
   writeFileSync(join(cwdBin, "molis-work-planted"), "#!/bin/sh\nexit 0\n");
   chmodSync(join(cwdBin, "molis-work-planted"), 0o755);
   const previousCwd = process.cwd();
@@ -1000,7 +1008,7 @@ test("local executables resolve only to absolute executable files, never through
 });
 
 test("PTY host attaches live sessions and refuses to spawn without a working directory", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "molis-work-pty-host-"));
+  const cwd = temporaryDirectory("molis-work-pty-host-");
   let resolveHello: (() => void) | undefined;
   const hello = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("PTY host did not emit hello")), 8_000);
@@ -1254,7 +1262,7 @@ test("killing a terminal on the PTY channel stops its process on the server", as
 });
 
 test("control token persists in the Molis Work home across server restarts", () => {
-  const homeDirectory = mkdtempSync(join(tmpdir(), "molis-work-web-token-"));
+  const homeDirectory = temporaryDirectory("molis-work-web-token-");
   const first = resolveWebControlToken({ homeDirectory });
   const second = resolveWebControlToken({ homeDirectory });
   assert.equal(first, second);
@@ -1266,7 +1274,7 @@ test("control token persists in the Molis Work home across server restarts", () 
 // T-114 (PG-094 ②): a plugin's work surface is its id. Goals had the one alias (`goals` → `goal`) and the four
 // functions that turned one into the other; with them gone, Goals is no different from any other plugin here.
 const surfacePages = async () => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-work-surface-id-"));
+  const directory = temporaryDirectory("molis-work-surface-id-");
   const databasePath = join(directory, "demo.db");
   await seedDemoGoals(databasePath);
   const store = new LocalProjectDatabase(databasePath);

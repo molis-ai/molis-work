@@ -6,7 +6,7 @@ import type {
   KnowledgeCardFields,
   KnowledgeCardRecord,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
-import type { FileHandlerMode, FileHandlerTarget, MatchedFileHandler } from "../../../file-handlers.js";
+import { normalizeFileExtension, type FileHandlerMode, type FileHandlerTarget, type MatchedFileHandler } from "../../../file-handlers.js";
 import { keywordFields } from "../../knowledge/picker.js";
 import type { CardStatus, Entry, FilePage, FilesHost, FileSource, Selection } from "./sources.js";
 
@@ -309,11 +309,12 @@ export function renderPreview(
     );
   }
   if (file.encoding === "base64") {
-    body.innerHTML =
-      head +
-      '<p class="side-files-note">' +
-      esc(globalThis.t.text("workbench.side-panel-files.kind-file-type-cannot-be-previewed-here-can", { type })) +
-      "</p>";
+    // A filename is a display hint only. Rendering still requires the checked media type and source above.
+    const extension = normalizeFileExtension({ name: file.title })?.slice(1);
+    const message = extension && /^[a-z0-9]{1,10}$/u.test(extension)
+      ? globalThis.t.text("workbench.side-panel-files.format-unavailable", { format: extension.toUpperCase() })
+      : globalThis.t.text("workbench.side-panel-files.cannot-preview-here");
+    body.innerHTML = head + '<p class="side-files-note">' + esc(message) + "</p>";
     return;
   }
   body.innerHTML =

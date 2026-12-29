@@ -3,6 +3,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeDraftSpan } from "@molis-ai/molis-work-contracts/platform/realtime";
 import { homeTransaction, openExistingHomeBlockDatabase, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 export interface TeamDraft { owner: string; projectId: string | null; key: string; revision: number; text: string }
 
@@ -267,7 +268,7 @@ export function heldDraftTexts(raw: unknown): string[] {
 }
 
 export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_page_drafts'").get()) return [];
+  if (!sqliteTableExists(db, "team_page_drafts")) return [];
   const result = recoverRoomDrafts(db);
   for (const row of db.prepare("SELECT * FROM team_page_drafts WHERE actor=? ORDER BY plugin,install,project,key").iterate(LOCAL_PERSON_ACTOR_ID)) {
     const add = (field: string | null, next: string, base: string) => {
@@ -320,7 +321,7 @@ export function pendingPublications(home: string, team: string, publisher: strin
   const db = openExistingHomeBlockDatabase(home, TEAM_PUBLICATION_TABLES);
   if (!db) return [];
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_publications_pending'").get()) return [];
+    if (!sqliteTableExists(db, "team_publications_pending")) return [];
     return db.prepare("SELECT client, text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid").all(team, publisher)
       .map(row => ({ owner: "team-memory", projectId: null, key: String(row.client), revision: 1, text: String(row.text) }));
   } finally { db.close(); }

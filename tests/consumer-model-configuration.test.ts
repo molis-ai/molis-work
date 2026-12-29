@@ -59,11 +59,14 @@ test("An empty Home's model lookup creates no catalog or secret files and sends 
   assert.equal(existsSync(join(home, "projects")), false); assert.equal(existsSync(join(home, "security")), false);
 });
 
+const writeCatalogVersion = (storage: LocalSqliteStorage, version: number) =>
+  storage.db.prepare("UPDATE catalog_meta SET value = ? WHERE key = 'schema_version'").run(String(version));
+
 test("W1-18-MODEL-SCHEMA-01 standalone model consumers refuse old, future and invalid catalogs without changing them", t => {
   const home = homeFor(t), file = join(home, "projects", "catalog.db");
   for (const version of [CATALOG_SCHEMA_VERSION - 1, CATALOG_SCHEMA_VERSION + 1, NaN]) {
     const storage = new LocalSqliteStorage(file);
-    try { new LocalCatalogMetadata(storage.db).setVersion(version); } finally { storage.close(); }
+    try { writeCatalogVersion(storage, version); } finally { storage.close(); }
     const before = readFileSync(file);
     assert.throws(() => completion(home), /schema|版本/i);
     assert.deepEqual(readFileSync(file), before, "a rejected read does not repair or rewrite the catalog");
@@ -71,7 +74,7 @@ test("W1-18-MODEL-SCHEMA-01 standalone model consumers refuse old, future and in
     try { assert.ok(Object.is(new LocalCatalogMetadata(after.db).version(), version)); } finally { after.close(); }
   }
   const current = new LocalSqliteStorage(file);
-  try { new LocalCatalogMetadata(current.db).setVersion(CATALOG_SCHEMA_VERSION); } finally { current.close(); }
+  try { writeCatalogVersion(current, CATALOG_SCHEMA_VERSION); } finally { current.close(); }
   const before = readFileSync(file);
   assert.equal(completion(home), undefined);
   assert.deepEqual(readFileSync(file), before, "the current empty catalog can be read without mutation");

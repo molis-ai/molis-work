@@ -531,13 +531,24 @@ export function installCapture(page: IssuesPage): void {
     const issue = await page.api<CreatedIssue>("capture", { draft_id: item.id, title: data.title, type: data.type });
     await settleCapture(page, item, issue, item);
   };
+  // Going back and reopening the same object starts a new edit, even with identical fields.
+  const watchDraft = (item: Pending, data: EditorData) => {
+    const id = item.id, epoch = ++state.readEpoch;
+    return () => {
+      if (!page.scope.alive || state.current !== item || state.saving || state.readEpoch !== epoch || item.id !== id || !state.pending.includes(item)) return false;
+      const now = page.values();
+      if (!state.importing && !fields.some(key => differs(data, now, key))) return true;
+      page.flag(t.text("issues.review.changed"));
+      return false;
+    };
+  };
   page.redo = async (item) => {
     if (state.current !== item || state.importing || state.saving) return;
     const data = page.values(), { description: text, images: shot } = data;
     if (!text.trim() && !shot.length) { page.flag(t.text("issues.composer.need-words")); return; }
+    const current = watchDraft(item, data);
     const already = await releaseDraft(page, item);
-    if (!page.scope.alive || state.current !== item || state.saving || !state.pending.includes(item)) return;
-    if (state.importing || JSON.stringify(page.values()) !== JSON.stringify(data)) { page.flag(t.text("issues.review.changed")); return; }
+    if (!current()) return;
     if (already) return recoverCapture(page, item, already, data);
     const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page };
     state.pending[state.pending.indexOf(item)] = next;
@@ -545,9 +556,11 @@ export function installCapture(page: IssuesPage): void {
     await organizeCapture(page, next);
   };
   page.abandon = async (item) => {
-    if (!await page.confirm(t.text("issues.capture.abandon-title"), t.text("issues.capture.abandon-text"), t.text("issues.editor.discard"))) return;
+    if (state.current !== item || state.saving) return;
+    const current = watchDraft(item, page.values());
+    if (!await page.confirm(t.text("issues.capture.abandon-title"), t.text("issues.capture.abandon-text"), t.text("issues.editor.discard")) || !current()) return;
     const already = await releaseDraft(page, item);
-    if (!page.scope.alive || state.current !== item || state.saving) return;
+    if (!current()) return;
     if (already) return settleCapture(page, item, already);
     dropPending(page, item);
     await closeEditor(page);

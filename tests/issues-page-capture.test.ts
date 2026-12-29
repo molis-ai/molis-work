@@ -255,3 +255,70 @@ for (const locale of ["zh", "en", "ja"]) {
     }
   });
 }
+
+async function heldDraft(t: TestContext) {
+  const p = mount(t, { pick: true });
+  await p.page.submit();
+  const item = p.page.state.pending[0]!;
+  await p.page.open(item.id);
+  p.page.confirm = async () => true;
+  const entered = Promise.withResolvers<void>(), wait = Promise.withResolvers<void>(), read = p.page.read;
+  p.page.read = async id => { entered.resolve(); await wait.promise; return read(id); };
+  return { ...p, item, entered: entered.promise, release: wait.resolve, read };
+}
+
+test("Issues does not discard a draft changed after confirmation", async t => {
+  const p = await heldDraft(t);
+  const discard = p.page.abandon(p.item);
+  await p.entered;
+  const description = "  Added while waiting\n  second line  ";
+  p.page.pick("experience");
+  p.change(description);
+  p.release();
+  await discard;
+  assert.equal(p.page.state.pending[0], p.item);
+  assert.equal(p.page.state.current, p.item);
+  assert.equal(p.page.values().description, description);
+  assert.equal(p.notices.length, 0);
+  await p.page.save();
+  const saved = p.store.list({}).items[0]!;
+  assert.equal(saved.description, description);
+  assert.equal(saved.type, "experience");
+  assert.equal(p.models(), 1);
+});
+
+for (const action of ["abandon", "redo"] as const) {
+  test("Issues ignores a late " + action + " after reopening the same draft", async t => {
+    const p = await heldDraft(t);
+    const result = p.page[action](p.item);
+    await p.entered;
+    await p.page.back();
+    await p.page.open(p.item.id);
+    p.release();
+    await result;
+    assert.equal(p.page.state.current, p.item);
+    assert.equal(p.page.state.pending[0], p.item);
+    assert.equal(p.page.values().description, p.item.text);
+    assert.equal(p.store.list({}).items.length, 0);
+    assert.equal(p.models(), 1);
+    assert.equal(p.notices.length, 0);
+  });
+}
+
+test("Issues discards an unchanged draft only after confirmation and a successful check", async t => {
+  const p = await heldDraft(t);
+  p.page.confirm = async () => false;
+  await p.page.abandon(p.item);
+  assert.equal(p.calls.includes("cancel-capture"), false);
+  p.page.confirm = async () => true;
+  p.page.read = async () => { throw new Error("Unavailable"); };
+  await assert.rejects(p.page.abandon(p.item), { message: "Unavailable" });
+  assert.equal(p.page.state.current, p.item);
+  p.page.read = p.read;
+  await p.page.abandon(p.item);
+  assert.equal(p.page.state.current, null);
+  assert.equal(p.page.state.pending.length, 0);
+  assert.equal(p.store.list({}).items.length, 0);
+  assert.equal(p.models(), 1);
+  assert.equal(p.notices[0]?.message, p.word("issues.capture.abandoned"));
+});

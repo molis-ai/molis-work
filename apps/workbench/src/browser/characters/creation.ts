@@ -102,12 +102,12 @@ export class RoleEditor {
     heading.focus();
   }
 
-  back(): boolean {
+  back(restoreFocus = true): boolean {
     const step = this.step;
     if (step !== "skills" && step !== "tools") return false;
     this.show(this.returnTo);
     this.size();
-    this.q("compose").querySelector<HTMLButtonElement>('[data-roles-drawer="' + step + '"]')?.focus();
+    if (restoreFocus) this.q("compose").querySelector<HTMLButtonElement>('[data-roles-drawer="' + step + '"]')?.focus();
     return true;
   }
 

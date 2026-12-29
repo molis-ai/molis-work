@@ -252,7 +252,7 @@ class TaskRolePicker {
     const actions = characterActionClient({ q: find, request, changed: () => drawer.changed() });
     const skills = characterSkillClient({ q: find, changed: () => drawer.changed() });
     const drawer = new RoleDrawer({
-      q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),
+      q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, api: roleRoute(projectId),
       reload: async () => { await this.load(); this.emit(); },
       landed: key => { this.taskValue = key.replace(/^original:/u, "personal:").replace(/^member:/u, "project:"); },
       returnToPicker: () => {

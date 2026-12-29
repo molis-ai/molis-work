@@ -68,7 +68,7 @@ type MemberRole = Extract<CharacterRole, { layer: "project" }>;
 export interface DrawerHost {
   q: Part;
   scope: "project" | "personal";
-  storage: string;
+  api: string;
   request: CharacterRequest;
   actions: ActionClient;
   skills: SkillClient;
@@ -116,7 +116,8 @@ class RoleDrawerState {
   protected readonly drafts: WindowDrafts;
   constructor(protected readonly host: DrawerHost) {
     this.panel = host.q("drawer");
-    this.drafts = createWindowDrafts(host.storage);
+    // Settings can stay open behind the task picker. Each restores and clears only its own drafts.
+    this.drafts = createWindowDrafts("molis.characters.drafts:" + (host.returnToPicker ? "task:" : "") + host.api);
     this.editor = new RoleEditor(host.q);
   }
 
@@ -322,6 +323,12 @@ export class RoleDrawer extends RoleDrawerView {
     });
   }
 
+  // Disabling a control or replacing Retry can leave focus on the document.
+  // A response must not move it back from the composer or another workbench control.
+  private canRestoreFocus(): boolean {
+    return !this.panel.hidden && (document.activeElement === document.body || this.panel.contains(document.activeElement));
+  }
+
   private async loadContent(seq: number, restoreDraft: boolean): Promise<void> {
     this.loadingSeq = seq; this.loadFailed = false; this.clearNotice(); this.controls();
     try { await this.read(restoreDraft, seq); }
@@ -334,10 +341,10 @@ export class RoleDrawer extends RoleDrawerView {
       retry.textContent = say("common.control.retry");
       retry.onclick = async () => {
         await this.loadContent(seq, restoreDraft);
-        if (this.readSeq === seq && !this.loadFailed) this.part("instructions").focus();
+        if (this.readSeq === seq && !this.loadFailed && this.canRestoreFocus()) this.part("instructions").focus();
       };
       this.drawerNotice()?.append(" ", retry);
-      retry.focus();
+      if (this.canRestoreFocus()) retry.focus();
     } finally {
       if (this.loadingSeq === seq) { this.loadingSeq = 0; this.renderFoot(); this.controls(); }
     }
@@ -445,13 +452,16 @@ export class RoleDrawer extends RoleDrawerView {
   private askOrClose(): void {
     if (this.dirty() && !(this.target?.kind === "new" && !this.values().title.trim() && !this.values().instructions.trim() && !this.edited().tools)) {
       this.ask = { kind: "close" }; this.render();
-      requestAnimationFrame(() => this.panel.querySelector<HTMLElement>("#roles-ask-title")?.focus());
+      requestAnimationFrame(() => {
+        if (this.canRestoreFocus()) this.panel.querySelector<HTMLElement>("#roles-ask-title")?.focus();
+      });
       return;
     }
     this.close();
   }
 
   private close(): void {
+    const restoreFocus = this.canRestoreFocus();
     this.readSeq++; this.loadingSeq = 0; this.pendingOriginal = null;
     this.target = null; this.ask = null; this.clearNotice();
     this.host.imported(null, false);
@@ -460,6 +470,7 @@ export class RoleDrawer extends RoleDrawerView {
     if (this.host.returnToPicker) return this.host.returnToPicker();
     const scroller = this.panel.closest(".settings-content");
     if (scroller) scroller.scrollTop = this.listScroll;
+    if (!restoreFocus) return;
     const row = this.focusRow ? document.getElementById(this.focusRow) : null;
     const focus = created ? row : row?.querySelector<HTMLElement>(".roles-name") ?? row;
     // Undoing a creation refreshes the roster and replaces the original button.
@@ -481,7 +492,7 @@ export class RoleDrawer extends RoleDrawerView {
       case "save": await this.saveNow(); return;
       case "undo":
         if (this.undoSave) await this.guard(this.undoSave);
-        if (!this.panel.hidden && this.phase === "clean" && !this.loadFailed) this.editor.resume();
+        if (this.phase === "clean" && !this.loadFailed && this.canRestoreFocus()) this.editor.resume();
         return;
       case "follow": await this.guard(() => this.follow(control.dataset.rolesSection as CharacterRoleSection)); return;
     }
@@ -519,7 +530,7 @@ export class RoleDrawer extends RoleDrawerView {
       await this.host.request("PUT", path, changeOriginal ? { original: patch(values, touched), follow: touched } : patch(values, touched));
       this.done(() => this.host.request("PUT", path, undo));
     }
-    this.editor.back();
+    this.editor.back(false);
     this.render();
     await this.host.reload(); await this.read();
   }
@@ -614,9 +625,7 @@ export class RoleDrawer extends RoleDrawerView {
     if (this.ask || this.editor.receipt || !this.canSave()) return false;
     let ok = false;
     await this.guard(async () => { await this.save(); ok = true; });
-    // Disabling Save can leave focus on the document. Keep shortcuts in the editor
-    // after a failed save, without taking focus back from the workbench.
-    if (!this.panel.hidden && (document.activeElement === document.body || this.panel.contains(document.activeElement))) {
+    if (this.canRestoreFocus()) {
       if (ok && this.phase === "saved") this.part("drawer-foot").querySelector<HTMLElement>("[data-roles-drawer=close]")?.focus();
       else if (!ok && document.activeElement === document.body) this.editor.resume();
     }

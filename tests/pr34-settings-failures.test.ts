@@ -2720,9 +2720,25 @@ test("the menu keeps the draft after a failed create and retries the same plugin
   assert.notEqual(calls[2]?.request_id, calls[0]?.request_id);
   sources([{ ...source, create: false }]);
   assert.ok(form.querySelector("[data-ml-create-types]")!.hidden);
+  const notice = form.querySelector("[data-ml-create-notice]")!;
+  assert.equal(notice.hidden, false);
+  assert.ok(notice.textContent.includes("Notes"), "the person sees which type changed");
+  assert.equal(input.value, "Invite speakers");
+  assert.equal(doc.activeElement, input);
+  assert.equal(calls.length, 3);
+  form.querySelector("[data-ml-create-close]")!.click();
+  sources([source]);
+  box.querySelector("[data-ml-create-open]")!.click();
+  assert.equal(notice.hidden, false);
+  assert.equal(form.querySelector('[data-ml-create-kind=""]')!.getAttribute("aria-pressed"), "true");
   submit();
   await flush();
   assert.deepEqual(calls[3], { name: "Invite speakers" });
+  form.querySelector('[data-ml-create-kind="note"]')!.click();
+  assert.equal(notice.hidden, true);
+  submit();
+  await flush();
+  assert.deepEqual(calls[4], calls[2], "explicitly reselecting the same type retries its own request");
 });
 
 test("the matters asked for by a page opened with the window are not read a second time when the first attention arrives", async () => {

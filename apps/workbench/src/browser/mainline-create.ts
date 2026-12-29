@@ -20,6 +20,7 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
       <button class="ml-icon-btn" type="button" data-ml-create-close aria-label="${e(t.text("common.control.close"))}">${icon("x")}</button>
       <div class="mw-toggle-group" role="group" aria-label="${e(t.text("workbench.mainline.item-type"))}" data-ml-create-types hidden></div>
       ${renderButton({ variant: "primary", size: "sm", label: t.text("workbench.mainline.create"), key: "↵", type: "submit", disabled: true, attrs: { "data-ml-create-submit": "" } })}
+      <div role="status" data-ml-create-notice hidden></div>
     </form>`;
 
   const open = box.querySelector<HTMLButtonElement>("[data-ml-create-open]")!;
@@ -27,7 +28,10 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
   const input = form.querySelector<HTMLInputElement>("[data-mainline-create-input]")!;
   const types = form.querySelector<HTMLElement>("[data-ml-create-types]")!;
   const submit = form.querySelector<HTMLButtonElement>("[data-ml-create-submit]")!;
-  let selected = "", lastChoices = "", saving = false;
+  const notice = form.querySelector<HTMLElement>("[data-ml-create-notice]")!;
+  let available: readonly MainlineSourceView[] = [], selected: MainlineSourceView | undefined;
+  let lastChoices = "", saving = false;
+  let replaced: MainlineSourceView | undefined;
   let attempt: { kind: string; name: string; id: string } | undefined;
 
   const setOpen = (on: boolean, focus = true) => {
@@ -53,8 +57,11 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
     }
   });
 
-  const choose = (kind: string) => {
-    selected = kind;
+  const choose = (kind: string, previous?: MainlineSourceView) => {
+    selected = available.find(source => source.kind === kind);
+    replaced = previous;
+    notice.hidden = !previous;
+    notice.textContent = previous ? t.text("workbench.mainline.source-unavailable", { kind: previous.label }) : "";
     for (const button of types.querySelectorAll<HTMLButtonElement>("[data-ml-create-kind]")) {
       button.setAttribute("aria-pressed", String(button.dataset.mlCreateKind === kind));
     }
@@ -70,7 +77,7 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
   input.addEventListener("input", syncSubmit);
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const name = input.value.trim(), kind = selected;
+    const name = input.value.trim(), kind = selected?.kind ?? "";
     if (saving || ime.active() || !name) return;
     // An unchanged retry must ask the source for the same object.
     let body: MainlineItemCreateRequest = { name };
@@ -82,7 +89,7 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
     try {
       await runBusy(submit, () => host.create(body));
       attempt = undefined;
-      if (input.value.trim() === name && selected === kind) {
+      if (input.value.trim() === name && ((selected?.kind ?? "") === kind || replaced?.kind === kind)) {
         input.value = "";
         choose("");
         setOpen(false, form.contains(document.activeElement));
@@ -98,16 +105,18 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
   });
 
   return (sources: readonly MainlineSourceView[]) => {
-    const available = sources.filter(source => source.create);
+    available = sources.filter(source => source.create);
     const option = (kind: string, label: string) => renderToggle({
       label, attrs: { "data-ml-create-kind": kind, title: t.text("workbench.mainline.create-as", { kind: label }) },
     });
-    const choices = available.length ? option("", t.text("workbench.mainline.light-kicker"))
+    const choices = available.length ? option("", t.text("workbench.mainline.plain-item"))
       + available.map(source => option(source.kind, source.label)).join("") : "";
     if (choices === lastChoices) return;
     lastChoices = choices;
     types.innerHTML = choices;
     types.hidden = !choices;
-    choose(available.some(source => source.kind === selected) ? selected : "");
+    const kind = selected?.kind ?? "";
+    if (selected && !available.some(source => source.kind === kind)) choose("", selected);
+    else choose(kind, replaced);
   };
 }

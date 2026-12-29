@@ -42,7 +42,8 @@ function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): st
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
   const line = item.group === "material" ? useOf(page, item) : undefined, note = item.output_truncated ? uiText.text("shelf.rows.incomplete") : line ? useNote(line) : "";
-  const copyOp = hasFile(item) && (page.host.nativeFiles || item.kind !== "folder") ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
+  const copyOp = !hasFile(item) ? "" : page.host.nativeFiles ? op("copy", uiText.text("shelf.preview.copy-file"), "copy")
+    : item.kind === "folder" ? "" : op("copy", uiText.text("shelf.preview.download-file"), "download");
   return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" aria-keyshortcuts="m" data-shelf-entry>'
     + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind, item.name) + "</span>"
     + fileTitle(item, note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
@@ -145,13 +146,18 @@ export function paintLists(page: ShelfPage): void {
 export function updateFoot(page: ShelfPage): void {
   const foot = page.directory.querySelector<HTMLElement>(".shelf-side-foot")!;
   const clips = page.tab === "clipboard";
-  const count = clips ? page.clipSelection.size : batch(page).length;
+  const picked = batch(page);
+  const count = clips ? page.clipSelection.size : picked.length;
   foot.hidden = !page.multiMode && count < 2;
   page.directory.classList.toggle("is-picking", !foot.hidden);
   foot.querySelector("[data-shelf-foot-left]")!.textContent = uiText.text("shelf.rows.count-selected", { count });
   for (const button of foot.querySelectorAll("button")) {
     button.hidden = button.hasAttribute("data-shelf-join-batch") !== clips || (button.dataset.shelfPut === "assistant" && count < 2);
     button.disabled = !count;
+    if (button.hasAttribute("data-shelf-copy-batch")) {
+      button.textContent = page.host.nativeFiles ? uiText.text("shelf.rows.copy") : uiText.text("shelf.rows.download");
+      button.hidden ||= picked.some(item => !hasFile(item) || (!page.host.nativeFiles && item.kind === "folder"));
+    }
   }
 }
 

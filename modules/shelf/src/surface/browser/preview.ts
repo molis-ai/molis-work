@@ -163,7 +163,7 @@ function folderPane(page: ShelfPage, item: Item): string {
   }
   const rows = (item.children || []).map((entry) => "<p>" + escText(entry.relative) + "</p>").join("");
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(uiText.text("shelf.composer.folder")) + '</p><h1 class="shelf-title">' + escText(item.name) + '</h1><p class="muted">'
-    + escText(item.reference_only ? uiText.text("shelf.panes.folder-name-only") : uiText.text("shelf.panes.count-expand-on-the-left", { count: (item.children || []).length })) + "</p>" + rows + "</div>";
+    + escText(item.reference_only ? uiText.text("shelf.panes.folder-name-only") : uiText.text("shelf.panes.open-folder", { count: (item.children || []).length })) + "</p>" + rows + "</div>";
 }
 
 function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: string): string {
@@ -381,6 +381,7 @@ function syncButtons(page: ShelfPage): void {
     copyBtn.hidden = !hasFile(selected) || Boolean(selClip || editing) || isChildPreview(page) || (!host.nativeFiles && selected.kind === "folder");
     copyBtn.title = host.nativeFiles ? uiText.text("shelf.preview.copy-file") : uiText.text("shelf.preview.download-file");
     copyBtn.setAttribute("aria-label", copyBtn.title);
+    copyBtn.innerHTML = host.nativeFiles ? icon("copy") : icon("download");
   }
   const deletion = on("[data-shelf-file-action=delete]")!;
   deletion.hidden = Boolean(editing || page.selectedChild || !(selected || selClip));

@@ -1215,17 +1215,18 @@ test("R-06 the platform's refresh brings the lists up to date and leaves the ope
   assert.deepEqual([(await names()).includes("再来一份.md"), await evaluate("document.activeElement?.dataset.shelfItem")], [true, long]);
 });
 
-// R-02: in a browser the copies go through the platform's own download. A link clicked inside the frame saved nothing and left the Shelf blank.
-test("R-02 a copy in a browser is saved by the platform, whole, and says so only once it was", { timeout: 35_000 }, async t => {
+// R-02: the platform reports that it started the download. The browser decides where it lands.
+test("R-02 a browser download sends the whole copy and only reports a start after the platform accepts", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { evaluate, waitFor } = browser, words = pageText("zh", "shelf");
   const hint = () => evaluate<string>("document.querySelector('[data-shelf-bar-hint]').textContent");
   const copy = () => evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-row-action=copy]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-row-action=copy]').getAttribute('aria-label')"), words("shelf.preview.download-file"));
   await evaluate("window.saves = false"); await copy();
   await waitFor("saved.length === 1");
-  assert.notEqual(await hint(), words("shelf.clips.copy-downloaded-the-desktop-app"), "a save the person let go is not said to be done");
+  assert.notEqual(await hint(), words("shelf.files.download-started"), "a save the person let go is not said to be done");
   await evaluate("window.saves = true"); await copy();
-  await waitFor(`document.querySelector('[data-shelf-bar-hint]').textContent === ${JSON.stringify(words("shelf.clips.copy-downloaded-the-desktop-app"))}`);
+  await waitFor(`document.querySelector('[data-shelf-bar-hint]').textContent === ${JSON.stringify(words("shelf.files.download-started"))}`);
   assert.deepEqual(await evaluate("saved"), [["目录材料.md", "# Shelf 专用测试页\n"], ["目录材料.md", "# Shelf 专用测试页\n"]]);
   assert.ok(await evaluate("document.querySelector('[data-shelf=workbench]').checkVisibility() && document.querySelector('[data-shelf-list=materials] [data-shelf-item]')"), "the Shelf is still there");
 });

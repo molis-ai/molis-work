@@ -104,7 +104,7 @@
     "shelf.board-specimens.media-rows-image-video-audio-failed-result": "Media rows · image, video, audio and a failed result",
     "shelf.board-specimens.results": "Results",
     "shelf.clips.copied": "Copied",
-    "shelf.clips.copy-downloaded-the-desktop-app": "Copy downloaded. You can copy files directly in the desktop app.",
+    "shelf.files.download-started": "Download started.",
     "shelf.clips.could-not-copy": "Could not copy",
     "shelf.clips.done-added-the-rest-could": "{done} added; the rest couldn’t be added.",
     "shelf.composer.cancel": "Cancel",
@@ -157,11 +157,11 @@
     "shelf.panes.document-start": "Only the beginning is shown here. To view the full text, use “Extract text”.",
     "shelf.panes.no-preview": "This file type can’t be previewed here. The copy is saved.",
     "shelf.panes.folder-name-only": "Only the folder name is saved here; its files weren’t copied. The original folder stays where it is.",
-    "shelf.panes.count-expand-on-the-left": {
+    "shelf.panes.open-folder": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} file. Expand on the left and select it to preview.",
-        "other": "{count} files. Expand on the left and select one to preview."
+        "one": "{count} file. Select the folder icon, then the file to preview it.",
+        "other": "{count} files. Select the folder icon, then a file to preview it."
       }
     },
     "shelf.panes.editing-a-copy-the-original": "Editing a copy. The original stays unchanged.",
@@ -264,6 +264,7 @@
     "shelf.result.receive-a-personal-shelf-copy": "Receive a personal Shelf copy. Receiving the same version again opens your existing copy and preserves your edits.",
     "shelf.result.receiving-result": "Receiving result…",
     "shelf.rows.clipboard-is-empty": "Clipboard history is empty",
+    "shelf.rows.download": "Download",
     "shelf.rows.copy": "Copy",
     "shelf.rows.count-selected": {
       "plural_arg": "count",

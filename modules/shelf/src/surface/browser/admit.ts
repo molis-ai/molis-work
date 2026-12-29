@@ -158,7 +158,7 @@ export async function copyFiles(page: ShelfPage, picked: readonly Item[]): Promi
   if (!page.host.nativeFiles && files.some(file => file.kind === "folder")) throw new Error(uiText.text("shelf.preview.download-folder"));
   const native = page.host.nativeFiles?.copy(files.map((item) => item.relative_path));
   if (native) { await native; sayHint(page, uiText.text("shelf.clips.copied"), 2500); return; }
-  if (files.length && await saveCopies(page, files)) sayHint(page, uiText.text("shelf.clips.copy-downloaded-the-desktop-app"));
+  if (files.length && await saveCopies(page, files)) sayHint(page, uiText.text("shelf.files.download-started"));
 }
 
 export async function copyShelfItem(page: ShelfPage, id: string): Promise<void> {

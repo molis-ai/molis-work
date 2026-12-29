@@ -227,6 +227,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
    */
   readonly for_model?: true;
+  /** Host only: this call is made inside one the person made of an action that is `person_only`, whoever it is made as. The work records keep no content of it either. */
+  readonly person_only?: true;
   /**
    * Host only: the plugins that are given what this call's round answers: the one that opened the conversation with the Assistant it is in
    * (`assistant.scheduled.run`, `services.agents`; the parts handed out there too), and those a plugin's round was started for. What one of them
@@ -509,7 +511,7 @@ export interface ActionMetadata {
   readonly draft?: true;
   /**
    * What the person asks, answers and is told here may be for them alone. Called by them, the work records keep that it was called and when, never what
-   * with or what came back: others may read the records (S-observation-records ⑮). For the platform's own services.
+   * with or what came back, and the same of every call made inside it: others may read the records (S-observation-records ⑮). For the platform's own services.
    */
   readonly person_only?: true;
   /** `false` keeps an agent-facing action away from generated plugins even when it is reversible. */

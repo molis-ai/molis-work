@@ -54,13 +54,15 @@ test("S-observation-records 15: that the person opens two things together is tol
   await f.undo(relation_id);
   assert.equal((await find(f.person)).relations[0]?.relation_id, relation_id);
   // Asked and answered through the Host, as their page does: others may read the work records, and find nothing of it there.
+  const before = new Set((await f.client.invoke(f.agent(), observationActions.recordsQuery, { use: "assistant", fact: "action.call", limit: 200 })).records.map(record => record.record_id));
   await f.client.invoke(f.person, relationActions.find, { also: [relation_id] });
   await f.client.invoke(f.person, relationActions.decide, { relation_id, choice: "join", into: f.show });
   await f.client.invoke(f.person, relationActions.undo, { relation_id });
-  const { records } = await f.client.invoke(f.agent(), observationActions.recordsQuery, { use: "assistant", fact: "action.call", limit: 200 }), theirs = records.filter(record => String(record.detail.action).startsWith("relations."));
-  assert.deepEqual(new Set(theirs.map(record => record.detail.action)), new Set(["relations.find", "relations.decide", "relations.undo"]));
+  const { records } = await f.client.invoke(f.agent(), observationActions.recordsQuery, { use: "assistant", fact: "action.call", limit: 200 }), theirs = records.filter(record => !before.has(record.record_id) && !String(record.detail.action).startsWith("observation."));
+  // The names of the two things are read inside them, by the actions of their plugin.
+  assert.deepEqual(new Set(theirs.map(record => record.detail.action)), new Set(["relations.find", "relations.decide", "relations.undo", "notes.subject.read"]));
   for (const record of theirs) {
-    assert.ok(!JSON.stringify(record).includes(relation_id));
+    assert.ok(![relation_id, "plan", "list"].some(word => JSON.stringify(record).includes(`"${word}"`)));
     const { items } = await f.client.invoke(f.agent(), observationActions.evidenceGet, { use: "assistant", record_id: record.record_id });
     assert.deepEqual(items.map(item => item.status === "missing" ? item.reason : item.status), ["by_rule", "by_rule"], String(record.detail.action));
   }

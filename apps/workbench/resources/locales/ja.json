@@ -15765,7 +15765,7 @@
     "workbench.matters.habit-join": "「{name}」に追加",
     "workbench.matters.habit-joined": "「{name}」に追加しました",
     "workbench.matters.habit-stays": "「{thing}」は「{name}」にもそのまま残ります。",
-    "workbench.matters.habit-never": "この2つの項目について、よく一緒に開く内容は今後お知らせしません。",
+    "workbench.matters.habit-never": "この2つのワーク項目について、よく一緒に開く内容は今後お知らせしません。",
     "workbench.matters.card-opened": "{when} に開きました",
     "workbench.matters.habit-days": "直近30日のうち{days}日、30分以内に両方を開いています",
     "workbench.matters.link-first": "「{name}」を先に完了",

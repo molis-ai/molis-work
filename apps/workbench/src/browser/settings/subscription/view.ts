@@ -1,3 +1,4 @@
+import { creditParts } from "../../../settings-credit.js";
 import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { art } from "./art.js";
 import type { BillingBalance, BillingInterval, BillingOrder, BillingPlan, BillingSubscription } from "./billing.js";
@@ -149,21 +150,7 @@ export function formatCredit(value: string, digits = 2, fixed = false): { text: 
   if (parsed === 0n) return { text: "0", exact: "0", approx: false };
   const negative = parsed < 0n;
   const abs = negative ? -parsed : parsed;
-  const minUnit = 10n ** BigInt(Math.max(0, 8 - digits));
-  let keep = digits;
-  if (abs < minUnit) {
-    const frac = abs.toString().padStart(8, "0");
-    const firstNonZero = frac.search(/[1-9]/u);
-    keep = firstNonZero === -1 ? digits : Math.min(8, firstNonZero + 2);
-  }
-  const shift = 8 - keep;
-  const rounded = shift > 0
-    ? (abs + (10n ** BigInt(shift)) / 2n) / (10n ** BigInt(shift))
-    : abs;
-  const raw = rounded.toString().padStart(keep + 1, "0");
-  const intPart = raw.slice(0, raw.length - keep);
-  let fracPart = keep > 0 ? raw.slice(-keep) : "";
-  if (!fixed || keep > digits) fracPart = fracPart.replace(/0+$/u, "");
+  const { intPart, fracPart } = creditParts(abs, digits, fixed);
   const text = (negative ? "−" : "") + intPart + (fracPart ? "." + fracPart : "");
   const canonical = (negative ? "−" : "") + intPart + (fracPart.replace(/0+$/u, "") ? "." + fracPart.replace(/0+$/u, "") : "");
   return { text, exact, approx: canonical !== exact };

@@ -9,6 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/models";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sameVoiceChoice, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import { managedCreditText } from "../../../settings-credit.js";
 import type { ModelSettingsManaged } from "../../../settings-models.js";
 import { updateConnectionProgress } from "../../service-connection-item.js";
 import { actionButton, element as el, type ModelOptions } from "../elements.js";
@@ -609,15 +610,11 @@ const mutate = <T>(path: string, body: unknown, method: "POST" | "DELETE" = "POS
 const bound = new WeakMap<HTMLElement, ModelView>();
 const MANAGED_TTL = 15_000;
 
-// Match the initial card's minimum-unit rounding, including a carry into the next whole credit.
 function creditLabel(value: string | null | undefined) {
-  if (typeof value !== "string" || !/^(?:0|[1-9][0-9]*)$/u.test(value))
-    return globalThis.t.text("workbench.settings-models.managed-credits-unavailable");
-  const units = BigInt(value);
-  const cents = (units % 100_000_000n + 500_000n) / 1_000_000n;
-  const whole = units / 100_000_000n;
-  const credits = cents === 100n ? String(whole + 1n) : `${whole}.${String(cents).padStart(2, "0")}`;
-  return globalThis.t.text("workbench.settings-models.managed-credits-value", { credits });
+  const credits = managedCreditText(value);
+  return credits === null
+    ? globalThis.t.text("workbench.settings-models.managed-credits-unavailable")
+    : globalThis.t.text("workbench.settings-models.managed-credits-value", { credits });
 }
 
 function showCredits(card: HTMLElement, managed?: ModelSettingsManaged) {

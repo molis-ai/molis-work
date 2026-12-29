@@ -24,6 +24,7 @@ import {
 import { renderDialog } from "@molis-ai/molis-work-design-system";
 import type { JudgmentModelOption } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ConnectorConnectionView, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { managedCreditText } from "./settings-credit.js";
 import type { JudgmentSettingsView } from "./settings-view.js";
 
 /**
@@ -173,17 +174,6 @@ export const CHECK_FAILURES: Readonly<Record<string, readonly [() => string, Sta
   "model_provider.output_truncated": [() => uiText.text("workbench.settings-models.check-output-truncated"), "failed", "attention"],
 };
 
-const MANAGED_UNITS_PER_CREDIT = 100_000_000n;
-
-/** Canonical minimum-unit amounts render as two-decimal Credits; the integer string itself never passes through Number. */
-function managedCreditText(value: string): string | null {
-  if (!/^(?:0|[1-9][0-9]*)$/u.test(value)) return null;
-  const units = BigInt(value);
-  const whole = units / MANAGED_UNITS_PER_CREDIT;
-  const cents = ((units % MANAGED_UNITS_PER_CREDIT) * 100n + MANAGED_UNITS_PER_CREDIT / 2n) / MANAGED_UNITS_PER_CREDIT;
-  return cents === 100n ? (whole + 1n).toString() : `${whole}.${cents.toString().padStart(2, "0")}`;
-}
-
 export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimitives): string {
   const spaceLabel = uiText(managed.space_kind === "team"
     ? "workbench.settings-models.managed-space-team"
@@ -191,8 +181,8 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
       ? "workbench.settings-models.managed-space-personal"
       : "workbench.settings-models.managed-space-local");
   const subscribe = `<a class="mw-btn mw-btn--secondary mw-btn--sm model-managed-subscribe" href="/settings/subscription" data-managed-subscribe><span>${uiText("workbench.settings-models.managed-manage-subscription")}</span>${p.icon("chevron-right")}</a>`;
-  const availableText = managed.available_credits === null ? null : managedCreditText(managed.available_credits);
-  const usedText = managed.monthly_used_credits === null ? null : managedCreditText(managed.monthly_used_credits);
+  const availableText = managedCreditText(managed.available_credits);
+  const usedText = managedCreditText(managed.monthly_used_credits);
   const credits = availableText === null
     ? uiText("workbench.settings-models.managed-credits-unavailable")
     : uiText("workbench.settings-models.managed-credits-value", { credits: availableText });

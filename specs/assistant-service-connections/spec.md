@@ -850,6 +850,10 @@ Molis 第 86 轮新增 ASC-11/ASC-26/ASC-34 三条真实资源到 Pages 的业�
 - 范围包括 `apps/workbench` 的渲染、模型设置脚本、样式、中英日文案及宿主给页面的展示信息。模板和连接事实仍来自 `apps/local-host`，不改引导问卷、模型调用、协议或数据结构。
 - 验收用 `pnpm build` 后运行 `node scripts/run-tests.mjs --jobs=1 --fail-on-all-skipped tests/model-providers.test.ts tests/model-first-setup-http.test.ts tests/model-settings-http.test.ts tests/model-settings-plan-a.test.ts tests/model-first-setup.e2e.test.ts tests/model-settings-plan-a.e2e.test.ts`。在隔离 Home 和浏览器中走查独立页和嵌入页、窄窗和深浅主题，验证分组、键盘、返回、取消、错误后保留输入、保存后重开及已有功能。外部模型由本机测试服务替代。
 
+#### 模型设置 · 可用积分和本月已用
+
+首次打开和重新读取时，可用积分和本月已用都按订阅页已有的精度显示小额积分。金额小于 0.01 积分且大于零时，保留首个非零位和其后一位，最多显示八位小数，去掉多余的末尾零。例如 84,321 个最小单位显示 0.00084 积分。真正为零仍显示 0.00，未读到时显示原来的缺失标记。普通金额、进位、额度不足提示、订阅页原始精度提示和实际计费均保持不变。用 `node scripts/run-tests.mjs --jobs 1 tests/model-credit-display.test.ts` 对照初始页、刷新和订阅页。
+
 #### 模型设置 · 切换判断模型和撤销
 
 本人切换判断模型后，撤销只能恢复这次保存实际替换的选项。如果另一个窗口又改过，即使改回同一模型，也要保留后来的选择。沿用默认模型和图片模型的撤销保护，按保存回执、当前版本和实际选项核对。正常选择仍按原有设置规则保存，不调整默认项、可选范围、连接方式、授权、模型调用或费用。

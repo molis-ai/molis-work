@@ -108,6 +108,12 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-setting summary svg:last-child{width:12px}
 .memory-setting[open] summary svg:last-child{transform:rotate(90deg)}
 .memory-setting[open] summary{margin-bottom:8px}
+@container side-panel (width < 250px){
+  [data-memory-one]>.memory-hint{display:block}
+  .memory-setting summary{display:grid;grid-template-columns:15px 1fr 12px;row-gap:2px}
+  .memory-setting summary span{grid-area:2/2;max-width:none;margin:0;text-align:start}
+  .memory-setting summary span:empty{display:none}
+}
 .memory-setting summary:hover{color:var(--ink)}
 .memory-side{min-height:100%;display:flex;flex-direction:column}
 .memory-side__body{flex:auto}

@@ -493,14 +493,15 @@ const leaveRecord = (page: RiskPage) => { page.state.recordEpoch += 1; page.stat
  * What is typed into the edit or the new-risk form stays until it is saved or cancelled: Esc, or going to another risk, only puts the form
  * away, and opening it again gives the words back.
  */
-function openForm(page: RiskPage, kind: "edit" | "new", key: string): void {
+function openForm(page: RiskPage, kind: "edit" | "new", key: string, field = "title"): void {
   leaveForm(page);
   // The two choices are pressed, not typed: the drafts keep words only.
   page.draft = { ...page.draft, ...page.levels.get(key) };
   page.formKey = key;
   page.render();
   const form = page.form = formDraft(page.drafts, key, page.body, { form: `form[data-rk-form="${kind}"]` });
-  page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus();
+  const target = field === "impact" ? "[data-rk-act=draft-impact][aria-pressed=true]" : `[name="${CSS.escape(field)}"]`;
+  page.body.querySelector<HTMLElement>(target)?.focus();
   void form.restore().then(back => { if (back && page.scope.alive && page.form === form) page.render(); });
 }
 function leaveForm(page: RiskPage): void {
@@ -556,7 +557,7 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       page.render();
       return;
     }
-    case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; openForm(page, "edit", `edit:${risk.risk_id}`); } return;
+    case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; openForm(page, "edit", `edit:${risk.risk_id}`, value || "title"); } return;
     case "cancel-edit": void forget(page); closeEdit(page); return;
     case "pop":
       state.pop = state.pop === value ? "" : value as typeof state.pop;

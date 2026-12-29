@@ -197,19 +197,7 @@ export function prologueMemoryPromotion(promotion: AgentMemoryPromotion,
   };
 }
 
-/** What one recall by words may bring. The policy sets no bound: a card the round opens is given whole, as far as the round has room (`memoryTokens`). */
-const MOST_RECALLED = { items: 8, tokens: 2048 };
 const counter = createConservativeCounter();
-/** The places in `texts`, best first, of those one recall brings. */
-export function mostRecalled(texts: readonly string[]): number[] {
-  let left = MOST_RECALLED.tokens;
-  return texts.flatMap((text, at) => {
-    const { tokens } = counter.count(text);
-    if (tokens > left) return [];
-    left -= tokens; return [at];
-  }).slice(0, MOST_RECALLED.items);
-}
-
 /** The most the directory of a round's cards may take of its window. Past it the categories stand for their cards, which the look-up lists. */
 const DIRECTORY_TOKENS = 1500;
 /** The directory as a round opens with it: by category, so that a category's name is said once. */

@@ -7,17 +7,17 @@ import {
   type MemoryCardAccess, type MemoryChange, type MemoryClearResult, type MemoryExportPackage, type MemoryHistoryResponse,
   type MemoryItem, type MemoryLedgerPort, type MemoryListRequest, type MemoryListResponse,
   type MemoryMetaRecord, type MemoryPageRequest, type MemoryPageResponse, type MemoryRecallRequest,
-  type MemoryRecallResponse, type MemoryRecalled, type MemorySpaces, type MemoryWriteResult,
+  type MemoryRecallResponse, type MemoryRecalled, type MemorySituation, type MemorySpaces, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { readChangeContent } from "./change-content.js";
-import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, revisionView, useTitle } from "./facts.js";
+import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, limited, revisionView, useTitle } from "./facts.js";
 import type { MemoryCardsApi } from "./cards.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { belongsToMemorySession, checkFirst } from "./policy.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
-import { bindableSpaces, readableBy, spaceOf, usedIn, type MemoryReaderAccess } from "./spaces.js";
+import { bindableSpaces, readableBy, spaceOf, stillMeet, usedIn, type MemoryReaderAccess } from "./spaces.js";
 import { memoryErrors, optSignal, personOnly, refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
 import { clearMemorySpaces, exportMemoryPackage, importMemoryPackage, readMemoryPage, type ScopeManagementDeps } from "./scope-management.js";
 
@@ -26,10 +26,10 @@ const DEFAULT_PAGE_LIMITS: MemoryPageLimits = { defaultLimit: 40, scanLimit: 200
 
 export type MemoryRunRecipe = AgentRecalledMemory;
 /** What a round is about: where the person is, and the name its use is noted under. Nothing of what they said chooses what it is given. */
-export type MemoryRunRequest = Pick<MemoryRecallRequest, "situation" | "used_for">;
+export interface MemoryRunRequest { situation?: MemorySituation; used_for?: string }
 
-/** What the work a recall is for is about, as the store asks it. Said by the Host's situation, never by a query's words. */
-function situationFacts(caller: Pick<MemoryCaller, "plugin_id">, situation: MemoryRecallRequest["situation"]): NonNullable<MemoryCaller["facts"]> {
+/** What the work a recall is for is about, as the store asks it. */
+function situationFacts(caller: Pick<MemoryCaller, "plugin_id">, situation: MemorySituation | undefined): NonNullable<MemoryCaller["facts"]> {
   const plugin = caller.plugin_id ?? situation?.plugin_id;
   return {
     ...(plugin ? { plugins: [plugin] } : {}),
@@ -130,13 +130,14 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
     && byItself(view) && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
   items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
-  // An AI is told where two of them say otherwise and the person has not settled which holds.
-  if (!caller.person) for (const { a, b } of ports.ledger.pairs(caller.actor_id).filter(one => one.kind === "conflict" && one.state === "pending"))
-    for (const [one, other] of [[a, b], [b, a]] as const) {
-      const at = items.findIndex(item => item.memory_id === one.memory_id);
-      if (at >= 0 && all.some(item => item.memory_id === other.memory_id)) items[at] = { ...items[at]!, conflicts_with: [...items[at]!.conflicts_with ?? [], other.memory_id] };
+  // An AI is told where two of them say otherwise and the person has not settled which holds, also once they are used in different places: it reads both here, and the person is there to ask.
+  const now = ports.now(), used = read.filter(({ meta }) => meta.state === "active" && !isExpired(meta, now));
+  if (!caller.person) for (const [a, b] of openConflicts(ports.ledger.pairs(caller.actor_id), used))
+    for (const [one, other] of [[a.entry.memory_id, b.entry.memory_id], [b.entry.memory_id, a.entry.memory_id]] as const) {
+      const at = items.findIndex(item => item.memory_id === one);
+      if (at >= 0) items[at] = { ...items[at]!, conflicts_with: [...items[at]!.conflicts_with ?? [], other] };
     }
-  const weekAgo = ports.now().getTime() - 7 * 24 * 60 * 60 * 1000, shownIn = wanted ?? (caller.person ? undefined : ctx.boundSpaces(caller));
+  const weekAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000, shownIn = wanted ?? (caller.person ? undefined : ctx.boundSpaces(caller));
   const auto_this_week = ports.ledger.changes(caller.actor_id, 500).filter(change => change.kind === "auto_kept" && change.state === "active"
     && usedIn(change.spaces, shownIn) && Date.parse(change.at) >= weekAgo).length;
   const pending = await ports.countPending(caller, wanted);
@@ -149,47 +150,80 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
   return { items, ...(directory ? { directory } : {}), counts: { total: read.length, auto_this_week, pending } };
 }
 
+type MemoryPairRecord = ReturnType<MemoryLedgerPort["pairs"]>[number];
+/** The contradictions among these that the person has not settled. */
+const openConflicts = (pairs: readonly MemoryPairRecord[], found: readonly Located[]): Array<readonly [Located, Located]> => {
+  const there = new Map(found.map(one => [one.entry.memory_id, one]));
+  return pairs.flatMap(({ kind, state, a, b }) => {
+    const one = there.get(a.memory_id), other = there.get(b.memory_id);
+    return kind === "conflict" && state === "pending" && one && other ? [[one, other] as const] : [];
+  });
+};
+
+/**
+ * Which of these hold until the person settles their contradictions: what is kept for this plugin, kind or object before what is general, then the
+ * person's own words before what was gathered, then the latest changed. One gives way only to one that itself holds, and only while the person is still
+ * asked about the two: given different places since, they no longer meet (`listPendingPairs`), and nothing would let what was held back out again.
+ */
+function holding(pairs: readonly MemoryPairRecord[], found: readonly Located[]): ReadonlySet<string> {
+  const against = new Map<string, string[]>(), note = (one: Located, other: Located) => against.set(one.entry.memory_id, [...against.get(one.entry.memory_id) ?? [], other.entry.memory_id]);
+  for (const [one, other] of openConflicts(pairs, found)) if (stillMeet(one.meta, other.meta)) { note(one, other); note(other, one); }
+  const rank = ({ meta }: Located) => (limited(meta.applies) ? 2 : 0) + (EXPLICIT_SOURCES.includes(meta.source) ? 1 : 0), holds = new Set<string>();
+  const strongest = [...found].sort((a, b) => rank(b) - rank(a) || compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id));
+  for (const { entry: { memory_id } } of strongest) if (!against.get(memory_id)?.some(id => holds.has(id))) holds.add(memory_id);
+  return holds;
+}
+
+/** What is kept for the object itself, then this project's own, then what is used more widely; of each, the latest used or changed first. */
+function nearestFirst(ctx: ScopeReadContext, caller: MemoryCaller, found: readonly Located[]): Located[] {
+  const here = spaceOf(caller), place = ({ meta }: Located) => meta.applies.objects?.length ? 0 : meta.spaces.includes(here) ? 1 : 2;
+  const latest = ({ entry, meta }: Located) => [ctx.ports.ledger.lastUse(entry.memory_id)?.at ?? "", meta.updated_at ?? ""].reduce((a, b) => a > b ? a : b);
+  return found.map(one => ({ one, place: place(one), latest: latest(one) }))
+    .sort((a, b) => a.place - b.place || compareCodeUnits(b.latest, a.latest) || compareCodeUnits(a.one.entry.memory_id, b.one.entry.memory_id)).map(({ one }) => one);
+}
+
+/** By where it is kept: on the card named, or on the cards that hold in this situation and kept for it alone (`MemoryRecallRequest`). */
 async function recallScopedMemories(
   ctx: ScopeReadContext,
   caller: MemoryCaller,
   request: MemoryRecallRequest = {},
   options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {},
 ): Promise<MemoryRecallResponse> {
-  const { ports, rule } = ctx;
+  const { ports, rule } = ctx, { card_id } = request;
+  // Which plugin's AI reads is the Host's to say, before the request's.
+  const plugin_id = caller.plugin_id ?? request.situation?.plugin_id, situation: MemorySituation = { ...request.situation, ...(plugin_id ? { plugin_id } : {}) };
   // Recalled for work done here, the person's own page included, where the platform's own AI is who gets it: it gives what a reader here may
   // use, never another project's, what is on a card closed to that AI, or what is a Character's or a plugin's alone.
   const reader = caller.person ? { ...caller, person: undefined } : caller, access = ports.cards.access(reader);
-  const receipt_id = `recall-${ports.newId()}`, bound = caller.person ? bindableSpaces(caller, rule, options.readMode !== "explicit") : ctx.boundSpaces(caller);
-  const limit = request.limit ?? Infinity, budget = request.budget_chars ?? Infinity;
-  const query = [request.query, request.situation?.task].filter(Boolean).join(" ").trim();
-  const method = query ? "full-text" : "unfiltered";
+  const byItself = !(caller.person && options.readMode === "explicit");
+  const receipt_id = `recall-${ports.newId()}`, bound = caller.person ? bindableSpaces(caller, rule, byItself) : ctx.boundSpaces(caller);
   if (!bound.length) {
     return {
-      state: "off", items: [], omitted: [], method, receipt_id,
+      state: "off", items: [], omitted: [], receipt_id,
       reason: caller.consumer === "mcp" ? "memory.off" : tryUiText("workbench.memory.off.consumer", { consumer: consumerLabel(caller.consumer) }) ?? `You turned off ${consumerLabel(caller.consumer)} access to memories here`,
     };
   }
   const now = ports.now();
-  const candidates = (await refusedAsNothing(ctx.located({ ...caller, facts: situationFacts(caller, request.situation) }))).filter(({ entry, meta }) =>
-    ctx.allowed(reader, meta, bound, access(entry.memory_id)) && meta.state === "active" && !isExpired(meta, now)
-    && (!request.kinds?.length || request.kinds.some(kind => kind === meta.kind)) && applies(meta.applies, request.situation, now));
+  const candidates = (await refusedAsNothing(ctx.located({ ...caller, facts: situationFacts(caller, situation) }))).filter(({ entry, meta }) =>
+    ctx.allowed(reader, meta, bound, access(entry.memory_id)) && meta.state === "active" && !isExpired(meta, now) && applies(meta.applies, situation, now));
   await options.beforeEffect?.();
   caller.signal?.throwIfAborted();
-  const delivered = ports.now();
-  const eligible = candidates.filter(one => !isExpired(one.meta, delivered) && applies(one.meta.applies, request.situation, delivered));
-  const matches = query ? ports.backend.rank(query, eligible.map(({ entry, meta }) => [entry.text, meta.applies.task].filter(Boolean).join("\n")))
-    .map(position => eligible[position]!) : eligible;
-  const ranked = [...matches], items: MemoryRecalled[] = [], omitted: MemoryRecallResponse["omitted"] = [];
-  const explicit = (one: Located) => EXPLICIT_SOURCES.includes(one.meta.source) ? 1 : 0;
-  for (const pair of ports.ledger.pairs(caller.actor_id).filter(entry => entry.state === "pending" && entry.kind === "conflict")) {
-    const a = ranked.find(one => one.entry.memory_id === pair.a.memory_id), b = ranked.find(one => one.entry.memory_id === pair.b.memory_id);
-    if (!a || !b) continue;
-    const loser = explicit(a) !== explicit(b) ? (explicit(a) > explicit(b) ? b : a) : ((a.meta.updated_at ?? "") >= (b.meta.updated_at ?? "") ? b : a);
-    ranked.splice(ranked.indexOf(loser), 1);
-    omitted.push({ memory_id: loser.entry.memory_id, reason: "conflict" });
-  }
+  const delivered = ports.now(), cardsOf = ports.cards.of(reader), automatic = byItself ? bindableSpaces(caller, rule, true) : undefined;
+  const eligible = candidates.filter(({ meta }) => usedIn(meta.spaces, automatic) && !isExpired(meta, delivered) && applies(meta.applies, situation, delivered));
+  // Two that contradict each other may be on different cards: which one holds is settled over all this reader may use, so that neither card gives the other one.
+  const holds = holding(ports.ledger.pairs(caller.actor_id), eligible);
+  const ofKind = ({ meta }: Located): boolean => !request.kinds?.length || request.kinds.some(kind => kind === meta.kind);
+  const directory = card_id === undefined && !request.situation ? ports.cards.directory(reader, eligible.filter(one => holds.has(one.entry.memory_id) && ofKind(one)).map(({ entry }) => ({ cards: cardsOf(entry.memory_id) }))) : undefined;
+  const fitting = card_id === undefined && request.situation ? ports.cards.forWorkIn(reader, plugin_id) : undefined;
+  const wanted = ({ entry, meta }: Located): boolean => {
+    const on = cardsOf(entry.memory_id);
+    return card_id !== undefined ? card_id === MEMORY_UNFILED ? !on.length : on.includes(card_id) : !!fitting && (limited(meta.applies) || on.some(id => fitting.has(id)));
+  };
+  const matches = nearestFirst(ctx, caller, eligible.filter(one => wanted(one) && ofKind(one))), items: MemoryRecalled[] = [];
+  const omitted: MemoryRecallResponse["omitted"] = matches.filter(({ entry }) => !holds.has(entry.memory_id)).map(({ entry }) => ({ memory_id: entry.memory_id, reason: "conflict" }));
+  const limit = request.limit ?? Infinity, budget = request.budget_chars ?? Infinity;
   let used = 0;
-  for (const { entry, meta } of ranked) {
+  for (const { entry, meta } of matches.filter(one => holds.has(one.entry.memory_id))) {
     if (items.length >= limit) { omitted.push({ memory_id: entry.memory_id, reason: "limit" }); continue; }
     const cost = entry.text.length + entry.origin.length;
     if (used + cost > budget) { omitted.push({ memory_id: entry.memory_id, reason: "budget" }); continue; }
@@ -202,10 +236,10 @@ async function recallScopedMemories(
   }
   ctx.assertBound(caller, bound);
   const forgetting = ports.forgetting.readPhase();
-  if (matches.some(one => forgetting.hidden("memory", one.entry.memory_id))) {
+  if ((directory ? eligible : matches).some(one => forgetting.hidden("memory", one.entry.memory_id))) {
     throw memoryErrors.conflict("Memory forgotten during read", { key: "workbench.memory.error.forgotten-during-read" });
   }
-  return { state: "ok", reason: null, items, omitted, method, receipt_id };
+  return { state: "ok", reason: null, ...(directory ? { directory } : {}), items, omitted, receipt_id };
 }
 
 function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, request: MemoryRunRequest): MemoryRunRecipe {

@@ -95,8 +95,8 @@ const STYLES = `
   .ev-actions { margin-top: 16px; }
   #ev-request { width: 100%; }
   @media (max-width: 760px), (pointer: coarse) {
-    .ev-token, .ev-q, .ev-seg button, .ev-must { min-height: 44px; }
-    .ev-icon { min-width: 44px; min-height: 44px; }
+    .ev-token, .ev-q, .ev-seg button, .ev-must { min-height: var(--compact-h); }
+    .ev-icon { min-width: var(--compact-h); min-height: var(--compact-h); }
   }
 `;
 

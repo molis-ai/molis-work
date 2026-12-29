@@ -44,7 +44,7 @@ test("in 无痕 an AI keeps nothing, however it asks; it still reads, may forget
   await assert.rejects(service.offer(quiet, { text: asked.text, kind: "convention", basis: "explicit", why: "说过", from: "work" }), SECRET);
   await assert.rejects(service.change(quiet, { memory_id: off.memory_id, action: "enable" }), SECRET);
   assert.deepEqual([(await service.list(person)).items.map(one => one.text).sort(), await service.candidates(person)], [["周报先写风险", "周报用表格"], []]);
-  assert.deepEqual((await service.recall(quiet, { query: "写周报 风险" })).items.map(one => one.text), ["周报先写风险"], "what was kept before is still used");
+  assert.deepEqual((await service.recall(quiet, { card_id: "unfiled" })).items.map(one => one.text), ["周报先写风险"], "what was kept before is still used");
   assert.equal((await service.change(quiet, { memory_id: known.memory_id, action: "disable" })).memory!.state, "disabled", "taking one back leaves nothing new behind");
 
   assert.equal((await service.write(open, asked, { originals: [asked.said] })).outcome, "written", "the conversation next to it is not in it");
@@ -52,7 +52,7 @@ test("in 无痕 an AI keeps nothing, however it asks; it still reads, may forget
 });
 
 test("with nothing from before either, its AI is given no memory at all, by any way of asking", { timeout: 60_000 }, async t => {
-  const { service } = await home(t), quiet = talking("quiet"), query = { query: "写周报 风险" };
+  const { service } = await home(t), quiet = talking("quiet"), query = { card_id: "unfiled" };
   const { memory_id } = (await service.write(person, { spaces: ["*"], text: "周报先写风险" })).memory!;
   service.saveConversation(person, "quiet", { incognito: true, no_earlier: true });
   assert.deepEqual(service.bindableSpaces(quiet), []);

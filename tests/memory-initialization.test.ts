@@ -112,12 +112,12 @@ test("a new Home notes things by itself; saving and reading work, and a later sa
     assert.equal((await env.service.list(person)).items.length, 0);
     const saved = await env.actions.invoke(memoryActions.write, { spaces: ["*"], text: "周报先写风险", kind: "preference" });
     assert.equal(saved.outcome, "written");
-    assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 1);
+    assert.equal((await env.service.recall(worker, { card_id: "unfiled" })).items.length, 1);
     await changeMemoryPrefs(env.actions, { scope: "personal", prefs: { auto: true, task_recall: false } });
-    assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
+    assert.equal((await env.service.recall(worker, { card_id: "unfiled" })).items.length, 0);
     await env.close(); env = await open(home);
     assert.equal((await readMemoryPrefs(env.actions, { scope: "personal" })).prefs.auto, true);
-    assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
+    assert.equal((await env.service.recall(worker, { card_id: "unfiled" })).items.length, 0);
     assert.equal((await env.actions.invoke(memoryActions.list, { spaces: ["*"] })).items.length, 1);
   } finally { await env.close(); }
 });
@@ -156,8 +156,8 @@ test("current complete saved preferences retain automatic writing and project ov
       const kept = attempt === 0 ? await learnedAutomatic(home, env) : await env.service.offer(worker, automatic);
       assert.equal(kept.outcome, attempt === 0 ? "written" : "duplicate");
       assert.equal(extractionCalls, 1, "the public extractor makes one real HTTP request; restart does not relearn the original");
-      assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 1);
-      assert.equal((await env.service.recall({ ...worker, project_id: "project-b" }, { query: "周报风险" })).items.length, 0);
+      assert.equal((await env.service.recall(worker, { card_id: "unfiled" })).items.length, 1);
+      assert.equal((await env.service.recall({ ...worker, project_id: "project-b" }, { card_id: "unfiled" })).items.length, 0);
       assert.equal(env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "personal", null).auto, false);
       const project = env.service.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", PROJECT_A);
       assert.deepEqual([project.auto, project.auto_merge, project.learn_from_ui], [true, false, true]);

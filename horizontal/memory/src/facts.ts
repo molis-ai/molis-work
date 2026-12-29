@@ -8,7 +8,7 @@ import {
   type MemoryActor, type MemoryApplies, type MemoryCandidate, type MemoryCandidateRecord,
   type MemoryChange, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence, type MemoryEvidenceInput,
   type MemoryExportPackage, type MemoryPackedCategory, type MemoryFormalKind, type MemoryLedgerPort, type MemoryMetaRecord,
-  type MemoryRecallRequest, type MemoryRevision, type MemoryRevisionView,
+  type MemoryRevision, type MemoryRevisionView, type MemorySituation,
   type MemorySource, type MemoryState, type MemoryUseRecord,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -114,7 +114,7 @@ export const isExpired = (meta: Pick<MemoryMetaRecord, "expires_at">, now: Date)
   !!meta.expires_at && Date.parse(meta.expires_at) <= now.getTime();
 
 /** Whether a memory applies in a situation: every limit it has must be met (spec §4.1 适用). */
-export function applies(limit: MemoryApplies, situation: MemoryRecallRequest["situation"], now: Date): boolean {
+export function applies(limit: MemoryApplies, situation: MemorySituation | undefined, now: Date): boolean {
   if (limit.from && Date.parse(limit.from) > now.getTime()) return false;
   if (limit.until && Date.parse(limit.until) < now.getTime()) return false;
   if (limit.plugin_ids?.length && !(situation?.plugin_id && limit.plugin_ids.includes(situation.plugin_id))) return false;
@@ -123,6 +123,9 @@ export function applies(limit: MemoryApplies, situation: MemoryRecallRequest["si
     target.plugin_id === candidate.plugin_id && target.kind === candidate.kind && target.id === candidate.id))) return false;
   return true;
 }
+
+/** Whether a memory is kept for some plugin, kind of object or object alone: where it applies at all, it is about the very thing at hand. */
+export const limited = ({ plugin_ids, object_kinds, objects }: MemoryApplies): boolean => !!(plugin_ids?.length || object_kinds?.length || objects?.length);
 
 /**
  * Once new content is saved or adopted, undoing an earlier write could remove or overwrite it.

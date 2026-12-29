@@ -305,10 +305,16 @@ export interface GoalRequirementRow {
 /** The Goal's requirements in the platform's order; where its view could not be read, the ids Goals hung, without words. */
 export function goalRequirementRows(doc: Pick<GoalEventDocumentView, "state" | "acceptance"> | null | undefined): GoalRequirementRow[] {
   if (!doc) return [];
-  const links = new Map(doc.state.requirements.map(link => [link.requirement_id, link]));
   if (doc.acceptance) {
+    // The configuration includes templates bound to requirements added directly on the platform too.
+    const bindings = new Map<string, string[]>();
+    for (const { requirement_id, type_id } of doc.state.config.requirement_bindings) {
+      const types = bindings.get(requirement_id);
+      if (types) types.push(type_id);
+      else bindings.set(requirement_id, [type_id]);
+    }
     return doc.acceptance.requirements.map(requirement => ({ requirement_id: requirement.id, statement: requirement.statement,
-      human_decision_required: requirement.requires_person, bound_type_ids: links.get(requirement.id)?.bound_type_ids ?? [],
+      human_decision_required: requirement.requires_person, bound_type_ids: bindings.get(requirement.id) ?? [],
       satisfied: requirement.satisfied, person: requirement.person }));
   }
   return doc.state.requirements.map(link => ({ requirement_id: link.requirement_id, statement: link.requirement_id, human_decision_required: false,

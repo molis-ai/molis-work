@@ -7,13 +7,15 @@
 - 两份历史数据库都把批准完成目标的决定号写进了要求的认可记录。按[目标工作流](../../docs/modules/goals.md)和[平台验收规则](../../docs/system/security-invariants/S-acceptance-person-decides.md)，本人批准完成、逐项认可由不同记录证明。保留两份原始数据库，正向用例另经平台验收服务和审批记录库写下逐项认可，重新打开后再验证。沿用已有可信决定、权限和版本检查，不引入迁移。
 - 打开已归档或回收站后，其他窗口可能移走最后一个目标，或加入第一条。首次页面的空列表说明位于列表外，刷新只替换列表内部。由目标插件在首次绘制和刷新时共用同一段列表内容。空列表的标题、说明和返回入口跟随列表变化，文档区只显示选中的目标。保留现有草稿保护、滚动和选择逻辑，不修改宿主或公共协议。
 - 打开目标时，平台可能暂时读不到完成要求。沿用目标文档已有的 `acceptance: null` 表示读取失败，正常返回的空清单才表示没有要求。摘要、进度、要求、规则和表单提示使用这一区分。保留原有的待决定、阻塞或已完成状态，保留查看验收、表单草稿和明确收尾的路径，不改变判断权限和验收规则。
+- 本人在平台上补充的要求也可以绑定目标记录模板。要求面板按当前目标配置里的绑定找到表单，沿用现有入口的顺序和可写范围。
 
 ## 验收标准
 
 1. **GREV-01** 仅有批准完成的旧决定时，两份历史样例的要求均待确认。有匹配要求和交付版本的独立认可时，重开后仍已认可。未解决的问题继续阻止自动完成，继续工作后仍需本轮的完成批准。
 2. **GREV-02** 归档与回收站从空到有、再变为空时，首次页面与刷新结果在列表中显示对应语言的空列表提示。列表有内容时不显示该提示，未选中目标时文档区没有正文。保留用户输入的标题、结果和未提交的草稿。
 3. **GREV-03** 对于有、无本地要求关联的目标，读取失败时三种语言均告知暂时无法读取，不能声称要求已满足或还没添加。重新读取成功后，空清单仍可以添加要求，有内容时恢复本人写的原文、当前状态和进度。需要本人决定时仍先显示问题。
+4. **GREV-04** 在平台新加要求并绑定记录模板后，目标的要求面板可打开对应模板，未绑定的要求仍以普通文字显示。保留从目标创建的要求与模板的绑定。
 
 ## 验证
 
-在隔离 Home 构建后运行 `node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped tests/goal-event-imported-requirements.test.ts tests/workbench-goals-collection-i18n.test.ts tests/goals-requirements-display.test.ts tests/goals-document-ui.test.ts tests/goals-policy-ui.test.ts`，并核对目标列表与草稿用例。浏览器实操另由专用测试环境验证。
+在隔离 Home 构建后运行 `node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped tests/goal-event-imported-requirements.test.ts tests/workbench-goals-collection-i18n.test.ts tests/goals-requirements-display.test.ts tests/goals-document-ui.test.ts tests/goals-policy-ui.test.ts tests/goal-event-create-flow.test.ts`，并核对目标列表与草稿用例。浏览器实操另由专用测试环境验证。

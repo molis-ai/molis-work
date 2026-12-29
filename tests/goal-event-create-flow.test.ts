@@ -1,5 +1,8 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACCEPTANCE_REPORT_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { goalParts, readGoalsStage } from "./fixtures/goals-stage.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -339,6 +342,11 @@ class GoalDomNode {
     return this.attrs.get(lower) ?? null;
   }
   hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
+  toggleAttribute(name: string, force = !this.hasAttribute(name)): boolean {
+    if (force) this.setAttribute(name, "");
+    else this.removeAttribute(name);
+    return force;
+  }
   removeAttribute(name: string) { this.attrs.delete(name.toLowerCase()); }
   append(...nodes: Array<GoalDomNode | string>) {
     for (const raw of nodes) {
@@ -581,6 +589,47 @@ function mountEventDocumentClient(options: {
   client.bindGoalEventDocument();
   return { pane, statuses, errors, wait, clickCapture, dispose: () => client.dispose() };
 }
+
+test("GREV-04 the requirement opens its own report template whether added here or through platform acceptance", async t => {
+  const served = await openTestHome(t);
+  const { reference, project_id } = await served.createProject("Requirements", [GOALS_PLUGIN_ID]);
+  const actions = bindActionClient(served.host.actionClient(reference), () => ({
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id,
+    permissions: ["goals:read", "goals:write", ACCEPTANCE_REPORT_PERMISSION],
+  }));
+  const goal_id = "PROOF";
+  await actions.invoke(goalsActions.create, { goal_id, title: "Proof", idempotency_key: "create",
+    requirements: [{ requirement_id: "original", statement: "Deliver proofs" }] });
+  await actions.invoke(acceptanceActions.set, { subject: { provider_id: GOALS_PLUGIN_ID, subject: { kind: "goal", id: goal_id } }, merge: true,
+    requirements: [{ id: "platform", statement: "Check ink", requires_person: true }, { id: "unbound", statement: "Sign off", requires_person: true }] });
+  await actions.invoke(goalsActions.configure, { goal_id, idempotency_key: "templates",
+    types: ["deliver", "check"].map(type_id => ({ type_id, version: 1, name: type_id, purpose: "Record",
+      fields: [{ field_id: "body", name: "Body", purpose: "Details", format: "text" as const, required: true }] })),
+    requirement_bindings: [{ requirement_id: "original", type_id: "deliver" }, { requirement_id: "platform", type_id: "check" }] });
+  const routePrefix = "/projects/" + project_id;
+  const page = await readGoalsStage(served.origin + routePrefix, { route_kind: "document", goal_id, view: "current" });
+  assert.deepEqual(page.data!.selected!.document.state.requirements.map(row => row.requirement_id), ["original"]);
+  for (const locale of ["zh", "en", "ja"]) {
+    const paneHtml = goalParts(page, project_id, "Requirements", locale).document();
+    assert.ok(paneHtml);
+    const mounted = mountEventDocumentClient({ origin: served.origin, controlToken: served.controlToken, routePrefix, paneHtml, fetchImpl: fetch });
+    t.after(mounted.dispose);
+    const { pane } = mounted;
+    for (const [label, type] of [["Deliver proofs", "deliver"], ["Check ink", "check"]] as const) {
+      pane.querySelector("[data-goal-requirement-progress]")!.click();
+      const panel = pane.querySelector('[data-event-panel="requirements"]')!;
+      assert.equal(panel.hidden, false);
+      const button = panel.querySelectorAll("button").find(entry => entry.textContent === label);
+      assert.ok(button, locale + " " + label);
+      assert.ok(panel.textContent.includes("Sign off"));
+      assert.ok(!panel.querySelectorAll("button").some(entry => entry.textContent === "Sign off"));
+      button.click();
+      const forms = pane.querySelectorAll('[data-event-form="report"]').filter(form => !form.hidden);
+      assert.deepEqual(forms.map(form => form.dataset.typeId), [type]);
+      forms[0]!.querySelector("[data-event-back]")!.click();
+    }
+  }
+});
 
 test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconciled before retry, while a new explicit intent pins the edited document", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);

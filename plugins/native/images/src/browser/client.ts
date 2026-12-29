@@ -3,7 +3,7 @@ import { codeOf, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browse
 import { icon, mountPluginStage, renderButton, renderPageHead, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_DIRECTORY_TOPIC } from "../constants.js";
 import { listFailure, paintList, paintResult, showCompose } from "./history.js";
-import { ensureContext, loadJobs, readJob, rememberJob } from "./jobs.js";
+import { ensureContext, loadJobs, readJob, readSubmission, rememberJob } from "./jobs.js";
 import { loadModels, pickModel, pickSize, syncModel } from "./models.js";
 import { createPage, firstCharacters, jobTitle, promptText, type ImageJob, type ImagesHost, type ImagesPage } from "./page.js";
 
@@ -79,18 +79,34 @@ async function submit(page: ImagesPage): Promise<void> {
   if (model.api_format === "gemini-images" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
   if (model.api_format === "openai-images" && el.size.value.trim()) body.size = el.size.value.trim();
   const fingerprint = JSON.stringify(body);
-  if (!s.pending || s.pending.fingerprint !== fingerprint) s.pending = { request_id: crypto.randomUUID(), fingerprint };
+  const prior = s.pending?.fingerprint === fingerprint ? s.pending : null;
+  s.pending = prior ?? { request_id: crypto.randomUUID(), fingerprint };
   const pending = s.pending, version = s.draftVersion;
   const current = () => page.life.alive && currentContext === page.projectId() && s.submitting === pending;
+  // Keep the key until the job is known or the person can see why starting another one may cost money.
+  const unavailable = () => {
+    if (s.pending !== pending || s.jobId || el.compose.hidden || page.field("workspace").hidden || version !== s.draftVersion) return;
+    page.say(uiText.text("images.error.generation-unavailable"), true);
+    s.pending = null;
+    page.saveDraft();
+  };
   body.request_id = pending.request_id;
   page.saveDraft();
   s.submitting = pending;
   page.syncGenerate();
   page.say("");
   try {
-    // The HTTP submission is new. Only the request ID in the body is reused to look up a prior generation.
-    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
+    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body, undefined, pending.request_id).catch(async error => {
+      // A completed write key is refused by the Host before it reaches Images. Reconcile with a read, never a new submission.
+      if (!prior || !current() || codeOf(error) !== "actions.conflict" || statusOf(error) !== 409) throw error;
+      const job = await readSubmission(page, pending.request_id, current);
+      return job ? { job } : null;
+    });
     if (!current()) return;
+    if (!payload) {
+      unavailable();
+      return;
+    }
     if (s.pending === pending) s.pending = null;
     if (version === s.draftVersion) {
       s.jobId = payload.job.id;
@@ -102,10 +118,9 @@ async function submit(page: ImagesPage): Promise<void> {
     void loadJobs(page).catch(() => undefined);
   } catch (error) {
     if (!current()) return;
-    // A definite refusal retires only this submission. Uncertain replies keep the key and never start a second generation.
-    if (s.pending === pending && codeOf(error) === "images.request_unavailable") {
-      s.pending = null;
-      page.saveDraft();
+    if (codeOf(error) === "images.request_unavailable") {
+      unavailable();
+      return;
     }
     const check = () => {
       if (currentContext === page.projectId()) void loadJobs(page).catch(() => undefined);

@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -179,7 +179,10 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.equal(calls, 1);
 });
 
-test("Images: retry after a lost receipt and deletion preserves the draft without a second charge", { timeout: 90_000 }, async t => {
+test("Images: retry after a lost receipt and deletion preserves the draft without a second charge", { timeout: 90_000 }, t => retryGeneration(t, true));
+test("Images: retry with the original write key finds the accepted job through history", { timeout: 90_000 }, t => retryGeneration(t, false));
+
+async function retryGeneration(t: TestContext, remove: boolean) {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
@@ -206,9 +209,10 @@ test("Images: retry after a lost receipt and deletion preserves the draft withou
   await evaluate(`(() => {
     const request = window.molisWorkRequest;
     window.molisWorkRequest = Object.assign(async (url, init) => {
+      const submit = init?.method === "POST" && new URL(url, "http://plugin.invalid").pathname.endsWith("/jobs");
+      if (submit) (window.submittedKeys ??= []).push(init.key);
       const result = await request(url, init);
-      if (init?.method === "POST" && new URL(url, "http://plugin.invalid").pathname.endsWith("/jobs")) {
-        window.molisWorkRequest = request;
+      if (submit && !window.lostJobId) {
         window.lostJobId = result.job.id;
         throw Object.assign(new Error("Lost reply"), { code: "ui_host.outcome_unknown", recovery: "check_result" });
       }
@@ -219,6 +223,16 @@ test("Images: retry after a lost receipt and deletion preserves the draft withou
   await waitFor(`window.lostJobId && ${ready} && document.querySelector('[data-images-job] img')`);
   const id = await evaluate<string>("window.lostJobId");
   const jobs = `/projects/${projectId}/api/plugins/${plugin}/jobs`;
+  if (!remove) {
+    await click("[data-images-generate]");
+    await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+    const keys = await evaluate<string[]>("window.submittedKeys");
+    assert.ok(keys[0]);
+    assert.deepEqual(keys, [keys[0], keys[0]]);
+    assert.deepEqual((await web.get<{ items: { id: string }[] }>(jobs)).items.map(job => job.id), [id]);
+    assert.equal(calls, 1);
+    return;
+  }
   await web.delete(`${jobs}/${id}`);
   await click("[data-images-generate]");
   const warning = pageText("zh", "images")("images.error.generation-unavailable");
@@ -230,7 +244,7 @@ test("Images: retry after a lost receipt and deletion preserves the draft withou
   await click("[data-images-generate]");
   await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
   assert.equal(calls, 2);
-});
+}
 
 test("Images reuses the original prompt and a slow receipt leaves the next draft and selection alone", { timeout: 90_000 }, async t => {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;

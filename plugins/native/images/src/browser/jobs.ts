@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { IMAGES_PAGE_SIZE } from "../constants.js";
 import { syncModel } from "./models.js";
 import { listFailure, paintList, paintResult, showCompose } from "./history.js";
@@ -59,6 +59,19 @@ export async function readJob(page: ImagesPage, id: string, signal: AbortSignal)
     if (statusOf(error) === 404) return null;
     throw error;
   }
+}
+
+/** A lost acceptance gives the page the request ID, not the job ID. Read under the current grant without growing the visible list. */
+export async function readSubmission(page: ImagesPage, requestId: string, current: () => boolean): Promise<ImageJob | null> {
+  const { signal } = page.life;
+  const [match] = await collectPages<ImageJob>(async cursor => {
+    if (!current()) throw new DOMException("The project changed", "AbortError");
+    const path = cursor ? `/jobs?${new URLSearchParams({ cursor })}` : "/jobs";
+    const result = await page.request<Page<ImageJob>>("GET", path, undefined, signal);
+    const items = result.items.filter(job => job.request_id === requestId);
+    return { items, next_cursor: items.length ? null : result.next_cursor };
+  }, { signal });
+  return match ?? null;
 }
 
 /** Keep the already opened prefix when rereading. Older records are read only on request or by their selected ID. */

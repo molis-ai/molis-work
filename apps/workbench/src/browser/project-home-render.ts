@@ -184,13 +184,15 @@ function objectControl(row: SurfaceHomeRowDisplay, action: "open" | "peek" | "pl
     ...(isPlacementControl(action) && row.read.state === "ok" && "revision" in row.read ? { revision: row.read.revision } : {}) } };
 }
 
-type RowPlace = { page?: boolean; node?: SurfaceOutlineNode; overrides?: ReadonlyMap<string, HomeRowOverride> };
+type RowPlace = { page?: boolean; pin?: boolean; node?: SurfaceOutlineNode; overrides?: ReadonlyMap<string, HomeRowOverride> };
 
-function homeRowOverrideChoices(item: SurfaceItem, override: HomeRowOverride | undefined): PresentationAction[] {
+function homeRowOverrideChoices(item: SurfaceItem, override: HomeRowOverride | undefined, pin?: boolean): PresentationAction[] {
   const encoded = `${encodeURIComponent(item.subject.kind)}:${encodeURIComponent(item.subject.id)}`;
   const choices: PresentationAction[] = [];
   const otherForm = item.form === "card" ? "row" : "card";
   choices.push({ key: `layout:row-form:${otherForm}:${encoded}`, label: correctionText(otherForm), primary: false });
+  if (pin && item.state === "ok" && override?.pinned_position !== 0)
+    choices.push({ key: `layout:row-pin:${encoded}`, label: correctionText("pin"), primary: false });
   choices.push({ key: `layout:row-hide:${encoded}`, label: correctionText("remove"), primary: false });
   if (override) choices.push({ key: `layout:row-restore:${encoded}`, label: correctionText("restore"), primary: false });
   return choices;
@@ -212,7 +214,7 @@ function rowHtml(row: SurfaceHomeRowDisplay, item: SurfaceItem, group: SurfaceGr
   const read = "values" in row.read && !mixed ? { ...row.read, values: Object.fromEntries(Object.entries(row.read.values ?? {}).filter(([key]) =>
     row.declaration.fields.find(field => field.key === key)?.role !== "held_in")) } : row.read;
   const corrections = read.state === "ok" && !row.fallback
-    ? place.page ? homeRowOverrideChoices(effectiveItem, override) : objectCorrections(data, group, effectiveItem, fix?.controls)
+    ? place.page ? homeRowOverrideChoices(effectiveItem, override, place.pin) : objectCorrections(data, group, effectiveItem, fix?.controls)
     : [];
   const peek = actions.some(action => action.key.endsWith(":peek")) && (read.state === "ok" || read.state === "stale") ? controlKey(key, "peek") : "";
   const open = actions.find(action => action.key.endsWith(":open"))?.key ?? "";
@@ -386,13 +388,17 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   // What waits for the person is composed apart from the rest and stands first among its plugin's own: the page has one place for a thing.
   const waiting = data.groups.flatMap(from => from.kind === "attention" ? from.items.filter(item => item.owner_plugin_id === block.plugin_id) : []);
   let said = 0;
-  const items = [...waiting, ...group.items].flatMap(item => {
+  // A local pin takes effect while the Host is still saving. Keep the position's order for ties and for everything asking for attention.
+  const canPin = data.position?.kind === "home" && data.position.pin && data.position.forms.length > 0;
+  const rank = (item: SurfaceItem) => overrides.get(rowOverrideKey(item.subject))?.pinned_position ?? Number.POSITIVE_INFINITY;
+  const regular = canPin && overrides.size ? [...group.items].sort((a, b) => rank(a) - rank(b)) : group.items;
+  const items = [...waiting, ...regular].flatMap((item, index) => {
     if (overrides.get(rowOverrideKey(item.subject))?.hidden) return [];
     const key = subjectKey(item.owner_plugin_id, item.subject);
     if (above.has(key)) { said++; return []; }
     if (outlined?.has(key)) return [];
     const row = byKey.get(key);
-    return row ? [{ item: block.form ? { ...item, form: block.form } : item, row }] : [];
+    return row ? [{ item: block.form ? { ...item, form: block.form } : item, row, pin: canPin && index >= waiting.length }] : [];
   });
   const key = block.id, opened = view.opened?.has(key) ?? false, rows = opened ? items : items.slice(0, block.count ?? BLOCK_ROWS.plugin);
   const more = items.length - rows.length, unread = group.state === "unreadable" || group.state === "reading" ? group.state : null;
@@ -403,7 +409,7 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   const fold = more > 0 ? { key: "more:" + key, label: home("workbench.home.since-more", more + rest) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("workbench.home.show-less") } : null;
   const summary = group.plugin_card?.summary ? say.text(group.plugin_card.summary) : undefined;
   return renderFirstPageSection({ title: block.name ?? ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": "plugin:" + block.plugin_id },
-    body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
+    body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row, pin }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, pin, overrides })).join("")}</div>`
       + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
       + (rest && !more ? `<p class="mw-first-page__quiet">${open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(restKey)}">${e(home("workbench.home.since-more", rest))}</button>` : e(home("workbench.home.since-more", rest))}</p>` : "")
       + (said ? `<p class="mw-first-page__quiet">${e(home("workbench.home.hidden-above", said))}</p>` : "")

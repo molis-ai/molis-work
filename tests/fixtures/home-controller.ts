@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import type { HomeBlock, HomeLayout, HomePiece, HomePictureKept, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { pageTextForPacks, shippedPagePack } from "./page-text-packs.js";
 
 const bundle = buildSync({
@@ -23,7 +24,8 @@ export const figure = (value: number | null, choice = "rows"): SurfaceBlockResul
 });
 
 // The real home controller and renderer. Capture the column handed to DOM reconciliation and deliver presses and changes on its controls.
-export async function homeController(t: TestContext, locale = "en", text?: HomeLayout, initial: HomePiece[] = []) {
+export async function homeController(t: TestContext, locale = "en", text?: HomeLayout, initial: HomePiece[] = [],
+  rows?: Pick<SurfaceHomeDisplay, "groups" | "display" | "position">) {
   const dataset = shippedPagePack("dataset", locale), words = shippedPagePack("workbench", locale);
   let column = "";
   class Node extends EventTarget {
@@ -35,7 +37,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     classList = { toggle() {}, contains: () => false };
     querySelector(name: string): Node | null { return elements.get(name) ?? null; }
     querySelectorAll() { return []; }
-    closest(name: string) { return name.includes("[data-home-control]") && this.dataset.homeControl ? this : null; }
+    closest(name: string) { return (name.includes("[data-home-control]") && this.dataset.homeControl || name.includes("[data-presentation-action]") && this.dataset.presentationAction) ? this : null; }
     contains(child: Node) { return child instanceof Area; }
     matches() { return false; }
     getAttribute() { return null; }
@@ -111,14 +113,15 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
         requests.push(choice);
         return { figures: { fig: await source.read(choice) } };
       }
-      return { slot: { kind: "home" }, groups: [], corrections_revision: 0, pieces: { ...pieces }, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] } };
+      return { slot: { kind: "home" }, groups: [], corrections_revision: 0, pieces: { ...pieces }, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] }, ...rows };
     },
   });
   t.after(() => { doc.activeElement = null; handle.dispose(); });
   const click = (homeControl: string) => {
-    assert.ok((column + status()).includes('data-home-control="' + homeControl + '"') || homeControl === "adjust", homeControl);
+    const row = column.includes('data-presentation-action="' + homeControl + '"');
+    assert.ok(row || (column + status()).includes('data-home-control="' + homeControl + '"') || homeControl === "adjust", homeControl);
     doc.activeElement = null;
-    const button = new Node(); button.dataset.homeControl = homeControl;
+    const button = new Node(); button.dataset[row ? "presentationAction" : "homeControl"] = homeControl;
     root.send("click", button);
   };
   const file = (name?: string) => {
@@ -154,7 +157,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   };
   await setImmediate();
   if (!text) assert.deepEqual(requests, ["rows"]);
-  click("adjust"); await setImmediate(); click("cell:open:" + (text?.blocks[0]?.id ?? "fig"));
+  if (!rows) { click("adjust"); await setImmediate(); click("cell:open:" + (text?.blocks[0]?.id ?? "fig")); }
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
     receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),

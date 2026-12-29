@@ -32,6 +32,7 @@ export type LayoutEdit =
   | { kind: "remove"; id: string }
   | RowEdit;
 type RowEdit =
+  | { kind: "row-pin"; subject: ActionSubject }
   | { kind: "row-hide"; subject: ActionSubject }
   | { kind: "row-restore"; subject: ActionSubject }
   | { kind: "row-form"; subject: ActionSubject; form: FormKind }
@@ -56,13 +57,15 @@ function editRows(rows: HomeRowOverride[], edit: RowEdit): HomeRowOverride[] {
   if (edit.kind === "row-reset-hidden") return rows.map(({ hidden: _hidden, ...row }) => row);
   const at = rows.findIndex(row => rowKey(row.subject) === rowKey(edit.subject)), held = rows[at] ?? { subject: { ...edit.subject } };
   const rest = rows.filter((_, index) => index !== at);
-  return edit.kind === "row-restore" ? rest : [...rest, edit.kind === "row-hide" ? { ...held, hidden: true } : { ...held, form: edit.form }];
+  if (edit.kind === "row-restore") return rest;
+  if (edit.kind === "row-pin") return [...rest, { ...held, pinned_position: 0 }];
+  return [...rest, edit.kind === "row-hide" ? { ...held, hidden: true } : { ...held, form: edit.form }];
 }
 
 /** The arrangement after one change, or `null` when it names nothing that is there. */
 export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, rows: readonly HomeRowOverride[] = []): HomeLayout | null {
   const next = [...blocks], held = rows.map(row => ({ ...row, subject: { ...row.subject } }));
-  if (edit.kind === "row-hide" || edit.kind === "row-form" || edit.kind === "row-restore" || edit.kind === "row-reset-hidden") return withRows(next, editRows(held, edit));
+  if (edit.kind === "row-pin" || edit.kind === "row-hide" || edit.kind === "row-form" || edit.kind === "row-restore" || edit.kind === "row-reset-hidden") return withRows(next, editRows(held, edit));
   if (edit.kind === "all") return withRows([...edit.blocks], held);
   const insert = (block: HomeBlock, before: string | null | undefined) => {
     const at = before == null ? -1 : next.findIndex(entry => entry.id === before);

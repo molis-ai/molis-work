@@ -435,7 +435,7 @@ function layoutEditOf(key: string): LayoutEdit | null {
   }
   if (area === "layout") {
     if (verb === "row-reset-hidden") return { kind: "row-reset-hidden" };
-    if (verb === "row-hide" || verb === "row-restore") return { kind: verb, subject: { kind: first, id: second } };
+    if (verb === "row-pin" || verb === "row-hide" || verb === "row-restore") return { kind: verb, subject: { kind: first, id: second } };
     if (verb === "row-form") return { kind: "row-form", form: first as FormKind, subject: { kind: second, id: third } };
   }
   return null;

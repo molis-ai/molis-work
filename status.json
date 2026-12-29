@@ -1,6 +1,6 @@
 {
   "revision": "bf74867e0c0cb13d19b8be955864be61a9dbfdda",
-  "generatedAt": "2026-12-29T06:20:05Z",
+  "generatedAt": "2026-12-29T06:21:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10142,6 +10142,10 @@
     {
       "number": 4586,
       "title": "本地空间按 Molis 账号隔离平台积分授权，并提示本地共享范围"
+    },
+    {
+      "number": 4588,
+      "title": "contracts 补查、plugin-runtime、host-base、design-system 精简，上层改用底层已有的方法"
     }
   ]
 }

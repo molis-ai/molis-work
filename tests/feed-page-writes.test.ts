@@ -210,7 +210,7 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
   await settle();
   const event = (target: Node, extra: Record<string, unknown> = {}) => ({ target, preventDefault: () => {}, ...extra });
   return {
-    root, sent, toasts, reads, need, named, opened,
+    host, root, sent, toasts, reads, need, named, opened,
     remount: (controls: Node[]) => mount({ ...host, root: new Node("div", {}, controls) }),
     click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
     submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
@@ -992,4 +992,123 @@ test("the latest Saved or status choice controls the list through a failure, ret
   assert.equal(second.ignored.getAttribute("aria-checked"), "false");
   assert.equal(second.search.value, "orchard");
   assert.deepEqual(page.sent, []);
+});
+
+for (const [action, receipt] of [
+  ["sync", "feed.sources.pull-complete-created-new-deduped-deduplicated"],
+  ["pause", "feed.sources.source-paused-messages-history-retained"],
+  ["resume", "feed.sources.source-resumed"],
+  ["disconnect", "feed.sources.account-disconnected-no-further-pulls-will-run"],
+  ["retry", "feed.sources.retry-recovered"],
+] as const) test("a source receipt survives a failed read and retry only reads the list: " + action, async t => {
+  const { area } = sourceSettings();
+  const button = new Node("button", { "data-source-runtime-action": action, "data-source-id": "source-1" });
+  area.append(button);
+  const page = await feedPage(t, [area]);
+  await page.click(button);
+  page.reads.failures = 2;
+  page.underWay("POST", "/sources/source-1/" + action).answer({ created: 1, recovered: 1 });
+  await settle();
+  const status = area.querySelector("[data-source-action-status]")!;
+  assert.ok(page.toasts[0]?.startsWith(receipt));
+  assert.equal(status.hidden, false);
+  assert.ok(status.textContent.includes("offline"));
+  const reads = page.reads.count;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const retry = status.querySelector("button")!;
+    assert.equal(retry.textContent, "feed.ui.reload-source-list");
+    await page.click(retry);
+    assert.equal(page.reads.count, reads + attempt);
+    assert.equal(page.sent.length, 1);
+    assert.equal(area.querySelector("[data-source-config-field]")?.value, "Release notes");
+    assert.equal(status.hidden, attempt === 2);
+  }
+});
+
+test("the first pull receipt survives a failed read without offering to reconnect or pulling twice", async t => {
+  const form = new FormNode("form", { "data-feed-add-account": "github" }, [new Node("button", { type: "submit" }), new Node("input", { "data-feed-account-name": "" })]);
+  const region = new Node("div", { "data-plugin-record-slot": JSON.stringify({ slot_id: "github", record_key: "source-2" }) }, [new Node("p", { "data-feed-connection-status": "" })]);
+  const status = new Node("p", { "data-source-action-status": "" });
+  const area = new Node("div", { "data-source-settings": "source-2" }, [region, status]);
+  const dialog = new Node("section", { "data-feed-sources-dialog": "" }, [new Node("section", { "data-feed-task-config": "source-2" }, [area])]);
+  const page = await feedPage(t, [form, dialog]);
+  await page.submit(form);
+  page.underWay("POST", "/sources/accounts").answer({ source: { source_id: "source-2" } });
+  await settle();
+  page.need.resolve({ status: "connected" });
+  await settle();
+  page.reads.failures = 1;
+  page.underWay("POST", "/sources/source-2/sync").answer({ created: 3, deduped: 0 });
+  await settle();
+  assert.deepEqual(page.toasts, ['feed.sources.pull-complete-created-new-deduped-deduplicated {"created":3,"deduped":0}']);
+  assert.ok(region.querySelector("[data-feed-connection-need]"));
+  const before = page.reads.count;
+  await page.click(status.querySelector("button")!);
+  assert.equal(page.reads.count, before + 1);
+  assert.deepEqual(page.sent.map(s => s.url), ["/sources/accounts", "/sources/source-2/sync"]);
+});
+
+test("a failed source read after choosing an account does not ask for another connection", async t => {
+  const picker = new Node("button", { "data-feed-account-picker": "" });
+  const region = new Node("div", { "data-plugin-record-slot": JSON.stringify({ slot_id: "github", record_key: "source-2" }), "data-feed-source-disabled": "" }, [picker]);
+  const status = new Node("p", { "data-source-action-status": "" });
+  const area = new Node("div", { "data-source-settings": "source-2" }, [region, status]);
+  const page = await feedPage(t, [area]);
+  await page.moveOn();
+  let choices = 0;
+  Object.assign(page.host, { connectionSlot: async ({ mode }: { mode: string }) => {
+    if (mode === "choose") choices++;
+    return { connection_id: "local", label: "Local" };
+  } });
+  page.reads.failures = 1;
+  await page.click(picker);
+  assert.deepEqual(page.toasts, ["feed.sources.account-saved-source-disconnected-choose-resume-source-before"]);
+  const before = page.reads.count;
+  await page.click(status.querySelector("button")!);
+  assert.equal(page.reads.count, before + 1);
+  assert.equal(choices, 1);
+  assert.deepEqual(page.sent, []);
+});
+
+test("a source settings receipt survives a failed read without repeating either write", async t => {
+  const { area, save } = sourceSettings(), page = await feedPage(t, [area]);
+  await page.click(save);
+  page.underWay("PATCH", "/sources/source-1").answer({});
+  await settle();
+  page.reads.failures = 1;
+  page.underWay("PUT", "/sources/source-1/schedule").answer({});
+  await settle();
+  assert.deepEqual(page.toasts, ["feed.sources.source-settings-saved"]);
+  const before = page.reads.count;
+  await page.click(area.querySelector("[data-source-action-status] button")!);
+  assert.equal(page.reads.count, before + 1);
+  assert.equal(page.sent.length, 2);
+});
+
+for (const history of ["retain_history", "delete_local_history"]) test("source removal confirmation and read recovery: " + history, async t => {
+  const remove = new Node("button", { "data-source-delete": history, "data-source-id": "source-1" });
+  const area = new Node("div", { "data-source-settings": "source-1" }, [new Node("p", { "data-source-action-status": "" }), remove]);
+  const retry = new Node("button", { "data-feed-retry-list": "" });
+  const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [new Node("span", { "data-feed-read-reason": "" }), retry]);
+  const page = await feedPage(t, [area, error]);
+  let asked = 0;
+  page.host.confirm = async () => ++asked === 2;
+  const local = history === "delete_local_history";
+  if (local) {
+    await page.click(remove);
+    assert.deepEqual(page.sent, []);
+    assert.deepEqual(page.toasts, []);
+  }
+  await page.click(remove);
+  const deletion = page.underWay("DELETE", "/sources/source-1");
+  assert.deepEqual(deletion.body, { history_decision: history });
+  page.reads.failures = 1;
+  deletion.answer({});
+  await settle();
+  assert.deepEqual(page.toasts, [local ? "feed.journal.deleted-with-history" : "feed.sources.source-deleted-history-kept"]);
+  assert.equal(error.hidden, false);
+  await page.click(retry);
+  assert.equal(error.hidden, true);
+  assert.equal(asked, local ? 2 : 0);
+  assert.equal(page.sent.length, 1);
 });

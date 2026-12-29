@@ -9,6 +9,7 @@ import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;
 
+type SourceReadback = (check: () => void, anchor: HTMLElement | null, id?: string) => Promise<void>;
 interface SourceAnswer { source: { source_id: string } }
 interface SyncAnswer { created?: number; deduped?: number; run?: FeedSourceRunRecord }
 
@@ -103,7 +104,7 @@ function beginSourceOperation(page: FeedPage, button: HTMLButtonElement) {
  * with none yet, the platform's connection card in the row. An older source without one keeps the picker (whose dialog shows the
  * same card when there is no account at all).
  */
-function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, message: unknown) => void, changed: () => Promise<void>) {
+function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, message: unknown) => void, reread: SourceReadback) {
   const { host, q } = page, added = new Set<string>();
   const reflectChoice = (region: HTMLElement, choice: UiConnectionSlotChoice | null) => {
     const select = q<HTMLSelectElement>("[data-plugin-record-slot-account]", region);
@@ -140,8 +141,8 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
       if (outcome.status !== "connected") { check(); if (picker) picker.hidden = false; status(region, uiText.text("feed.sources.choose-account-source-saves-once")); return; }
       // The account is connected: the source's first pull is owed wherever the person is by now.
       const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(slot.record_key) + "/sync", "POST", {});
-      await page.reread(check, changed());
       showSyncResult(host, result);
+      await reread(check, region);
     } catch (error) {
       if (isAbortError(error)) return;
       page.failed(check, error, () => { if (picker) picker.hidden = false; place.remove(); status(region, error); });
@@ -222,7 +223,26 @@ export function feedSources(page: FeedPage) {
     else molisWorkRequest.show(node, message);
     return node;
   };
-  const { loadChoice, added } = sourceAccounts(page, status, () => changed());
+  const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
+  // The source command has answered. Only the list can be retried here, even when reading it fails again.
+  const reread: SourceReadback = async (check, anchor, id) => {
+    const area = anchor?.closest<HTMLElement>("[data-source-settings]");
+    try {
+      await page.reread(check, changed(id));
+      if (area && page.holds(check) && anchor?.hasAttribute("data-feed-source-reload")) status(area, "");
+    } catch (error) {
+      const note = area && !area.closest("[hidden]") && status(area, error);
+      if (!note) return page.error(error);
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "mw-btn mw-btn--link";
+      retry.dataset.feedSourceReload = "";
+      retry.textContent = uiText.text("feed.ui.reload-source-list");
+      note.prepend(uiText.text("feed.factory.list-refresh-failed-input-kept"), " ");
+      note.append(" ", retry);
+    }
+  };
+  const { loadChoice, added } = sourceAccounts(page, status, reread);
   // A new choice starts another draft even before the person types, including for the same kind of source.
   const submissions = new WeakMap<HTMLFormElement, () => void>();
   const show = (view: string, kind = "") => {
@@ -263,7 +283,6 @@ export function feedSources(page: FeedPage) {
     // A view that was left has already let the form go (beginSourceOperation).
     finally { if (page.holds(check)) release(); }
   };
-  const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
   /**
    * A source's earlier pulls: the page read again with that source's runs continuing where the shown ones end, and added under them;
    * the button moves on, or goes after the last.
@@ -398,13 +417,33 @@ export function feedSources(page: FeedPage) {
     }
     if (page.holds(check)) status(area, "");
     host.showToast(uiText.text("feed.sources.source-settings-saved"));
-    await page.reread(check, changed(id));
+    await reread(check, button, id);
   };
   const click = async (target: Element, event: MouseEvent): Promise<boolean> => {
+    const reload = target.closest<HTMLButtonElement>("[data-feed-source-reload]");
+    if (reload) { await run(reload, () => reread(page.guard(), reload)); return true; }
     const pick = target.closest<HTMLButtonElement>("[data-feed-account-picker]");
     // The account lives with the trusted Host, not in the page document: after a choice its slot is read again, also when the
     // document reads back unchanged and is not redrawn.
-    if (pick) { const region = pick.closest<HTMLElement>("[data-plugin-record-slot]"); if (!region) return true; await run(pick, async () => { const check = page.guard(), id = page.selection; const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string }; region.dataset.feedConnectionActive = "true"; let choice: UiConnectionSlotChoice | null; try { choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); } finally { delete region.dataset.feedConnectionActive; } check(); if (id !== page.selection || !choice) return; delete region.dataset.feedChoiceLoaded; await changed(id); page.select(id, "restore", "settings"); host.showToast(uiText.text(region.hasAttribute("data-feed-source-disabled") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved")); }); return true; }
+    if (pick) {
+      const region = pick.closest<HTMLElement>("[data-plugin-record-slot]");
+      if (!region) return true;
+      await run(pick, async () => {
+        const check = page.guard(), id = page.selection;
+        const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string };
+        region.dataset.feedConnectionActive = "true";
+        let choice: UiConnectionSlotChoice | null;
+        try { choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); }
+        finally { delete region.dataset.feedConnectionActive; }
+        check();
+        if (id !== page.selection || !choice) return;
+        delete region.dataset.feedChoiceLoaded;
+        host.showToast(uiText.text(region.hasAttribute("data-feed-source-disabled") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved"));
+        await reread(check, pick, id);
+        if (page.holds(check)) page.select(id, "restore", "settings");
+      });
+      return true;
+    }
     const task = target.closest<HTMLElement>("[data-feed-task],[data-feed-task-toggle],[data-open-source-record]");
     if (task) { const id = task.dataset.feedTask || task.dataset.feedTaskToggle || task.dataset.openSourceRecord || "all"; page.select(id, "open"); host.openView({ surface: "workbench", id, intent: "open" }); return true; }
     const view = target.closest<HTMLElement>("button[data-feed-view]"); if (view) { show(view.dataset.feedView!); return true; }
@@ -438,7 +477,7 @@ export function feedSources(page: FeedPage) {
           try { result = await page.api<FeedRetryResult>("/sources/" + encodeURIComponent(id) + "/retry", "POST", {}); }
           catch (error) {
             // Earlier messages may already be in. Keep the error and reread the count.
-            page.failed(check, error, () => { page.error(error); void changed().catch(page.error); }, name);
+            page.failed(check, error, () => { page.error(error); void reread(check, runtime); }, name);
             return;
           }
           const { recovered, blocked, conflicts, set_aside } = result;
@@ -449,15 +488,15 @@ export function feedSources(page: FeedPage) {
           if (conflicts) message.push(uiText.text("feed.sources.retry-conflicts", { count: conflicts }));
           if (set_aside) message.push(uiText.text("feed.sources.retry-set-aside", { count: set_aside }));
           host.showToast(fromSource(name, message.join(" ")), incomplete);
-          await page.reread(check, changed());
+          await reread(check, runtime);
           return;
         }
         const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", runtime.hasAttribute("data-source-retry-set-aside") ? { retry_set_aside: true }
           // `pullRebuilds`: this pull finds a new position.
           : runtime.hasAttribute("data-source-rebuild") ? { mode: "rebuild_cursor" } : {});
-        await page.reread(check, changed(action === "sync" ? undefined : id));
         if (action === "sync") showSyncResult(host, result, name);
         else host.showToast(uiText.text(action === "pause" ? "feed.sources.source-paused-messages-history-retained" : action === "resume" ? "feed.sources.source-resumed" : "feed.sources.account-disconnected-no-further-pulls-will-run"));
+        await reread(check, runtime, action === "sync" ? undefined : id);
       });
       return true;
     }
@@ -469,9 +508,9 @@ export function feedSources(page: FeedPage) {
         confirmLabel: uiText.text("feed.ui.delete-local-history-too"), tone: "danger" }); check(); if (!yes) return; }
       const check = page.guard();
       await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete });
-      await page.reread(check, changed(remove.dataset.sourceId));
+      host.showToast(uiText.text(local ? "feed.journal.deleted-with-history" : "feed.sources.source-deleted-history-kept"));
       if (page.holds(check)) show("messages");
-      if (!local) host.showToast(uiText.text("feed.sources.source-deleted-history-kept"));
+      await reread(check, host.mount?.surface === "source-workbench" ? remove : null, remove.dataset.sourceId);
     }); return true; }
     return false;
   };

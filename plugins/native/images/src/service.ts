@@ -279,12 +279,12 @@ export class ImagesService {
     }
     const snapshot = this.getJob(projectId, id), sync = this.options.sync;
     const retained = sync ? {
-      spaceId: sync.spaceId, job: snapshot, authorize: () => sync.assertActive(),
+      spaceId: sync.spaceId, authorize: () => sync.assertActive(),
       images: snapshot.images.map(image => readPortableImage(this.options.files, image, {
         checkName: false, missingMessage: "Cannot retain original image for deletion", missingOriginal: true,
       })),
     } : undefined;
-    const job = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot.id, retained));
+    const job = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot, retained));
     // With its time goes what that time told. The record is deleted, and its files go, also when that does not work.
     try { this.options.due?.cancel(dueKey(job.id)); } catch { /* What was told stays until it is seen. */ }
     if (job.images.length) {

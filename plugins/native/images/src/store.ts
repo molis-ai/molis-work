@@ -156,11 +156,11 @@ export class ImagesStore {
     return job;
   }
 
-  deleteJob(id: string, retained?: { spaceId: string; job: ImageJob; images: PortableImage[]; authorize(): void }): ImageJob {
-    const job = this.getJob(id);
+  deleteJob(snapshot: ImageJob, retained?: { spaceId: string; images: PortableImage[]; authorize(): void }): ImageJob {
+    const { id } = snapshot, job = this.getJob(id);
     if (job.status === "running") throw imagesErrors.running("Cannot delete a running image job", { key: "images.error.running" });
+    if (JSON.stringify(job) !== JSON.stringify(snapshot)) throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
     if (retained) {
-      if (JSON.stringify(job) !== JSON.stringify(retained.job)) throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
       if (!this.sync) throw imagesErrors.invalid("Image retention requires personal sync", { key: "common.error.invalid" });
       retained.authorize();
       this.sync.retain("saved_images", this.db, JSON.stringify([job.project_id, "image", job.id]), {

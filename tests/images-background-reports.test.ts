@@ -127,6 +127,19 @@ test("S12 Images publishes the changed job subjects only after recovery commits"
   assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "blocked" }] }]);
 });
 
+test("Images: deleting a local copy refuses an edit committed after the snapshot, even without sync", async t => {
+  const { service } = localGenerations(t);
+  const control = { beforeEffect: async () => {} };
+  const copy = await service.saveRecipe("copy", { prompt: "雨后", size: "", aspect_ratio: "" }, control);
+  const changed = "雨后\r\n  灯光";
+  await assert.rejects(service.deleteJob("p", copy.id, {
+    async beforeEffect() { await service.editCopy(copy.id, changed, control); },
+  }), { code: "images.request_conflict", text_key: "images.error.job-changed" });
+  assert.equal(service.getJob("p", copy.id).prompt, changed);
+  await service.deleteJob("p", copy.id, control);
+  assert.deepEqual(service.listJobs("p"), []);
+});
+
 test("S12 Images reports a committed deletion even if removing its image file fails afterwards", async t => {
   const { database, notices, service, add } = localGenerations(t);
   add("gone");

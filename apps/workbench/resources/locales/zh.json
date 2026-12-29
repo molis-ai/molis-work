@@ -7549,7 +7549,7 @@
     "workbench.home.edit.how-narrow": "拖动手柄调整顺序，点按标题更改显示方式。布局自动保存，仅对你生效。",
     "workbench.home.edit.unsaved": "无法确认是否已保存。修改仍保留在当前窗口。",
     "workbench.home.edit.check-first": "恢复默认前，请先核对上次操作的结果。",
-    "workbench.home.edit.newer": "你刚改的文字仍在当前窗口，尚未保存。",
+    "workbench.home.edit.newer": "你刚改的文字还没保存，仍在这个窗口里。",
     "workbench.home.edit.save-again": "核对并重试保存",
     "workbench.home.add.title": "添加到首页",
     "workbench.home.add.put-away": "已隐藏的区块",

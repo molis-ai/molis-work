@@ -112,7 +112,7 @@ Remove a line and look again. If the groups still read clearly and the action is
 
 **Category picker.** The workbench and catalog include the picker styles. Plugins that offer the same control include the SDK’s `categoryPickerStyles()` in their own stylesheet. The shared frame supplies the `.mw-category` surface, completed and marker roles.
 
-**Standalone pages.** Forms, document exports and the local collaboration page can open away from the workbench. Use the SDK's `STANDALONE_PAGE_COLORS` there. It follows the viewing device's light/dark setting and keeps printing light. After a default palette change, build the design system and run `node packages/plugin-sdk/tooling/standalone-colors.mjs` before building the SDK.
+**Standalone pages.** Forms, document exports and the local collaboration page can open away from the workbench. Use the SDK's `STANDALONE_PAGE_COLORS` there. It follows the viewing device's light/dark setting and keeps printing light. After a default palette change, build the design system and run `node scripts/generate-standalone-colors.mjs` before building the SDK.
 
 **Categories.** The calendar, tab groups, component board palette and its button and document examples share the SDK's ordered `CATEGORY_COLORS`. Show the original colors in the eight-column picker with a named button, ring and check. Set `--category` on `.mw-category` to derive the marker and two sRGB fills from the page. Active items use 24% in light and 36% in dark. Completed items use 11% and 17%, keeping text opaque. Keep names, strike-throughs and status icons visible even when two colors look alike.
 

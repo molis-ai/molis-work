@@ -75,36 +75,47 @@ test("RAC-130 every word the Todo page says has a stable key with both languages
   assert.deepEqual(scan.problems.filter(problem => problem.includes("plugins/native/todo/")), []);
 });
 
-test("Todo status history and notifications use the actor, title and status in the reader's language", async () => {
-  const script = buildSync({
-    stdin: { contents: 'export { installDetail } from "./detail.ts"; export { renderHistory } from "./detail-panels.ts";',
-      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
-    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
-  }).outputFiles[0]!.text;
-  for (const locale of ["zh", "en", "ja"]) {
-    const word = pageText(locale, "todo"), title = "Plan <A> {status}", status = word("todo.status.doing");
-    const node = () => ({ textContent: "", append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null });
-    const summary = node(), notes: string[] = [];
-    const page = {
-      host: { scope: { alive: true } }, el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
-      setStatus: async (_id: string, _status: string) => assert.fail("detail handler was not installed"),
-      state: { history: { items: [{ kind: "status", actor: "user", after: { status: "doing" }, at: "now" }] } },
-      request: async () => ({ item: { title } }), load: async () => {}, showNote: (text: string) => notes.push(text),
-      statusName: (value: string) => value === "doing" ? status : value, timeLabel: (value: string) => value,
+test("Todo status history and notifications keep the reader's language and Undo if linked work fails to load", async t => {
+  const { store, access } = todoLibrary(t);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { page, el, host, word, todoBrowser } = todoBrowserPage(locale);
+    const title = "Plan <A> {status}", status = word("todo.status.doing"), { item } = store.create({ title }, access);
+    const path = "/items/" + item.id, writes: string[] = [];
+    page.timeLabel = () => "now";
+    page.request = async (method: string, route: string, body: unknown) => {
+      if (method === "GET" && route === path) return { item: store.get(item.id, access), history: store.history(item.id, access), related: [], backlinks: [] };
+      writes.push(method + " " + route);
+      if (route === "/revert") return store.revert(body as Parameters<typeof store.revert>[0], access);
+      assert.equal(route, path + "/status");
+      assert.deepEqual(structuredClone(body), { status: "doing" });
+      return store.setStatus(item.id, "doing", access);
     };
-    const detail = runInNewContext(script + "\ndetail", {
-      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, CSS: { escape: (v: string) => v }, clearTimeout,
-    });
-    detail.installDetail(page);
-    await page.setStatus("a", "doing");
-    assert.deepEqual(notes, [word("todo.note.status-now", { title, status })]);
-    detail.renderHistory(page);
-    const text = word("todo.history.set-to", { actor: word("todo.actor.you"), status });
-    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text }));
-    page.state.history.items[0]!.kind = "create";
-    detail.renderHistory(page);
+    await page.openDetail(item.id);
+    const summary = el.bench.querySelector("[data-todo-history-summary]");
     const created = word("todo.history.created", { actor: word("todo.actor.you") });
     assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text: created }));
+    let reads = 0;
+    host.invokeAction = async (action, input) => {
+      assert.deepEqual(structuredClone([action, input]), [{ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true }]);
+      if (++reads === 1) throw Object.assign(new Error("offline"), { recovery: "retry" });
+      return { works: [] };
+    };
+    await page.setStatus(item.id, "doing");
+    const text = word("todo.history.set-to", { actor: word("todo.actor.you"), status });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 2, when: "now", text }));
+    const note = word("todo.note.status-now", { title, status }), undo = el.bench.querySelector("[data-todo-toast] [data-todo-undo]");
+    assert.deepEqual([el.noteText.textContent, el.bench.querySelector("[data-todo-toast-text]").textContent, el.undoButton.hidden, undo.hidden], [note, note, false, false]);
+    const error = el.bench.querySelector("[data-todo-works-error]"), section = el.bench.querySelector("[data-todo-works-section]");
+    assert.deepEqual([section.hidden, error.hidden], [false, false]);
+    assert.ok(error.retry);
+    error.retry();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual([reads, section.hidden, error.hidden], [2, true, true]);
+    undo.matchedSelectors.add("[data-todo-undo]");
+    await todoBrowser.runCommand(page, undo);
+    assert.deepEqual(writes, ["POST " + path + "/status", "POST /revert"]);
+    assert.equal(store.get(item.id, access).status, "open");
+    assert.equal(el.noteText.textContent, word("todo.note.undone"));
   }
 });
 
@@ -478,8 +489,9 @@ function todoLibrary(t: test.TestContext) {
   return { store, access: { actor: "user", actorId: "test" } as const };
 }
 
-function todoBrowserPage() {
-  const script = buildSync({
+let todoBrowserScript: string | undefined;
+function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
+  todoBrowserScript ??= buildSync({
     stdin: {
       resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
       contents: `
@@ -494,7 +506,7 @@ function todoBrowserPage() {
     bundle: true, platform: "browser", format: "iife", globalName: "todoBrowser", write: false,
   }).outputFiles[0]!.text;
 
-  const word = pageText("zh", "todo");
+  const word = pageText(locale, "todo");
   const queried: string[] = [];
   const winListeners: Array<{ type: string; signal?: AbortSignal }> = [];
   const timers = new Map<number, () => void>();
@@ -505,6 +517,7 @@ function todoBrowserPage() {
 
   class NodeStub {
     value = ""; textContent = ""; innerHTML = ""; className = ""; hidden = true; disabled = false; checked = false;
+    retry?: () => void;
     readonly validity = { valid: true };
     readonly ownerDocument = { createElement: (): NodeStub => new NodeStub() };
     setSelectionRange() {}
@@ -544,7 +557,7 @@ function todoBrowserPage() {
   const controller = new AbortController();
   const cleanups: Array<() => void> = [];
   const cssEscape = (v: string) => v.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
-  const todoBrowser = runInNewContext(script + "\ntodoBrowser", {
+  const todoBrowser = runInNewContext(todoBrowserScript + "\ntodoBrowser", {
     t: { text: word },
     format: { list: { text: (parts: string[]) => parts.join(", ") } },
     CSS: { escape: cssEscape }, HTMLTextAreaElement: NodeStub, Element: NodeStub,
@@ -560,13 +573,13 @@ function todoBrowserPage() {
       },
     },
     molisWorkRequest: {
-      show(_el: unknown, error: unknown) { shownFailures.push(error); },
+      show(el: NodeStub, error: unknown, _text: string, steps?: { retry?: () => void }) { shownFailures.push(error); if (steps?.retry) el.retry = steps.retry; },
       toast(_el: unknown, error: unknown) { shownFailures.push(error); },
     },
   }) as {
     todoPage: (host: unknown, bench: NodeStub) => Record<string, unknown> & {
       field(name: string): NodeStub; flush(): Promise<void>; queueSave(name: string): void;
-      openDetail(id: string): Promise<void>; detailHint(text: string): void;
+      openDetail(id: string): Promise<void>; detailHint(text: string): void; setStatus(id: string, status: string): Promise<void>;
     };
     listen: (page: Record<string, unknown>) => void;
     installDetail: (page: Record<string, unknown>) => void;
@@ -578,7 +591,7 @@ function todoBrowserPage() {
   const host = {
     root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
     route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
-    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({ works: [] }),
+    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async (_action: unknown, _input: unknown) => ({ works: [] }),
     scope: { alive: true, signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
     onRefresh: () => () => {}, onOpenRecord: () => () => {},
   };
@@ -641,7 +654,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
 
   queried.length = 0;
   page.request = async () => ({ item: { id: trickyId, title: "T", status: "done" }, change_id: null });
-  await (page.setStatus as (id: string, status: string) => Promise<void>)(trickyId, "done");
+  await page.setStatus(trickyId, "done");
   assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "detail.ts must CSS.escape row id");
 
   queried.length = 0;

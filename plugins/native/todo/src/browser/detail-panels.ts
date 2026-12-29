@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderRunState, listArg, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, type TodoChange, type TodoItem, type TodoLink, type TodoSource } from "../contract.js";
 import { iconSvg, isoDay, make, monthDay, weekday, type AssistantWork, type TodoPage } from "./page.js";
@@ -158,6 +159,9 @@ export function renderSources(page: TodoPage, item: TodoItem): void {
 export function renderWorks(page: TodoPage): void {
   const { state } = page, box = page.$("[data-todo-works]");
   box.replaceChildren();
+  const failure = page.$("[data-todo-works-error]");
+  failure.hidden = true;
+  failure.replaceChildren();
   page.$("[data-todo-works-section]").hidden = !state.works.length;
   for (const work of state.works) {
     const yours = work.state === "waiting-review" || work.state === "waiting-input";
@@ -186,20 +190,24 @@ export function renderWorks(page: TodoPage): void {
 }
 
 export function installWorks(page: TodoPage): void {
-  const { state } = page;
+  const { state } = page, failure = page.$("[data-todo-works-error]");
   let sequence = 0;
   page.loadWorks = async (item, signal) => {
     const ticket = ++sequence;
+    const here = () => page.host.scope.alive && state.selected?.id === item.id;
+    const current = () => ticket === sequence && !signal?.aborted && here();
     let found: AssistantWork[];
     try { ({ works: found } = await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true })); }
     catch (error) {
-      if (ticket === sequence && !signal?.aborted && state.selected?.id === item.id) {
-        page.showFailure(error, uiText.text("todo.error.works"), { retry: () => { void page.loadWorks(item); } });
-      }
+      if (!current() || isAbort(error)) return;
+      // The status receipt and its Undo belong to the to-do, even if this section needs a retry.
+      page.$("[data-todo-works-section]").hidden = failure.hidden = false;
+      molisWorkRequest.show(failure, error, uiText.text("todo.error.works"), { retry: () => { if (here() && !failure.hidden) void page.loadWorks(item); } });
       return;
     }
+    if (!current()) return;
     const unique = found.filter((work, index) => found.findIndex(other => other.work_id === work.work_id) === index);
-    if (ticket !== sequence || signal?.aborted || state.selected?.id !== item.id || JSON.stringify(state.works) === JSON.stringify(unique)) return;
+    if (failure.hidden && JSON.stringify(state.works) === JSON.stringify(unique)) return;
     state.works = unique;
     renderWorks(page);
   };

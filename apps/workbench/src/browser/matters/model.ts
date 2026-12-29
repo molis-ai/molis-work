@@ -119,12 +119,12 @@ const saysOrder = (view: MainlineViewResponse, { pair, matter_id, link }: Linkab
 
 /** Which row stands for each matter, the first one it has on the page, and which are the two that are drawn together. With one of them not there, neither is. */
 export function pairing(linked: Linked | undefined, view: MainlineViewResponse, matters: readonly (string | undefined)[]): (matter: string | undefined) => Linkable {
-  const at = linked ? [linked.a, linked.b].map(id => matters.indexOf(id)) : [], link = linked && linkView(linked, namesIn(linked.relation, id => itemName(view, id))), taken = new Set<string>();
+  const at = linked ? [linked.a, linked.b].map(id => matters.indexOf(id)) : [], taken = new Set<string>();
   const first = linked && at.every(one => one >= 0) ? at[0]! < at[1]! ? linked.a : linked.b : undefined;
   return matter => {
     if (matter === undefined || taken.has(matter)) return {};
     taken.add(matter);
-    return first === undefined || matter !== linked!.a && matter !== linked!.b ? { matter_id: matter } : { pair: matter === first ? "first" : "later", matter_id: matter, ...(link ? { link } : {}) };
+    return first === undefined || matter !== linked!.a && matter !== linked!.b ? { matter_id: matter } : { pair: matter === first ? "first" : "later", matter_id: matter, link: linkView(linked!, namesIn(linked!.relation, id => itemName(view, id)), matter) };
   };
 }
 

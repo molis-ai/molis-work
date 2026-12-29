@@ -17121,6 +17121,7 @@
     "workbench.matters.link-both": "Both change “{thing}”",
     "workbench.matters.link-wants": "Both want to change “{thing}”",
     "workbench.matters.link-basis": "Its source “{thing}” changed",
+    "workbench.matters.link-basis-other": "Check what uses “{thing}”",
     "workbench.matters.link-first": "Finish “{name}” first",
     "workbench.matters.link-none": "No order set",
     "workbench.matters.link-checked": "Checked",

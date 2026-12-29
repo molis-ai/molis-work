@@ -40,7 +40,7 @@ export interface MatterSceneView {
   readonly caption: string;
   readonly thing?: string;
   readonly title?: string;
-  readonly reads?: readonly { readonly id: string; readonly quote: string; readonly mark: string; readonly times?: readonly string[]; /** That time it was not: said fainter. */ readonly not?: ReadonlySet<number>; /** This time, on a line of its own. */ readonly now?: string }[];
+  readonly reads?: readonly { readonly id: string; readonly quote: string; readonly mark: string; readonly times?: readonly string[]; /** That time it was not: the times it was stand out from it. */ readonly not?: ReadonlySet<number>; /** This time, on a line of its own. */ readonly now?: string }[];
   readonly says: readonly { readonly id: string; readonly lines: readonly string[] }[];
   readonly actions: string;
 }
@@ -48,7 +48,7 @@ export const renderSceneChoice = (what: string, label: string): string => `<butt
 export const renderSceneSays = (says: MatterSceneView["says"]): string => says.map(({ id, lines }) => `<div data-of="${e(id)}">${lines.map(line => `<p>${e(line)}</p>`).join("")}</div>`).join("");
 /** What an assistant read in one of the two: the words to compare, large, and the sentence they are in. */
 const renderSceneReads = (reads: NonNullable<MatterSceneView["reads"]>): string => reads.map(({ id, quote, mark, times, not, now }) => {
-  if (times) return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p class="mt-scene-times">${times.map((at, index) => `<span${not?.has(index) ? " data-not" : ""}>${e(at)}</span>`).join("")}${now === undefined ? "" : `<b>${e(now)}</b>`}</p></div>`;
+  if (times) return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p class="mt-scene-times">${times.map((at, index) => `<span${not?.size && !not.has(index) ? " data-went" : ""}>${e(at)}</span>`).join("")}${now === undefined ? "" : `<b>${e(now)}</b>`}</p></div>`;
   const at = quote.indexOf(mark);
   return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p>${at < 0 ? e(quote) : `${e(quote.slice(0, at))}<b>${e(mark)}</b>${e(quote.slice(at + mark.length))}`}</p></div>`;
 }).join("");

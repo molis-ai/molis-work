@@ -39,6 +39,8 @@ test("122-3 two things are said to be used together only when that is a habit, a
     ["one is a conversation", both, [{ item_id: "A", things: [plan] }, { item_id: "B", things: [{ kind: "talk", id: "list" }] }], []],
   ];
   for (const [what, views, matters, expected] of cases) assert.deepEqual(found(views, matters), expected, what);
+  // They stand in the order the matters are in, whatever their ids are: that is how the page has them.
+  for (const [first, then] of [["A", "B"], ["B", "A"]] as const) assert.deepEqual(found(both, [{ item_id: first, things: [plan] }, { item_id: then, things: [list] }]), [`together ${first}-${then} 3`]);
   // One was open the whole morning: the time that is told is the one the other was opened at.
   const long = days.flatMap(day => [...Array.from({ length: 180 }, (_, minute) => view("plan", day, 9, minute)), view("list", day, 11, 5)]);
   const [pair] = openedTogether(apart, long.sort((one, other) => one.at < other.at ? -1 : 1), () => false);

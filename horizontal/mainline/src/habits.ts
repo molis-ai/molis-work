@@ -43,7 +43,7 @@ const daysOf = (minutes: readonly Minute[]): Set<string> => new Set(minutes.map(
 /**
  * Two things, each in one open matter and not both in one, that the person had before them within half an hour on three days or more. On at least half
  * of the days they had either: what is open every day goes with everything, and says nothing. `views`: oldest first. `ignored`: what says nothing of
- * its matter, such as a conversation. The strongest first.
+ * its matter, such as a conversation. The strongest first; of two matters, the one that is first in `matters` comes first.
  */
 export function openedTogether(matters: readonly HabitMatter[], views: readonly ObjectView[], ignored: (subject: ActionSubject) => boolean): FoundRelation[] {
   const byId = new Map<string, Map<string, ObjectView[]>>();
@@ -57,7 +57,7 @@ export function openedTogether(matters: readonly HabitMatter[], views: readonly 
   // The records say on which page of which plugin it stood, not what kind of object it is: whoever tells of it asks its owner whether that is where it opens.
   const used = matters.flatMap(({ item_id, things, itself }) => things.filter(subject => holders.get(keyOf(subject)) === 1 && !ignored(subject) && !(itself && keyOf(itself) === keyOf(subject))).flatMap(subject =>
     [...byId.get(subject.id) ?? []].flatMap(([surface, seen]): Used[] => { const minutes = minutesOf(seen); return daysOf(minutes).size >= ON_DAYS ? [{ item_id, subject: { kind: subject.kind, id: subject.id }, surface, minutes }] : []; })));
-  return used.flatMap((one, at) => used.slice(at + 1).flatMap(other => one.item_id === other.item_id ? [] : pairOf(one.item_id < other.item_id ? one : other, one.item_id < other.item_id ? other : one)))
+  return used.flatMap((one, at) => used.slice(at + 1).flatMap(other => one.item_id === other.item_id ? [] : pairOf(one, other)))
     .sort((one, other) => other.habit!.days - one.habit!.days || (one.at < other.at ? 1 : -1));
 }
 

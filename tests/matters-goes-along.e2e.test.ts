@@ -34,7 +34,7 @@ test("122-3 what usually changes along and has not this time is told in the two 
     await click(inside(signup)); await waitFor(stands);
     assert.deepEqual(await said(`${SCENE} .mt-scene-word`), ["更新入场指引", "报名页加场次"]);
     assert.deepEqual(await said(`${SCENE} .mt-scene-side > p`), ["最近 5 次修改「入场指引」，有 4 次在 30 分钟内也修改了「报名页」"]);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-times')].map(one => [one.querySelectorAll('span').length, [...one.querySelectorAll('[data-not]')].map(time => time.textContent)])`), [[5, []], [5, [`${(await said(`${SCENE} .mt-scene-times span`))[2]} 30 分钟内未修改`]]], "the day it was not, which is the third of the other's");
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-times')].map(one => [one.querySelectorAll('span').length, one.querySelectorAll('[data-went]').length, [...one.querySelectorAll('span')].filter(time => time.textContent.length > 7).map(time => time.textContent)])`), [[5, 0, []], [5, 4, [`${(await said(`${SCENE} .mt-scene-times span`))[2]} 30 分钟内未修改`]]], "the day it was not, which is the third of the other's");
     assert.match((await said(`${SCENE} .mt-scene-times b`)).join("|"), /^今天 \d{2}:\d{2} 修改\|这次尚未修改$|^昨天 \d{2}:\d{2} 修改\|这次尚未修改$/u);
     assert.deepEqual([await said(`${SCENE} .mt-scene-says p`), await said(`${SCENE} .mt-scene-acts button`)], [["请核对「报名页」这次是否需要修改。"], ["打开「报名页」", "这次无需修改"]]);
     assert.equal(await evaluate(KEPT_IN), true);

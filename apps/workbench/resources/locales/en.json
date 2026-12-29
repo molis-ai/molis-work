@@ -12974,6 +12974,16 @@
     "workbench.settings-work-records.period-row-title": "Clear records older than",
     "workbench.settings-work-records.period-note-keep": "Records don’t expire. If storage exceeds the system limit, the oldest unprotected records may still be cleared.",
     "workbench.settings-work-records.period-note-manual": "No time-based cleanup. You can clear records manually below. The oldest unprotected records may still be cleared if storage exceeds the system limit.",
+    "workbench.settings-work-records.period-confirm-title": {
+      "plural_arg": "days",
+      "forms": {
+        "one": "Set work record retention to {days} day?",
+        "other": "Set work record retention to {days} days?"
+      }
+    },
+    "workbench.settings-work-records.period-confirm-body": "Cleanup starts immediately. It permanently deletes older records across all projects, including records with no project. Records still protected for evaluation, original content and saved briefs are kept.",
+    "workbench.settings-work-records.period-confirm-impact": "This period may leave gaps in {uses}.",
+    "workbench.settings-work-records.period-confirm-apply": "Apply and clear records",
     "workbench.settings-work-records.need-weekly": "Weekly report evidence",
     "workbench.settings-work-records.need-compare": "Two-month comparison",
     "workbench.settings-work-records.need-eval": "Raw records behind evaluation samples",

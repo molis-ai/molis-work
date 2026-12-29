@@ -1,3 +1,4 @@
+import type { UiConfirmOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
   ObservationCleanupPreview,
   ObservationCleanupResult,
@@ -175,16 +176,33 @@ export function renderScopeTab(S: WorkRecordsState): string {
   return `${top}${settingsHtml(recRow)}<section><h2>${esc(readText("workbench.settings-work-records.tab-scope"))}</h2><ul class="mw-items">${kindsHtml}</ul></section><section><h2>${esc(readText("workbench.settings-work-records.uses-heading"))}</h2>${settingsHtml(useRows)}</section><p class="wr-lock">${icon("lock")}${esc(readText("workbench.settings-work-records.local-only"))}</p>`;
 }
 
-export function renderCleanTab(S: WorkRecordsState): string {
+function retentionNeeds(settings: ObservationSettingsView) {
   const readText = globalThis.t.text;
-  const settings = S.settings!, curMode = settings.retention.mode, days = periodDays(curMode);
   // The server owns the retention needs; never keep a second copy of the day counts here.
-  const reqs = settings.retention.requirements.map((requirement) => ({
+  return settings.retention.requirements.map((requirement) => ({
     days: requirement.need_days,
     name: requirement.consumer === "weekly_report" ? readText("workbench.settings-work-records.need-weekly")
       : requirement.consumer === "cross_period_compare" ? readText("workbench.settings-work-records.need-compare")
       : readText("workbench.settings-work-records.need-eval"),
   }));
+}
+
+export function retentionConfirmation(settings: ObservationSettingsView, mode: Exclude<ObservationRetentionMode, "keep" | "manual">): UiConfirmOptions {
+  const readText = globalThis.t.text, days = periodDays(mode);
+  const affected = retentionNeeds(settings).filter(need => need.days > days).map(need => need.name);
+  const body = readText("workbench.settings-work-records.period-confirm-body");
+  return {
+    title: readText("workbench.settings-work-records.period-confirm-title", { days: fmtNum(days) }),
+    body: affected.length ? body + " " + readText("workbench.settings-work-records.period-confirm-impact", { uses: globalThis.listArg(affected) }) : body,
+    confirmLabel: readText("workbench.settings-work-records.period-confirm-apply"),
+    tone: "danger",
+  };
+}
+
+export function renderCleanTab(S: WorkRecordsState): string {
+  const readText = globalThis.t.text;
+  const settings = S.settings!, curMode = settings.retention.mode, days = periodDays(curMode);
+  const reqs = retentionNeeds(settings);
   const top = S.cleanupDone
     ? alertHtml("success", esc(readText("workbench.settings-work-records.clean-done-title", { size: fmtBytes(S.cleanupDone.freed_bytes), count: fmtNum(S.cleanupDone.deleted_records) })),
         esc(readText("workbench.settings-work-records.clean-done-body")), btnHtml(readText("workbench.settings-work-records.see-gaps"), { attrs: { "data-wr-goto": "gaps" } }))

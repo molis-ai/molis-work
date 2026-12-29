@@ -24,6 +24,7 @@ import {
   renderGapsTab,
   renderScopeTab,
   renderSpaceTab,
+  retentionConfirmation,
   selectedCleanupKinds,
   todayStr,
   type WorkRecordsProject,
@@ -371,6 +372,10 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       if (preference) {
         const revision = revisions.get(preference.key);
         if (revision === undefined) { await loadAll(); return; }
+        // Every fixed period starts a sweep. A different window may have changed the policy since this page opened.
+        if (patch.retention_mode !== undefined && patch.retention_mode !== "keep" && patch.retention_mode !== "manual") {
+          if (!S.settings || !await globalThis.molisWorkPageConfirm(retentionConfirmation(S.settings, patch.retention_mode)) || !root.isConnected) return;
+        }
         const change = { set: preference.value };
         if (pending?.key !== preference.key || pending.expected_revision !== revision || JSON.stringify(pending.change) !== JSON.stringify(change)) {
           pending = { key: preference.key, layer: "personal", change, expected_revision: revision, request_id: crypto.randomUUID() };
@@ -395,7 +400,10 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       if (root.isConnected) showError(err);
     } finally {
       S.busy = false;
-      if (root.isConnected) render();
+      if (root.isConnected) {
+        render();
+        if (patch.retention_mode !== undefined && document.activeElement === document.body) panel?.querySelector<HTMLElement>("[data-wr-period]")?.focus({ preventScroll: true });
+      }
     }
   };
 

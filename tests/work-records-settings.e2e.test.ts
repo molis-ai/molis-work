@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ObservationCleanupPreview, ObservationSettingsView } from "@molis-ai/molis-work-contracts/services/observation";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -43,6 +45,57 @@ test("work records keep exact space reminders and the results of the last select
   await page.evaluate("release()");
   assert.equal(await page.evaluate("document.querySelector('[data-wr-panel]').textContent.includes('source-entry')"), false);
   assert.equal(await page.evaluate("document.querySelector('[data-wr-filter][aria-pressed=true]').dataset.wrFilter"), "plugin");
+});
+
+test("work records require confirmation before applying an automatic cleanup period", async t => {
+  const home = await serveHomeRuntime(t);
+  const observation = home.host.observation;
+  assert.ok(observation);
+  observation.sink("agent").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, entry: "agent" })
+    .record({ fact: "agent.usage", outcome: "succeeded", occurred_at: new Date(Date.now() - 45 * 86_400_000).toISOString() });
+  observation.layer.flush();
+  const remaining = async () => (await home.web.post<ObservationCleanupPreview>("/api/observation/cleanup/preview", { time_range: "before_30d" })).matching_records;
+  const mode = async () => (await home.web.post<ObservationSettingsView>("/api/observation/settings", {})).retention.mode;
+  assert.deepEqual([await mode(), await remaining()], ["90", 1]);
+
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1200, 900);
+  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+  await page.wait("document.querySelector('[data-wr-use]')");
+  await page.click('[data-wr-tab="clean"]');
+  const dialog = '[data-page-dialog="confirm"][open]';
+  const visible = `document.querySelector('${dialog}')`;
+  const choose = async (period: string) => {
+    await page.click("[data-wr-panel] [data-mw-select-trigger]");
+    await page.click(`[data-wr-panel] [data-mw-select-option][data-value="${period}"]`);
+  };
+  const saved = (period: string) => page.wait(`!${visible} && document.querySelector('[data-wr-period]:enabled')?.value === '${period}'`);
+  await choose("30");
+  await page.wait(visible);
+  assert.deepEqual([await mode(), await remaining()], ["90", 1], "the initial selection cannot change the policy or remove records");
+  assert.equal(await page.evaluate(`(() => {
+    const text = ${visible}.textContent;
+    return text.includes(t.text("workbench.settings-work-records.need-compare")) && text.includes(t.text("workbench.settings-work-records.need-eval"))
+      && !text.includes(t.text("workbench.settings-work-records.need-weekly"));
+  })()`), true);
+  await page.click(dialog + ' button[type="button"]');
+  await saved("90");
+  assert.deepEqual([await mode(), await remaining()], ["90", 1]);
+  await choose("30");
+  await page.wait(visible);
+  await page.click(dialog + ' button[type="submit"]');
+  await saved("30");
+  assert.deepEqual([await mode(), await remaining()], ["30", 0]);
+  await choose("manual");
+  await saved("manual");
+  assert.equal(await mode(), "manual");
+  await choose("365");
+  await page.wait(visible);
+  for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await saved("manual");
+  assert.equal(await mode(), "manual");
 });
 
 test("cleanup waits for a preview matching the current selection and retries a failed preview in the dialog", async t => {

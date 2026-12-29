@@ -1,7 +1,7 @@
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, bindSettingsHandlers, defineSettingsActions, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { assistantErrors } from "./assistant-errors.js";
 import type { ActionCallContext, ActionHandlerBinding, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -115,7 +115,7 @@ export const LOOKBACK_DEFAULT = { count: 48, unit: "hours" } as const;
 const unitHours = { hours: 1, days: 24, weeks: 168 } as const;
 
 export function lookbackHours(value: JsonValue): number {
-  if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.unit !== "string" || !Object.hasOwn(unitHours, value.unit)
+  if (!isRecord(value) || typeof value.unit !== "string" || !Object.hasOwn(unitHours, value.unit)
     || typeof value.count !== "number" || !Number.isSafeInteger(value.count) || value.count < 1)
     throw assistantErrors.setting_invalid("Invalid lookback period", { key: "workbench.assistant.error.lookback" });
   const hours = value.count * unitHours[value.unit as keyof typeof unitHours];

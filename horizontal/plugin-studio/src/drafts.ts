@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codePackageFiles, parseJson, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, parseJson, parsePluginPackageManifest, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -198,7 +198,7 @@ export class StudioDrafts {
     let written: unknown;
     try { written = JSON.parse((await read(PLUGIN_PACKAGE_FILES.manifest)).toString("utf8")); }
     catch (error) { if (error instanceof SyntaxError) throw unbuilt(); throw error; }
-    if (!written || typeof written !== "object" || Array.isArray(written)) throw unbuilt();
+    if (!isRecord(written)) throw unbuilt();
     const manifest = parsePluginPackageManifest({ ...written, plugin_uuid: draft.plugin_uuid });
     const { paths } = codePackageFiles(manifest);
     const files: PluginPackageFile[] = [];

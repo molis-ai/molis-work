@@ -4,7 +4,7 @@ import type { BigIntStats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { devNull } from "node:os";
 import path from "node:path";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginReviewCommitAs, PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsIdentity, PluginVcsProgram, PluginVcsSigningKeys, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -244,7 +244,7 @@ export const spawnVcsProcess: VcsProcessPort = async request => {
       if (error.reason === "cancelled") throw vcsErrors.cancelled("VCS process stopped on cancellation", { key: "common.error.cancelled" });
       throw vcsErrors.output_too_large("VCS process exceeded the output buffer limit", { key: "workbench.plugin-vcs.error.output-too-large", args: { limit } }, { max_bytes: limit });
     }
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw vcsErrors.unavailable("VCS executable was not found", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: request.program } });
+    if (errorCode(error) === "ENOENT") throw vcsErrors.unavailable("VCS executable was not found", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: request.program } });
     throw error;
   }
 };
@@ -470,7 +470,7 @@ async function fingerprintOf(files: readonly string[]): Promise<string[]> {
       const found = await read();
       return `${found.dev}:${found.ino}:${found.mode}:${found.size}:${found.mtimeNs}:${found.ctimeNs}`;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code = errorCode(error);
       return code === "ENOENT" || code === "ENOTDIR" ? "absent" : `unreadable:${code ?? "unknown"}`;
     }
   };

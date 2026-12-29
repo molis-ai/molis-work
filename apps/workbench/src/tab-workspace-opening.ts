@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { BlueprintOpening } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { shownPlugin, tabUid } from "./tab-workspace-core.js";
 
@@ -6,7 +7,6 @@ interface PaneLike { id: string; tabs: { plugin: string }[]; activeTabId: string
 type TreeLike = { paneId?: string; direction?: string; ratio?: number; children?: TreeLike[] };
 export interface WorkspaceLike { panes: PaneLike[]; layout: { tree?: TreeLike | null } }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /**
  * How the panes stand, by the plugins in them (118-4). A plugin is there once however many of its records are open, and which one was is not
@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
  */
 export function openingOf(state: WorkspaceLike): BlueprintOpening | null {
   const panes = new Map(state.panes.map(pane => {
-    const plugins = [...new Set([...pane.tabs.map(tab => tab.plugin), pane.viewPlugin ?? ""])].filter(plugin => UUID.test(plugin)), shown = shownPlugin(pane) as string;
+    const plugins = [...new Set([...pane.tabs.map(tab => tab.plugin), pane.viewPlugin ?? ""])].filter(isUuid), shown = shownPlugin(pane) as string;
     return [pane.id, { plugins, ...(plugins.includes(shown) ? { shown } : {}) }] as const;
   }));
   const walk = ({ paneId = "", direction, ratio = .5, children: [one, two] = [] }: TreeLike): BlueprintOpening => !one || !two ? panes.get(paneId) ?? { plugins: [] }

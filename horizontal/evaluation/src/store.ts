@@ -20,7 +20,7 @@ import type {
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
-import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, redactSecrets, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, homeTablesExist, homeTransaction, readKeysetPage, sqlPlaceholders, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { sampleHoldTarget } from "./observation-bridge.js";
 import { evaluationErrors, EVALUATION_HOME_TABLES } from "./schema.js";
@@ -149,11 +149,11 @@ function redactJsonLike(value: unknown): unknown {
 
 function redactRecord<T extends Readonly<Record<string, unknown>>>(record: T): T {
   const redacted = redactJsonLike(record);
-  if (redacted && typeof redacted === "object" && !Array.isArray(redacted)) return redacted as T;
+  if (isRecord(redacted)) return redacted as T;
   return Object.fromEntries(
     Object.entries(record).map(([key, value]) => {
       const entry = redactJsonLike({ [key]: value });
-      if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      if (isRecord(entry)) {
         const pair = Object.entries(entry)[0];
         if (pair) return pair;
       }

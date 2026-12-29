@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import type { AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
@@ -29,9 +30,9 @@ const say = (key: string, values?: Record<string, string | number>): string => g
 interface StoredDraft { content: CharacterRoleContent }
 
 function isStoredDraft(value: unknown): value is StoredDraft {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   const content = (value as Record<string, unknown>).content;
-  if (typeof content !== "object" || content === null || Array.isArray(content)) return false;
+  if (!isRecord(content)) return false;
   const draft = content as Record<string, unknown>;
   return typeof draft.title === "string" && typeof draft.instructions === "string"
     && (draft.host_tools === null || Array.isArray(draft.host_tools) && draft.host_tools.every(tool => typeof tool === "string"));
@@ -41,7 +42,7 @@ function createWindowDrafts(key: string) {
   const all = (): Record<string, StoredDraft> => {
     try {
       const stored: unknown = JSON.parse(sessionStorage.getItem(key) || "{}");
-      if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return {};
+      if (!isRecord(stored)) return {};
       return Object.fromEntries(Object.entries(stored).filter(([, value]) => isStoredDraft(value))) as Record<string, StoredDraft>;
     } catch {
       return {};

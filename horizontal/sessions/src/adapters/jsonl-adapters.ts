@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors as errors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { AdapterDiscoveryBatch, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "../ports.js";
 import {
   DISCOVERY_BATCH_SIZE,
@@ -297,7 +297,7 @@ function collectKimiSessions(files: readonly { relative: string; entry: { name: 
     record.mtime = Math.max(record.mtime, item.entry.mtime_ms);
     byDir.set(dir, record);
   }
-  return [...byDir.values()].filter(r => r.context !== null || r.wire !== null).sort((a, b) => b.mtime - a.mtime || (a.dir < b.dir ? -1 : 1));
+  return [...byDir.values()].filter(r => r.context !== null || r.wire !== null).sort((a, b) => b.mtime - a.mtime || compareCodeUnits(a.dir, b.dir));
 }
 
 const kimiNativeIdFromDir = (dir: string) => dir.split("/").pop() ?? "";

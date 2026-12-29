@@ -1,10 +1,11 @@
+import { readBoundedBody } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { type AuthResult, type OAuthClientProvider, UnauthorizedError, auth, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { fetchWithinOrigin } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpOrigin, isLoopbackHttpUrl, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { mcpConnectWait, type McpWaits, validMcpSignInHeader, validMcpWait } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { McpClientError, type McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
@@ -126,16 +127,9 @@ async function connectUndecided(env: McpSessionEnv, home: string, config: McpCon
 
 /** The answer read whole, up to the size of one message. */
 async function boundedAnswer(response: Response): Promise<Response> {
-  const reader = response.body?.getReader();
-  if (!reader) return response;
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (let part = await reader.read(); !part.done; part = await reader.read()) {
-    size += part.value.byteLength;
-    if (size > MCP_MESSAGE_MAX_CHARS) { void reader.cancel().catch(() => {}); throw new McpClientError("too_large"); }
-    parts.push(part.value);
-  }
-  return new Response(Buffer.concat(parts), { status: response.status, statusText: response.statusText, headers: response.headers });
+  if (!response.body) return response;
+  const body = Buffer.from(await readBoundedBody(response, MCP_MESSAGE_MAX_CHARS, () => new McpClientError("too_large")));
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
 function readOAuthCredential<T extends { issuer?: string }>(raw: string | null, allowUnbound = false): T | undefined {
@@ -208,7 +202,7 @@ export function createMcpOAuthSession(env: McpSessionEnv, home: string, config: 
       if (!state) throw connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" });
       checkMcpOrigin(url, authority.oauthOrigins);
       const local = url.origin === new URL(config.endpoint).origin && (env.options.testServers || config.serviceId === CUSTOM_MCP_SERVICE && isLoopbackHttpUrl(url));
-      const host = url.hostname.replace(/^\[|\]$/gu, "");
+      const host = bareHostname(url.hostname);
       if (url.username || url.password || (url.protocol !== "https:" && !local) || (url.protocol === "https:" && !env.options.testServers && isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.authorization"]("Invalid MCP authorization URL", { key: "workbench.connectors-settings.service-returned-invalid-authorization-address-please-retry" });
       authorizationUrl = url.href;
     },

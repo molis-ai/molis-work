@@ -3,7 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 import { constants, promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WorkspaceFileCheck } from "@molis-ai/molis-work-service-materials";
@@ -40,7 +40,7 @@ async function resolveTargetInside(root: string, segments: readonly string[]): P
       if ((await fs.lstat(next)).isSymbolicLink()) return { kind: "denied" };
       current = next;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code = errorCode(error);
       if (code === "ENOENT" || code === "ENOTDIR") {
         const base = await fs.realpath(current);
         if (!inside(root, base)) return { kind: "denied" };
@@ -101,7 +101,7 @@ export async function checkWorkspaceFile(
     } finally { await file.close(); }
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     return { outcome: "unsupported" };
@@ -184,7 +184,7 @@ export async function readWorkspaceFile(
     } finally { await file.close(); }
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     if (code === "ENXIO" || code === "EISDIR") return { outcome: "unsupported" };
@@ -287,7 +287,7 @@ export async function readWorkspaceWindow(
     } finally { await file.close(); }
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     return { outcome: "unsupported" };

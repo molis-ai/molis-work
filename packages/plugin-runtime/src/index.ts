@@ -1,3 +1,4 @@
+import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginContribution,
@@ -13,7 +14,7 @@ import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform
 import { missingGrant } from "./activation-jobs.js";
 import { recordInstallConsents } from "./consent-ledger.js";
 import { createOfferedContributions } from "./contribution.js";
-import { assertInstallIdentity, assertOwnedNames, createInstallLocks, type UninstallOptions } from "./install-rules.js";
+import { assertInstallIdentity, assertOwnedNames, type UninstallOptions } from "./install-rules.js";
 import {
   definitionOrigin,
   lifecycleGuarded,
@@ -47,7 +48,7 @@ import { NativePluginExecutor } from "./services.js";
 export { registerPluginOffHere, type PluginHostAnswers } from "./action-provider.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-jobs.js";
 export { pluginHoldsNow, requirePluginReadGrant } from "./activation-jobs.js";
-export { holdsInstalledEdition, UNINSTALL_PENDING, type UninstallOptions } from "./install-rules.js";
+export { holdsInstalledEdition, installedRecord, UNINSTALL_PENDING, type UninstallOptions } from "./install-rules.js";
 export {
   copyPluginRefusalOrigin,
   definitionOrigin,
@@ -173,7 +174,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       definitions: new Map(),
       contributions: createOfferedContributions(installId => contexts.get(installId)?.context),
       contexts,
-      locks: createInstallLocks(),
+      locks: createKeyedQueue(),
       starting: new Map(),
       actionDisposers: new Map(),
       startedAt: options.hostStartedAt ?? (options.now?.() ?? new Date()).toISOString(),

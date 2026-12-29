@@ -1,3 +1,4 @@
+import { errorCode } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import path from "node:path";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
@@ -29,7 +30,7 @@ function pathsToKeep(catalog: CatalogFile, root: string): string[] {
 }
 
 function isUnsafeOwnerFileError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && (error as { code?: unknown }).code === "host.owner_file_unsafe";
+  return errorCode(error) === "host.owner_file_unsafe";
 }
 
 /** Node's own file-system failure (`EPERM`, `EBUSY`), as opposed to a refusal of the Host's or of Shelf's. */

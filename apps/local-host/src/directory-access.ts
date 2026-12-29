@@ -1,7 +1,7 @@
 import { promises as fs, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { DirectoryAccess } from "@molis-ai/molis-work-contracts/modules/projects";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -101,7 +101,7 @@ export async function bytesIn(targetPath: string, options: { readonly signal?: A
     }
     return total;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    if (errorCode(error) === "ENOENT") return 0;
     throw error;
   }
 }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpUrl, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { MCP_DEFAULT_WAITS, type McpWaits } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -455,7 +455,7 @@ async function readMcpFetchBody(input: Parameters<typeof fetch>[0], init?: Reque
 }
 
 function publicMcpTarget(url: URL): void {
-  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  const host = bareHostname(url.hostname);
   if (url.username || url.password || url.protocol !== "https:" || (isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.configuration"]("Unsafe MCP authorization URL", { key: "workbench.connectors.error.authorization-address" });
 }
 

@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -408,4 +409,3 @@ async function acceptListenerDelivery(
   }
 }
 
-const isThenable = (value: unknown): boolean => typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function";

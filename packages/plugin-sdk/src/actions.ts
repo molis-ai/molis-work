@@ -3,7 +3,7 @@ import { type ActionDelegationEffect, type ActionDelegationExtraction, type Acti
 import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDelegationDeclarationProblems, inspectActionDeclarations } from "./action-declarations.js";
-import { isRecord } from "./json-value.js";
+import { canonicalJsonText, isRecord } from "./json-value.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assertJsonMatches, assertJsonSchema } from "./json-schema.js";
 
@@ -263,6 +263,14 @@ export function isExactAction(view: Pick<ActionView, "capability_id" | "provider
 /** Compute the hex SHA-256 digest of `JSON.stringify(value)`. */
 export function sha256Json(value: unknown): string {
   const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("Value cannot be serialized to JSON");
+  return createHash("sha256").update(json).digest("hex");
+}
+
+/** SHA-256 of a value's canonical JSON text, so key order does not matter. `"null"` writes an unsupported scalar as `null`; `"omit"` leaves it out
+ * as `JSON.stringify` does. A stored digest keeps the treatment it was made with. */
+export function sha256CanonicalJson(value: unknown, unsupported: "null" | "omit" = "null"): string {
+  const json = canonicalJsonText(value, unsupported);
   if (json === undefined) throw new TypeError("Value cannot be serialized to JSON");
   return createHash("sha256").update(json).digest("hex");
 }

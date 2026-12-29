@@ -1,5 +1,5 @@
 /** One-time document reads. Credentials never leave the selected provider's API origin. */
-import { ActionError, createExecutionLifetime, defineErrorCodes, type ExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, createExecutionLifetime, defineErrorCodes, type ExecutionLifetime, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { DocumentReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -96,7 +96,7 @@ export interface DocumentSourceReading {
 }
 
 export function record(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+  return isRecord(value)
     ? value as Record<string, unknown> : {};
 }
 

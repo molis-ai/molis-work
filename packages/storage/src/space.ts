@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { defineErrorCodes, errorCode } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { StorageSpace, SpaceAssetRef } from '@molis-ai/molis-work-contracts/platform/storage';
 import { openSqliteConnection, type SqliteDatabase } from './sqlite-connection.js';
 import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
@@ -58,7 +58,7 @@ export function ensureStorageSpace(home: string, expected?: StorageSpace): Stora
     const temp=path.join(home,`.space-${randomUUID()}.tmp`);
     try {
       fs.writeFileSync(temp,contents,{flag:'wx',mode:0o600});
-      try { fs.linkSync(temp,file); } catch(error) { if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error; }
+      try { fs.linkSync(temp,file); } catch(error) { if(errorCode(error)!=='EEXIST')throw error; }
     } finally { if(fs.existsSync(temp))fs.unlinkSync(temp); }
   }
   const stored=readStorageSpace(home);if(!stored)throw new Error('SPACE_METADATA_INVALID');

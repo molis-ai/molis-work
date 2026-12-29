@@ -1,4 +1,4 @@
-import { ActionError, pluginBehind, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pluginBehind, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, type WorkEvent, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, toldOnce, waitingAsks, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -212,7 +212,7 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
     if (work.work_id !== workId || workPartition(work) !== caller.project_id) throw assistantErrors.not_found("Work missing or inaccessible", { key: "workbench.assistant.error.work-inaccessible" });
     return work;
   };
-  const beforeWrite = async (caller: ActionExecutionContext) => { await caller.beforeEffect(); caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); };
+  const beforeWrite = async (caller: ActionExecutionContext) => { await caller.beforeEffect(); assertCallerCurrent(caller); };
   const C = ASSISTANT_CONVERSATION_ACTIONS;
   return { definitions: [...Object.values(A), ...Object.values(C)] as ActionDefinition[], handlers: [
     bindActionHandler(C.subject, ({ subject_id }, caller) => {

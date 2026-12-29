@@ -30,7 +30,7 @@ import { writeForWaiting } from "./prologue-wakes.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { goalAbles } from "./prologue-board-view.js";
-import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL, type AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
 
@@ -339,7 +339,7 @@ export function roundReminders(deps: RunDeps, input: PrologueStartInput, switche
     withdraw: async steerId => {
       if ((await started.control.withdrawSteer(steerId)).outcome === "withdrawn") return;
       await session.withdrawQueuedInput(steerId).catch((error: unknown) => {
-        if ((error as { code?: string }).code !== "SESSION_INPUT_NOT_QUEUED") throw error;
+        if (errorCode(error) !== "SESSION_INPUT_NOT_QUEUED") throw error;
       });
     },
   });

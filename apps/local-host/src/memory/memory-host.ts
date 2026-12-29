@@ -29,7 +29,7 @@ import {
   controlledMemoryService, memoryCallService, memoryCaller,
   memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
 } from "./memory-effect.js";
-import { dispatchMemoryHttp, memoryConversationSetAction, type MemoryHttpPorts } from "./memory-http.js";
+import { dispatchMemoryHttp, memoryConversationSetAction, memoryConversationSkipAction, type MemoryHttpPorts } from "./memory-http.js";
 import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
 import { sessionGone } from "@molis-ai/molis-work-service-agent-host";
 import { memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene } from "./memory-plugin-scene.js";
@@ -418,6 +418,16 @@ function memoryActionBindings(input: {
       bound.assertCurrent();
       return { conversation: call.saveConversation(caller(context), bound.session.session_id, { incognito: params.incognito, no_earlier: params.no_earlier === true }) };
     }),
+    bindActionHandler(memoryConversationSkipAction, async (params, context) => {
+      if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person chooses what is kept out of a conversation", { key: "workbench.memory.error.person-only" });
+      const bound = context.memory_session;
+      if (!bound) throw memoryErrors.forbidden("A bound conversation session is required", { key: "common.error.forbidden" });
+      const call = forCall(context);
+      await context.beforeEffect();
+      bound.assertCurrent();
+      return { skipped: call.skipInSession(caller(context), bound.session.session_id, params.memory_id, params.skip) };
+    }),
+    bindActionHandler(memoryActions.look, async (params, context) => { const call = forCall(context); await context.beforeEffect(); return call.look(caller(context), params.memory_ids); }),
     bindActionHandler(memoryActions.operations, (params, context) => forCall(context).listOperations(caller(context), params)),
     bindActionHandler(memoryActions.clear, async (params, context) => { const call = forCall(context); await context.beforeEffect(); return call.clear(caller(context), params.spaces); }),
     bindActionHandler(memoryActions.export, async (params, context) => ({ package: await forCall(context).exportPackage(caller(context), params.spaces) })),
@@ -467,7 +477,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, refreshProjects, shutdownSignal: shutdown.signal });
   const bindings = memoryActionBindings({ ports, permissions, ledger, service, assertBusiness, started, forCall, reading, answersTo, upkeepNow, pluginLearning, removeAfter });
   const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
-    definitions: [memoryWorkEventsAction, memoryConversationSetAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
+    definitions: [memoryWorkEventsAction, memoryConversationSetAction, memoryConversationSkipAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
   const deletion = registerMemoryProjectDeletion({ ...ports, backend, ledger, alive: businessAlive });
   const host: MemoryHost = {
     service,
@@ -485,7 +495,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     policy: {
       alive: businessAlive,
       authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
-      forgettingPhase: () => service.forgettingPhase(),
+      forgettingPhase: () => service.forgettingPhase(), skipped: (actorId, sessionId) => service.skippedInSession(actorId, sessionId),
       prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON, scope, project_id); },
       bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic), lastKnown: id => service.lastKnown(id), cards: reader => service.cardsFor(reader),
       projectExists: projectId => ports.projectExists?.(projectId) ?? Promise.resolve(null),

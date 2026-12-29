@@ -123,7 +123,7 @@ export class AssistantMemoryBridge {
     if (!recipe) return undefined;
     const tools = assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
-      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
+      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.skipped ? { skipped: [...recipe.skipped] } : {}), ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {
         // A work deleted meanwhile has spoken nothing more; a store that cannot be read is thrown, not taken for that.

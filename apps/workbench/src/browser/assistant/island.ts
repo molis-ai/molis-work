@@ -328,6 +328,13 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const memories = notedAnswers({ reload: refresh, find: id => session.view?.memory_changes?.find(one => one.change_id === id),
     post: (path, body) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body }) });
   memories.listen(thread, lifetime.signal);
+  // The memories an answer was given are read once its line is opened.
+  thread.addEventListener("toggle", event => {
+    const opened = event.target as HTMLDetailsElement, place = opened.open ? opened.querySelector<HTMLElement>("[data-memory-looked]:not([data-memory-mounted])") : null, work = session.view?.work;
+    if (!place?.checkVisibility() || !work) return;
+    place.dataset.memoryMounted = "";
+    globalThis.molisLookedMemories?.(place, { session: { kind: "assistant", id: work.work_id, project_id: work.scope.project_id } }, lifetime.signal);
+  }, { signal: lifetime.signal, capture: true });
   // Changed on the memory page, in the block beside the conversation or where else it is on show, the line under the answer says what is so now.
   document.addEventListener("molis-work:memory-changed", event => { if (changedElsewhere(event, memories.mine) && session.view?.memory_changes?.length) void refresh(); }, { signal: lifetime.signal });
   const results = createSummary({ pickable: (...args) => materials.pickable(...args), api, adoptView, takeBackMemory: memories.takeBack, keepMemoryAfterAll: memories.keepAfterAll, session, kit, blocks, readText });

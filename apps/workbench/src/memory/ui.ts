@@ -130,6 +130,13 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-all{margin-top:18px}
 .memory-side .memory-row__check{display:none}
 .memory-noted{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
+.memory-looked{display:grid;gap:2px}
+.memory-looked__row>summary{display:flex;align-items:baseline;gap:8px;padding:4px 0;cursor:pointer;list-style:none}
+.memory-looked__row>summary::-webkit-details-marker{display:none}
+.memory-looked__words{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:pre-line}
+.memory-looked__row[open]>summary .memory-looked__words{display:block}
+.memory-looked__row>:not(summary){margin:4px 0 8px}
+.memory-looked__edit{display:grid;gap:8px}
 @container plugin-stage (max-width:760px){
  .memory-tools{margin-right:0}
  .memory-list{margin-inline:0}

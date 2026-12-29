@@ -13,7 +13,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
 import { createMemoryConversations, type MemoryConversationsApi, type MemoryConversationState } from "./conversations.js";
-import { isExpired, memoryActor, memoryUses, sessionWork } from "./facts.js";
+import { isExpired, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
@@ -233,6 +233,19 @@ export class MemoryService {
   /** As it goes along when the work moves to another conversation. */
   conversationState(actorId: string, sessionId: string): MemoryConversationState { return this.conversations.state(actorId, sessionId); }
   saveConversation(caller: MemoryCaller, sessionId: string, choice: MemoryConversationState): MemoryConversation { return this.conversations.save(caller, sessionId, choice); }
+  /** 本次对话不用: the memories the person keeps out of this conversation. */
+  skippedInSession(actorId: string, sessionId: string): string[] { return this.conversations.skipped(actorId, sessionId); }
+  skipInSession(caller: MemoryCaller, sessionId: string, memoryId: string, skip: boolean): string[] {
+    this.conversations.skip(caller, sessionId, memoryId, skip);
+    return this.skippedInSession(caller.actor_id, sessionId);
+  }
+  /** 移回列表: looked at now, by the person. */
+  async look(caller: MemoryCaller, memoryIds: readonly string[]): Promise<{ memory_ids: string[] }> {
+    personOnly(caller, "Only the person moves a memory back to the list");
+    const wanted = new Set(memoryIds), found = (await this.list(caller)).items.filter(item => wanted.has(item.memory_id)), at = (this.ports.now?.() ?? new Date()).toISOString();
+    this.ports.ledger.noteUses(found.map(item => ({ memory_id: item.memory_id, memory_version: item.version, work: LOOKED_BY_PERSON, work_id: null, at, consumer: "ui", title: "" })));
+    return { memory_ids: found.map(item => item.memory_id) };
+  }
   /** Whether what an AI heard here may be kept: `said_at` says when, and once 无痕 was on nothing is kept without it. */
   keeps(caller: MemoryCaller): boolean { return this.conversations.keeps(caller); }
   /** Nothing an AI hears in 无痕 is kept, however it is asked for. */

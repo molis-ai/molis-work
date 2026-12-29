@@ -12,6 +12,7 @@ import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { createRunMemoryBinding } from "../horizontal/agent-host/dist/adapters/prologue-memory.js";
 import { memoryExecutors } from "../horizontal/agent-host/dist/adapters/prologue-action-delegations.js";
@@ -70,6 +71,7 @@ async function codingTalk(f: Home) {
   const path = `/api/plugins/${CODING}/sessions`, project = f.project.project_id;
   const { body: { session } } = await f.call<{ session: { session_id: string } }>(project, path, { title: "活动通知" });
   return {
+    memories: `/api/memory/sessions/coding/${CODING}/${session.session_id}`,
     say: async (task: string) => {
       const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${path}/${session.session_id}/runs`, { task, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
       assert.equal(started.status, 200, JSON.stringify(started.body));
@@ -88,6 +90,7 @@ function assistantTalk(f: Home) {
       return { session_id: session, run_id: sent.run_id! };
     },
     work: () => work!,
+    get memories() { return `/api/memory/sessions/assistant/${work!}`; },
     compact: async () => { await ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").conversation!.compact({ runtime_id: "prologue", session_id: session }, { prompt: "", window_ratio: 0.8 }); },
   };
 }
@@ -246,6 +249,38 @@ test("what a conversation opened is that conversation's and a branch's of it, an
   service.saveConversation(person, "talk", { incognito: false, no_earlier: false });
   assert.deepEqual(await given("talk"), [kept], "the choice is kept beside it, not over it");
   await env.close();
+});
+
+for (const who of ["assistant", "coding"] as const) test(`kept out of a conversation of ${who}'s after a round had it, a memory is in no later request there; one given every time is in each of the others from its start`, { timeout: 180_000 }, async t => {
+  const { f, sent, during, keep, round, manager } = await scripted(t), project = f.project.project_id, talk = async () => who === "coding" ? await codingTalk(f) : assistantTalk(f);
+  const out = await keep("对外的通知先给赵敏看一遍"), here = await talk();
+  await keep("通知先写时间地点");
+  const told = async (one: typeof here, calls: Parameters<typeof round>[1] = []) => { const view = await round(one, calls); assert.equal(view.phase, "completed", view.stop_reason ?? undefined); return { requests: sent.map(request => words(request).sort()), view }; };
+  const both = ["对外的通知先给赵敏看一遍", "通知先写时间地点"].sort(), rest = ["通知先写时间地点"];
+  assert.deepEqual((await told(here, [open(CARDS[0]!)])).requests, [[], both]);
+  assert.deepEqual((await told(here)).requests, [both], "carried into the next round");
+  const skip = (memory_id: string, on: boolean) => f.call<{ skipped: string[] }>(project, here.memories + "/skip", { memory_id, skip: on });
+  assert.deepEqual((await skip(out, true)).body, { skipped: [out] });
+  assert.deepEqual((await told(here)).requests, [rest]);
+  // Neither turning incognito on and off, nor opening the card again, nor having it given every time brings it back here.
+  for (const incognito of [true, false]) assert.equal((await f.call(project, here.memories + "/conversation", { incognito })).status, 200);
+  await manager().invoke(memoryActions.change, { memory_id: out, action: "always", always: true });
+  assert.deepEqual((await told(here, [open(CARDS[0]!)])).requests, [rest, rest]);
+  assert.ok(!JSON.stringify(sent.at(-1)!.messages).includes("赵敏"), "nor is it left in what was said before");
+  const { requests, view } = await told(await talk());
+  assert.deepEqual(requests, [["对外的通知先给赵敏看一遍"]], "a new conversation has it before looking anything up");
+  assert.deepEqual([view.memory_recalled?.injected.map(one => one.memory_id), view.memory_carried], [[out], undefined], "and says so as its own, not as one carried along");
+  assert.deepEqual((await skip(out, false)).body, { skipped: [] });
+  assert.deepEqual((await told(here)).requests, [both], "let back in, it is given again");
+  // Pressed while a round is at work, that round goes on with all it has: it is for the next one.
+  during.at = async request => { if (request === 2) await skip(out, true); };
+  assert.deepEqual((await told(here, [open(CARDS[0]!), open(CARDS[0]!)])).requests, [both, both, both]);
+  during.at = undefined;
+  assert.deepEqual((await told(here)).requests, [rest]);
+  // With nothing let up by itself any more, what an earlier round was given still stands in the conversation: what is kept out is refused all the same.
+  await skip(out, false); assert.deepEqual((await told(here)).requests, [both]); await skip(out, true);
+  for (const scope of ["personal", "project"] as const) await changeMemoryPrefsByPage(asked(f, project), scope, { task_recall: false });
+  assert.ok((await told(here)).requests.every(all => !all.includes("对外的通知先给赵敏看一遍")));
 });
 
 test("P0-1 hand_over fails closed on denied/unavailable/cancelled/non-budget failed receipts and mid-lookup revocation", async () => {

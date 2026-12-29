@@ -500,6 +500,14 @@ host.memory.show(place, { session_id, scene: "coding", since }); // `scene`: you
 - The platform reads, draws and answers its buttons in its own page, over your place. You are told how high it is and when the person has just opened it, and nothing else: not what was kept, nor what they did with it. It takes no height while nothing was kept.
 - Give the place back with `null` when a round goes on or another conversation is shown.
 - `since` leaves out rounds that went on by themselves (`frozen.continued_from`): the person said nothing new in those, and their words are the earlier round's.
+
+Your page knows how many memories an answer was given, and their ids (`AgentRunView.memory_recalled`), not what they say. Behind the line that counts them, keep an empty place, and give it while that line is open:
+
+```ts
+host.memory.show(place, { session_id, scene: "coding", memory_ids }); // `null` once the line is closed
+```
+
+The platform names them there. The person rewords or forgets one, has it given every time, or keeps it out of this conversation, all without your page being told. A page may have up to 8 such places at once.
 - Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
 
 ### What runs next

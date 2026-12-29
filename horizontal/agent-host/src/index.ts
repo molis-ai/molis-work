@@ -142,7 +142,7 @@ export interface AgentRoundCalls {
    */
   skillRound?: ActionSkillRound;
   /** The round's memory recipe: its scene and bound spaces travel with its tool calls, so a memory action inside it is held to the same scene. */
-  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces"> | null;
+  memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces" | "skipped"> | null;
   /** Whose work the round is, and what set that off (`ActionCallContext.pieces_of_work`): all of it, none when empty, whatever call happens to have the round made. */
   pieces_of_work?: AgentStartAuthority["pieces_of_work"];
   /** For a child: the conversation of the round that sent it off, which the runtime may not keep yet. */

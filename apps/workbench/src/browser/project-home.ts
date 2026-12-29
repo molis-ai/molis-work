@@ -703,6 +703,8 @@ export function mountHome(host: HomeHost) {
     const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
     const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
     if (unsaved || needsCheck) {
+      // The preceding save may have failed while this edit waited in the queue.
+      if (change.kind === "set" && ("body" in change.change || "name" in change.change)) rememberFields(change.id, change.change);
       unsaved = { layout, ...(pieces.length ? { pieces } : {}) };
       shared[0] = withUnsaved(shared[0]); redraw();
       if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
@@ -739,18 +741,19 @@ export function mountHome(host: HomeHost) {
     if (field instanceof HTMLTextAreaElement && (field.dataset.homeCellName || field.dataset.homeCellBody)) commitTyping();
     holdingText = false;
   }
+  function rememberFields(id: string, change: BlockChange) {
+    const fields = [...new Set([...(choices.get(id)?.fields ?? []), ...Object.keys(change)])];
+    choices.set(id, { fields });
+  }
   // A late answer can remove this cell or give its id back to another window's text. Record edits against the text still on screen.
   function changeText(id: string, change: BlockChange) {
-    if (holdingText || unsaved || needsCheck) {
-      const fields = [...new Set([...(choices.get(id)?.fields ?? []), ...Object.keys(change)])];
-      choices.set(id, { fields });
-    }
     const step = { kind: "set" as const, id, change };
     const shown = shared[0];
     if (!holdingText || !shown || !blocks().some(block => block.kind === "text" && block.id === id)) return edit(step);
     const layout = editLayout(blocks(), step, rowOverridesOf(shown.layout?.layout));
     if (!layout) return;
     if (!unsaved && !needsCheck) base = shown.layout?.layout ?? null;
+    rememberFields(id, change);
     unsaved = { ...unsaved, layout };
     shared[0] = withUnsaved(shown);
   }

@@ -36,9 +36,14 @@ export function recoverLayout(
   }
   for (const [index, block] of wanted.entries()) {
     const { id } = block, prior = was.get(id), found = merged.get(id);
+    const choice = choices.get(id);
+    // A choice is about this draft. A later undo elsewhere cannot turn either decision into an edit of the original.
+    if (block.kind === "text" && choice?.copy !== undefined) {
+      if (choice.copy) merged.set(choice.copy, { ...block, id: choice.copy });
+      continue;
+    }
     if (!prior && !found) { merged.set(id, block); continue; }
     if (!prior && found && !differences(found, block).length) continue;
-    const choice = choices.get(id);
     const edits = prior ? [...new Set([...differences(prior, block), ...(choice?.fields ?? [])])] : [];
     if (prior && !edits.length) continue;
     const competing = !prior || !found || found.kind !== block.kind || edits.some(key => {
@@ -47,10 +52,7 @@ export function recoverLayout(
     });
     if (!found || competing) {
       if (block.kind !== "text") return { kind: "check" };
-      if (choice?.copy === undefined) return { kind: "text", id, position: index + 1, removed: !found };
-      const copy = choice.copy;
-      if (copy) merged.set(copy, { ...block, id: copy });
-      continue;
+      return { kind: "text", id, position: index + 1, removed: !found };
     }
     const next = { ...found };
     for (const key of edits) {

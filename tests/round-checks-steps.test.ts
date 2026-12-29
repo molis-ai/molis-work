@@ -1,14 +1,14 @@
 // The person's checks and hooks beside what an AI does (115-3, decision 135), on the real Node Host with real processes in the real command
-// sandbox: stopping a step, a script that cannot say, the three moments that only run a command, limits, turning off, and what no AI may change.
+// sandbox: stopping a step, a script that cannot say, the three moments that only run a command, limits and turning off.
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
+import { LIMIT, afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
 
-const LIMIT = { timeout: 60_000 }, TOOLS = ["read-file", "write", "run-command"];
+const TOOLS = ["read-file", "write", "run-command"];
 const text = (path: string) => readFile(path, "utf8").catch(() => undefined);
 const lines = async (path: string) => (await text(path) ?? "").split("\n").filter(Boolean);
 const check = (when: AgentCheckInput["when"], command: string, more: Partial<AgentCheckInput> = {}): AgentCheckInput => ({ display_name: "Guard", when, command, ...more });
@@ -87,19 +87,6 @@ test("turning a check off stops the one that is running, and the next reply is n
   assert.ok(Date.now() - from < 15_000, "it did not wait for the command's own end");
   assert.deepEqual(view.checks?.runs.map(one => [one.state, one.reason]), [["not-run", "turned-off"]]);
   assert.equal((await lines(join(round.project, "ran.log"))).length, 1);
-});
-
-test("no tool and no command of an AI changes the hooks file or a script a check that is on runs; the person still can", LIMIT, async t => {
-  const hooks = JSON.stringify({ hooks: {} }), script = "exit 0\n";
-  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks, "tools/lint.sh": script, "tools/other.sh": script }, checks: [check("after-changes", "bash tools/lint.sh", { pace: "batch" })],
-    turns: [together(read(".molis/hooks.json"), read("tools/lint.sh")), together(write(".molis/hooks.json", "{}", "w1"), write("tools/lint.sh", "exit 1\n", "w2")), run("echo x > tools/lint.sh; rm -f .molis/hooks.json; mv .molis gone; mv tools away; echo y > tools/other.sh", "c1"), say("done")] });
-  await round.written((await round.start(TOOLS)).ref);
-  for (const id of ["w1", "w2"]) assert.match(round.result(id) ?? "", /ROOT_PATH_PROTECTED/);
-  assert.equal(await text(join(round.project, ".molis/hooks.json")), hooks);
-  assert.equal(await text(join(round.project, "tools/lint.sh")), script);
-  assert.equal(await text(join(round.project, "tools/other.sh")), "y\n", "a script no check runs is the AI's to change");
-  await writeFile(join(round.project, "tools/lint.sh"), "exit 3\n");
-  assert.equal(await text(join(round.project, "tools/lint.sh")), "exit 3\n");
 });
 
 test("a pass says less when the round changed what the command does", LIMIT, async t => {

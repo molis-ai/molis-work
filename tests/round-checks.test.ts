@@ -6,9 +6,8 @@ import test from "node:test";
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
+import { LIMIT, afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
 
-const LIMIT = { timeout: 60_000 };
 const exists = (path: string) => access(path).then(() => true, () => false);
 const lines = async (path: string) => (await readFile(path, "utf8").catch(() => "")).split("\n").filter(Boolean);
 /** Leaves one line for each time it runs, and what it was told of the files. */

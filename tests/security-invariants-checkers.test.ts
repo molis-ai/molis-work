@@ -6,9 +6,9 @@ import test from "node:test";
 import { access, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
+import { LIMIT, afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
 
-const LIMIT = { timeout: 60_000 }, TOOLS = ["read-file", "write", "run-command"];
+const TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
 const text = (path: string) => readFile(path, "utf8").catch(() => undefined);
 const read = (path: string) => ({ tool: "read", input: { path } });

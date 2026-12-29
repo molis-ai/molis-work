@@ -14,6 +14,8 @@ import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./test-permissions.js";
 
+/** Checks run in the command sandbox: macOS has it, and so does CI's Linux. */
+export const LIMIT = { timeout: 60_000, skip: process.platform !== "darwin" && !(process.platform === "linux" && process.env.CI) && "no system sandbox on this platform" };
 export type Turn = { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string } | { readonly text: string } | { readonly all: readonly Extract<Turn, { tool: string }>[] } | { /** The model refuses the request. */ readonly broken: true };
 /** What the model answers once it has read the results before it. */
 type Reading = (result: (callId: string) => string | undefined) => Turn;

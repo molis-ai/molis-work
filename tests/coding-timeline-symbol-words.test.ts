@@ -57,20 +57,19 @@ test("CUI-25: the execution report says the person declined a step, not that it 
   });
 });
 
-test("the execution report says of the checks after a round's writes what the conversation says, and denies none that ran", () => {
+test("the execution report says of the person's checks what the conversation says, and denies none that ran", () => {
   withPageText("zh", ["coding"], () => {
-    const check = { call_id: "w:diagnostics", output: { ref: { run_id: "r1", call_id: "w:diagnostics" }, command: "node --check a.ts", exit_code: 0, stdout: "", stderr: "", truncated: false, timed_out: false, cancelled: false } };
-    const said = (write_checks: readonly object[] | undefined, commands: readonly object[]) => createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: commands as never,
+    const receipt = { call_id: "w:diagnostics", output: { ref: { run_id: "r1", call_id: "w:diagnostics" }, command: "bash -c pnpm typecheck", exit_code: 0, stdout: "", stderr: "", truncated: false, timed_out: false, cancelled: false } };
+    const ran = (state: string, more: object = {}) => ({ run_id: "k1", check_id: "types", display_name: "类型检查", when: "after-changes", origin: "own", files: ["a.ts"], state, at: "2026-09-21T00:00:30Z", ...more });
+    const said = (runs: readonly object[], commands: readonly object[], more: object = {}) => createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: commands as never,
       run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity: [{ call_id: "w", name: "write", activity_kind: "file-change", state: "completed", target: "a.ts", summary: "", at: null }], awaiting_input: [], command_outputs: [],
         frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
-        usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z", ...(write_checks ? { write_checks } : {}) } as never }).body_markdown;
-    const checked = said([{ call_id: "w", exit_code: 0 }], [check]);
-    assert.match(checked, /1 个文件的写后检查全部通过/); assert.doesNotMatch(checked, /没有再跑过命令/);
-    assert.doesNotMatch(checked, /共记录 \d+ 条命令/, "P2-10: :diagnostics after-write check is never counted as a shell command");
-    assert.match(said([{ call_id: "w", exit_code: 1 }], [check]), /1 个文件的写后检查未通过/);
-    const zeroShell = said([{ call_id: "w", exit_code: 1 }], []);
-    assert.match(zeroShell, /1 个文件的写后检查未通过/, "P2-10: write check summary renders even when 0 shell commands ran");
-    assert.doesNotMatch(zeroShell, /未记录验证命令/);
+        usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z", checks: { runs, ...more } } as never }).body_markdown;
+    const checked = said([ran("passed", { exit_code: 0 })], [receipt]);
+    assert.match(checked, /检查都过了 · 类型检查/); assert.doesNotMatch(checked, /没有再跑过命令/);
+    assert.doesNotMatch(checked, /共记录 \d+ 条命令/, "a check's receipt is never counted as a command of the AI's");
+    for (const commands of [[receipt], []]) { const failed = said([ran("failed", { exit_code: 1 })], commands); assert.match(failed, /类型检查没过/); assert.doesNotMatch(failed, /未记录验证命令/); }
+    assert.match(said([], [], { unseen: 2 }), /仓库的 2 条检查没跑 · 等你看过/);
   });
 });
 

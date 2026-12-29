@@ -76,7 +76,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
       await ask(own, { decide: on ? own.rows.map(row => row.check_id) : [] });
       if (name === "decide:some") {
         settle(own, "off");
-        document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: new URL(route(`/settings/${pluginId}`), location.origin).href } }));
+        document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: new URL(`/settings/${pluginId}?project=${route("").split("/").at(-1) ?? ""}`, location.origin).href } }));
       }
       if (!on) { settle(own, "off"); return; }
       own.catching = true; draw(own);

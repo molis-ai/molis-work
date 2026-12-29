@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterWriteRound, run, say, write } from "./fixtures/after-write-round.ts";
+import { LIMIT, afterWriteRound, run, say, write } from "./fixtures/after-write-round.ts";
 
-const LIMIT = { timeout: 60_000 }, TOOLS = ["read-file", "write", "run-command"];
+const TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
 const lines = async (path: string) => (await readFile(path, "utf8").catch(() => "")).split("\n").filter(Boolean);
 const hooks = (...commands: string[]) => JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: commands.map(command => ({ type: "command", command, pace: "batch", name: command.split(" ").at(-1) })) }] } }, null, 2);

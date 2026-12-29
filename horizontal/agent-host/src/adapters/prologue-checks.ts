@@ -485,12 +485,14 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       guards.delete(run);
       if (place && ![...guards.values()].some(one => keyOf(one) === keyOf(place))) ownNow.delete(keyOf(place));
     },
-    /** The person put a conversation away. */
+    /** A conversation ended: its last tab was closed, or it was archived or deleted. Said once, until it is taken up again. */
     async conversationEnded(session: string) {
-      const last = (await index.read(session))?.attempts.at(-1), place = last?.run_id ? await placeOf(session, last.run_id) : undefined;
+      const saved = await index.read(session), rounds = saved?.attempts.length ?? 0, last = saved?.attempts.at(-1);
+      const place = last?.run_id && saved!.checks_ended !== rounds ? await placeOf(session, last.run_id) : undefined;
       if (!place) return;
+      await index.update(session, now => { now.checks_ended = rounds; });
       const { run: _run, ...at } = place;
-      await onlyRun(at, undefined, "conversation", { hook_event_name: "SessionEnd", reason: "other" }, check => check.edge !== "start");
+      aside(onlyRun(at, undefined, "conversation", { hook_event_name: "SessionEnd", reason: "other" }, check => check.edge !== "start"));
     },
     /** The person runs one now, on or not: their press is the yes for this one run. */
     async tryOnce(place: Omit<Place, "session" | "run">, check: AgentCheck, files: readonly string[]): Promise<AgentCheckRun> {

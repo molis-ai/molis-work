@@ -55,3 +55,35 @@ test("a formatter's own changes set off no other check, and the model is told wh
   assert.deepEqual(view.checks?.runs.map(one => [one.state, one.changed]), [["passed", ["a.ts"]]]);
   assert.match(JSON.stringify(round.requests.at(-1)?.messages), /a\.ts/);
 });
+
+const LOUD = "for i in $(seq 0 2999); do echo line $i; done";
+test("a check's long output reaches the model with its beginning and end, and how much is left out; the record keeps the end", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [batch(`${LOUD}; exit 1`)], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const view = await round.written((await round.start(["read-file", "write"])).ref), told = round.result("w1") ?? "";
+  assert.match(told, /\nline 0\n[\s\S]*\n…\(\d+ lines, \d+ bytes omitted\)…\n[\s\S]*\nline 2999\n/);
+  assert.doesNotMatch(told, /\nline 1500\n/);
+  assert.match(view.checks?.runs[0]?.output ?? "", /^…[\s\S]*line 2999$/);
+});
+
+test("what a command's result left out can be read: the model is told where the whole of it is and has the tools to look there", LIMIT, async t => {
+  const whole = (result: (id: string) => string | undefined) => /full output is in resource ([^)]+)\)/u.exec(result("c1")!)![1]!;
+  const round = await afterWriteRound(t, { tier: "efficient", turns: [run(LOUD, "c1"),
+    result => ({ tool: "grep-resource", id: "g1", input: { resource: whole(result), query: "line 1500" } }),
+    result => ({ tool: "read-resource", id: "r1", input: { resource: whole(result), offset: Number(/\[(\d+)\]/u.exec(result("g1")!)![1]), limit: 20 } }), say("done")] });
+  const view = await round.written((await round.start(["read-file", "run-command"])).ref);
+  assert.doesNotMatch(round.result("c1")!, /line 1500/u);
+  assert.match(round.result("r1")!, /"line 1500\\nline 1501/u);
+  assert.deepEqual(view.activity.filter(step => ["g1", "r1"].includes(step.call_id)).map(step => [step.name, step.activity_kind, step.state]), [["grep-resource", "context", "completed"], ["read-resource", "context", "completed"]]);
+});
+
+test("the two tools that read a long result come with those that can bring one, and with no others", LIMIT, async t => {
+  const round = await afterWriteRound(t, { turns: [say("done"), say("done")] }), readers = ["grep-resource", "read-resource"];
+  const given = async (tools: string[]) => { const { ref } = await round.start(tools); await round.ended(ref); return round.requests.at(-1)!.tools?.map(tool => tool.name).filter(name => readers.includes(name)).sort() ?? []; };
+  assert.deepEqual([await given(["read-file"]), await given(["ask-user"])], [readers, []]);
+});
+
+test("a write that failed, and a file no check looks at, set off nothing", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "kept.ts": "1;\n" }, checks: [batch("echo ran >> ran.log", { files: [".ts"] })], turns: [write("kept.ts", "2;\n", "unread"), write("note.md", "x\n", "w1"), say("done")] });
+  const view = await round.written((await round.start(["read-file", "write"])).ref);
+  assert.deepEqual([view.checks?.runs ?? [], await exists(join(round.project, "ran.log"))], [[], false]);
+});

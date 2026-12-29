@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectPerson, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckInput, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { agentErrors } from "../errors.js";
+import { agentErrors, notThePerson } from "../errors.js";
 import type { RoundChecks } from "../adapters/prologue-checks.js";
 import { checkIsOn, checkRows, claudeHooks, rememberSeen, repositoryChecks, turnChecks, unseenHooks, type RepositoryChecks } from "./folder-checks.js";
 import { FILE_ENDING, HooksFileBroken, addHook, checkOf, matcherOf, removeHook, replaceHook } from "./hooks-file.js";
@@ -130,6 +130,8 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       return { checks: rows, sandboxed: sandboxed(), ...(repository.broken ? { broken: repository.broken } : {}), ...(claude && kept.imported !== claude.digest ? { importable: claude.rows } : {}), ...(suggested.length ? { suggested } : {}) };
     },
     async change(at, caller, change) {
+      // Asked here as well as at the door: what a check runs is only ever the person's own act (S-42).
+      if (!isDirectPerson(caller)) throw notThePerson("Only the person changes their checks");
       if ("save" in change) return save(at, caller, change);
       if ("remove" in change) return remove(at, caller, change.remove);
       const [kept, repository] = await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]);

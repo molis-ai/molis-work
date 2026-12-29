@@ -1,144 +1,103 @@
-// S-42 (docs/system/SECURITY-INVARIANTS.md): the command an after-write check runs comes only from what the person saved,
-// the written path is one argument that is never an option, nothing runs without the person's approval, an approval
-// remembered for one command does not carry over to a changed deadline (specs/prologue-adoption §6.0p.6, PA-39), and the
-// executor asks again, before it answers, whether the round's authorization and the workspace's still stand.
+// S-42 (docs/system/SECURITY-INVARIANTS.md): what a check or hook runs is only what the person wrote themselves or, of a repository's, saw in full and
+// turned on; nothing an AI, a client, a workflow or a plugin does turns one on or changes one; and it stops being so when it is taken back (115-3).
+import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { access, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentWriteCheckerActions, type AgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import { afterWriteRound, say, write } from "./fixtures/after-write-round.ts";
-import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
+import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
 
-const NODE: AgentWriteChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js"] };
-/** A checker that leaves a mark when it runs, so a check that never ran is seen not to have run. */
-const MARK: AgentWriteChecker = { checker_id: "mark", display_name: "留痕", executable: "node", args: ["-e", "require('node:fs').writeFileSync('ran.txt', process.argv[1])", "{file}"], applies_to: [".js"] };
+const LIMIT = { timeout: 60_000 }, TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
+const text = (path: string) => readFile(path, "utf8").catch(() => undefined);
+const read = (path: string) => ({ tool: "read", input: { path } });
+/** Leaves a mark when it runs, so a check that never ran is seen not to have run. */
+const MARK: AgentCheckInput = { display_name: "Mark", when: "after-changes", pace: "batch", command: "echo ran >> ran.txt" };
+const hooks = (command: string) => JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command, pace: "batch" }] }] } });
 
-test("S-42 only the person saves a checker: a model's tool, an MCP client, a workflow or a plugin is refused and the list stays", { timeout: 60_000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), "s41-checkers-"));
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-  const project = await catalog.createProject({ display_name: "S-42", actor_id: "web-user" });
-  catalog.close();
-  const workspace = { workspace_id: "app", canonical_path: await realpath(home), realpath_verified: true, display_name: "app" };
-  // A plugin that holds the settings permission, started by the Host: its call carries the caller the Host issued (S-15).
-  const plugin = callerPlugin("checkers", { "projects:settings": true });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace],
-    pluginFixtures: { project: [plugin.definition] } });
-  try {
-    const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const client = host.actionClient(reference);
-    const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
-    const { list, save } = agentWriteCheckerActions;
-    await client.invoke(person, save, { workspace_id: "app", expected_version: 0, checkers: [NODE] });
-    const foreign = { ...NODE, checker_id: "evil", executable: "touch", args: ["pwned", "{file}"] };
-    const issuedPlugin = await projectPluginCaller(host, reference, plugin, person.permissions);
-    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-      await assert.rejects(client.invoke(audience === "plugin" ? issuedPlugin : { ...person, audience }, save, { workspace_id: "app", expected_version: 1, checkers: [foreign] }),
-        (error: { code?: string }) => error.code === "actions.forbidden", audience);
-    }
-    // A plugin-audience call that carries no identity the Host issued does not reach the action at all.
-    await assert.rejects(client.invoke({ ...person, audience: "plugin" }, save, { workspace_id: "app", expected_version: 1, checkers: [foreign] }),
-      (error: { code?: string }) => error.code === "host.plugin_caller_invalid", "an unissued plugin identity");
-    const { lists } = await client.invoke(person, list, {}) as { lists: Array<{ version: number; checkers: AgentWriteChecker[] }> };
-    assert.deepEqual(lists.map(row => [row.version, row.checkers.map(checker => checker.checker_id)]), [[1, ["node-check"]]]);
-  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+test("S-42 only the person turns a check on: a model's tool, an MCP client, a workflow or a plugin turns on and keeps nothing", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("echo repo >> ran.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const [theirs] = (await round.checks()).checks;
+  for (const [audience, kind] of [["agent", "assistant"], ["mcp", "human"], ["workflow", "human"], ["plugin", "human"]] as const) {
+    const caller = { ...PERSON, audience, principal: { kind } } as never;
+    for (const change of [{ decide: [theirs!.check_id] }, { save: MARK, shared: false }, { save: MARK, shared: true }]) await assert.rejects(round.adapter.checks!.change(round.at, caller, change), { code: "actions.forbidden" }, audience);
+  }
+  assert.deepEqual((await round.checks()).checks.map(row => [row.check_id, row.on]), [[theirs!.check_id, false]], "nothing is on and nothing was added");
+  await round.written((await round.start(TOOLS)).ref);
+  assert.equal(await exists(join(round.project, "ran.txt")), false);
 });
 
-test("S-42 a written path that starts with `-` reaches the checker as `./…`, one argument, never an option", { timeout: 60_000 }, async t => {
-  const round = await afterWriteRound(t, { checkers: [{ ...NODE, timeout_ms: 245_001 }], turns: [write("-rf.js", "1;\n", "w1"), say("done")] });
-  const handle = await round.start();
-  await round.approve(await round.pending("text-edit"));
-  const card = await round.pending("command");
-  assert.deepEqual(card.document.kind === "command" && [card.document.command, ...card.document.args], ["node", "--check", "./-rf.js"]);
-  assert.equal(card.document.kind === "command" && card.document.timeout_ms, 245_001, "the review carries the configured duration");
-  await round.approve(card);
-  await round.ended(handle.ref);
-  assert.match(round.result("w1") ?? "", /command: node --check \.\/-rf\.js\nexit 0/);
+test("S-42 a command of the repository runs only while it is exactly the one the person saw and turned on", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("echo one >> ran.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done"), write("b.js", "1;\n", "w2"), say("done")] });
+  await round.change({ decide: (await round.checks()).checks.map(row => row.check_id) });
+  await round.written((await round.start(TOOLS)).ref);
+  await writeFile(join(round.project, ".molis/hooks.json"), hooks("echo two >> ran.txt"));
+  await round.written((await round.start(TOOLS)).ref);
+  assert.equal(await text(join(round.project, "ran.txt")), "one\n");
 });
 
-test("S-42 a check the person refused starts no process", { timeout: 60_000 }, async t => {
-  const round = await afterWriteRound(t, { checkers: [MARK], turns: [write("src/a.js", "1;\n", "w1"), say("done")] });
-  const handle = await round.start();
-  await round.approve(await round.pending("text-edit"));
-  await round.reject(await round.pending("command"));
-  await round.ended(handle.ref);
-  assert.equal(await exists(join(round.project, "ran.txt")), false, "the checker never ran");
-  assert.match(round.result("w1") ?? "", /\nnot checked: /);
-  assert.equal(await readFile(join(round.project, "src/a.js"), "utf8"), "1;\n", "the write itself stands");
+test("S-42 a file's name is what a check reads, never part of its command or an option of it", LIMIT, async t => {
+  const names = ["-rf.js", "a b;touch pwned;.js", "$(touch pwned).js"];
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ ...MARK, pace: "file", command: "printf '%s\\n' {file} '{file}' \"{file}\" >> names.txt" }], turns: [together(...names.map(name => write(name, "1;\n"))), say("done")] });
+  await round.written((await round.start(TOOLS)).ref);
+  assert.deepEqual((await text(join(round.project, "names.txt")))?.split("\n").filter(Boolean).sort(), names.flatMap(name => { const said = name.startsWith("-") ? `./${name}` : name; return [said, said, said]; }).sort());
+  assert.equal(await exists(join(round.project, "pwned")), false);
 });
 
-/** What a check turned away leaves: the write stands, the observation says why it was not checked, and no command was reviewed or run. */
-async function assertTurnedAway(round: Awaited<ReturnType<typeof afterWriteRound>>, reason: string) {
-  assert.match(round.result("w1") ?? "", new RegExp(`^wrote src/a\\.js[\\s\\S]*\\nnot checked: ${reason}$`));
-  assert.equal(round.queue.list("board").filter(row => row.document.kind === "command").length, 0, "no command was put up for review");
-  assert.equal(await exists(join(round.project, "ran.txt")), false, "the checker never ran");
-  assert.equal(await readFile(join(round.project, "src/a.js"), "utf8"), "1;\n", "the write itself stands");
-}
+test("S-42 no tool and no command of an AI changes the hooks file, or a script a check that is on runs", LIMIT, async t => {
+  const file = hooks("echo ok"), script = "exit 0\n";
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file, "tools/lint.sh": script }, checks: [{ ...MARK, command: "bash tools/lint.sh" }],
+    turns: [together(read(".molis/hooks.json"), read("tools/lint.sh")), together(write(".molis/hooks.json", "{}", "w1"), write("tools/lint.sh", "exit 1\n", "w2")),
+      run("echo x > tools/lint.sh; echo x > .molis/hooks.json; rm -rf .molis tools; mv .molis gone; mv tools gone; ln -sf /dev/null tools/lint.sh; true", "c1"), say("done")] });
+  await round.written((await round.start(TOOLS)).ref);
+  for (const id of ["w1", "w2"]) assert.match(round.result(id) ?? "", /ROOT_PATH_PROTECTED/);
+  assert.deepEqual([await text(join(round.project, ".molis/hooks.json")), await text(join(round.project, "tools/lint.sh"))], [file, script]);
+});
 
-// The note of which checker answered is kept after both checks, on the same path (prologue-write-checks.ts), so the exact reason
-// in the observation is also what shows that none was kept: the index it would go to is not on the package's surface to read back.
-test("S-42 a workspace taken back by the time the check is asked for is not checked: nothing is reviewed, run or kept", { timeout: 60_000 }, async t => {
-  const round = await afterWriteRound(t, { checkers: [MARK], turns: [write("src/a.js", "1;\n", "w1"), say("done")] });
-  const handle = await round.start();
-  const edit = await round.pending("text-edit");
+test("S-42 a hooks file that is a link is neither followed nor written through", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "elsewhere.json": hooks("echo no"), ".molis/.keep": "" }, turns: [] });
+  await symlink(join(round.project, "elsewhere.json"), join(round.project, ".molis/hooks.json"));
+  await assert.rejects(round.change({ save: MARK, shared: true }), (error: { text_key?: string }) => error.text_key === "workbench.checks.refusal.linked");
+  assert.equal(await text(join(round.project, "elsewhere.json")), hooks("echo no"));
+});
+
+test("S-42 a folder taken back by the time its checks are asked for is not checked, and the model is told", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "cautious", checks: [MARK], turns: [write("src/a.js", "1;\n", "w1"), say("done"), write("src/b.js", "1;\n", "w2"), say("done")] });
+  await round.written((await round.start(TOOLS)).ref);
+  assert.equal(await text(join(round.project, "ran.txt")), "ran\n");
+  const handle = await round.start(TOOLS), edit = await round.pending("text-edit");
   round.authorize(false);
   await round.approve(edit);
   await round.ended(handle.ref);
-  await assertTurnedAway(round, "Workspace authorization was withdrawn");
-  assert.equal(round.prompts.uses("system:agent-host/tool.after-write.workspace").length, 1);
+  assert.equal(await text(join(round.project, "ran.txt")), "ran\n", "it did not run again");
+  assert.equal(await text(join(round.project, "src/b.js")), "1;\n", "the write itself stands");
 });
 
-test("S-42 a round whose authorization was taken back (its check before dispatch throws) is not checked: nothing is reviewed, run or kept", { timeout: 60_000 }, async t => {
+test("S-42 a round whose authorization was taken back is not checked: nothing is run, and the model is told", LIMIT, async t => {
   let armed = false, thrown = false, project = "";
-  // Throws once, for the first ask after the write has landed: the executor's, before it reads the workspace or the settings.
-  // The model's next request is not stopped, so the observation that says so is read back.
-  const round = await afterWriteRound(t, { checkers: [MARK], turns: [write("src/a.js", "1;\n", "w1"), say("done")], beforeDispatch: async () => {
+  const round = await afterWriteRound(t, { checks: [MARK], turns: [write("src/a.js", "1;\n", "w1"), say("done")], beforeDispatch: async () => {
     if (!armed || thrown || !(await exists(join(project, "src/a.js")))) return;
     thrown = true;
     throw new Error("the plugin instance was stopped");
   } });
   project = round.project;
-  const handle = await round.start();
-  const edit = await round.pending("text-edit");
+  const handle = await round.start(TOOLS), edit = await round.pending("text-edit");
   armed = true;
   await round.approve(edit);
   await round.ended(handle.ref);
-  assert.equal(thrown, true, "the executor asked the round's own check");
-  await assertTurnedAway(round, "Authorization for this round was withdrawn");
-  assert.equal(round.prompts.uses("system:agent-host/tool.after-write.round").length, 1);
+  assert.equal(thrown, true, "the round's own check was asked");
+  assert.equal(await exists(join(round.project, "ran.txt")), false);
+  assert.match(round.result("w1") ?? "", /Authorization for this round was withdrawn/);
 });
 
-test("S-42 “本会话不再询问” for one command does not approve the changed checker's command for the same file", { timeout: 90_000 }, async t => {
-  const read = { tool: "read", input: { path: "a.js" } };
-  const round = await afterWriteRound(t, { checkers: [NODE], turns: [write("a.js", "1;\n", "w1"), read, write("a.js", "2;\n", "w2"), say("done"), read, write("a.js", "3;\n", "w3"), say("done")] });
-  const seen = new Set<string>();
-  const edit = async () => { const row = await round.pending("text-edit", seen); seen.add(row.review_id); await round.approve(row); };
-  const commands = () => round.queue.list("board").filter(row => row.document.kind === "command");
-  let handle = await round.start();
-  await edit();
-  const first = await round.pending("command");
-  seen.add(first.review_id);
-  await round.approve(first, "permanent");
-  await edit();
-  await round.ended(handle.ref);
-  // The rule holds for the command it was given: the same file's check is approved by it.
-  assert.equal(commands().length, 2);
-  const ruled = round.queue.receipt(commands()[1]!.review_id);
-  assert.ok(ruled?.standing_rule && ruled.source?.kind === "policy" && ruled.source.owner === "agent.command-rule", "answered by the lasting rule, recorded as such");
-  for (const row of commands()) seen.add(row.review_id);
-  // The same checker, changed by the person: the same file's command is another command, and the person is asked.
-  await round.adapter.writeCheckers.save("board", "app", 1, [{ ...NODE, cwd: ".", timeout_ms: 310_001 }]);
-  handle = await round.start();
-  await edit();
-  const changed = await round.pending("command", seen);
-  assert.deepEqual(changed.document.kind === "command" && [changed.document.args, changed.document.timeout_ms], [["--check", "a.js"], 310_001]);
-  assert.equal(round.queue.receipt(changed.review_id)?.status, "pending", "not approved by the old rule");
-  await round.reject(changed);
-  await round.ended(handle.ref);
+test("S-42 turning a check off, here or by taking its allow back, stops the one that is running", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ ...MARK, command: "echo on >> ran.txt; sleep 30; echo late >> ran.txt" }], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const handle = await round.start(TOOLS), ended = round.written(handle.ref);
+  await round.until(() => exists(join(round.project, "ran.txt")), "the check running");
+  const service = round.queue.permissions, [grant] = (await service.listGrants(PERSON, { subjectKey: "folder_checks:app", effect: "allow" })).items;
+  assert.ok(grant, "its allow stands with every other lasting allow");
+  await service.revoke(PERSON, grant.grantId);
+  const view = await ended;
+  assert.deepEqual([view.checks?.runs.map(one => [one.state, one.reason]), (await round.checks()).checks.map(row => row.on), await text(join(round.project, "ran.txt"))], [[["not-run", "turned-off"]], [false], "on\n"]);
 });

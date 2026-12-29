@@ -55,6 +55,21 @@ test("a step that failed and a conversation's start only run their command, besi
   assert.deepEqual((await lines(join(round.project, "moments.log"))).sort(), ["failed Bash exit 4", "failed Edit ROOT_NOT_FOUND", "start"], "a step a check stopped did not fail, and the second round is not another start");
 });
 
+test("a conversation's end runs its command once, until the conversation is taken up again", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("conversation", reading(`require("fs").appendFileSync("moments.log",f.hook_event_name+"\\n")`))], turns: [say("done"), say("again")] });
+  const lifecycle = round.adapter.sessionLifecycle!, log = join(round.project, "moments.log"), has = (count: number) => round.until(async () => (await lines(log)).length === count, `${count} runs`);
+  await round.written((await round.start(TOOLS)).ref);
+  await has(1);
+  await lifecycle.end(round.session);
+  await has(2);
+  await lifecycle.archive(round.session);
+  await lifecycle.unarchive(round.session);
+  await round.written((await round.start(TOOLS)).ref);
+  await lifecycle.end(round.session);
+  await has(3);
+  assert.deepEqual(await lines(log), ["SessionStart", "SessionEnd", "SessionEnd"]);
+});
+
 test("a turn that broke runs its command once it is over", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", checks: [check("stopped", "echo broke >> moments.log")], turns: [{ broken: true }] });
   const view = await round.written((await round.start(TOOLS)).ref);

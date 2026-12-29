@@ -67,6 +67,8 @@ export interface SessionIndex {
   queued_words?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputDraft;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
+  /** How many rounds it had when the person's hooks for a conversation's end last ran: they run again only after another. */
+  checks_ended?: number;
   /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on, and is off by its own once a conversation it came from is deleted while off. */
   network_off?: true;
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */

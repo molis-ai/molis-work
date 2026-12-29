@@ -117,8 +117,8 @@ export function renderRequirementColumn(view: AcceptanceView, ui: RequirementCol
   const lead = view.requirements.find(item => item.stands_on !== null && item.person === "pending" && item.recheck !== "returned")?.id;
   const moved = view.changes ? view.requirements.filter(item => view.changes!.touched.includes(item.id)).map(item => item.part ?? item.statement) : [];
   const ref = view.review_reference ? ` data-review-reference="${escapeHtml(view.review_reference.id)}" data-review-version="${escapeHtml(view.review_reference.version)}"` : "";
-  return `<p class="work-reqs-version"${ref}>${escapeHtml(view.version === null ? uiText.text("workbench.acceptance.not-delivered") : uiText.text("workbench.acceptance.checked-version", { version: view.version }))}</p>`
-    + `<p class="work-reqs-sum">${renderAcceptanceSummary(view)}</p>`
+  return (view.version === null ? "" : `<p class="work-reqs-version">${escapeHtml(uiText.text("workbench.acceptance.checked-version", { version: view.version }))}</p>`)
+    + `<p class="work-reqs-sum"${ref}>${renderAcceptanceSummary(view)}</p>`
     + (ui.error ? `<p class="mw-alert mw-alert--danger" role="alert">${escapeHtml(ui.error)}</p>` : "")
     + `<div class="work-reqs-list"${ui.busy ? ' aria-busy="true"' : ""}>${view.requirements.map(item => card(item, item.id === lead, ui)).join("")}</div>`
     + adding(ui)

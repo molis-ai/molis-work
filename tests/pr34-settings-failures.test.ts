@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DecideProjectGuidanceProposalInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -483,14 +483,17 @@ function typeIn(field: FakeElement, value: string) {
   setField(field, value);
 }
 
-function resetEnv() {
+test.beforeEach(() => {
   doc.body.replaceChildren();
+  doc.activeElement = doc.body;
+  delete doc.body.dataset.projectId;
+  delete doc.body.dataset.routePrefix;
   doc.listeners.clear();
   windowEvents.listeners.clear();
   delete doc.documentElement.dataset.knowledgePicker;
   shownCalls.length = 0;
   requestHandler = async () => ({});
-}
+});
 
 function makeError(message: string, extra?: Record<string, unknown>) {
   return Object.assign(new Error(message), extra);
@@ -513,7 +516,7 @@ const { createPositionViews, mountDiscussionObjects } = await import("../apps/wo
 const placementSpaces = ["one", "two", "three"].map(project_id => ({ project_id, kind: "project", title: project_id }));
 const placementObject = { project_id: "home", kind: "page", id: "meeting" };
 
-function override(t: import("node:test").TestContext, target: object, properties: Record<string, unknown>) {
+function override(t: TestContext, target: object, properties: Record<string, unknown>) {
   for (const [key, value] of Object.entries(properties)) {
     const old = Object.getOwnPropertyDescriptor(target, key);
     t.after(() => {
@@ -524,8 +527,7 @@ function override(t: import("node:test").TestContext, target: object, properties
   }
 }
 
-function mockPlacementForm(t: import("node:test").TestContext) {
-  resetEnv();
+function mockPlacementForm(t: TestContext) {
   override(t, globalThis, { FormData: class {
     constructor(private form: FakeElement) {}
     get(name: string) {
@@ -544,7 +546,7 @@ function mockPlacementForm(t: import("node:test").TestContext) {
   return { form, options, select, submit };
 }
 
-async function openPlacementProject(t: import("node:test").TestContext, action: "use-in-project" | "move" | "copy") {
+async function openPlacementProject(t: TestContext, action: "use-in-project" | "move" | "copy") {
   const controls = mockPlacementForm(t);
   override(t, globalThis, { MutationObserver: class { observe() {} } });
   t.after(() => {
@@ -621,7 +623,7 @@ const attachPage = (ids: string[], next_cursor: string | null = null) => ({
 });
 
 async function openAttachForm(
-  t: import("node:test").TestContext,
+  t: TestContext,
   locale: string,
   read: (project: string, cursor?: string) => Promise<unknown>,
   names?: () => Promise<unknown>,
@@ -795,8 +797,7 @@ test("UXP-13 attachment: late partial-read failure after confirmation leaves onl
   assert.equal(page.cards[0]?.title, page.text("workbench.placement.linked-to-target", { noun: "Goal", target: "a  # | 🔵" }));
 });
 
-function mockMatterDom(t: import("node:test").TestContext) {
-  resetEnv();
+function mockMatterDom(t: TestContext) {
   const noop = () => {};
   const provide = override.bind(null, t);
   provide(globalThis, {
@@ -809,7 +810,7 @@ function mockMatterDom(t: import("node:test").TestContext) {
   return { noop, provide };
 }
 
-async function recordsSettings(t: import("node:test").TestContext, tab: "clean" | "space" | "gaps") {
+async function recordsSettings(t: TestContext, tab: "clean" | "space" | "gaps") {
   const { provide } = mockMatterDom(t);
   provide(globalThis, { HTMLInputElement: FakeElement, HTMLSelectElement: FakeElement, BroadcastChannel: undefined });
   const { mountWorkRecords } = await import("../apps/workbench/src/browser/work-records/entry.js");
@@ -1004,7 +1005,7 @@ const directoryList = (...names: string[]) => ({
   revision: "v" + names.length, page: { default_output_id: "output", default_output_made: true },
 });
 
-async function directoryPanel(t: import("node:test").TestContext, initial: string[] | null = []) {
+async function directoryPanel(t: TestContext, initial: string[] | null = []) {
   const { provide } = mockMatterDom(t);
   const { renderProjectDirectoriesSection } = await import("../apps/workbench/src/project-settings-folds.js");
   const { bindProjectDirectories } = await import("../apps/workbench/src/browser/project-directories.js");
@@ -1165,7 +1166,7 @@ test("project directories do not report a refresh or repeat an add when the conf
   assert.equal(page.status.textContent, "The folders were just changed elsewhere and have been read again. Please make the change once more.");
 });
 
-async function projectNames(t: import("node:test").TestContext) {
+async function projectNames(t: TestContext) {
   const { provide } = mockMatterDom(t);
   const { renderProjectSettings } = await import("../apps/workbench/src/project-settings-pages.js");
   const render = (a: string) => renderProjectSettings({
@@ -1225,7 +1226,7 @@ async function projectNames(t: import("node:test").TestContext) {
   return { main, form, field, submit, type, select, saves, reads, writes, provide };
 }
 
-async function createProject(t: import("node:test").TestContext, locale = "en") {
+async function createProject(t: TestContext, locale = "en") {
   const page = await projectNames(t);
   const text = workbenchText(locale);
   const opened: string[] = [];
@@ -1421,7 +1422,7 @@ const guidanceForm = `<section class="guidance-document" data-route-prefix="/pro
       </form>
     </div></section>`;
 
-async function guidanceEditor(t: import("node:test").TestContext, search?: string) {
+async function guidanceEditor(t: TestContext, search?: string) {
   const { provide } = mockMatterDom(t);
   const address = new URL("http://localhost/projects/p1/settings/guidance?extra=1&draft_ref=example#editor");
   provide(globalThis, {
@@ -1601,7 +1602,7 @@ async function guidanceDirectory(fromMemory = false) {
 }
 
 type GuidanceRequest = DecideProjectGuidanceProposalInput | UpdateProjectGuidanceInput;
-async function guidancePage(t: import("node:test").TestContext, locale: string, content = "Original") {
+async function guidancePage(t: TestContext, locale: string, content = "Original") {
   const text = workbenchText(locale);
   const { createProjectGuidanceDocumentRenderer } = await import("../apps/workbench/src/project-settings-pages.js");
   const { createProjectGuidance, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } = await import("@molis-ai/molis-work-module-projects");
@@ -1738,7 +1739,7 @@ for (const changed of [true, false]) test("project guidance edited while disable
   assert.equal(undo().hidden, true);
 });
 
-async function guidanceProposal(t: import("node:test").TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
+async function guidanceProposal(t: TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
   const { db, guidance, added, guidance_id, path, page, requests, reads, mount, undo, notice } = await guidancePage(t, locale);
   const interrupted = when === "in-flight" && locale === "en";
   const { proposal } = guidance.propose("p1", "assistant", {
@@ -1938,7 +1939,7 @@ test("MLC-06 an open project chooser updates a renamed suffix and keeps the proj
   chooser.left();
 });
 
-async function matterPage(t: import("node:test").TestContext, answer?: (path: string, body: Record<string, unknown>) => Promise<unknown>) {
+async function matterPage(t: TestContext, answer?: (path: string, body: Record<string, unknown>) => Promise<unknown>) {
   const { noop } = mockMatterDom(t);
   const { createMatters } = await import("../apps/workbench/src/browser/matters/entry.js");
   const subject = { kind: "document", id: "same" };
@@ -2145,7 +2146,6 @@ const SAMPLE_SURROUNDINGS = {
 };
 
 test("surroundings shows loading/error blocks instead of hiding them, preserves last good data on refresh failure, and retries cleanly", async () => {
-  resetEnv();
   const { el } = await import("../apps/workbench/src/browser/assistant/stage.js");
   const { createSideKit } = await import("../apps/workbench/src/browser/assistant/side-kit.js");
   const envBlock = el("div"), toolsBlock = el("div");
@@ -2189,7 +2189,6 @@ test("surroundings shows loading/error blocks instead of hiding them, preserves 
 });
 
 test("sessions scope sheet handles initial read failure and conflict-reload failure inline without throwing", async () => {
-  resetEnv();
   doc.body.dataset.projectId = "p-1";
   doc.body.dataset.routePrefix = "/projects/p-1";
   const { renderSessionsOverlays } = await import("../apps/workbench/src/sessions/ui.js");
@@ -2244,7 +2243,6 @@ test("sessions scope sheet handles initial read failure and conflict-reload fail
 });
 
 test("materials reader shows error with retry on first-window failure and returns true so callers do not paint placeholder", async () => {
-  resetEnv();
   const body = doc.createElement("div");
   const tools = doc.createElement("div");
   const held = doc.createElement("div");
@@ -2285,7 +2283,6 @@ test("materials reader shows error with retry on first-window failure and return
 
 const { renderAssistantSettings } = await import("../apps/workbench/src/settings-assistant.js");
 function assistantSettings() {
-  resetEnv();
   doc.body.innerHTML = renderAssistantSettings({ readText: sdkUi.t.text, projectId: null, usageHref: "/settings/usage" });
   const root = document.querySelector<HTMLElement>("[data-assistant-settings]")!;
   const summary = doc.querySelector("[data-assistant-memory-summary]")!;
@@ -2293,13 +2290,18 @@ function assistantSettings() {
     readMemorySummary(root, project);
     return flush();
   };
-  return { root, read, summary };
+  const settled = (text: string) => {
+    assert.equal(summary.textContent, text);
+    assert.equal(summary.getAttribute("role"), null);
+    assert.equal(summary.querySelector("button"), null);
+  };
+  return { root, read, summary, settled };
 }
 
 const personalOverview = "/api/memory/overview?scope=personal&counts=1";
 const projectOverview = "/projects/a/api/memory/overview?scope=project&counts=1";
 test("the Assistant distinguishes unread suggestions, none, and a review count alongside both memory totals", async () => {
-  const { read, summary } = assistantSettings();
+  const { read, summary, settled } = assistantSettings();
   let candidates: unknown[] | null = null;
   const reads: string[] = [];
   requestHandler = async url => {
@@ -2310,15 +2312,15 @@ test("the Assistant distinguishes unread suggestions, none, and a review count a
   assert.ok(summary.textContent.includes(sdkUi.t.text("workbench.settings-assistant.personal-candidates-unavailable")));
   candidates = [];
   await read();
-  assert.equal(summary.textContent, "12 personal memories");
+  settled("12 personal memories");
   candidates = [{}];
   await read("a");
   assert.deepEqual(reads, [personalOverview, personalOverview, personalOverview, projectOverview]);
-  assert.equal(summary.textContent, "12 personal memories · 57 project memories · 1 personal memory pending review");
+  settled("12 personal memories · 57 project memories · 1 personal memory pending review");
 });
 
 for (const blocked of ["personal", "project", "suggestions"]) test("the Assistant's memory summary retries only the unfinished scope: " + blocked, async () => {
-  const { read, summary } = assistantSettings();
+  const { read, summary, settled } = assistantSettings();
   const calls: string[] = [], answer = Promise.withResolvers<void>();
   let failed = true;
   requestHandler = async (url, init) => {
@@ -2330,19 +2332,18 @@ for (const blocked of ["personal", "project", "suggestions"]) test("the Assistan
   await read("a");
   assert.equal(summary.getAttribute("role"), "alert");
   assert.deepEqual(summary.textContent.match(/\d+/g), blocked === "personal" ? ["57"] : blocked === "project" ? ["12", "1"] : ["12", "57"]);
-  assert.equal(summary.textContent.includes(sdkUi.t.text("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories")), blocked !== "personal");
+  const off = sdkUi.t.text("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories");
+  assert.equal(summary.textContent.includes(off), blocked !== "personal");
   const retry = summary.querySelector("button")!;
   calls.length = 0; failed = false; retry.click(); retry.click();
   await flush();
   assert.deepEqual(calls, [blocked === "project" ? projectOverview : personalOverview]);
   await respond(answer, undefined);
-  assert.deepEqual(summary.textContent.match(/\d+/g), ["12", "57", "1"]);
-  assert.equal(summary.getAttribute("role"), null);
-  assert.equal(summary.querySelector("button"), null);
+  settled("12 personal memories · 57 project memories · 1 personal memory pending review · " + off);
 });
 
 test("the Assistant's memory summary ignores a late result for a previous project", async () => {
-  const { read, summary } = assistantSettings();
+  const { read, settled } = assistantSettings();
   const older = Promise.withResolvers<void>();
   requestHandler = async url => {
     if (url.startsWith("/projects/a/")) { await older.promise; throw makeError("earlier project"); }
@@ -2351,9 +2352,7 @@ test("the Assistant's memory summary ignores a late result for a previous projec
   await read("a");
   await read("b");
   await respond(older, undefined);
-  assert.deepEqual(summary.textContent.match(/\d+/g), ["12", "34"]);
-  assert.equal(summary.getAttribute("role"), null);
-  assert.equal(summary.querySelector("button"), null);
+  settled("12 personal memories · " + sdkUi.t.text("workbench.settings-memory.project-count", { count: 34 }));
 });
 
 test("settings assistant preferences preserves user draft on save failure and conflict reload", async () => {
@@ -2411,7 +2410,6 @@ test("settings assistant preferences preserves user draft on save failure and co
 });
 
 test("cross-space keeps master locked and hides empty state on load failure, unlocks after retry", async () => {
-  resetEnv();
   const { renderPersonalCrossSpaceSection } = await import("../apps/workbench/src/settings-authorizations.js");
   doc.body.innerHTML = renderPersonalCrossSpaceSection();
   const root = doc.querySelector("[data-personal-cross-space]")!;
@@ -2479,7 +2477,6 @@ test("cross-space keeps master locked and hides empty state on load failure, unl
 });
 
 test("knowledge picker does not fake 'nothing found' on load failure and preserves last good rows on same-query refresh error", async () => {
-  resetEnv();
   doc.body.dataset.routePrefix = "/projects/p-1";
   let mode: "fail" | "empty" | "items" = "fail";
   requestHandler = async () => {
@@ -2504,8 +2501,7 @@ test("knowledge picker does not fake 'nothing found' on load failure and preserv
 
   // Retry succeeds with genuine items.
   mode = "items";
-  status.querySelector("button")!.click();
-  await flush();
+  await clickAndWait(status.querySelector("button")!);
   assert.ok(list.textContent.includes("Spec"));
 
   // Refresh failure for same query keeps last good rows.
@@ -2517,13 +2513,11 @@ test("knowledge picker does not fake 'nothing found' on load failure and preserv
 
   // Genuine empty result DOES show 'nothing found'.
   mode = "empty";
-  status.querySelector("button")!.click();
-  await flush();
+  await clickAndWait(status.querySelector("button")!);
   assert.ok(list.querySelector(".knowledge-picker-empty"));
 });
 
 function mainlinePanel() {
-  resetEnv();
   doc.body.innerHTML = '<div data-project-panel><div data-project-matters></div></div>';
   const slot = doc.querySelector("[data-project-matters]")!;
   const warnings: unknown[] = [];
@@ -2663,7 +2657,6 @@ test("inline matter materials ignore stale replies, distinguish errors from empt
 });
 
 test("the menu keeps the draft after a failed create and retries the same plugin request only for unchanged input", async () => {
-  resetEnv();
   const box = doc.createElement("div");
   const calls: import("@molis-ai/molis-work-contracts/services/mainline").MainlineItemCreateRequest[] = [];
   const errors: unknown[] = [];
@@ -2755,12 +2748,20 @@ test("the matters asked for by a page opened with the window are not read a seco
   await respond(calls[1]!.pending, read("r2"));
 });
 
-test("closing a pending matter picker keeps its late results out of the next matter", async () => {
-  resetEnv();
+function workItemPanel() {
   const root = doc.createElement("div");
   root.dataset.sideItemContents = "";
   doc.body.append(root);
-  const slow = Promise.withResolvers<unknown>(), writes: unknown[] = [], errors: unknown[] = [];
+  const errors: unknown[] = [];
+  const contents = mountWorkItemContents({
+    route: p => p, showToast: (message, error) => { if (error) errors.push(message); },
+    openItem() {}, openBeside() {}, openObject: async () => true, refreshMainline: async () => {},
+  })!;
+  return { root, contents, errors };
+}
+
+test("closing a pending matter picker keeps its late results out of the next matter", async () => {
+  const slow = Promise.withResolvers<unknown>(), writes: unknown[] = [];
   const sources = (id: string) => ({ sources: [{ id: "notes", title: "Notes", state: "ready",
     page: { entries: [{ title: id, subject: { kind: "note", id } }] } }] });
   let first = true;
@@ -2772,10 +2773,7 @@ test("closing a pending matter picker keeps its late results out of the next mat
     writes.push({ url, body: init?.body });
     return {};
   };
-  const contents = mountWorkItemContents({
-    route: p => p, showToast: (message, error) => { if (error) errors.push(message); },
-    openItem() {}, openBeside() {}, openObject: async () => true, refreshMainline: async () => {},
-  })!;
+  const { contents, errors } = workItemPanel();
   const dialog = "[data-mainline-pick-object-dialog]";
   const pending = contents.openPickObject("a", []);
   assert.ok(doc.querySelector(dialog)?.open);
@@ -2786,8 +2784,7 @@ test("closing a pending matter picker keeps its late results out of the next mat
   assert.equal(doc.querySelectorAll(dialog).length, 1);
   assert.ok(doc.querySelector(dialog)?.textContent.includes("Fresh"));
   assert.ok(!doc.querySelector(dialog)?.textContent.includes("Old"));
-  doc.querySelector("[data-pick-obj]")!.click();
-  await flush();
+  await clickAndWait(doc.querySelector("[data-pick-obj]")!);
   assert.deepEqual(writes, [{ url: "/api/mainline/holds/bind",
     body: { subject: { kind: "note", id: "Fresh" }, target: { kind: "work_item", id: "b" } } }]);
   assert.deepEqual(errors, []);
@@ -2795,11 +2792,6 @@ test("closing a pending matter picker keeps its late results out of the next mat
 });
 
 test("work-item contents keeps last good list on refresh failure and never fakes empty on initial failure", async () => {
-  resetEnv();
-  const root = doc.createElement("div");
-  root.dataset.sideItemContents = "";
-  doc.body.append(root);
-
   let mode: "fail" | "ok" = "fail";
   requestHandler = async () => {
     if (mode === "fail") throw makeError("contents offline", { callId: "call-ic-1" });
@@ -2808,23 +2800,14 @@ test("work-item contents keeps last good list on refresh failure and never fakes
     };
   };
 
-  mountWorkItemContents({
-    route: (p) => p,
-    showToast: () => {},
-    openItem: () => {},
-    openBeside: () => {},
-    openObject: async () => true,
-    refreshMainline: async () => {},
-  });
-
+  const { root } = workItemPanel();
   doc.dispatchEvent(new FakeEvent("molis-work:work-item-changed", { detail: { item_id: "i1", item_name: "Launch", items: [] } }));
   await flush();
   assert.equal(root.querySelector("[data-side-ic-empty]"), null, "initial failure must not render empty copy");
   assert.ok(root.querySelector("[data-ic-error]"));
 
   mode = "ok";
-  root.querySelector("[data-ic-retry]")!.click();
-  await flush();
+  await clickAndWait(root.querySelector("[data-ic-retry]")!);
   assert.ok(root.textContent.includes("Roadmap"));
 
   mode = "fail";
@@ -2836,7 +2819,6 @@ test("work-item contents keeps last good list on refresh failure and never fakes
 });
 
 test("matter preview isolates slow reads and errors by item, and only accepting a suggestion binds it", async () => {
-  resetEnv();
   const { createMatterContents } = await import("../apps/workbench/src/browser/matters/related.js");
   const page = Object.assign(doc.createElement("main"), { clientWidth: 1100 });
   page.style["--side-panel-width"] = "209px";
@@ -2876,16 +2858,14 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
   assert.ok(panel.open && panel.hasAttribute("data-pinned"));
   assert.ok(panel.querySelector("[data-ref-retry]"));
   offline = false;
-  panel.querySelector("[data-ref-retry]")!.click();
-  await flush();
+  await clickAndWait(panel.querySelector("[data-ref-retry]")!);
   resolveFirst({ entries: [material("stale", "Venue address")] });
   await flush();
   assert.equal(panel.querySelector("#mt-owner")?.textContent, "Tickets");
   assert.ok(panel.textContent.includes("Guest list") && panel.textContent.includes("Invitation"));
   assert.ok(!panel.textContent.includes("Hidden title") && !panel.textContent.includes("Venue address"));
   assert.ok(requests.every(one => one.path === "/api/mainline/items/contents/view"));
-  panel.querySelector("[data-ref-link]")!.click();
-  await flush();
+  await clickAndWait(panel.querySelector("[data-ref-link]")!);
   assert.deepEqual(requests.at(-1), { path: "/api/mainline/holds/bind", body: { subject: { kind: "note", id: "invite" }, target: { kind: "work_item", id: "b" } } });
   panel.querySelector("[data-ref-close]")!.click();
   assert.equal(panel.open, false);
@@ -2897,7 +2877,6 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
 });
 
 test("project-position shows error with retry on failure and keeps last good rows on refresh failure", async () => {
-  resetEnv();
   const root = doc.createElement("div");
   doc.body.append(root);
 
@@ -2948,8 +2927,7 @@ test("project-position shows error with retry on failure and keeps last good row
   assert.ok(root.textContent.includes("position read error"));
 
   mode = "ok";
-  root.querySelector("[data-home-position-retry]")!.click();
-  await flush();
+  await clickAndWait(root.querySelector("[data-home-position-retry]")!);
   assert.equal(root.querySelector("[data-home-position-error]"), null);
   assert.ok(root.textContent.includes("Ship PR"));
 
@@ -2974,12 +2952,13 @@ function discussionObjects(ids: string[], answer: (views: { message_id: string }
     ((root: FakeElement) => ({ paint: (data: { groups: { items: unknown[] }[] }, index: number) => { drawing(root.parentElement?.dataset.message); root.textContent = `CHIP_OK ${data.groups[index]!.items.length}`; }, clear: () => { cleared.push(root); root.replaceChildren(); }, destroy: () => {}, expanded: () => false, suspend: () => {}, recovery: () => undefined, update: async () => {} })) as never,
     shown);
   mounted.bridge.update("r1", stream as unknown as HTMLElement, true);
-  return { mounted, rows, stream, asked, cleared, said: () => container.querySelectorAll("[data-im-object-error]") };
+  const said = () => container.querySelectorAll("[data-im-object-error]");
+  const retry = () => clickAndWait(said()[0]!.querySelector("[data-im-object-retry]")!);
+  return { mounted, rows, stream, asked, cleared, said, retry };
 }
 const allRead = (views: unknown[]) => ({ groups: views.map(() => ({ state: "ok", items: [] })) });
 
 test("project-position-discussion says once that objects were not read, above the messages, and keeps what was drawn before", async () => {
-  resetEnv();
   let fails = true;
   const f = discussionObjects(["m1", "m2", "m3"], views => { if (fails) throw makeError("surfaces down", { callId: "call-disc-1" }); return allRead(views); });
   await flush();
@@ -2989,8 +2968,7 @@ test("project-position-discussion says once that objects were not read, above th
   assert.equal(f.cleared.length, 0, "a failed read clears nothing");
 
   fails = false;
-  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
-  await flush();
+  await f.retry();
   assert.ok(f.rows.every(row => row.textContent.includes("CHIP_OK")));
   assert.equal(f.said().length, 0);
 
@@ -3003,60 +2981,53 @@ test("project-position-discussion says once that objects were not read, above th
 });
 
 test("project-position-discussion a message whose objects were not read in time can be asked for again, and the others are not asked for twice", async () => {
-  resetEnv();
   let late = ["m2"];
-  const f = discussionObjects(["m1", "m2"], views => ({ groups: (views as { message_id: string }[]).map(({ message_id }) => ({ state: late.includes(message_id) ? "unreadable" : "ok", items: [] })) }));
+  const f = discussionObjects(["m1", "m2"], views => ({ groups: views.map(({ message_id }) => ({ state: late.includes(message_id) ? "unreadable" : "ok", items: [] })) }));
   await flush();
   assert.equal(f.said().length, 1);
   late = [];
-  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
-  await flush();
+  await f.retry();
   assert.equal(f.said().length, 0);
   assert.deepEqual(f.asked, [["m1", "m2"], ["m2"]]);
 });
 
 test("project-position-discussion an object that is always slow keeps the others from being read only once", async () => {
-  resetEnv();
-  const f = discussionObjects(["m1", "m2", "m3"], views => { const late = (views as { message_id: string }[]).some(({ message_id }) => message_id === "m2"); return { groups: views.map(() => late ? { state: "unreadable", items: [] } : { state: "ok", items: [1] }) }; });
+  const f = discussionObjects(["m1", "m2", "m3"], views => { const late = views.some(({ message_id }) => message_id === "m2"); return { groups: views.map(() => late ? { state: "unreadable", items: [] } : { state: "ok", items: [1] }) }; });
   await flush();
   assert.ok(f.rows.every(row => !row.textContent.includes("CHIP_OK 1")));
-  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
-  await flush();
+  await f.retry();
   assert.deepEqual(f.asked, [["m1", "m2", "m3"], ["m1"], ["m2"], ["m3"]]);
   assert.deepEqual(f.rows.map(row => row.textContent.includes("CHIP_OK 1")), [true, false, true]);
   assert.equal(f.said().length, 1);
 });
 
 test("project-position-discussion what was read in time is drawn, and stays when less is read the next time", async () => {
-  resetEnv();
   let items = [1];
-  const f = discussionObjects(["m1"], () => ({ groups: [{ state: "unreadable", items }] })), again = async () => { f.said()[0]!.querySelector("[data-im-object-retry]")!.click(); await flush(); };
+  const f = discussionObjects(["m1"], () => ({ groups: [{ state: "unreadable", items }] }));
   await flush();
   assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 1"));
-  items = []; await again();
+  items = []; await f.retry();
   assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 1"));
-  items = [1, 2]; await again();
+  items = [1, 2]; await f.retry();
   assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 2"));
 });
 
 test("project-position-discussion a card that cannot be drawn is said to be unread, can be asked for again, and keeps no other back", async () => {
-  resetEnv();
   let broken = true;
   const f = discussionObjects(["m1", "m2", "m3"], allRead, () => true, id => { if (broken && id === "m2") throw new TypeError("not a card"); });
-  const again = async () => { f.said()[0]!.querySelector("[data-im-object-retry]")!.click(); await flush(); }, drawn = () => f.rows.map(row => row.textContent.includes("CHIP_OK"));
+  const drawn = () => f.rows.map(row => row.textContent.includes("CHIP_OK"));
   await flush();
   assert.equal(f.said().length, 1);
-  await again();
+  await f.retry();
   assert.deepEqual(drawn(), [true, false, true]);
   assert.equal(f.said().length, 1);
   broken = false;
-  await again();
+  await f.retry();
   assert.deepEqual(drawn(), [true, true, true]);
   assert.equal(f.said().length, 0);
 });
 
 test("project-position-discussion reading everything again takes the word about it away only once it was read", async () => {
-  resetEnv();
   let fails = true;
   const f = discussionObjects(["m1"], views => { if (fails) throw makeError("surfaces down"); return allRead(views); });
   await flush();
@@ -3072,7 +3043,6 @@ test("project-position-discussion reading everything again takes the word about 
 });
 
 test("project-position-discussion what is asked for before the page counts as shown is drawn once it does, and not asked for over and over while it does not", async () => {
-  resetEnv();
   let shown = false;
   const f = discussionObjects(["m1"], views => { shown = f.asked.length > 1; return allRead(views); }, () => shown);
   await flush();
@@ -3085,7 +3055,6 @@ test("project-position-discussion what is asked for before the page counts as sh
 });
 
 test("project-position-discussion scrolling takes back no request on its way and asks for nothing twice", async () => {
-  resetEnv();
   const signals: AbortSignal[] = [], answers: (() => void)[] = [];
   const f = discussionObjects(["m1"], (views, signal) => { signals.push(signal); return new Promise(resolve => answers.push(() => resolve(allRead(views)))); });
   await flush();
@@ -3123,7 +3092,7 @@ const readerRole = (character_id: string) => ({ ref: { kind: "personal", charact
   use: { projects: 0, changed: 0 }, availability: { available: true }, origin: null, host_tools: null });
 
 async function characterPage(
-  t: import("node:test").TestContext, scope: "personal" | "project",
+  t: TestContext, scope: "personal" | "project",
   roster: () => { originals: ReturnType<typeof readerRole>[]; members: unknown[] }, handle: typeof requestHandler,
 ) {
   const { noop } = mockMatterDom(t);
@@ -3151,7 +3120,7 @@ async function characterPage(
   return { ...settingsControls(doc), reads, offline: (value: boolean) => { offline = value; } };
 }
 
-async function projectRoleRoster(t: import("node:test").TestContext, initial: "active" | "absent") {
+async function projectRoleRoster(t: TestContext, initial: "active" | "absent") {
   const api = "/projects/p/api/platform/characters";
   const original = readerRole("orig");
   let state: string = initial;
@@ -3198,41 +3167,29 @@ test("A disabled role keeps its undo on a failed roster refresh and reloads with
   assert.equal(ui.body.querySelector("[data-roles-act=member-on]"), null);
 });
 
-test("Undo can remove the exact role just added before a successful roster refresh", async t => {
-  const ui = await projectRoleRoster(t, "absent");
-  await ui.act("add");
+for (const action of ["add", "remove"]) test("Undo a role change once when the project roster cannot refresh: " + action, async t => {
+  const adding = action === "add";
+  const ui = await projectRoleRoster(t, adding ? "absent" : "active");
+  await ui.act(adding ? "add" : "more");
   ui.offline(true);
-  await ui.act("member-add");
-  assert.equal(ui.state(), "active");
-  assert.ok(ui.notice.textContent.includes("Added “Reader”"));
+  await ui.act("member-" + action);
+  assert.equal(ui.state(), adding ? "active" : "removed");
+  if (adding) assert.ok(ui.notice.textContent.includes("Added “Reader”"));
   await ui.undo();
-  assert.equal(ui.state(), "removed");
-  assert.deepEqual(ui.writes, [
-    { url: "/projects/p/api/platform/characters/members", body: { character_id: "orig" } },
-    { url: "/projects/p/api/platform/characters/members/new-id/state", body: { state: "removed" } },
-  ]);
+  assert.equal(ui.state(), adding ? "removed" : "active");
+  if (!adding) assert.ok(ui.notice.textContent.includes("Restored “Reader” to this project"));
+  const members = "/projects/p/api/platform/characters/members";
+  const removed = { url: members + "/new-id/state", body: { state: "removed" } };
+  const expected = adding
+    ? [{ url: members, body: { character_id: "orig" } }, removed]
+    : [removed, { url: members + "/new-id/state", body: { state: "active", restore: true } }];
+  assert.deepEqual(ui.writes, expected);
   assert.equal(ui.notice.querySelector("[data-roles-undo]"), null);
   ui.offline(false);
   await ui.retry();
-  assert.equal(ui.writes.length, 2);
-  assert.equal(ui.body.querySelector("[data-roles-act=more]"), null);
-  assert.ok(ui.body.querySelector("[data-roles-act=add]"));
-});
-
-test("Undo restores a removed role once even when neither updated roster can load", async t => {
-  const ui = await projectRoleRoster(t, "active");
-  await ui.act("more");
-  ui.offline(true);
-  await ui.act("member-remove");
-  assert.equal(ui.state(), "removed");
-  await ui.undo();
-  assert.equal(ui.state(), "active");
-  assert.ok(ui.notice.textContent.includes("Restored “Reader” to this project"));
-  assert.equal(ui.notice.querySelector("[data-roles-undo]"), null);
-  ui.offline(false);
-  await ui.retry();
-  assert.deepEqual(ui.writes.map(r => r.body), [{ state: "removed" }, { state: "active", restore: true }]);
-  assert.ok(ui.body.querySelector("[data-roles-act=more]"));
+  assert.deepEqual(ui.writes, expected);
+  assert.equal(!!ui.body.querySelector("[data-roles-act=more]"), !adding);
+  if (adding) assert.ok(ui.body.querySelector("[data-roles-act=add]"));
 });
 
 const personalReview = { source: { kind: "plugin", plugin_id: "39118601-276f-43fe-84ee-2dbb379fd92b" }, skill_id: "review" };
@@ -3246,7 +3203,7 @@ const roleSkills = (project: boolean, personalEnabled = false, availability: Ski
   ],
 });
 
-async function roleSkillPage(t: import("node:test").TestContext, existing: typeof projectReview[] = [], original: typeof projectReview[] = []) {
+async function roleSkillPage(t: TestContext, existing: typeof projectReview[] = [], original: typeof projectReview[] = []) {
   const ui = await projectRoleRoster(t, "active");
   const previous = requestHandler, read: string[] = [], puts: unknown[] = [];
   const { get } = ui;
@@ -3425,7 +3382,7 @@ test("Role skills leave no changes after cancelling a draft with a project-only 
   assert.deepEqual([...page.puts, ...page.writes], []);
 });
 
-function kitDom(t: import("node:test").TestContext) {
+function kitDom(t: TestContext) {
   const { provide } = mockMatterDom(t);
   provide(FakeElement.prototype, {
     getClientRects: () => [],
@@ -3457,7 +3414,7 @@ async function editKitPrompt(root: FakeElement, key: "a" | "instructions") {
   return { click, get, field, open, toggle };
 }
 
-async function inlineKitPrompt(t: import("node:test").TestContext) {
+async function inlineKitPrompt(t: TestContext) {
   const { realm } = kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   doc.body.innerHTML = renderKitSettings({ projectId: "p" });
@@ -3637,7 +3594,7 @@ async function openSkillPick(project: string, ref: typeof personalReview & { ins
   return { pop, click, cards, openSettings };
 }
 
-async function skillPickPanel(t: import("node:test").TestContext, project: string, current: "local" | "inherited" | "default", ref = { ...personalReview, install_id: "shared" }) {
+async function skillPickPanel(t: TestContext, project: string, current: "local" | "inherited" | "default", ref = { ...personalReview, install_id: "shared" }) {
   mockMatterDom(t);
   const entry = { ref, name: "Review", description: "Check a draft", pack: { title: "Notes", scope: "home" },
     state: "auto", availability: { available: true },
@@ -3654,24 +3611,22 @@ async function skillPickPanel(t: import("node:test").TestContext, project: strin
   return { ...await openSkillPick(project, ref), writes };
 }
 
-for (const prior of ["inherited", "default", "local"] as const) test("Skill picks change just the current project and undo the " + prior + " choice", async t => {
-  const page = await skillPickPanel(t, "p", prior);
-  await page.click("Turn off");
-  const request = (state: string) => ({ path: "/projects/p/api/skills/set", body: { scope: "project", install_id: "shared", skill_id: "review", state } });
-  assert.deepEqual(page.writes, [request("off")]);
+for (const [project, prior, action, saved, previous, scope] of [
+  ["p", "inherited", "Turn off", "off", "inherit", "this project"],
+  ["p", "default", "Turn off", "off", "inherit", "this project"],
+  ["p", "local", "Turn off", "off", "auto", "this project"],
+  ["personal", "inherited", "Set to manual only", "manual", "inherit", "personal space"],
+] as const) test("Skill picks change only " + scope + " and undo the " + prior + " choice", async t => {
+  const page = await skillPickPanel(t, project, prior);
+  const request = (state: string) => ({ path: "/projects/" + project + "/api/skills/set", body: { scope: "project", install_id: "shared", skill_id: "review", state } });
+  await page.click(action);
+  assert.deepEqual(page.writes, [request(saved)]);
+  assert.ok(page.pop.textContent.includes(scope));
   page.cards[0]!.undo!();
   await flush();
-  assert.deepEqual(page.writes, [request("off"), request(prior === "local" ? "auto" : "inherit")]);
+  assert.deepEqual(page.writes, [request(saved), request(previous)]);
   assert.equal(page.cards[1]!.undo, undefined);
-  assert.ok(page.pop.textContent.includes("this project"));
-});
-
-test("Skill picks in personal space keep the global choice for every other project", async t => {
-  const page = await skillPickPanel(t, "personal", "inherited");
-  await page.click("Set to manual only");
-  assert.deepEqual(page.writes, [{ path: "/projects/personal/api/skills/set",
-    body: { scope: "project", install_id: "shared", skill_id: "review", state: "manual" } }]);
-  assert.ok(page.pop.textContent.includes("personal space"));
+  assert.ok(page.pop.textContent.includes(scope));
 });
 
 for (const swap of [true, false]) test("Skill picks redo just this turn without changing settings, swap " + swap, async t => {
@@ -3688,7 +3643,7 @@ for (const swap of [true, false]) test("Skill picks redo just this turn without 
   assert.deepEqual(page.writes, []);
 });
 
-async function linkedSkillDirectory(t: import("node:test").TestContext, project = "p", issue?: string) {
+async function linkedSkillDirectory(t: TestContext, project = "p", issue?: string) {
   const { provide, realm: sharedRealm } = kitDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   const origin = "http://localhost";
@@ -3755,7 +3710,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
         settings.push(structuredClone(init?.body));
         const { state, install_id } = init.body as { state: string; install_id: string };
         const current = install_id === hostRef.install_id ? builtInSkill : shared.skill;
-        if (issue === "undo" && state === "inherit" || issue === "before-write" && settings.length === 1) await save.promise;
+        if ((issue === "undo" && state === "inherit") || (issue === "before-write" && settings.length === 1)) await save.promise;
         if (fail) { fail = false; throw new Error("Save refused"); }
         current.local_state = state === "inherit" ? undefined : state;
         current.state = current.local_state ?? "auto";
@@ -3932,7 +3887,7 @@ test("Kit restores a prompt save error when returning to the same settings page"
   assert.equal(get(".kit-prompt-form .mw-btn--primary").disabled, false);
 });
 
-async function savingSkill(t: import("node:test").TestContext, issue: "before-write" | "race" | "undo") {
+async function savingSkill(t: TestContext, issue: "before-write" | "race" | "undo") {
   const ui = await linkedSkillDirectory(t, "p", issue);
   await ui.open(ui.kit);
   const { click, get } = settingsControls(ui.root());
@@ -3945,7 +3900,7 @@ async function savingSkill(t: import("node:test").TestContext, issue: "before-wr
   };
   await first();
   await ui.set("manual");
-  return { ...ui, get, first, second, reload, undo: () => click("[data-kit-notice] button") };
+  return { ...ui, get, first, second, reload, noticeAction: () => click("[data-kit-notice] button") };
 }
 
 for (const after of ["stay", "return", "refused", "replace", "reject replacement", "undo", "reload"]) test("Kit keeps each Skill's last saved setting and Undo: " + after, async t => {
@@ -3984,7 +3939,7 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
     assert.equal(ui.selectedState(), "off");
     assert.equal(ui.stored(), "off");
     if (after !== "replace") {
-      await ui.undo();
+      await ui.noticeAction();
       writes.push(["shared", "manual"]);
     }
   } else {
@@ -3992,7 +3947,7 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
   }
   const expected = after === "replace" ? "off" : "manual";
   if (after === "stay") {
-    await ui.undo();
+    await ui.noticeAction();
     writes.push(["host:team", "inherit"]);
     assert.equal(ui.selectedState(), "auto");
   } else {
@@ -4009,7 +3964,7 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
 for (const after of ["late", "unknown", "check", "reload before", "reload during", "switch"]) test("Kit restores only the intended Skill and keeps a later choice: " + after, async t => {
   const ui = await savingSkill(t, "undo");
   if (after === "reload before") await ui.reload();
-  await ui.undo();
+  await ui.noticeAction();
   if (after === "reload during") await ui.reload();
   if (after === "switch") { await ui.second(); await ui.first(); }
   const changed = after === "late" || after === "unknown";
@@ -4028,7 +3983,7 @@ for (const after of ["late", "unknown", "check", "reload before", "reload during
     assert.ok(ui.get("[data-kit-notice]").textContent.includes("Undo status unknown"));
     ui.turnOffElsewhere();
     ui.fail();
-    await ui.undo();
+    await ui.noticeAction();
     assert.equal(ui.reads(), 2);
     await clickAndWait(ui.get("[data-kit-act=retry]"));
     assert.equal(ui.reads(), 3);
@@ -4040,7 +3995,7 @@ for (const after of ["late", "unknown", "check", "reload before", "reload during
   ui.assertWrites(["shared", "manual"], ["shared", "inherit"], ...(changed ? [["shared", "off"]] : []));
 });
 
-async function sceneDraftPage(t: import("node:test").TestContext, locale = "en", value: unknown = "Before a", fromDraft = false) {
+async function sceneDraftPage(t: TestContext, locale = "en", value: unknown = "Before a", fromDraft = false) {
   mockMatterDom(t);
   const words = workbenchText(locale);
   doc.body.innerHTML = '<main data-scene-workspace data-project="p"><p data-scene-context></p><p data-scene-purpose></p><div data-scene-main></div><div data-scene-aside></div><p data-scene-error hidden></p></main><div class="arrival-bar"><div class="bar-end"></div></div>';
@@ -4228,7 +4183,7 @@ test("Scene review leaves a malformed value in the editor until it can be previe
   assert.equal(ui.applies[0]!.preview_id, "preview2");
 });
 
-async function startSceneTarget(t: import("node:test").TestContext, locale: string) {
+async function startSceneTarget(t: TestContext, locale: string) {
   const ui = await sceneDraftPage(t, locale, "Before a", true);
   const radios = doc.querySelectorAll("[data-scene-main] fieldset input");
   const choose = (kind: string) => {
@@ -4429,7 +4384,7 @@ test("Inline kit prompt rechecks saved text on return and keeps the draft throug
   assert.equal(opens, 3);
 });
 
-async function roleImportPage(t: import("node:test").TestContext) {
+async function roleImportPage(t: TestContext) {
   const api = "/api/platform/characters";
   const scans: PendingCall[] = [];
   const imports: PendingCall[] = [];
@@ -4514,13 +4469,21 @@ test("Role import keeps a manually cleared rule if the source is changed and the
   assert.equal(ui.scans.length, 1);
 });
 
-for (const replayed of [false, true]) test("Role import reports the receipt when the list cannot reload, replayed " + replayed, async t => {
+for (const result of ["opened", "saved", "replayed"]) test("Role import receipt after reading the roster: " + result, async t => {
   const ui = await roleImportPage(t);
   await ui.complete("A");
   await clickAndWait(ui.part("import-confirm"));
-  ui.offline(true);
-  await respond(ui.imports[0]!.pending, { character: { character_id: "r", title: "Reader" }, replayed });
+  const character = { character_id: "r", title: "Reader" };
+  const opened = result === "opened", replayed = result === "replayed";
+  ui.offline(!opened);
+  await respond(ui.imports[0]!.pending, opened ? { character } : { character, replayed });
   assert.equal(ui.part("import-dialog").open, false);
+  assert.equal(ui.imports.length, 1);
+  if (opened) {
+    assert.deepEqual(ui.opened, [{ role: { kind: "personal", character_id: "r" } }]);
+    assert.equal(ui.part("instructions").value, "Read  both lines");
+    return;
+  }
   assert.equal(ui.reads.length, 2);
   const receipt = replayed ? "“Reader” was already imported. Your edits are unchanged." : "“Reader” was saved. Refresh the list to see the role.";
   assert.ok(ui.part("notice").textContent.includes(receipt));
@@ -4536,15 +4499,4 @@ for (const replayed of [false, true]) test("Role import reports the receipt when
   assert.equal(ui.scans.length, 1);
   assert.equal(ui.opened.length, 0);
   assert.equal(ui.part("body").querySelector("[data-character-id=r] [data-roles-act=open] span")!.textContent, "Reader");
-});
-
-test("Role import still opens the confirmed role when the roster was refreshed", async t => {
-  const ui = await roleImportPage(t);
-  await ui.complete("A");
-  await clickAndWait(ui.part("import-confirm"));
-  await respond(ui.imports[0]!.pending, { character: { character_id: "r", title: "Reader" } });
-  assert.equal(ui.part("import-dialog").open, false);
-  assert.equal(ui.imports.length, 1);
-  assert.deepEqual(ui.opened, [{ role: { kind: "personal", character_id: "r" } }]);
-  assert.equal(ui.part("instructions").value, "Read  both lines");
 });

@@ -358,7 +358,7 @@ export async function stopPart(state: PluginSceneState, part: DispatchConversati
   const board = state.dispatches.scene.parentOf(part)?.board, handout = await state.dispatches.handout(part);
   if (!board || !handout || !openSteps(partSteps(await state.boards.read(board), handout.node_id)).length) return;
   if (person) await inHandoutEffect(state.adapter, control, () => holdPartStopped(state, part, true));
-  await state.dispatches.starts.withdraw(part, control, person ? "person" : "conversation");
+  await state.dispatches.starts.withdraw(part, control, person ? state.ports.owner.actor_id : undefined);
   await stopPartRound(state, part, control, person ? state.ports.owner.actor_id : undefined);
 }
 

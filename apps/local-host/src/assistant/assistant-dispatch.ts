@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunView, type AgentStepOutcome } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -60,11 +60,29 @@ export class AssistantDispatch {
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control, needs);
   }
 
-  /** 「每步先问我」 of a work, as its conversation has it. `undefined`: it has no such switch (a plugin's or a comment's work), or its conversation cannot be read now. */
-  async asksEachStep(work: StoredWork): Promise<boolean | undefined> {
-    if (work.executor.kind === "plugin" || work.reply_target) return undefined;
-    if (!work.session_id || work.ask_each_step) return Boolean(work.ask_each_step);
-    return (await this.ports.host()).adapter(RUNTIME).conversation?.read(sessionRef(work)).then(state => state.step_pause_mode === "ask_before_next_step", () => undefined);
+  /**
+   * 「每步先问我」 and 「完成条件」 of a work, as its conversation has them. One left out: the work has none of it (a plugin's or a comment's
+   * work; for the latter a part of another work and an archived one too), or its conversation cannot be read now.
+   */
+  async chosen(work: StoredWork): Promise<Pick<AssistantWorkView, "ask_each_step" | "done_when">> {
+    if (work.executor.kind === "plugin" || work.reply_target) return {};
+    const state = work.session_id ? await (await this.ports.host()).adapter(RUNTIME).conversation?.read(sessionRef(work)).catch(() => undefined) : undefined;
+    const asks = !work.session_id || work.ask_each_step ? Boolean(work.ask_each_step) : state && state.step_pause_mode === "ask_before_next_step";
+    const done_when = work.done_when ?? (work.session_id ? state && (state.goal?.with_open_steps ? state.goal.description : "") : "");
+    return { ...(asks === undefined ? {} : { ask_each_step: asks }), ...(done_when === undefined || work.delegated_by || work.archived ? {} : { done_when }) };
+  }
+
+  /** What the person wrote as done, kept as they typed it; nothing left of it takes it away. */
+  async setDoneWhen(workId: string, doneWhen: unknown): Promise<void> {
+    if (typeof doneWhen !== "string") throw assistantErrors.invalid("What counts as done requires text", { key: "common.error.invalid" });
+    const work = this.store.get(this.actorId, workId), description = doneWhen.trim();
+    if (work.executor.kind === "plugin" || work.reply_target || work.delegated_by || work.archived) throw assistantErrors.invalid("This work keeps no completion criteria", { key: "common.error.invalid" });
+    if (work.session_id) {
+      const conversation = (await this.ports.host()).adapter(RUNTIME).conversation!, ref = sessionRef(work);
+      if (description) await conversation.setGoal(ref, { description, with_open_steps: true });
+      else if ((await conversation.read(ref)).goal?.with_open_steps) await conversation.closeGoal(ref);
+    }
+    this.store.update(this.actorId, workId, null, { done_when: description && !work.session_id ? description : undefined }, false);
   }
 
   async setAskEachStep(workId: string, on: unknown): Promise<void> {
@@ -126,6 +144,7 @@ export class AssistantDispatch {
       starting: this.starting, chosenMemory: this.chosenMemory, link: this.link,
       openSession: (...args) => this.openSession(...args),
       setAskEachStep: (...args) => this.setAskEachStep(...args),
+      setDoneWhen: (...args) => this.setDoneWhen(...args),
       inFolder: (...args) => this.inFolder(...args),
       result: (...args) => this.result(...args),
     }, work, text, materials, context, writtenBy, stillCurrent, beforeStart, assertBeforeStart, intent, replyLocale, handoff);

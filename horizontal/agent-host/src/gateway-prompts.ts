@@ -508,7 +508,7 @@ export const GATEWAY_FEEDBACK = {
   relationQuote: internalPrompt("system:agent-host", "tool.feedback.relation-quote",
     "Nothing was kept. On each side the quote has to stand in that thing word for word, the mark has to stand inside the quote, and the thing has to be in that work item. Read the thing again and copy from it. When it does not say so, there is nothing to tell."),
   relationUnanswered: internalPrompt("system:agent-host", "tool.feedback.relation-unanswered",
-    "Nothing was settled. You told the person of this in this same turn, and the answer is theirs: they have it under your reply. End your turn, and settle it only once they have said so."),
+    "Nothing was changed by this call, and the answer is theirs: either you told the person of this in this same turn, or you have settled it once already on what they said. End your turn, and settle it, for the first time or again, only once they have said so. When what you settled before was wrong, say so plainly, so that they can correct it."),
   messageOffline: internalPrompt("system:agent-host", "tool.feedback.message-offline",
     "The person turned the network off for this conversation, and a session named here has it on. It cannot work for this one, so no message was sent. Go on with what is already here, or tell the person what you need from it. Answering a message it sent you, with inReplyTo, is allowed."),
   commandsNeedNetworkOff: internalPrompt("system:agent-host", "tool.feedback.commands-network-off",

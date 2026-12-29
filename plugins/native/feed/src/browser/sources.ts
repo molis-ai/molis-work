@@ -9,7 +9,7 @@ import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;
 
-type SourceReadback = (check: () => void, anchor: HTMLElement | null, id?: string) => Promise<void>;
+export type SourceReadback = (check: () => void, anchor: HTMLElement | null, id?: string) => Promise<void>;
 interface SourceAnswer { source: { source_id: string } }
 interface SyncAnswer { created?: number; deduped?: number; run?: FeedSourceRunRecord }
 
@@ -223,10 +223,12 @@ export function feedSources(page: FeedPage) {
     else molisWorkRequest.show(node, message);
     return node;
   };
+  const saveSchedule = (id: string, minutes: number) => page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT",
+    minutes === 0 ? { mode: "manual" } : { mode: "interval", enabled: true, interval_minutes: minutes });
   const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
   // The source command has answered. Only the list can be retried here, even when reading it fails again.
   const reread: SourceReadback = async (check, anchor, id) => {
-    const area = anchor?.closest<HTMLElement>("[data-source-settings]");
+    const area = anchor?.closest<HTMLElement>("[data-source-settings],[data-feed-out-rules]");
     try {
       await page.reread(check, changed(id));
       if (area && page.holds(check) && anchor?.hasAttribute("data-feed-source-reload")) status(area, "");
@@ -237,8 +239,9 @@ export function feedSources(page: FeedPage) {
       retry.type = "button";
       retry.className = "mw-btn mw-btn--link";
       retry.dataset.feedSourceReload = "";
-      retry.textContent = uiText.text("feed.ui.reload-source-list");
-      note.prepend(uiText.text("feed.sources.list-not-updated"), " ");
+      const rules = area.hasAttribute("data-feed-out-rules");
+      retry.textContent = uiText.text(rules ? "feed.rule-authoring.reload-list" : "feed.ui.reload-source-list");
+      note.prepend(uiText.text(rules ? "feed.rule-authoring.list-not-updated" : "feed.sources.list-not-updated"), " ");
       note.append(" ", retry);
     }
   };
@@ -336,13 +339,15 @@ export function feedSources(page: FeedPage) {
         : { kind: "configured", name, integration_id: kind.split(":")[1], values, preset_id: panel && field(panel, "[data-feed-preset-id]") || undefined };
       // Read as pressed: the person may have moved on before the second write is sent.
       const saved = form.dataset.savedSourceId, minutes = Number(field(form, "[data-feed-create-frequency]"));
-      let id = saved || form.dataset.createdSourceId;
+      const created = form.dataset.createdSourceId;
+      let id = saved || created;
       if (!id) {
         const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body);
         id = result.source.source_id;
         if (account) added(id);
       }
-      if (minutes && !saved) try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", { mode: "interval", enabled: true, interval_minutes: minutes }); }
+      // The first PUT may have taken effect without a reply. A retry must also apply a switch to manual.
+      if (!saved && (minutes || created)) try { await saveSchedule(id, minutes); }
       catch (error) {
         const uncertain = stepOf(error) === "check_result";
         const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
@@ -407,7 +412,7 @@ export function feedSources(page: FeedPage) {
       if (page.holds(check)) markSaved(area, DETAIL_FIELDS);
     }
     if (edits.schedule) {
-      try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", frequency === "manual" ? { mode: "manual" } : { mode: "interval", enabled: true, interval_minutes: Number(frequency) }); }
+      try { await saveSchedule(id, frequency === "manual" ? 0 : Number(frequency)); }
       catch (error) {
         const lead = uiText.text(edits.details ? "feed.sources.details-saved-schedule-not-saved" : "feed.sources.schedule-not-saved");
         page.failed(check, error, () => { reflectSettingsEdits(area); status(area, error)?.prepend(lead, " "); }, lead);
@@ -514,5 +519,5 @@ export function feedSources(page: FeedPage) {
     }); return true; }
     return false;
   };
-  return { click, select, show };
+  return { click, select, show, reread };
 }

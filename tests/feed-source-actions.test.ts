@@ -64,14 +64,15 @@ test("Feed sources are managed through registered actions; the Feed page route f
     assert.ok(typeof custom.config.values.feed_url === "string" && custom.config.values.feed_url, "beside the normalized address the pull uses");
     const retyped = (await actions.invoke(s.update, { source_id: custom.source_id, values: { feed_url: " https://EXAMPLE.com/retyped-feed.xml " } })).source as unknown as { config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
     assert.equal(retyped.config.input.feed_url, "https://EXAMPLE.com/retyped-feed.xml");
-    const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
-    assert.deepEqual([scheduled.schedule.mode, scheduled.schedule.interval_minutes], ["interval", 1]);
+    const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1 })).source.schedule;
+    assert.equal(scheduled.mode, "interval");
+    assert.equal(scheduled.interval_minutes, 1);
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" } as never), { code: "actions.input_invalid" });
     // P1-05 ②: huge interval_minutes (e.g. 1e12) is rejected cleanly by the L5/R8 JS Date upper bound (never uncaught 500 RangeError or poisoned persistence).
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1e12 }), { code: "actions.input_invalid" });
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: false, interval_minutes: 52_560_001 }), { code: "actions.input_invalid" });
-    const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean; schedule: { mode: string; interval_minutes?: number } };
-    assert.equal(paused.schedule.interval_minutes, 1, "the refused values were never persisted: the last accepted schedule stands");
+    const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source;
+    assert.deepEqual(paused.schedule, scheduled, "the refused values were never persisted: the last accepted schedule stands");
     assert.equal(paused.enabled, false);
     await assert.rejects(actions.invoke(s.disconnect, { source_id: id }), { code: "feed.source_invalid_state" });
 
@@ -97,6 +98,8 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const createdId = (created?.body as { source: { source_id: string } }).source.source_id;
     assert.equal((await call("POST", `${FEED_API}/sources`, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/feed.xml" } }))?.status, 200);
     assert.equal((await call("POST", `${FEED_API}/sources`, { kind: "configured", integration_id: "custom-rss", values: {} }))?.status, 400);
+    assert.equal((await call("PUT", `${FEED_API}/sources/${id}/schedule`, { mode: "manual" }))?.status, 200);
+    assert.deepEqual((await actions.invoke(s.enabled, { source_id: id, enabled: false })).source.schedule, { mode: "manual" });
     const badSchedule = await call("PUT", `${FEED_API}/sources/${createdId}/schedule`, { mode: "interval" });
     assert.deepEqual([badSchedule?.status, (badSchedule?.body as { code: string }).code], [400, "actions.input_invalid"], "an interval needs its minutes");
     assert.equal((await call("POST", `${FEED_API}/sources/${createdId}/pause`, {}))?.status, 200);

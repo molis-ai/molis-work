@@ -107,6 +107,8 @@
     "feed.rule-authoring.existing-messages-processed": "The rules have been applied to this source’s existing messages.",
     "feed.rule-authoring.judgment-preview-complete-model-calls-may-incur-cost": "Judgment preview complete. Model fees may apply. Messages and Inbox are unchanged.",
     "feed.rule-authoring.keyword-preview-complete-no-model-call-messages-inbox": "Keyword preview complete. No model was used. Messages and Inbox are unchanged.",
+    "feed.rule-authoring.list-not-updated": "Couldn’t refresh the rule list.",
+    "feed.rule-authoring.reload-list": "Reload rule list",
     "feed.rule-authoring.matches": "Matches",
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "No messages to preview yet. Pull this source, then try again.",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "The original judgment rule isn’t available. Choose another one.",

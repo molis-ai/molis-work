@@ -196,7 +196,7 @@ export default function feedClient(host: FeedHost): void {
   root.replaceChildren(...first.childNodes);
   const refreshErrors = new WeakSet<object>();
   const { page, setDrawingSignal } = createFeedPage(host, refreshErrors);
-  const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
+  const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page, sources.reread);
   const viewport = root.ownerDocument.defaultView;
   viewport?.addEventListener("resize", stage.fitFilter);
   scope.own(() => viewport?.removeEventListener("resize", stage.fitFilter));

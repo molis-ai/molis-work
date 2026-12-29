@@ -1,13 +1,14 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { collectPages, readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, collectPages, statusOf, readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PLUGIN_ID, INBOX_ADMIT_OPTION_ID } from "../constants.js";
 import type { FeedPage } from "./factory.js";
+import type { SourceReadback } from "./sources.js";
 
 const uiText = globalThis.t;
 
-interface DraftJudgment { function?: JudgmentRuleRecord; functionKey?: string; functionContent?: string }
+type DraftJudgment = Pick<JudgmentRuleRecord, "id" | "updated_at">;
 interface RuleDraft { mode?: string; fields?: Record<string, string>; judgment?: DraftJudgment }
 interface RuleInput { mode: string; instructions: string; contains: string; judgment: ActionReference | null; name: string; admission: string }
 interface Preview { samples: Array<{ item_id: string; title: string; input: string; matched: boolean }> }
@@ -16,7 +17,7 @@ interface Catalog { choices: Array<{ reference: ActionReference; title: string; 
 const fields = ["data-feed-out-rule-name", "data-feed-out-rule-contains", "data-feed-rule-instructions", "data-feed-out-rule-function-key", "data-feed-out-rule-admission"];
 
 /** Feed writes its judgment rule through five exact, provider-pinned authoring actions; a rule is live once saved (D-16), and a trial is optional. */
-export function feedRules(page: FeedPage) {
+export function feedRules(page: FeedPage, reread: SourceReadback) {
   const { host, q, all } = page, drafts = new Map<string, RuleDraft>();
   const key = (section: HTMLElement) => host.route("/") + ":feed-rule:" + section.dataset.feedOutRules;
   const state = (section: HTMLElement): RuleDraft => { const id = key(section); if (!drafts.has(id)) { const value = readStoredJson<RuleDraft | null>(id, null, "session"); drafts.set(id, value && typeof value === "object" ? value : {}); } return drafts.get(id)!; };
@@ -101,22 +102,33 @@ export function feedRules(page: FeedPage) {
     if (current === "existing" && !selected) throw new Error(uiText.text("feed.rule-authoring.choose-rule"));
     return { mode: current, instructions, contains, judgment: selected ? JSON.parse(selected) as ActionReference : null, name: value("data-feed-out-rule-name") || contains || instructions, admission: value("data-feed-out-rule-admission") || "suggest" };
   };
-  const ensureDraft = async (saved: DraftJudgment, rule: RuleInput) => {
-    const content = JSON.stringify({ name: rule.name, instructions: rule.instructions });
-    if (!saved.function) {
-      saved.functionKey ||= "feed_rule_" + crypto.randomUUID().replaceAll("-", "");
-      try { saved.function = (await action<{ function: JudgmentRuleRecord }>("create", { name: rule.name, function_key: saved.functionKey, primitive: "noul" })).function; }
-      catch (error) { if (error && typeof error === "object" && "status" in error && typeof error.status === "number" && error.status >= 400 && error.status < 500 && !("code" in error && error.code === "functions.key_conflict")) throw error; const listed = await action<{ functions: JudgmentRuleRecord[] }>("list", {}); saved.function = listed.functions.find(fn => fn.function_key === saved.functionKey); if (!saved.function) throw error; }
+  const ensureDraft = async (saved: DraftJudgment | undefined, rule: RuleInput, checkPreview?: () => void) => {
+    type Answer = { function: JudgmentRuleRecord };
+    let fn: JudgmentRuleRecord | undefined;
+    if (saved) {
+      const current = (await action<Answer>("get", { id: saved.id })).function;
+      checkPreview?.();
+      // A preview or sample leaves updated_at alone. An edit elsewhere owns that definition now.
+      if (current.updated_at === saved.updated_at) {
+        if (current.name === rule.name && current.instructions === rule.instructions) return current;
+        fn = current;
+      }
     }
-    if (saved.functionContent !== content) {
-      saved.function = (await action<{ function: JudgmentRuleRecord }>("update", { id: saved.function.id, patch: {
-        name: rule.name, instructions: rule.instructions,
-        criteria: { true_description: uiText.text("feed.rule-authoring.matches"), false_description: uiText.text("feed.rule-authoring.does-not-match") },
-        use_id: FEED_CAPTURE_USE_ID, use_owner: FEED_PLUGIN_ID, subject_kinds: ["feed_item"], option_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID },
-      } })).function;
-      saved.functionContent = content;
+    if (!fn) {
+      const function_key = "feed_rule_" + crypto.randomUUID().replaceAll("-", "");
+      try { fn = (await action<Answer>("create", { name: rule.name, function_key, primitive: "noul" })).function; }
+      catch (error) {
+        const status = statusOf(error);
+        if (status && status >= 400 && status < 500 && codeOf(error) !== "functions.key_conflict") throw error;
+        fn = (await action<{ functions: JudgmentRuleRecord[] }>("list", {})).functions.find(item => item.function_key === function_key);
+        if (!fn) throw error;
+      }
     }
-    return saved.function;
+    return (await action<Answer>("update", { id: fn.id, patch: {
+      name: rule.name, instructions: rule.instructions,
+      criteria: { true_description: uiText.text("feed.rule-authoring.matches"), false_description: uiText.text("feed.rule-authoring.does-not-match") },
+      use_id: FEED_CAPTURE_USE_ID, use_owner: FEED_PLUGIN_ID, subject_kinds: ["feed_item"], option_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID },
+    } })).function;
   };
   const clearPreview = (composer: HTMLElement) => {
     const result = q("[data-feed-rule-preview]", composer);
@@ -145,7 +157,7 @@ export function feedRules(page: FeedPage) {
       const row = use.closest<HTMLElement>("[data-feed-out-rule-row]"), pick = row && q<HTMLSelectElement>("[data-feed-out-rule-rechoose-select]", row); if (!row || !pick) return true;
       if (!pick.value) { (pick.disabled ? use : pick).focus(); page.error(new Error(uiText.text("feed.rule-authoring.choose-rule"))); return true; }
       const check = page.guard(); use.dataset.saving = "true"; use.disabled = true; const release = page.pending(() => { if (use.isConnected) { delete use.dataset.saving; use.disabled = pick.disabled; } });
-      try { await page.api("/out-rules/" + encodeURIComponent(use.dataset.feedOutRuleRechooseSave!), "PATCH", { judgment: JSON.parse(pick.value) as ActionReference }); const form = q("[data-feed-out-rule-rechoose-form]", row); if (form) form.hidden = true; host.invalidate?.(); await page.reread(check, page.refresh()); host.showToast(uiText.text("feed.rule-authoring.rule-rechosen")); }
+      try { await page.api("/out-rules/" + encodeURIComponent(use.dataset.feedOutRuleRechooseSave!), "PATCH", { judgment: JSON.parse(pick.value) as ActionReference }); const form = q("[data-feed-out-rule-rechoose-form]", row); if (form) form.hidden = true; host.showToast(uiText.text("feed.rule-authoring.rule-rechosen")); host.invalidate?.(); await reread(check, use); }
       catch (error) { page.failed(check, error, () => page.error(error)); } finally { if (page.holds(check)) release(); }
       return true;
     }
@@ -177,8 +189,8 @@ export function feedRules(page: FeedPage) {
           );
           if (!evaluatedAny) throw new Error(uiText.text("feed.rule-authoring.collect-source-content-first"));
         } else await page.api("/out-rules/" + encodeURIComponent(manage.dataset.feedOutRuleToggle || manage.dataset.feedOutRuleDelete!), manage.dataset.feedOutRuleDelete ? "DELETE" : "PATCH", manage.dataset.feedOutRuleDelete ? undefined : { enabled: manage.dataset.enabled !== "true" });
-        host.invalidate?.(); await page.reread(check, page.refresh());
-        if (sourceId && !page.holds(check)) host.showToast(uiText.text("feed.rule-authoring.existing-messages-processed"));
+        if (sourceId) host.showToast(uiText.text("feed.rule-authoring.existing-messages-processed"));
+        host.invalidate?.(); await reread(check, manage);
       } catch (error) { page.failed(check, error, () => page.error(error)); }
       finally { if (page.holds(check)) release(); }
       return true;
@@ -186,24 +198,22 @@ export function feedRules(page: FeedPage) {
     const button = target.closest<HTMLButtonElement>("[data-feed-rule-preview-run],[data-feed-out-rule-create]"); if (!button) return false;
     const section = button.closest<HTMLElement>("[data-feed-out-rules]"), composer = section && q("[data-feed-rule-composer]", section); if (!section || !composer || composer.inert) return true;
     const check = page.guard(), preview = button.hasAttribute("data-feed-rule-preview-run"); composer.inert = true; composer.setAttribute("aria-busy", "true"); const release = page.pending(() => { if (composer.isConnected) { composer.inert = false; composer.removeAttribute("aria-busy"); } });
-    const saved = remember(section), judgment = saved.judgment ?? {};
+    const saved = remember(section), judgment = saved.judgment;
     // An update or enable may take effect even if its reply never arrives. Keep the fields,
     // but let only this press use the judgment until a preview confirms its instructions.
     const detach = () => { if (saved.judgment) { delete saved.judgment; persist(section, saved); } };
     if (preview) clearPreview(composer);
-    // A judgment deleted elsewhere can be rebuilt once, using exactly what this press submitted.
-    const run = async (rule: RuleInput, again: boolean): Promise<void> => {
-      try { await press(rule); }
+    // Rebuild a deleted draft once, before any model call or Feed write. Never replay a batch or a save.
+    const prepare = async (rule: RuleInput) => {
+      try { return await ensureDraft(judgment, rule, preview ? check : undefined); }
       catch (error) {
+        if (codeOf(error) !== "functions.not_found") throw error;
         if (preview) check();
-        if (!again || !(error && typeof error === "object" && "code" in error && error.code === "functions.not_found")) throw error;
-        detach();
-        delete judgment.function;
-        delete judgment.functionContent;
-        return run(rule, false);
+        return ensureDraft(undefined, rule);
       }
     };
-    const press = async (rule: RuleInput) => {
+    try {
+      const rule = read(section);
       if (preview) {
         // A preview is only looked at: leaving ends it, before the next model call.
         const result = await page.api<Preview>("/out-rules/preview", "POST", { source_id: section.dataset.feedOutRules, contains: rule.contains }); check();
@@ -211,15 +221,20 @@ export function feedRules(page: FeedPage) {
         if (rule.mode === "natural") {
           await requireAuthoring("preview"); check();
           detach();
-          await ensureDraft(judgment, rule); check();
-          saved.judgment = judgment; persist(section, saved);
+          const { id, updated_at } = await prepare(rule); check();
+          saved.judgment = { id, updated_at }; persist(section, saved);
         }
         const output = q("[data-feed-rule-preview]", composer), rows: Array<{ title: string; matched: boolean; review: boolean }> = [];
         for (const sample of result.samples) {
           check();
           let matched = sample.matched, review = false;
-          if (rule.mode === "natural") { const evaluated = (await action<{ function: JudgmentRuleRecord }>("preview", { id: judgment.function!.id, input: sample.input })).function.last_preview; review = evaluated?.outcome !== "ok"; matched = !review && evaluated?.holds === true; }
-          else if (rule.mode === "existing") { const evaluated = await page.api<{ status: string; suggested_behavior_ids: string[] }>("/out-rules/preview-judgment", "POST", { judgment: rule.judgment, item_id: sample.item_id }); review = evaluated.status !== "ok"; matched = !review && evaluated.suggested_behavior_ids.includes(INBOX_ADMIT_OPTION_ID); }
+          if (rule.mode === "natural") {
+            const { id, updated_at } = saved.judgment!;
+            const current = (await action<{ function: JudgmentRuleRecord }>("preview", { id, input: sample.input })).function;
+            if (current.updated_at !== updated_at) throw new Error(uiText.text("common.error.conflict"));
+            review = current.last_preview?.outcome !== "ok";
+            matched = !review && current.last_preview?.holds === true;
+          } else if (rule.mode === "existing") { const evaluated = await page.api<{ status: string; suggested_behavior_ids: string[] }>("/out-rules/preview-judgment", "POST", { judgment: rule.judgment, item_id: sample.item_id }); review = evaluated.status !== "ok"; matched = !review && evaluated.suggested_behavior_ids.includes(INBOX_ADMIT_OPTION_ID); }
           rows.push({ title: sample.title, matched, review });
         }
         check();
@@ -228,22 +243,25 @@ export function feedRules(page: FeedPage) {
       } else {
         // Natural mode writes the rule, so it saves only while the installation may manage rules, even when nothing in it changed.
         if (rule.mode === "natural" || rule.judgment) detach();
-        if (rule.mode === "natural") { await requireAuthoring("update"); const fn = await ensureDraft(judgment, rule); rule.judgment = { capability_id: "functions.rule." + fn.function_key, provider_id: "system.functions" }; }
+        if (rule.mode === "natural") { await requireAuthoring("update"); const fn = await prepare(rule); rule.judgment = { capability_id: "functions.rule." + fn.function_key, provider_id: "system.functions" }; }
         await page.api("/out-rules", "POST", { name: rule.name || uiText.text("feed.rule-authoring.source-capture-rule"), contains: rule.contains, source_id: section.dataset.feedOutRules, admission: rule.admission, judgment: rule.judgment });
         if (drafts.get(key(section)) === saved) {
           drafts.delete(key(section));
           writeStoredText(key(section), null, "session");
-          composer.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea").forEach(field => field.value = "");
+          composer.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,textarea,[data-feed-out-rule-function-key]").forEach(field => field.value = "");
           delete composer.dataset.hydrated;
           clearPreview(composer);
+          status(composer, "");
         }
-        host.invalidate?.(); await page.reread(check, page.refresh()); host.showToast(uiText.text("feed.rule-authoring.rule-enabled-new-updated-messages"));
+        host.showToast(uiText.text("feed.rule-authoring.rule-enabled-new-updated-messages"));
+        host.invalidate?.(); await reread(check, composer);
       }
-    };
-    // A preview's failure is only for the composer that asked; a save's is told wherever the person is by now. Either keeps the draft.
-    try { await run(read(section), true); }
-    catch (error) { if (!preview) page.failed(check, error, () => status(composer, error)); else if (page.holds(check)) status(composer, error); }
-    finally { if (page.holds(check)) release(); } return true;
+    } catch (error) {
+      // A preview belongs to its composer. A save is reported wherever the person is now. Either keeps the draft.
+      if (!preview) page.failed(check, error, () => status(composer, error));
+      else if (page.holds(check)) status(composer, error);
+    } finally { if (page.holds(check)) release(); }
+    return true;
   };
   return { click, hydrate };
 }

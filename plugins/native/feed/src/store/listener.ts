@@ -147,7 +147,7 @@ export class ListenerHost implements ListenerHostApi {
     let recovered = 0, blocked = 0, setAside = 0;
     for (const row of eligible) {
       if (!row.delivery_scope || !verified.has(row.delivery_scope)) { blocked++; continue; }
-      const delivery = readDelivery(this.db, projectId, sourceId, row.raw_event_id, row.delivery_scope);
+      const delivery = readDelivery(this.db, projectId, sourceId, row, row.delivery_scope);
       if (await this.acceptDelivery(delivery, adapter, beforeEffect, true)) recovered++;
       else setAside++;
     }
@@ -216,7 +216,7 @@ export class ListenerHost implements ListenerHostApi {
       for (const delivery of held) await take(delivery, true);
       for (const row of pending) {
         if ("event" in row) await take(row);
-        else await take(readDelivery(this.db, input.project_id, input.source_id, row.raw_event_id, row.delivery_scope), true);
+        else await take(readDelivery(this.db, input.project_id, input.source_id, row, row.delivery_scope), true);
       }
 
       // A provider that stops at its batch limit says `more`. The next batch is read in this run, after this one is committed with its
@@ -247,7 +247,7 @@ export class ListenerHost implements ListenerHostApi {
         const scope = this.options.account?.scope();
         const added = await this.write(() => persistListenerDeliveries(this.db, () => this.now(), input, events, scope));
         for (const event of events) {
-          const delivery = readDelivery(this.db, input.project_id, input.source_id, event.raw_event_id, scope);
+          const delivery = readDelivery(this.db, input.project_id, input.source_id, event, scope);
           // Read in already, or set aside: a pull tries neither again, and the cursor passes both.
           if (delivery.state === "accepted" || delivery.state === "quarantined" || delivery.resolution) {
             if (delivery.state === "accepted") run.deduped_count += 1;

@@ -114,8 +114,13 @@ const MISSING_SQL = `listener_deliveries AS held WHERE held.state IN ('pending',
   SELECT 1 FROM listener_deliveries AS newer WHERE newer.source_id = held.source_id
     AND newer.provider_dedupe_id = held.provider_dedupe_id AND newer.delivery_scope IS held.delivery_scope AND newer.rowid > held.rowid)`;
 
-// Two accounts can supply exactly the same event id while the first copy is still waiting.
-const SAME_EVENT_SQL = `source_id = ? AND raw_event_id = ? AND (delivery_scope IS ? OR state = 'accepted' OR resolution = 'superseded')`;
+// A collision is with this account's message, not only one revision of it. A fresh event id must still
+// leave the other account's accepted item and this account's pending original alone.
+type EventKey = Pick<ConnectorRawEvent, "raw_event_id" | "provider_dedupe_id">;
+const SAME_EVENT_SQL = `(source_id = ? AND raw_event_id = ? AND (delivery_scope IS ? OR state = 'accepted' OR resolution = 'superseded'))
+  OR (source_id = ? AND provider_dedupe_id = ? AND delivery_scope IS ? AND resolution = 'conflict')`;
+const deliveryKey = (source: string, event: EventKey, scope?: string | null) =>
+  [source, event.raw_event_id, scope ?? null, source, event.provider_dedupe_id, scope ?? null];
 const INSERT_LISTENER_DELIVERY_SQL = `
   INSERT OR IGNORE INTO listener_deliveries (
     source_id, operation_id, raw_event_id, provider_dedupe_id,
@@ -278,7 +283,7 @@ export function readPendingDeliveries(db: FeedSql, projectId: string, sourceId: 
 
 /** Only references and scope checks up front. The raw bodies stay in the database until a verified retry takes them one at a time. */
 export function missingDeliveries(db: FeedSql, sourceId: string, operationId?: string) {
-  return db.all<{ raw_event_id: string; delivery_scope: string | null; resolution: string | null }>(`SELECT held.raw_event_id, held.delivery_scope, held.resolution FROM ${MISSING_SQL}
+  return db.all<EventKey & { delivery_scope: string | null; resolution: string | null }>(`SELECT held.raw_event_id, held.provider_dedupe_id, held.delivery_scope, held.resolution FROM ${MISSING_SQL}
     AND held.source_id = ?${operationId === undefined ? "" : " AND held.operation_id = ?"} ORDER BY held.rowid`,
     sourceId, ...(operationId === undefined ? [] : [operationId]));
 }
@@ -293,9 +298,9 @@ export function readSetAsideDeliveries(db: FeedSql, projectId: string, sourceId:
     .map(row => mapDelivery(row, projectId));
 }
 
-export function readDelivery(db: FeedSql, projectId: string, sourceId: string, rawEventId: string, scope?: string | null): Delivery {
+export function readDelivery(db: FeedSql, projectId: string, sourceId: string, event: EventKey, scope?: string | null): Delivery {
   const row = db.get(`SELECT * FROM listener_deliveries WHERE ${SAME_EVENT_SQL} ORDER BY state = 'accepted' DESC LIMIT 1`,
-    sourceId, rawEventId, scope ?? null);
+    ...deliveryKey(sourceId, event, scope));
   if (!row) throw listenerErrors.delivery_failed("Raw event was not persisted", { key: "common.error.invalid" });
   return mapDelivery(row, projectId);
 }
@@ -327,9 +332,7 @@ export function persistListenerDeliveries(
         scope ?? null,
         at,
         at,
-        input.source_id,
-        event.raw_event_id,
-        scope ?? null,
+        ...deliveryKey(input.source_id, event, scope),
       );
       if (result.changes) added.add(event.raw_event_id);
     }

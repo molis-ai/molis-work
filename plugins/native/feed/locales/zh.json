@@ -107,6 +107,8 @@
     "feed.rule-authoring.existing-messages-processed": "已按规则处理该来源的现有消息。",
     "feed.rule-authoring.judgment-preview-complete-model-calls-may-incur-cost": "判断预览完成（模型调用可能产生费用），未改动消息或收件箱。",
     "feed.rule-authoring.keyword-preview-complete-no-model-call-messages-inbox": "关键词预览完成，未调用模型，也未改动消息或收件箱。",
+    "feed.rule-authoring.list-not-updated": "规则列表未更新。",
+    "feed.rule-authoring.reload-list": "重新加载规则列表",
     "feed.rule-authoring.matches": "匹配",
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "还没有可预览的消息。先拉取来源内容，再试一次。",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "原判断规则当前不可用，请重新选择。",

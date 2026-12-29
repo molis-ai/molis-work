@@ -279,11 +279,19 @@ for (const sameEvent of [true, false]) {
     await assert.rejects(f.sync("first"), { text_key: "feed.error.delivery-conflict" });
     assert.deepEqual([f.rows(), f.history(), f.items()], before);
     assert.equal(f.calls.polls, 2);
-    await f.sync("current-account", [first, f.message("five")]);
+    const revision = { ...first, raw_event_id: "next-revision", payload: { ...first.payload, title: "First account edit" } };
+    await f.sync("current-account", [first, revision, f.message("five")]);
     assert.equal(f.missing(), 1);
     assert.deepEqual(f.titles(), ["Second account", "five", "four"]);
+    assert.equal(f.rows()[0]!.raw_event_json, pending.raw_event_json);
+    assert.ok(!f.calls.adapted.includes(revision.raw_event_id));
+    assert.deepEqual(await f.retry(), { recovered: 0, blocked: 0, conflicts: 1, set_aside: 0 });
     const secondItem = f.items().find(item => item.title === "Second account")!;
     assert.equal(f.feed.getItem(DEMO_PROJECT_ID, secondItem.item_id).body, second.payload.body);
+    f.calls.account = "second";
+    await f.sync("updated", [{ ...second, raw_event_id: "accepted-edit", payload: { ...second.payload, title: "Second edit" } }]);
+    assert.deepEqual(f.titles(), ["Second edit", "five", "four"]);
+    assert.equal(f.missing(), 1);
   });
 }
 

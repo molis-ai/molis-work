@@ -1,30 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { setImmediate as settle } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 import { buildSync } from "esbuild";
-
-interface Deferred<T = void> {
-  readonly promise: Promise<T>;
-  resolve(value: T): void;
-  reject(error: unknown): void;
-}
-
-function deferred<T = void>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-async function flushMicrotasks(turns = 6): Promise<void> {
-  for (let i = 0; i < turns; i += 1) await Promise.resolve();
-}
 
 interface FakeRow {
   hidden: boolean;
@@ -138,70 +117,28 @@ interface StageModule {
   feedStage: (page: StageTestPage) => { click(target: ClickTarget, event: { preventDefault(): void }): Promise<void> };
 }
 
-let cachedStageModule: Promise<StageModule> | undefined;
-let tempBundleDir: string | undefined;
-
-function installBrowserGlobals(t: TestContext): { landed: FakeRow[] } {
-  const landed: FakeRow[] = [];
-  const saved = new Map<string, PropertyDescriptor | undefined>();
-  const setGlobal = (key: string, value: unknown) => {
-    if (!saved.has(key)) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  };
-  setGlobal("t", { text: (key: string, args?: Record<string, unknown>) => (args ? `${key}:${JSON.stringify(args)}` : key) });
-  setGlobal("document", {
-    documentElement: { hasAttribute: () => false },
-    hasFocus: () => false,
-    activeElement: null,
-  });
-  setGlobal("matchMedia", () => ({ matches: false }));
-  setGlobal("getComputedStyle", () => ({ getPropertyValue: () => "5000ms" }));
-  setGlobal("CSS", { escape: (value: string) => value });
-  setGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-  setGlobal("window", {
-    setTimeout,
-    molisCraft: { land: (node: FakeRow) => { landed.push(node); } },
-  });
-  t.after(() => {
-    for (const [key, desc] of saved) {
-      if (desc === undefined) Reflect.deleteProperty(globalThis, key);
-      else Object.defineProperty(globalThis, key, desc);
-    }
-  });
-  return { landed };
-}
-
-async function loadFeedStage(): Promise<StageModule> {
-  if (!cachedStageModule) {
-    cachedStageModule = (async () => {
-      tempBundleDir = mkdtempSync(join(tmpdir(), "feed-stage-races-"));
-      process.once("exit", () => {
-        if (tempBundleDir) rmSync(tempBundleDir, { recursive: true, force: true });
-      });
-      const bundlePath = join(tempBundleDir, "stage.mjs");
-      const bundled = buildSync({
-        entryPoints: [fileURLToPath(new URL("../plugins/native/feed/src/browser/stage.ts", import.meta.url))],
-        bundle: true,
-        format: "esm",
-        platform: "browser",
-        write: false,
-      });
-      writeFileSync(bundlePath, bundled.outputFiles[0]!.text);
-      return await import(pathToFileURL(bundlePath).href) as StageModule;
-    })();
-  }
-  return await cachedStageModule;
-}
+// Exercise the real stage in a fresh realm per page, including its own window and UI callbacks.
+const client = new Script(buildSync({
+  entryPoints: [fileURLToPath(new URL("../plugins/native/feed/src/browser/stage.ts", import.meta.url))],
+  bundle: true, format: "iife", globalName: "stage", platform: "browser", conditions: ["molis-work-frame"], write: false,
+}).outputFiles[0]!.text + "\nstage");
 
 interface StageHarnessOptions {
   apiImpl?: (path: string, method?: string, body?: unknown) => Promise<Record<string, unknown>>;
   refreshSubjectImpl?: (kind: "feed_item" | "source", id: string) => Promise<void>;
-  motionDeferred?: Deferred<void>;
+  motionDeferred?: PromiseWithResolvers<void>;
 }
 
-async function createStageHarness(t: TestContext, options: StageHarnessOptions = {}) {
-  const { landed } = installBrowserGlobals(t);
-  const { feedStage } = await loadFeedStage();
+function createStageHarness(t: TestContext, options: StageHarnessOptions = {}) {
+  const landed: FakeRow[] = [];
+  const window = { setTimeout, molisCraft: { land: (node: FakeRow) => { landed.push(node); } } };
+  const { feedStage } = client.runInNewContext({
+    window, CustomEvent, DOMException, AbortController, AbortSignal, setTimeout, clearTimeout, performance, URL, URLSearchParams,
+    document: { documentElement: { hasAttribute: () => false }, hasFocus: () => false, activeElement: null },
+    t: { text: (key: string, args?: Record<string, unknown>) => args ? key + ":" + JSON.stringify(args) : key },
+    matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ getPropertyValue: () => "5000ms" }),
+    CSS: { escape: (value: string) => value }, sessionStorage: { getItem: () => null, setItem: () => {} },
+  }) as StageModule;
 
   let epoch = 0;
   let reads = new AbortController();
@@ -307,16 +244,17 @@ async function createStageHarness(t: TestContext, options: StageHarnessOptions =
     },
   };
 
+  t.after(() => { scope.alive = false; page.change(); });
   const stage = feedStage(page);
+  const click = (target: ClickTarget) => stage.click(target, { preventDefault() {} });
   const triggerIgnore = async (itemId = "item-1", title = "Quarterly update") => {
     const button = createArchiveAction(itemId, title);
-    await stage.click(button, { preventDefault: () => {} });
+    await click(button);
     return button;
   };
 
   return {
-    stage,
-    page,
+    click, window, page,
     scope,
     root,
     rows,
@@ -333,11 +271,11 @@ async function createStageHarness(t: TestContext, options: StageHarnessOptions =
 }
 
 test("P2-5b: double-clicking Undo deduplicates concurrent unignore requests across API and refresh, then allows retry after completion", async (t) => {
-  let undoDeferred = deferred<Record<string, unknown>>();
-  let refreshDeferred = deferred<void>();
+  let undoDeferred = Promise.withResolvers<Record<string, unknown>>();
+  let refreshDeferred = Promise.withResolvers<void>();
   let restoreRowOnRefresh = false;
 
-  const h = await createStageHarness(t, {
+  const h = createStageHarness(t, {
     apiImpl: async (path) => {
       if (path.endsWith("/undo-ignore")) return await undoDeferred.promise;
       return {};
@@ -365,89 +303,67 @@ test("P2-5b: double-clicking Undo deduplicates concurrent unignore requests acro
   // Double-click Undo while POST /undo-ignore is in flight.
   undo!();
   undo!();
-  await flushMicrotasks();
+  await settle();
   assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/undo-ignore", method: "POST" }]);
   assert.equal(h.refreshCalls.length, 0);
 
   // Resolve API, then click Undo again while refreshSubject is still in flight.
   undoDeferred.resolve({});
-  await flushMicrotasks();
+  await settle();
   assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
   undo!();
-  await flushMicrotasks();
+  await settle();
   assert.equal(h.apiCalls.length, 1, "still deduped while refreshSubject is in flight");
   assert.equal(h.refreshCalls.length, 1);
 
   // Resolve refreshSubject: row is restored and focused, and in-flight lock clears.
   refreshDeferred.resolve();
-  await flushMicrotasks();
+  await settle();
   assert.equal(h.row1.focused, 1);
   assert.equal(h.row1.scrolled, 1);
   assert.equal(h.landed.length, 1);
   assert.equal(h.errorCalls.length, 0);
 
   // A subsequent undo after completion is no longer blocked by the dedupe set.
-  undoDeferred = deferred<Record<string, unknown>>();
-  refreshDeferred = deferred<void>();
+  undoDeferred = Promise.withResolvers<Record<string, unknown>>();
+  refreshDeferred = Promise.withResolvers<void>();
   undo!();
-  await flushMicrotasks();
+  await settle();
   assert.equal(h.apiCalls.length, 2);
   undoDeferred.resolve({});
   refreshDeferred.resolve();
-  await flushMicrotasks();
+  await settle();
   assert.equal(h.refreshCalls.length, 2);
 });
 
 test("P2-5b: clicking Undo after Feed unmounts is a no-op, and unmounting mid-flight suppresses refreshSubject and page.error", async (t) => {
-  // Case A: Unmounted before Undo is clicked.
-  {
-    const h = await createStageHarness(t);
-    await h.triggerIgnore("item-1");
+  for (const when of ["before Undo", "before success", "before failure"]) {
+    const undoDeferred = Promise.withResolvers<Record<string, unknown>>();
+    const h = createStageHarness(t, { apiImpl: async path => path.endsWith("/undo-ignore") ? undoDeferred.promise : {} });
+    await h.triggerIgnore();
     const undo = h.toasts[0]!.undo!;
     h.apiCalls.length = 0;
     h.refreshCalls.length = 0;
-
+    if (when !== "before Undo") {
+      undo();
+      await settle();
+      assert.equal(h.apiCalls.length, 1);
+    }
     h.scope.alive = false;
     h.root.isConnected = false;
-    undo();
-    await flushMicrotasks();
-
-    assert.equal(h.apiCalls.length, 0, "no POST /undo-ignore after unmount");
-    assert.equal(h.refreshCalls.length, 0, "no refreshSubject after unmount");
-    assert.equal(h.errorCalls.length, 0, "no page.error after unmount");
-  }
-
-  // Case B: Unmounted while POST /undo-ignore is in flight (both resolve and reject paths).
-  for (const outcome of ["resolve", "reject"] as const) {
-    const undoDeferred = deferred<Record<string, unknown>>();
-    const h = await createStageHarness(t, {
-      apiImpl: async (path) => (path.endsWith("/undo-ignore") ? await undoDeferred.promise : {}),
-    });
-    await h.triggerIgnore("item-1");
-    const undo = h.toasts[0]!.undo!;
-    h.apiCalls.length = 0;
-    h.refreshCalls.length = 0;
-
-    undo();
-    await flushMicrotasks();
-    assert.equal(h.apiCalls.length, 1);
-
-    h.scope.alive = false;
-    h.root.isConnected = false;
-    h.page.change();
-    if (outcome === "resolve") undoDeferred.resolve({});
+    if (when !== "before Undo") h.page.change();
+    if (when === "before Undo") undo();
+    else if (when === "before success") undoDeferred.resolve({});
     else undoDeferred.reject(new Error("late failure after unmount"));
-    await flushMicrotasks();
-
-    assert.equal(h.refreshCalls.length, 0, `no refreshSubject on mid-flight unmount (${outcome})`);
-    assert.equal(h.errorCalls.length, 0, `no page.error on mid-flight unmount (${outcome})`);
-    assert.equal(h.row1.focused, 0);
+    await settle();
+    assert.equal(h.apiCalls.length, when === "before Undo" ? 0 : 1, when);
+    assert.deepEqual([h.refreshCalls, h.errorCalls, h.row1.focused], [[], [], 0], when);
   }
 
-  // Case C: Real API failure while still alive reports page.error and clears dedupe set for retry.
+  // Real API failure while still alive reports page.error and clears dedupe set for retry.
   {
     let fail = true;
-    const h = await createStageHarness(t, {
+    const h = createStageHarness(t, {
       apiImpl: async (path) => {
         if (path.endsWith("/undo-ignore") && fail) throw new Error("server unavailable");
         return {};
@@ -459,90 +375,38 @@ test("P2-5b: clicking Undo after Feed unmounts is a no-op, and unmounting mid-fl
     h.refreshCalls.length = 0;
 
     undo();
-    await flushMicrotasks();
+    await settle();
     assert.equal(h.errorCalls.length, 1);
     assert.equal(h.refreshCalls.length, 0);
 
     fail = false;
     undo();
-    await flushMicrotasks();
+    await settle();
     assert.equal(h.apiCalls.length, 2, "retry succeeds once in-flight entry is cleaned up in finally");
     assert.equal(h.refreshCalls.length, 1);
   }
 });
 
-test("P2-5b: a view change during the stepOut exit animation skips the old view's release, and unmounting skips the toast and the read too", async (t) => {
-  const cases = [
-    {
-      name: "unmount during exit animation",
-      mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
-        h.scope.alive = false;
-        h.root.isConnected = false;
-      },
-    },
-    {
-      name: "source switch during exit animation",
-      mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
-        h.page.selection = "source-2";
-        h.page.change();
-      },
-    },
-    {
-      name: "panel switch on same source during exit animation",
-      mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
-        h.page.panel = "rules";
-      },
-    },
-    {
-      name: "view change / filter reload during exit animation",
-      mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
-        h.page.change();
-      },
-    },
-  ];
-
-  for (const scenario of cases) {
-    const motion = deferred<void>();
-    const h = await createStageHarness(t, { motionDeferred: motion });
-
-    const ignoring = h.triggerIgnore("item-1");
-    await flushMicrotasks();
-    assert.equal(h.row1.removed, true, `${scenario.name}: row stepped out before animation finished`);
-    assert.equal(h.toasts.length, 0, `${scenario.name}: toast waits for animation`);
-    const releaseBeforeMutation = h.releaseCalls;
-
-    scenario.mutate(h);
-    const releaseAfterMutation = h.releaseCalls;
-    motion.resolve();
-    await ignoring;
-
-    // The message is already ignored: a person still on Feed is told, with the way back, and the list is read again.
-    const told = scenario.name.startsWith("unmount") ? 0 : 1;
-    assert.equal(h.toasts.length, told, `${scenario.name}: toast`);
-    assert.equal(h.refreshCalls.length, told, `${scenario.name}: refreshSubject`);
-    assert.equal(h.releaseCalls, releaseAfterMutation, `${scenario.name}: stale ignore must not invoke post-animation release`);
-    assert.ok(releaseBeforeMutation >= 1, `${scenario.name}: page.change() already ran pending cleanup`);
-  }
-
-  // Control: when view stays alive and unchanged across the animation, toast + release + refreshSubject run normally.
-  {
-    const motion = deferred<void>();
-    const h = await createStageHarness(t, { motionDeferred: motion });
-
-    const ignoring = h.triggerIgnore("item-1");
-    await flushMicrotasks();
-    assert.equal(h.toasts.length, 0);
-    assert.equal(h.refreshCalls.length, 0);
-    const releaseBeforeFinish = h.releaseCalls;
-
-    motion.resolve();
-    await ignoring;
-
-    assert.equal(h.toasts.length, 1);
-    assert.equal(typeof h.toasts[0]!.undo, "function");
-    assert.equal(h.releaseCalls, releaseBeforeFinish + 1);
-    assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
-  }
+for (const transition of ["unmount", "source", "panel", "filter", "none"]) test("ignore waits for its exit animation and respects a change of view: " + transition, async t => {
+  const motion = Promise.withResolvers<void>();
+  const h = createStageHarness(t, { motionDeferred: motion });
+  const ignoring = h.triggerIgnore();
+  await settle();
+  assert.equal(h.row1.removed, true);
+  assert.deepEqual([h.toasts, h.refreshCalls], [[], []]);
+  assert.ok(h.releaseCalls >= 1, "the earlier view has already run pending cleanup");
+  if (transition === "unmount") { h.scope.alive = false; h.root.isConnected = false; }
+  if (transition === "source") h.page.selection = "source-2";
+  if (transition === "panel") h.page.panel = "rules";
+  if (transition === "source" || transition === "filter") h.page.change();
+  const releases = h.releaseCalls;
+  motion.resolve();
+  await ignoring;
+  assert.equal(h.releaseCalls, releases + (transition === "none" ? 1 : 0), "only the original view releases its button");
+  const mounted = transition !== "unmount";
+  assert.deepEqual(h.refreshCalls, mounted ? [{ kind: "feed_item", id: "item-1" }] : []);
+  assert.equal(h.toasts.length, mounted ? 1 : 0);
+  if (mounted) assert.equal(typeof h.toasts[0]!.undo, "function");
 });
 
 /** A click on a reader button or on a list row: it answers only for the selector it is. */
@@ -551,7 +415,7 @@ function clickTarget(selector: string, node: object): ClickTarget {
 }
 
 test("Undo still reaches the ignored message when its title would put the toast over the frame limit", async t => {
-  const h = await createStageHarness(t);
+  const h = createStageHarness(t);
   const title = "🌏".repeat(1999) + "!";
   const button = await h.triggerIgnore("item-1", title);
   assert.equal(button.dataset.feedItemTitle, title);
@@ -559,7 +423,7 @@ test("Undo still reaches the ignored message when its title would put the toast 
   assert.ok(notice.message.length > 0 && notice.message.length <= 4000);
   assert.ok(!notice.message.includes("🌏"), "a shortened title would misquote the source");
   notice.undo!();
-  await flushMicrotasks();
+  await settle();
   assert.deepEqual(h.apiCalls, [
     { path: "/items/item-1/archive", method: "POST" },
     { path: "/items/item-1/undo-ignore", method: "POST" },
@@ -569,10 +433,10 @@ test("Undo still reaches the ignored message when its title would put the toast 
 });
 
 test("ignore answered after the person opened another message still offers undo and reads the list again", async (t) => {
-  const archive = deferred<Record<string, unknown>>();
-  const h = await createStageHarness(t, { apiImpl: async (path) => (path.endsWith("/archive") ? await archive.promise : {}) });
+  const archive = Promise.withResolvers<Record<string, unknown>>();
+  const h = createStageHarness(t, { apiImpl: async (path) => (path.endsWith("/archive") ? await archive.promise : {}) });
   const ignoring = h.triggerIgnore("item-1");
-  await flushMicrotasks();
+  await settle();
   h.page.change();
   archive.resolve({});
   await ignoring;
@@ -583,12 +447,12 @@ test("ignore answered after the person opened another message still offers undo 
 });
 
 test("a failed save in the reader keeps the message, releases the button and admits one retry", async (t) => {
-  const first = deferred<Record<string, unknown>>();
+  const first = Promise.withResolvers<Record<string, unknown>>();
   let attempts = 0;
-  const h = await createStageHarness(t, { apiImpl: async () => ++attempts === 1 ? first.promise : {} });
+  const h = createStageHarness(t, { apiImpl: async () => ++attempts === 1 ? first.promise : {} });
   const button = createArchiveAction("item-1");
   button.dataset.feedAction = "save";
-  const save = () => h.stage.click(button, { preventDefault: () => {} });
+  const save = () => h.click(button);
   const saving = save();
   assert.equal(button.disabled, true);
   await save();
@@ -607,12 +471,12 @@ test("a failed save in the reader keeps the message, releases the button and adm
 });
 
 test("save answered after the person moved on draws nothing over the new view, says it saved and reads the list again", async (t) => {
-  const save = deferred<Record<string, unknown>>();
-  const h = await createStageHarness(t, { apiImpl: async () => await save.promise });
+  const save = Promise.withResolvers<Record<string, unknown>>();
+  const h = createStageHarness(t, { apiImpl: async () => await save.promise });
   const button = createArchiveAction("item-1");
   button.dataset.feedAction = "save";
-  const saving = h.stage.click(button, { preventDefault: () => {} });
-  await flushMicrotasks();
+  const saving = h.click(button);
+  await settle();
   h.page.change();
   save.resolve({});
   await saving;
@@ -624,10 +488,10 @@ test("save answered after the person moved on draws nothing over the new view, s
 test("a failed refresh after saving or adding to Inbox reports the write and the read separately", async t => {
   for (const [action, message] of [["save", "feed.ui.saved-material"], ["inbox", "feed.ui.added-inbox"]] as const) {
     const failure = new Error("refresh failed");
-    const h = await createStageHarness(t, { refreshSubjectImpl: async () => { throw failure; } });
+    const h = createStageHarness(t, { refreshSubjectImpl: async () => { throw failure; } });
     const button = createArchiveAction("item-1");
     button.dataset.feedAction = action;
-    await h.stage.click(button, { preventDefault: () => {} });
+    await h.click(button);
     assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/" + action, method: "POST" }]);
     assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
     assert.deepEqual(h.toasts.map(toast => toast.message), [message]);
@@ -636,17 +500,17 @@ test("a failed refresh after saving or adding to Inbox reports the write and the
 });
 
 test("a promotion answered after the person moved on opens nothing over what they are reading, and a new goal is still told on the workbench's card", async (t) => {
-  const promote = deferred<Record<string, unknown>>();
+  const promote = Promise.withResolvers<Record<string, unknown>>();
   const opened: unknown[] = [];
-  const h = await createStageHarness(t, { apiImpl: async () => await promote.promise });
+  const h = createStageHarness(t, { apiImpl: async () => await promote.promise });
   h.page.host.openItem = (() => { opened.push(true); }) as () => void;
   h.page.host.surfaceFor = () => "goals";
   const told: unknown[] = [];
-  Object.assign(window, { dispatchEvent: (event: Event) => { told.push([event.type, (event as CustomEvent).detail]); return true; } });
+  Object.assign(h.window, { dispatchEvent: (event: Event) => { told.push([event.type, structuredClone((event as CustomEvent).detail)]); return true; } });
   const button = createArchiveAction("item-1");
   button.dataset.feedAction = "promote";
-  const promoting = h.stage.click(button, { preventDefault: () => {} });
-  await flushMicrotasks();
+  const promoting = h.click(button);
+  await settle();
   h.page.change();
   promote.resolve({ goal_id: "goal-1", created: true });
   await promoting;
@@ -655,23 +519,23 @@ test("a promotion answered after the person moved on opens nothing over what the
 });
 
 test("undo pressed on the toast while the person is on another plugin still takes the message out of ignored", async (t) => {
-  const h = await createStageHarness(t);
+  const h = createStageHarness(t);
   await h.triggerIgnore("item-1");
   const undo = h.toasts[0]!.undo!;
   h.apiCalls.length = 0;
   h.scope.visible = false;
   h.page.change();
   undo();
-  await flushMicrotasks();
+  await settle();
   assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/undo-ignore", method: "POST" }]);
 });
 
 test("opening a message and moving on before it is marked read still reads the list again", async (t) => {
-  const read = deferred<Record<string, unknown>>();
-  const h = await createStageHarness(t, { apiImpl: async () => await read.promise });
+  const read = Promise.withResolvers<Record<string, unknown>>();
+  const h = createStageHarness(t, { apiImpl: async () => await read.promise });
   h.row1.dataset.feedEntryRead = "unread";
-  const opening = h.stage.click(clickTarget("[data-feed-entry-id]", h.row1), { preventDefault: () => {} });
-  await flushMicrotasks();
+  const opening = h.click(clickTarget("[data-feed-entry-id]", h.row1));
+  await settle();
   assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/read", method: "POST" }]);
   h.page.change();
   read.resolve({});
@@ -682,12 +546,12 @@ test("opening a message and moving on before it is marked read still reads the l
 
 for (const action of ["save", "inbox", "promote", "archive", "failed save"] as const) {
   test("ordinary Back keeps late reader results on the list: " + action, async t => {
-    const response = deferred<Record<string, unknown>>();
-    const h = await createStageHarness(t, { apiImpl: () => response.promise });
+    const response = Promise.withResolvers<Record<string, unknown>>();
+    const h = createStageHarness(t, { apiImpl: () => response.promise });
     let opened = 0;
     h.page.host.surfaceFor = () => "goals";
     h.page.host.openItem = () => { opened++; };
-    const click = (target: ClickTarget) => h.stage.click(target, { preventDefault() {} });
+    const { click } = h;
     await click(clickTarget("[data-feed-entry-id]", h.row1));
     assert.equal(h.root.dataset.expanded, "true");
     const button = createArchiveAction("item-1");
@@ -713,14 +577,14 @@ for (const action of ["save", "inbox", "promote", "archive", "failed save"] as c
 }
 
 test("ordinary Back while the saved list is being read leaves that read in place", async t => {
-  const read = deferred<void>();
-  const h = await createStageHarness(t, { refreshSubjectImpl: () => read.promise });
-  const click = (target: ClickTarget) => h.stage.click(target, { preventDefault() {} });
+  const read = Promise.withResolvers<void>();
+  const h = createStageHarness(t, { refreshSubjectImpl: () => read.promise });
+  const { click } = h;
   await click(clickTarget("[data-feed-entry-id]", h.row1));
   const button = createArchiveAction("item-1");
   button.dataset.feedAction = "save";
   const pending = click(button);
-  await flushMicrotasks();
+  await settle();
   assert.equal(h.refreshCalls.length, 1);
   const signal = h.page.signal();
   await click(clickTarget("[data-feed-collapse]", {}));
@@ -731,15 +595,15 @@ test("ordinary Back while the saved list is being read leaves that read in place
 });
 
 test("ordinary Back lets an attachment finish saving without opening it over the list", async t => {
-  const h = await createStageHarness(t);
-  const saved = deferred<void>();
+  const h = createStageHarness(t);
+  const saved = Promise.withResolvers<void>();
   const files: string[] = [];
   let saves = 0;
   Object.assign(h.page.host, {
     invokeAction: () => { saves++; return saved.promise; },
     nativeFiles: { open: (file: string) => { files.push(file); } },
   });
-  const click = (target: ClickTarget) => h.stage.click(target, { preventDefault() {} });
+  const { click } = h;
   const row = {
     dataset: { feedItemId: "item-1", feedAttachment: "a", feedSubject: "s", feedName: "notes", feedOpens: "native", feedFile: "notes.txt", feedState: "away" },
     setAttribute() {}, removeAttribute() {}, closest: () => null,

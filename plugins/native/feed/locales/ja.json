@@ -107,6 +107,8 @@
     "feed.rule-authoring.existing-messages-processed": "このソースの既存メッセージにルールを適用しました。",
     "feed.rule-authoring.judgment-preview-complete-model-calls-may-incur-cost": "判断プレビューが完了しました。モデルの呼び出しにより料金が発生する場合があります。メッセージや受信箱は変更されていません。",
     "feed.rule-authoring.keyword-preview-complete-no-model-call-messages-inbox": "キーワードプレビューが完了しました。モデルは呼び出しておらず、メッセージや受信箱も変更されていません。",
+    "feed.rule-authoring.list-not-updated": "ルール一覧を更新できませんでした。",
+    "feed.rule-authoring.reload-list": "ルール一覧を再読み込み",
     "feed.rule-authoring.matches": "一致",
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "プレビューできるメッセージがまだありません。先にソースを取得してからもう一度お試しください。",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "元の判断ルールは現在利用できません。別のルールを選び直してください。",

@@ -3434,6 +3434,7 @@
     "workbench.knowledge.organized-usage": "Items processed today: {pieces} · Characters: {chars}",
     "workbench.knowledge.error.owner-only": "Only you can read this material. Plugins can’t read it on your behalf.",
     "workbench.knowledge.error.source-unavailable": "This material can’t be organized right now. Check that the original opens and AI is allowed to read it.",
+    "workbench.knowledge.error.suggestion-changed": "The field or suggestion changed. Nothing was applied. Select “Refresh the list” to review it.",
     "workbench.knowledge.error.source-changed": "The selected materials changed or are no longer available. Select them again and retry.",
     "workbench.knowledge.error.revision-changed": "This material changed during the turn. Read it again in a new turn to avoid mixing versions.",
     "workbench.knowledge.error.line-missing": {

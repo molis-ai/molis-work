@@ -1,5 +1,6 @@
 import { ActionError, type ActionCallContext, type ActionSubject, type SearchOpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
+  knowledgeAdoption,
   type KnowledgeCardFields,
   type KnowledgeCardRecord,
   type KnowledgeCardsRequest,
@@ -556,6 +557,12 @@ export class KnowledgeCards {
 
   edit(caller: ActionCallContext, input: KnowledgeEditRequest): KnowledgeCardRecord {
     const card = this.card(caller, input);
+    // Accept only the choices shown. Unrelated edits and ordinary saves do not depend on the card's age.
+    const adopted = (input.adopt ?? []).map(({ field, seen }) => {
+      if (card.suggestion?.[field] === undefined || knowledgeAdoption(card, field).seen !== seen)
+        throw knowledgeErrors.revision_changed("Card field or suggestion changed", { key: "workbench.knowledge.error.suggestion-changed" });
+      return field;
+    });
     const next: KnowledgeCardRecord = { ...card, edited: [...card.edited] };
     const mark = (field: KnowledgeEditableField) => { if (!next.edited.includes(field)) next.edited.push(field); };
     // What the person writes is stored as written (decision 91): only the outer blank is trimmed, line breaks and spacing stay.
@@ -564,16 +571,15 @@ export class KnowledgeCards {
     if (input.keywords !== undefined) { next.keywords = words(input.keywords); mark("keywords"); }
     if (!next.title) throw knowledgeErrors.invalid("Knowledge card title is empty", { key: "workbench.knowledge.error.title-required" });
     // Adopting gives the field back to organizing: its suggestion becomes the field, and later organizing may change it again.
-    for (const field of input.adopt ?? []) {
-      const proposed = card.suggestion?.[field];
-      if (proposed === undefined) throw knowledgeErrors.revision_changed("Card suggestion no longer available", { key: "common.error.conflict" });
+    for (const field of adopted) {
+      const proposed = card.suggestion![field];
       if (field === "keywords" && Array.isArray(proposed)) next.keywords = proposed;
       else if (field === "title" && typeof proposed === "string") next.title = proposed;
       else if (field === "brief" && typeof proposed === "string") next.brief = proposed;
       next.edited = next.edited.filter(item => item !== field);
     }
     const left = { ...card.suggestion };
-    for (const field of [...input.adopt ?? [], ...next.edited.filter(field => input[field] !== undefined)]) delete left[field];
+    for (const field of [...adopted, ...next.edited.filter(field => input[field] !== undefined)]) delete left[field];
     next.suggestion = Object.keys(left).length ? left : null;
     this.store.put(next);
     return cardForReader(next);

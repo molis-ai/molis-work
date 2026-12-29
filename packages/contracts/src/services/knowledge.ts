@@ -1,6 +1,6 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
-import { type ActionDefinition, type ActionSubject, ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
+import { type ActionDefinition, type ActionSubject, ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, searchRevisionOf, type SearchOpenTarget } from "../platform/actions.js";
 import type { SearchQueryStatus } from "./search.js";
 
 export const KNOWLEDGE_PROVIDER_ID = "system.knowledge";
@@ -307,8 +307,13 @@ export interface KnowledgeCardsRequest { subject?: ActionSubject; subjects?: Act
  * opening text). `listing`: some of the project's sources are still being listed for the first time, so more pieces may appear.
  */
 export interface KnowledgeCardsResponse { cards: KnowledgeCardRecord[]; total: number; quota: KnowledgeQuota; model_ready: boolean; listing: boolean }
-/** Edit a card; `adopt` takes organizing's suggestion for those fields instead (and they become organizing's again). */
-export interface KnowledgeEditRequest { subject: ActionSubject; title?: string; brief?: string; keywords?: string[]; adopt?: KnowledgeEditableField[] }
+/** Identify just the field and suggestion the person saw. The material revision can stay the same across both edits and new suggestions. */
+export interface KnowledgeAdoption { field: KnowledgeEditableField; seen: string }
+export function knowledgeAdoption(card: KnowledgeCardRecord, field: KnowledgeEditableField): KnowledgeAdoption {
+  return { field, seen: searchRevisionOf([JSON.stringify([field, card[field], card.suggestion?.[field]])]) };
+}
+/** Edit a card; `adopt` accepts only the suggestions shown for the selected fields, resuming automatic updates for them. */
+export interface KnowledgeEditRequest { subject: ActionSubject; title?: string; brief?: string; keywords?: string[]; adopt?: KnowledgeAdoption[] }
 export interface KnowledgeExcludeRequest { subject: ActionSubject; excluded: boolean }
 /** Organize the selected pieces again. Omit subjects to retry failed or over-quota items. An empty selection does nothing. `confirm_over_quota` allows one more day's worth. */
 export interface KnowledgeOrganizeRequest { subjects?: ActionSubject[]; confirm_over_quota?: boolean }
@@ -347,7 +352,7 @@ const metadata = {
 };
 
 /** Registered once by the Host as `system.knowledge`; every agent, page, workflow and MCP client reaches them through the shared directory. */
-export const knowledgeActions = {
+export const knowledgeActions = /* @__PURE__ */ (() => ({
   list: { capability_id: "knowledge.list", operation: "query", action: { ...metadata, reads_project: true,
     title: "List project materials", description: "List readable project material by source. Cards include title, summary, keywords, section count and last update. Newest first, with partial term matches first if related_to is supplied. Filter by source plugin or type and see counts by source. Pass next_cursor as offset for the next page until it is null. A page can hold fewer than limit, or none, before that. If more is true on the last page, some sources are still being listed for the first time: try again later for the rest. No originals or reading allowance are consumed.",
     // Not `ref`: seven hex digits can name two pieces.
@@ -412,27 +417,28 @@ export const knowledgeActions = {
       unread: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, reason: text }, required: ["subject", "reason"] } },
       unsummarized: { type: "array", items: ACTION_SUBJECT_SCHEMA }, omitted: { type: "integer", minimum: 0 } },
       required: ["sections", "unread", "unsummarized", "omitted"] } } } as ActionDefinition<KnowledgeLocateRequest, KnowledgeLocateResponse>,
-};
+}))();
 
-const cardRecord = { type: "object", properties: { project_id: text, subject: ACTION_SUBJECT_SCHEMA, source_key: text, provider_id: text, plugin_id: text, plugin_title: text,
+const cardRecord = /* @__PURE__ */ (() => ({ type: "object", properties: { project_id: text, subject: ACTION_SUBJECT_SCHEMA, source_key: text, provider_id: text, plugin_id: text, plugin_title: text,
   content_policy: { enum: ["context", "summary"] }, revision: text, organized_revision: nullableText, unstructured_reply: { type: "boolean" }, state: { enum: [...KNOWLEDGE_CARD_STATES] }, title: text, brief: text, keywords,
   outline: { type: "array", items: { type: "object", properties: { anchor: text, title: text, summary: text }, required: ["anchor", "title", "summary"] } },
   edited: { type: "array", items: { enum: ["title", "brief", "keywords"] } },
   suggestion: { anyOf: [{ type: "null" }, { type: "object", properties: { title: text, brief: text, keywords } }] },
   excluded: { type: "boolean" }, error: nullableText, updated_at: nullableText, organized_at: nullableText, open: openTarget },
   required: ["project_id", "subject", "source_key", "provider_id", "plugin_id", "plugin_title", "content_policy", "revision", "organized_revision", "state", "title", "brief",
-    "keywords", "outline", "edited", "suggestion", "excluded", "error", "updated_at", "organized_at", "open"] };
+    "keywords", "outline", "edited", "suggestion", "excluded", "error", "updated_at", "organized_at", "open"] }))();
 const quota = { type: "object", properties: { day: text, used_pieces: count, used_chars: count, limit_pieces: { anyOf: [count, { type: "null" }] }, limit_chars: { anyOf: [count, { type: "null" }] }, reached: { type: "boolean" } },
   required: ["day", "used_pieces", "used_chars", "limit_pieces", "limit_chars", "reached"] };
 const receipt = { type: "object", properties: { project_id: text, at: text, subject: ACTION_SUBJECT_SCHEMA, revision: text, via: { enum: ["read", "grep"] }, chars: count,
   actor_id: text, agent: nullableText, audience: text, call_id: nullableText, runtime_session_id: nullableText },
   required: ["project_id", "at", "subject", "revision", "via", "chars", "actor_id", "agent", "audience", "call_id", "runtime_session_id"] };
-const editable = { type: "array", minItems: 1, maxItems: 3, uniqueItems: true, items: { enum: ["title", "brief", "keywords"] } } as const;
+const adoptions = { type: "array", minItems: 1, maxItems: 3, uniqueItems: true, items: { type: "object",
+  properties: { field: { enum: ["title", "brief", "keywords"] }, seen: token }, required: ["field", "seen"] } } as const;
 const manage = { kind: "operation" as const, scope: "project" as const, effect: "local_write" as const, subject_kinds: [] as string[], audiences: ["user"] as ("user")[],
   permissions: [KNOWLEDGE_MANAGE_PERMISSION] };
 
 /** The person's management of cards (spec §8.3): user only; agents find and read through `knowledgeActions`. Registered with them as `system.knowledge`. */
-export const knowledgeManageActions = {
+export const knowledgeManageActions = /* @__PURE__ */ (() => ({
   cards: { capability_id: "knowledge.cards", operation: "query", action: { ...manage, kind: "query" as const, effect: "read" as const,
     title: "List material cards", description: "Show the cards, organization status and remaining daily allowance for this project's materials in the management view.",
     input_schema: inputSchemaFor<KnowledgeCardsRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, states: { type: "array", maxItems: KNOWLEDGE_CARD_STATES.length, items: { enum: [...KNOWLEDGE_CARD_STATES] } },
@@ -443,7 +449,7 @@ export const knowledgeManageActions = {
   edit: { capability_id: "knowledge.card.edit", operation: "command", action: { ...manage,
     title: "Edit a material card", description: "Edit a card's title, summary or keywords, or accept suggested changes. Automatic updates resume for accepted fields. Other manual edits are preserved.",
     input_schema: inputSchemaFor<KnowledgeEditRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string", minLength: 1, pattern: "\\S" },
-      brief: { type: "string" }, keywords, adopt: editable }, required: ["subject"] }),
+      brief: { type: "string" }, keywords, adopt: adoptions }, required: ["subject"] }),
     output_schema: cardRecord } } as ActionDefinition<KnowledgeEditRequest, KnowledgeCardRecord>,
   exclude: { capability_id: "knowledge.card.exclude", operation: "command", action: { ...manage,
     title: "Set AI access to a material", description: "When AI access is disabled, keep the material listed but exclude it from search and deny AI reads.",
@@ -457,7 +463,7 @@ export const knowledgeManageActions = {
     title: "View material usage", description: "List recent readers and turns that read original material in this project, newest first. Optionally filter by material. Delete the records with the project.",
     input_schema: inputSchemaFor<KnowledgeReceiptsRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, limit: { type: "integer", minimum: 1 }, offset: count } }),
     output_schema: { type: "object", properties: { receipts: { type: "array", items: receipt }, total: count }, required: ["receipts", "total"] } } } as ActionDefinition<KnowledgeReceiptsRequest, KnowledgeReceiptsResponse>,
-};
+}))();
 
 /** What holds the pieces a round was given still current until it leaves. */
 export interface KnowledgeDispatchControl {

@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
-import type { KnowledgeCardRecord } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { KNOWLEDGE_HOME_TABLES, KnowledgeCards, KnowledgeOrganizer, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
+import type { KnowledgeCardRecord, KnowledgeEditRequest } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { person } from "./fixtures/reference-owners.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -144,31 +151,50 @@ test("R3-5 knowledge detail Undo clears matching stale draft while preserving ne
   assert.equal(box3.find(node => node.dataset.knowledgeField === "title")!.value, "Typed During Undo Flight");
 });
 
+async function openCard(request: (path: string, init: { body?: KnowledgeEditRequest }) => Promise<unknown>, locale: "zh" | "en" | "ja" = "zh") {
+  const nodes = new Map<string, DetailElement>();
+  const at = (selector: string) => {
+    if (!nodes.has(selector)) nodes.set(selector, new DetailElement("div"));
+    return nodes.get(selector)!;
+  };
+  const root = { isConnected: true, dataset: { project: "one" }, querySelector: at, querySelectorAll: () => [] };
+  const stream = { readers: new Set(), rendered: new Set(), start() {}, stop() {} };
+  let undo: (() => Promise<void>) | undefined;
+  const window = Object.assign(new EventTarget(), {
+    molisShellStreams: { get: () => stream },
+    molisToast(_message: string, options: { undo?: () => Promise<void> }) { undo = options.undo; },
+  });
+  const document = Object.assign(new EventTarget(), { createElement: (tag: string) => new DetailElement(tag), querySelector: () => null });
+  const state = at("[data-knowledge-filter=state]"), list = at("[data-knowledge-list]");
+  state.value = "ready";
+  const text = pageText(locale);
+  const message = (error: Error & { text_key?: string }) => error.text_key ? text(error.text_key) : error.message;
+  const { bindKnowledgeSettings } = browserModule("knowledge/settings-page", {
+    window, document, HTMLElement: DetailElement, t: { text }, format: { number: String, date: String },
+    molisWorkRequest: Object.assign(request, { show(node: DetailElement, e: Error) { node.textContent = message(e); }, text: message }),
+  }) as typeof import("../apps/workbench/src/browser/knowledge/settings-page.js");
+  bindKnowledgeSettings(root as unknown as HTMLElement);
+  await settle();
+  const title = () => list.find(n => n.className === "knowledge-title");
+  const field = () => list.find(n => n.dataset.knowledgeField === "title")!;
+  const type = (value: string) => { field().value = value; field().dispatch("input"); };
+  const refresh = () => at("[data-knowledge-refresh]").dispatch("click");
+  title()!.dispatch("click");
+  return { at, state, list, title, field, type, refresh, undo: async () => { assert.ok(undo); await undo(); } };
+}
+
 for (const outcome of ["ready", "offline", "another filter", "undo", "more"]) {
   test("a list started before a card save cannot replace the confirmed title or later draft: " + outcome, async () => {
-    const nodes = new Map<string, DetailElement>();
-    const at = (selector: string) => {
-      if (!nodes.has(selector)) nodes.set(selector, new DetailElement("div"));
-      return nodes.get(selector)!;
-    };
-    const root = { isConnected: true, dataset: { project: "one" }, querySelector: at, querySelectorAll: () => [] };
-    const stream = { readers: new Set(), rendered: new Set(), start() {}, stop() {} };
-    let undo: (() => Promise<void>) | undefined;
-    const window = Object.assign(new EventTarget(), {
-      molisShellStreams: { get: () => stream },
-      molisToast(_message: string, options: { undo?: () => Promise<void> }) { undo = options.undo; },
-    });
-    const document = Object.assign(new EventTarget(), { createElement: (tag: string) => new DetailElement(tag), querySelector: () => null });
-    const state = at("[data-knowledge-filter=state]"), list = at("[data-knowledge-list]"), delayed = Promise.withResolvers<void>();
-    state.value = "ready";
+    const delayed = Promise.withResolvers<void>();
     let stored = { project_id: "one", subject: { kind: "page", id: "a" }, title: "Before", brief: "", keywords: [], outline: [], state: "ready", edited: [] };
     const next = { ...stored, subject: { kind: "page", id: "b" }, title: "Next page" };
     const reads: string[] = [], edits: string[] = [];
     const recent = { receipts: [], total: 0 };
-    const request = async (path: string, { body }: { body?: { title: string } }) => {
+    const { at, state, list, title, field, type, refresh, undo } = await openCard(async (path, { body }) => {
       if (path.includes("/receipts?")) return recent;
       if (body) {
         assert.ok(path.endsWith("/edit"));
+        assert.ok(body.title);
         edits.push(body.title);
         stored = { ...stored, title: body.title };
         return stored;
@@ -178,18 +204,7 @@ for (const outcome of ["ready", "offline", "another filter", "undo", "more"]) {
       if (reads.length === 2) await delayed.promise;
       else if (reads.length === 3 && outcome === "offline") throw new Error("offline");
       return { cards, total: outcome === "more" ? 2 : cards.length, recent, quota: { limit_pieces: null, limit_chars: null, used_pieces: 0, used_chars: 0 } };
-    };
-    const { bindKnowledgeSettings } = browserModule("knowledge/settings-page", {
-      window, document, HTMLElement: DetailElement, t: { text: pageText("zh") }, format: { number: String },
-      molisWorkRequest: Object.assign(request, { show(node: DetailElement, e: Error) { node.textContent = e.message; }, text: (e: Error) => e.message }),
-    }) as typeof import("../apps/workbench/src/browser/knowledge/settings-page.js");
-    bindKnowledgeSettings(root as unknown as HTMLElement);
-    await settle();
-    const title = () => list.find(n => n.className === "knowledge-title");
-    const field = () => list.find(n => n.dataset.knowledgeField === "title")!;
-    const type = (value: string) => { field().value = value; field().dispatch("input"); };
-    const refresh = () => at("[data-knowledge-refresh]").dispatch("click");
-    title()!.dispatch("click");
+    });
     if (outcome === "more") at("[data-knowledge-more]").dispatch("click");
     else if (outcome !== "undo") refresh();
     const saved = "Today\n新  しい 🍵", draft = "继续写  draft";
@@ -203,7 +218,6 @@ for (const outcome of ["ready", "offline", "another filter", "undo", "more"]) {
     else if (outcome === "undo") {
       refresh();
       type(draft);
-      assert.ok(undo);
       await undo();
       assert.equal(title()!.textContent, "Before");
     }
@@ -235,3 +249,71 @@ for (const outcome of ["ready", "offline", "another filter", "undo", "more"]) {
     assert.deepEqual(edits, outcome === "undo" ? [saved, "Before"] : [saved]);
   });
 }
+
+test("PMAT-07 review a changed suggestion after refreshing the list without losing drafts or retrying adoption", async t => {
+  registerHomeTables(KNOWLEDGE_HOME_TABLES);
+  const homeDirectory = await mkdtemp(join(tmpdir(), "knowledge-proposal-"));
+  const store = openKnowledgeCards({ homeDirectory });
+  const owner = person("one"), subject = { kind: "page", id: "sample" };
+  const piece = {
+    subject, source_key: "pages", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
+    revision: "1", title: "Source", summary: "", content: "Material", content_policy: "context" as const, updated_at: null, open: null,
+  };
+  let title = "First pass";
+  const organizer = new KnowledgeOrganizer({ store, catalog: async () => ({ pieces: [piece], unsettled: new Set() }),
+    writer: () => async () => ({ title, brief: "Summary" }) });
+  const cards = new KnowledgeCards(store, organizer);
+  t.after(async () => { await organizer.close(); store.close(); await rm(homeDirectory, { recursive: true, force: true }); });
+  await organizer.kick("one");
+  const organize = async (suggestion: string) => {
+    title = suggestion;
+    cards.organize(owner, { subjects: [subject] });
+    await organizer.idle("one");
+  };
+  const stored = () => store.get("one", subject)!;
+
+  for (const locale of ["zh", "en", "ja"] as const) {
+    cards.edit(owner, { subject, title: "My title" });
+    await organize("Suggestion A");
+    let writes = 0;
+    const ui = await openCard(async (path, { body }) => {
+      const recent = { receipts: [], total: 0 };
+      if (path.includes("/receipts?")) return recent;
+      if (!body) return { ...cards.list(owner, {}), recent };
+      assert.ok(path.endsWith("/edit"));
+      writes++;
+      return cards.edit(owner, body);
+    }, locale);
+    const brief = () => ui.list.find(n => n.dataset.knowledgeField === "brief")!;
+    const adopt = () => ui.list.find(n => n.dataset.knowledgeAdopt === "title")!.dispatch("click");
+    const shows = (proposal: string) => ui.list.find(n => n.textContent.includes(proposal));
+    assert.ok(shows("Suggestion A"));
+    const draft = "My  note\n   🍵";
+    brief().value = draft;
+    brief().dispatch("input");
+    cards.edit(owner, { subject, title: "Second  title" });
+    await organize("Suggestion B");
+    adopt();
+    await settle();
+    assert.equal(stored().title, "Second  title");
+    assert.deepEqual(stored().edited, ["title"]);
+    const error = ui.at("[data-knowledge-error]");
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, pageText(locale)("workbench.knowledge.error.suggestion-changed"));
+    assert.equal(brief().value, draft);
+
+    ui.refresh();
+    await settle();
+    assert.equal(writes, 1);
+    assert.equal(ui.field().value, "Second  title");
+    assert.ok(shows("Suggestion B"));
+    assert.equal(brief().value, draft);
+    assert.equal(error.hidden, true);
+    adopt();
+    await settle();
+    assert.equal(writes, 2);
+    assert.equal(stored().title, "Suggestion B");
+    assert.deepEqual(stored().edited, []);
+    assert.equal(brief().value, draft);
+  }
+});

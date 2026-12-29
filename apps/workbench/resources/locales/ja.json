@@ -3235,6 +3235,7 @@
     "workbench.knowledge.organized-usage": "本日の整理枠を {pieces} 件、{chars} 文字分使用しました。",
     "workbench.knowledge.error.owner-only": "この資料を読めるのはご本人だけです。プラグインからは読み取れません。",
     "workbench.knowledge.error.source-unavailable": "現在この資料を整理できません。元の資料を開けるか、AI に読み取りを許可しているか確認してください。",
+    "workbench.knowledge.error.suggestion-changed": "項目の内容または提案が変わったため、採用しませんでした。「資料一覧を更新」で最新の内容を確認してください。",
     "workbench.knowledge.error.source-changed": "選んだ資料が変更されたか、読み取れなくなりました。プロジェクト資料を選び直してください。",
     "workbench.knowledge.error.revision-changed": "このターンの途中で資料が変更されました。異なる版が混ざらないよう、次のターンでもう一度読み込んでください。",
     "workbench.knowledge.error.line-missing": "この資料は全 {count} 行です。範囲内の行を指定してください。",

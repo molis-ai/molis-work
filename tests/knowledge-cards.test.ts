@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { ActionError, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeAdoption, knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, cardFor, cardSeen, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { forgetHomeProject, homeSqlitePath, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { knowledgeModelWriter } from "../apps/local-host/dist/knowledge-actions.js";
@@ -339,7 +339,7 @@ test("PMAT-07 a field the person edited is not overwritten when the text changes
   const after = card(f, "p1");
   assert.deepEqual([after.title, after.keywords, after.brief], ["试用手册（人写的）", ["手册"], "讲的是试用说明 v2。"], "edited fields keep the person's words; the rest follow the text");
   assert.deepEqual(after.suggestion, { title: "试用说明 v2（整理）", keywords: ["内测通行证", "试用说明 v2"] });
-  const adopted = f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, adopt: ["title"] });
+  const adopted = f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, adopt: [knowledgeAdoption(after, "title")] });
   assert.deepEqual([adopted.title, adopted.edited, adopted.suggestion], ["试用说明 v2（整理）", ["keywords"], { keywords: ["内测通行证", "试用说明 v2"] }]);
   // SLIM-20-L1h: a person's long fields and all distinct keywords survive an owner read.
   const title = "资料".repeat(100), brief = "正文".repeat(250);
@@ -778,12 +778,49 @@ test("PMAT-07 stale adoption cannot return someone's newer title to automatic ed
   f.manage.edit(owner, { subject, title: "Original edit" });
   f.manage.organize(owner, { subjects: [subject] }); await f.organizer.idle("a");
   assert.ok(card(f, "p1").suggestion?.title);
+  const selected = knowledgeAdoption(card(f, "p1"), "title");
   f.manage.edit(owner, { subject, title: "New edit" });
-  assert.throws(() => f.manage.edit(owner, { subject, adopt: ["title"] }), (error: unknown) =>
+  assert.throws(() => f.manage.edit(owner, { subject, adopt: [selected] }), (error: unknown) =>
     error instanceof ActionError && error.code === "knowledge.revision_changed");
   f.manage.organize(owner, { subjects: [subject] }); await f.organizer.idle("a");
   assert.equal(card(f, "p1").title, "New edit");
   assert.deepEqual(card(f, "p1").edited, ["title"]);
+});
+
+test("PMAT-07 adopting a group checks each value and suggestion shown, even at the same material revision", async t => {
+  const draft = { title: "Suggestion A", brief: "Proposed brief", keywords: ["one,two"] };
+  const f = await fixture(t, { writer: async () => draft });
+  f.goals.clear(); await f.indexAll(); await f.organizer.kick("a");
+  const subject = card(f, "p1").subject;
+  const organize = async () => {
+    f.manage.organize(owner, { subjects: [subject] });
+    await f.organizer.idle("a");
+    return card(f, "p1");
+  };
+  f.manage.edit(owner, { subject, title: "Own  title", brief: "Own brief", keywords: ["tag"] });
+  const shown = await organize();
+  const pick = (field: "title" | "keywords") => knowledgeAdoption(shown, field);
+  const group = [pick("title"), pick("keywords")];
+  const changed = { code: "knowledge.revision_changed", text_key: "workbench.knowledge.error.suggestion-changed" };
+  // A single keyword containing a comma and two separate keywords are different choices.
+  draft.keywords = ["one", "two"];
+  const second = await organize();
+  assert.equal(second.revision, shown.revision);
+  assert.throws(() => f.manage.edit(owner, { subject, adopt: group }), changed);
+  assert.deepEqual(card(f, "p1"), second, "the first field also stayed with its writer");
+  // The suggestion is the same but another editor changed the original.
+  f.manage.edit(owner, { subject, title: "Own title" });
+  const newer = await organize();
+  assert.equal(newer.suggestion?.title, shown.suggestion?.title);
+  assert.throws(() => f.manage.edit(owner, { subject, adopt: [pick("title")] }), changed);
+  assert.deepEqual(card(f, "p1"), newer);
+  // Changing only an unrelated field does not prevent explicitly accepting these two.
+  f.manage.edit(owner, { subject, brief: "A newer  brief" });
+  const both = f.manage.edit(owner, { subject, adopt: [knowledgeAdoption(newer, "title"), knowledgeAdoption(newer, "keywords")] });
+  assert.deepEqual([both.title, both.keywords, both.brief, both.edited], ["Suggestion A", ["one", "two"], "A newer  brief", ["brief"]]);
+  draft.title = "Suggestion B";
+  const updated = await organize();
+  assert.deepEqual([updated.title, updated.brief, updated.edited], ["Suggestion B", "A newer  brief", ["brief"]]);
 });
 
 test("decision 70 a plain reply preserves paragraphs and spacing for review", async t => {

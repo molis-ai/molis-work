@@ -3230,6 +3230,7 @@
     "workbench.knowledge.organized-usage": "今日整理用量为 {pieces} 份、{chars} 字。",
     "workbench.knowledge.error.owner-only": "这份资料仅你本人可读，插件无法代读。",
     "workbench.knowledge.error.source-unavailable": "暂时无法整理这份资料。请确认还能打开原件，并已允许 AI 读取。",
+    "workbench.knowledge.error.suggestion-changed": "此项内容或建议有变，未采用。请点「刷新资料列表」查看最新内容。",
     "workbench.knowledge.error.source-changed": "所选资料已变更或无法读取。请重新选择项目资料后再试。",
     "workbench.knowledge.error.revision-changed": "这份资料在本轮对话中有修改。请在下一轮重新读取，以免混用不同版本。",
     "workbench.knowledge.error.line-missing": "这份资料共 {count} 行，请选择范围内的行。",

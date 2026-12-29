@@ -1,6 +1,7 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-  KnowledgeCardRecord, KnowledgeCardsResponse, KnowledgeEditableField, KnowledgeOrganizeResponse, KnowledgeQuota, KnowledgeReadReceipt, KnowledgeReceiptsResponse,
+import {
+  knowledgeAdoption, type KnowledgeCardRecord, type KnowledgeCardsResponse, type KnowledgeEditableField, type KnowledgeEditRequest,
+  type KnowledgeOrganizeResponse, type KnowledgeQuota, type KnowledgeReadReceipt, type KnowledgeReceiptsResponse,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import { button, el, keywordFields, request } from "./picker.js";
@@ -172,7 +173,7 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
       const adopt = button(uiText.text("workbench.knowledge-detail.adopt"), "mw-btn--secondary", uiText.text("workbench.knowledge-detail.adopt-new-suggestion", { label }));
       proposalButtons.push(adopt);
       adopt.dataset.knowledgeAdopt = field;
-      adopt.addEventListener("click", () => void save({ adopt: [field] }, uiText.text("workbench.knowledge-detail.suggestion-adopted")));
+      adopt.addEventListener("click", () => void save({ adopt: [knowledgeAdoption(card, field)] }, uiText.text("workbench.knowledge-detail.suggestion-adopted")));
       line.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-suggests", { proposal: proposal || uiText.text("workbench.knowledge-detail.empty") })), adopt);
       row.append(line);
     }
@@ -217,7 +218,7 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
   async function save(change: Record<string, unknown>, done: string, allowUndo = true) {
     if (submitting || savingFields.has(key)) return;
     setSubmitting(true);
-    const changed = new Set<KnowledgeEditableField>(change.adopt as KnowledgeEditableField[] | undefined);
+    const changed = new Set((change.adopt as KnowledgeEditRequest["adopt"])?.map(item => item.field));
     const previous: Record<string, unknown> = {};
     for (const k of ["title", "brief", "keywords"] as const) {
       if (!Object.hasOwn(change, k)) continue;

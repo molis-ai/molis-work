@@ -693,7 +693,7 @@ export function mountHome(host: HomeHost) {
   const life = new AbortController();
   document.addEventListener("molis-work:attention", heard, { signal: life.signal });
   const arranging = bindArranging(groups, {
-    blocks: shownBlocks, customizing: () => editing,
+    blocks: shownBlocks, customizing: () => editing && !asking.proposal(),
     edit(change, focus, drawn) {
       edit(change, focus, [], () => drawn?.());
       // Where nothing on the page says so, the way back is said with it.

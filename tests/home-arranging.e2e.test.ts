@@ -111,6 +111,50 @@ test("a press right after typing does what it says and keeps the words; the keyb
   await b.waitFor(`${sources}?.open === true && document.querySelector('[data-home-sources] [data-home-card]')?.checkVisibility()`, 5_000);
 });
 
+test("a block is taken by its grip with nothing opened first: the others make way while it is in hand, nothing is saved until it is let go, and one step brings it back", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] }); if (!b) return;
+  const project = b.projectId!, endpoint = `/projects/${project}/api/host/surface-home`;
+  const ask = <T>(body: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: ${JSON.stringify(body)} })`) as Promise<T>;
+  const words = (id: string, width?: 3) => ({ id, kind: "text", body: `${id}\n\n${id}\n\n${id}`, ...(width ? { width } : {}) });
+  const saved = async () => (await ask<HomeLayoutState>({ layout: { change: "read" } })).layout!.blocks.filter(block => block.kind === "text").map(block => block.id + (block.width ?? 6)).join(" ");
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  await ask({ layout: { change: "save", layout: { blocks: [words("one"), words("two", 3), words("three", 3)] } } });
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  await b.waitFor(`document.querySelector('[data-home-cell="three"]')`, 25_000);
+  const mouse = (type: string, { x, y }: { x: number; y: number }, buttons: number) => b.command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }, b.sessionId);
+  const at = (selector: string, across: number, down: number) => b.evaluate(`(() => { const { left, top, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: left + width * ${across}, y: top + height * ${down} }; })()`) as Promise<{ x: number; y: number }>;
+  const shown = () => b.evaluate(`[...document.querySelectorAll('[data-home-cell][data-home-width], .home-slot')].filter(cell => !cell.classList.contains("is-carried")).sort((a, b) => a.style.order - b.style.order).map(cell => (cell.dataset.homeCell ?? "place") + cell.dataset.homeWidth).join(" ")`) as Promise<string>;
+  assert.equal(await b.evaluate(`document.querySelector('[data-home-grip="three"]').tabIndex`), -1, "a keyboard is not walked through grips on a page that is only read");
+
+  const grip = '[data-home-grip="three"]', from = await at(grip, 0.5, 0.5), beside = await at('[data-home-cell="one"]', 0.95, 0.5);
+  await mouse("mouseMoved", from, 0); await mouse("mousePressed", from, 1);
+  for (let step = 1; step <= 5; step++) await mouse("mouseMoved", { x: from.x + (beside.x - from.x) * step / 5, y: from.y + (beside.y - from.y) * step / 5 }, 1);
+  await b.waitFor(`document.querySelector(".home-slot")?.dataset.homeWidth === "3" && document.querySelector('[data-home-cell="one"]').dataset.homeWidth === "3"`, 5_000);
+  assert.equal(await shown(), "one3 place3 two6", "it has a place beside the whole row, and the row it left is whole again");
+  assert.equal(await saved(), "one6 two3 three3", "nothing is saved while it is in hand");
+  await mouse("mouseReleased", beside, 0);
+  await b.waitFor(`!document.querySelector(".home-slot, .is-carried")`, 5_000);
+  assert.equal(await b.evaluate(`document.querySelector(".home-groups").classList.contains("is-editing")`), false, "a move is no press on the grip, which would open its look");
+  const until = async (line: string) => { for (let tries = 0; tries < 60; tries++) { if (await saved() === line) return; await new Promise(resolve => setTimeout(resolve, 100)); } assert.equal(await saved(), line); };
+  await until("one3 three3 two6");
+  // The way back stands with what was said about it.
+  await b.waitFor(`[...document.querySelectorAll("button")].some(button => button.textContent.trim() === "撤销" && button.checkVisibility())`, 5_000);
+  await b.evaluate(`document.querySelector('${grip}').focus()`);
+  for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 4 }, b.sessionId);
+  await until("one6 two3 three3");
+
+  // The edge between two gives to one what it takes from the other.
+  await b.waitFor(`document.querySelector('[data-home-cell="two"]').dataset.homeWidth === "3"`, 5_000);
+  const edge = await at('[data-home-resize="two"]', 0.5, 0.5), wider = { x: edge.x + 150, y: edge.y };
+  await mouse("mouseMoved", edge, 0); await mouse("mousePressed", edge, 1); await mouse("mouseMoved", { x: edge.x + 60, y: edge.y }, 1); await mouse("mouseMoved", wider, 1); await mouse("mouseReleased", wider, 0);
+  await until("one6 two4 three2");
+  // A press that goes nowhere opens what can be changed about it, where it stands.
+  const still = await at('[data-home-grip="two"]', 0.5, 0.5);
+  await mouse("mouseMoved", still, 0); await mouse("mousePressed", still, 1); await mouse("mouseReleased", still, 0);
+  await b.waitFor(`document.querySelector('[data-home-cell="two"].is-open .home-cell__options') && document.querySelector('.home-edit [data-home-control="layout:done"]')`, 5_000);
+});
+
 test("a plugin's pictures are shown on the home from its own routes, and a press on one opens what it stands for", { timeout: 150_000 }, async t => {
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", backend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();

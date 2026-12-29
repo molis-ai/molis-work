@@ -13,6 +13,8 @@ const word = (key: string, args: Record<string, string | number> = {}): string =
 
 export interface CellView extends PieceView {
   editing: boolean;
+  /** The page is a suggestion to look at: nothing on it can be moved until it is answered. */
+  suggested?: boolean;
   /** The block whose look and size are open. */
   open: string | null;
   figures: ReadonlyMap<string, SurfaceBlockResult>;
@@ -107,11 +109,11 @@ export function cellHtml(block: HomeBlock, blocks: readonly HomeBlock[], content
   const open = view.editing && view.open === block.id, state = `${block.tinted ? " is-tinted" : ""}${block.untitled ? " is-untitled" : ""}${view.editing ? " is-editing" : ""}${open ? " is-open" : ""}${content.bare || block.untitled ? " is-bare" : ""}`;
   // Outside customizing they are for the pointer alone: a keyboard walks what the page says, and finds them again under 「自定义首页」.
   const still = view.editing ? "" : ' tabindex="-1"';
-  const grip = `<button type="button" class="home-cell__grip" data-home-grip="${e(block.id)}" aria-label="${e(word("workbench.home.cell.move", { name: content.title }))}"${still}>${icon("grip")}</button>`;
+  const grip = view.suggested ? "" : `<button type="button" class="home-cell__grip" data-home-grip="${e(block.id)}" aria-label="${e(word("workbench.home.cell.move", { name: content.title }))}"${still}>${icon("grip")}</button>`;
   const head = view.editing ? `<div class="home-cell__head">
       <button type="button" class="home-cell__title" data-home-control="${e(key("open", block.id))}" aria-expanded="${open}"><span>${e(content.title)}</span>${icon("chevron-down")}</button>
       ${renderButton({ label: word("workbench.home.cell.put-away"), variant: "ghost", size: "sm", icon: "eye-off", iconOnly: true, className: "home-cell__away", attrs: { "data-home-control": key("hide", block.id), title: word("workbench.home.cell.put-away") } })}</div>${open ? options(block, blocks, view, content) : ""}` : "";
-  const resize = `<button type="button" class="home-cell__resize" data-home-resize="${e(block.id)}" aria-label="${e(word("workbench.home.cell.resize", { name: content.title }))}"${still}></button>`;
+  const resize = view.suggested ? "" : `<button type="button" class="home-cell__resize" data-home-resize="${e(block.id)}" aria-label="${e(word("workbench.home.cell.resize", { name: content.title }))}"${still}></button>`;
   return `<div class="home-cell${state}" data-home-cell="${e(block.id)}" data-home-width="${widthOf(block)}">${grip}${head}<div class="home-cell__body"${view.editing && !content.live ? " inert" : ""}>${content.body || (view.editing && !content.told && !content.beside && !(content.piece?.kind === "page" && open) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.cell.nothing-yet"))}</p>` : "")}</div>${content.beside ?? ""}${resize}</div>`;
 }
 

@@ -467,7 +467,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
   const inviting = Boolean(lede && !lede.lede.sentences.length && head);
   const going = view.going ?? [], filled = Boolean(going.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
-  const proposal = view.cells.editing ? view.proposal : undefined, look: CellView = proposal ? { ...view.cells, editing: false } : view.cells;
+  const proposal = view.cells.editing ? view.proposal : undefined, look: CellView = proposal ? { ...view.cells, editing: false, suggested: true } : view.cells;
   const blocks = proposal ? [...proposal.blocks] : homeBlocks(view.layout, [...groups]);
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
   // One thing stands on the page once: what is under way is listed there, and the plugin it belongs to says how many of its own are.

@@ -1,4 +1,3 @@
-import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { type Dirent, lstatSync, promises as fs, readdirSync, readFileSync } from "node:fs";
 import path, { basename, join } from "node:path";
 import { hasOnlyStorageOwnerFiles, type StorageOwner } from "@molis-ai/molis-work-storage";
@@ -96,7 +95,7 @@ export interface InstallManifest {
 
 /** Kept self-contained so generated Node launchers execute the same owner checks via `.toString()`. */
 export function isCurrentInstallManifest(value: unknown): value is InstallManifest {
-  if (!isRecord(value)) return false;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   const keys = ["schema_version", "installer", "version", "release_path", "content_digest", "updated_at"];
   return Object.keys(item).every(key => keys.includes(key))
@@ -108,7 +107,7 @@ export function isCurrentInstallManifest(value: unknown): value is InstallManife
 }
 
 export function isCurrentReleaseManifest(value: unknown): value is ReleaseManifest {
-  if (!isRecord(value)) return false;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   const keys = ["schema_version", "installer", "version", "dependencies", "node_runtime", "content_digest", "created_at"];
   return Object.keys(item).every(key => keys.includes(key))

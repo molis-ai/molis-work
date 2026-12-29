@@ -639,7 +639,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         // A card is on the page once, whichever window it is kept from.
         if (read.layout?.blocks.some(block => block.id === block_id)) { deliver({ block_id }); return true; }
         const held = homeBlocks(read.layout, [...context.catalog.plugins].sort((one, other) => one.home.order - other.home.order).map(({ plugin_id }) => plugin_id));
-        await layoutCall(homeLayoutActions.save, { layout: { ...(read.layout ?? {}), blocks: [...held, { id: block_id, kind: "piece", piece_id, name: intent.name }] }, pieces: [{ piece_id, content: intent.content }] });
+        await layoutCall(homeLayoutActions.save, { reviewed_layout: read.layout, layout: { ...(read.layout ?? {}), blocks: [...held, { id: block_id, kind: "piece", piece_id, name: intent.name }] }, pieces: [{ piece_id, content: intent.content }] });
         deliver({ block_id });
         return true;
       }

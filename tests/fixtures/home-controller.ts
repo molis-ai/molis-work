@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { browserBundle } from "./workbench-browser-module.js";
 import { buildSync } from "esbuild";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { HomeBlock, HomeLayout, HomePiece, HomePictureKept, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlock, HomeLayout, HomeLayoutSave, HomePiece, HomePictureKept, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeDrawAsk, HomeDrawing, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { pageTextForPacks, shippedPagePack } from "./page-text-packs.js";
 
@@ -99,7 +99,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const handle = home.mountHome({
     root, shown: () => true, projectKey: "p", words: async () => {}, offers: () => ({ refresh() {}, clear() {} }),
     keepPicture: (file: File, signal: AbortSignal) => source.keep(file, signal), receipt: (message: string) => receipts.push(message),
-    read: async (_suffix: string, body: { draw?: HomeDrawAsk; available?: boolean; layout?: { change: string; layout: HomeLayout; replacing?: unknown; pieces?: Omit<HomePiece, "created_at">[] }; figures?: { id: string; block: SurfaceBlockRequest }[] }, signal: AbortSignal) => {
+    read: async (_suffix: string, body: { draw?: HomeDrawAsk; available?: boolean; layout?: HomeLayoutSave & { change: string }; figures?: { id: string; block: SurfaceBlockRequest }[] }, signal: AbortSignal) => {
       if (body.draw) return source.draw(body.draw, signal);
       if (body.available) return { blocks: [] };
       if (body.layout) {
@@ -110,7 +110,10 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
         else if (body.layout.change === "undo") [before, layout] = [layout, before];
         else {
           assert.equal(body.layout.change, "save");
-          saves.push(body.layout.layout); replacements.push(body.layout.replacing); await source.save(); before = layout; layout = body.layout.layout;
+          saves.push(body.layout.layout); replacements.push(body.layout.replacing); await source.save();
+          if (body.layout.reviewed_layout !== undefined && JSON.stringify(body.layout.reviewed_layout) !== JSON.stringify(layout))
+            throw Object.assign(new Error("Another edit"), { code: "actions.conflict" });
+          before = layout; layout = body.layout.layout;
           for (const piece of body.layout.pieces ?? []) pieces[piece.piece_id] = { ...piece, created_at: "2026-12-27T08:00:00.000Z" };
         }
         return { layout, can_undo: true, pieces: { ...pieces } };

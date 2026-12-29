@@ -198,7 +198,7 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
         const reviewed = reviewed_layout === undefined ? undefined : encodeLayout(reviewed_layout && homeLayoutOf(reviewed_layout));
         return write(control, now, found => {
           if (reviewed !== undefined && encodeLayout(state(found).layout) !== reviewed) {
-            throw new ActionError("actions.conflict", "The layout changed after reviewing the unsaved drawing", { text_key: "workbench.home.layout.check-change" });
+            throw new ActionError("actions.conflict", "The layout changed before the update could be applied", { text_key: "common.error.conflict" });
           }
           return { layout: captured, previous: found?.layout_json ?? encodeLayout(null) };
         }, structuredClone(pieces));

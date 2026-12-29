@@ -42,11 +42,13 @@ function idsOf(content: Card): string[] {
 const withEnd = ({ done_at: _done, unsure: _unsure, ...item }: Extract<HomeCardItem, { kind: "action" }>, end: Ended): HomeCardItem => ({ ...item, ...end });
 
 export function createKeptCards(port: KeptCardPort) {
-  const cards = new Map<HTMLElement, Mounted>(), pressedIn = new Map<string, Map<string, Pressed>>(), ended = new Map<string, Map<string, Ended>>(), life = new AbortController();
+  const away = new Map<string, Pick<Mounted, "piece" | "pressed" | "content">>();
+  const cards = new Map<HTMLElement, Mounted>(), ended = new Map<string, Map<string, Ended>>(), life = new AbortController();
   const drop = (slot: HTMLElement, card: Mounted) => {
     card.life.abort(); card.view.destroy(); card.objects?.destroy(); cards.delete(slot);
     // What was only being looked at is asked again; what is under way, or was tried and refused, is still so.
     for (const [id, { state, reason }] of card.pressed) if (state === "reading" || state === "failed" || state === "unsure" || state === "asked" && !reason) card.pressed.delete(id);
+    if (card.pressed.size || ended.has(card.block)) away.set(card.block, { piece: card.piece, pressed: card.pressed, content: card.content });
   };
   /** The card on the page now; one whose page was left is only let go at the next drawing. */
   const standing = (block: string) => [...cards].find(([slot, card]) => slot.isConnected && card.block === block)?.[1];
@@ -88,8 +90,10 @@ export function createKeptCards(port: KeptCardPort) {
   }
 
   function mount(slot: HTMLElement, block: string, piece: string, content: Card): Mounted | undefined {
-    const life = new AbortController(), pressed = pressedIn.get(block) ?? new Map<string, Pressed>();
-    pressedIn.set(block, pressed);
+    const previous = away.get(block);
+    const life = new AbortController(), pressed = previous?.pressed ?? new Map<string, Pressed>();
+    // A new read creates new objects. The same immutable piece still has the same rows, even identical ones.
+    if (previous?.piece === piece && JSON.stringify(previous.content) === JSON.stringify(content)) identities.set(content, idsOf(previous.content));
     const card = { block, piece, content, pressed, life } as Mounted;
     const body = slot.ownerDocument.createElement("div"); slot.replaceChildren(body);
     const save = (items: HomeCardItem[], ids: string[]) => {
@@ -136,6 +140,7 @@ export function createKeptCards(port: KeptCardPort) {
       failed: port.failed,
     });
     if (!view) { card.objects?.destroy(); return undefined; }
+    away.delete(block);
     card.view = view;
     // Only the person's own press runs what is shown, and closing it asks for nothing.
     body.addEventListener("click", event => {

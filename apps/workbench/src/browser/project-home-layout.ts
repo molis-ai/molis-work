@@ -121,7 +121,6 @@ export function recoverLayout(
   if (same(rows, savedRows) && blocks.length === current.length && blocks.every((block, i) => !differences(block, current[i]!).length)) return { kind: "saved" };
   const ids = new Set(blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
   const pieces = draft.pieces?.filter(piece => ids.has(piece.piece_id));
-  // A mixed draft must keep the person's other edits too. Only save the merge against the version just read.
-  const drawing = pieces?.some(piece => piece.content.kind === "page");
-  return { kind: "save", value: { layout: proposedLayout(blocks, rows), ...(pieces?.length ? { pieces } : {}), ...(drawing ? { reviewed_layout: latest } : {}) } };
+  // A second window can still change another block between this read and the write.
+  return { kind: "save", value: { layout: proposedLayout(blocks, rows), ...(pieces?.length ? { pieces } : {}), reviewed_layout: latest } };
 }

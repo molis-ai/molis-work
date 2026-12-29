@@ -263,6 +263,25 @@ test("a kept card runs only the action the person previewed, even when a piece i
   assert.notEqual(after.preview, before.preview);
   await home.web.post(path, { run: { ...where, preview: after.preview } });
   assert.deepEqual(await titles(), ["Check the date"]);
+
+  // Two windows keep different cards. A successful reply must mean the card is still on the page.
+  const keep = (block_id: string) => home.host.surfaceHome(project.reference, {
+    kind: "keep", block_id, name: block_id, content: { kind: "card", items: [
+      { kind: "action", title: "Add", summary: "", reference: { provider_id, capability_id }, input: { title: block_id } },
+    ] },
+  }, "", new AbortController().signal, value => assert.deepEqual(value, { block_id }));
+  const ids = ["first", "second"];
+  const results = await Promise.allSettled(ids.map(keep));
+  for (const [i, result] of results.entries()) {
+    if (result.status === "fulfilled") assert.ok(result.value);
+    else {
+      assert.equal(result.reason.code, "actions.conflict");
+      assert.ok(await keep(ids[i]!));
+    }
+  }
+  const read = await home.web.post<HomeLayoutState>(path, { layout: { change: "read" } });
+  assert.deepEqual(read.layout?.blocks.filter(block => block.kind === "piece").map(block => block.id).sort(), ["first", "my-card", "second"]);
+  assert.deepEqual(await titles(), ["Check the date"]);
 });
 
 test("a queued save uses the layout at submission", async () => {

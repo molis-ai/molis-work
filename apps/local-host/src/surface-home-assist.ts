@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ActionError, actionReachesNetwork, bindActionClient, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { HomeBlockWidth } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeActionCard, HomeArrangement, HomeArrangeAsk, HomeDrawAsk, HomeDrawing } from "@molis-ai/molis-work-design-system";
 import { readText } from "@molis-ai/molis-work-host-base";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { actionCardView, assertJsonMatches, canonicalJsonText, draftActionCard, isRecord, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionCardView, assertJsonMatches, draftActionCard, isRecord, resolveActionSubject, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canBeProposed } from "@molis-ai/molis-work-service-surfaces";
 import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
@@ -113,6 +113,6 @@ export async function draftHomeAction(home: string, client: ActionClient, caller
   const shown = actionCardView({ ...card, provider: words.providers.get(view) ?? card.provider, capability_title: title, input_schema: { ...card.input_schema, ...words.fields.get(view)?.input_schema } });
   const drawn = assistantCardView(shown, readText, undefined, false);
   // A kept card can move while the person reads it. Compare what would run, including the target revision when available.
-  const preview = onCard ? createHash("sha256").update(canonicalJsonText([caller.actor_id, caller.project_id, card.reference, card.effect, card.input, card.target ?? null], "null")).digest("hex") : undefined;
+  const preview = onCard ? sha256CanonicalJson([caller.actor_id, caller.project_id, card.reference, card.effect, card.input, card.target ?? null]) : undefined;
   return { view, input: card.input, card: { html: renderInteractionOperation(drawn), reference: ask.reference, input: card.input, ...(preview ? { preview } : {}) } };
 }

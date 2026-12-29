@@ -493,7 +493,7 @@ export interface HomeLayoutSave {
   pieces?: Pick<HomePiece, "piece_id" | "content">[];
   /** An assistant drawing changes just this block, if it still shows the page the person asked to edit. */
   replacing?: { block_id: string; piece_id: string; suggest_name?: true };
-  /** Only when recovering a drawing together with other unsaved edits after an uncertain write. */
+  /** For a merge or a kept card, the layout the change was based on, including an empty home. */
   reviewed_layout?: HomeLayout | null;
 }
 

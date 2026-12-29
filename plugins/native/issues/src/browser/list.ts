@@ -51,9 +51,10 @@ export function installList(page: IssuesPage): void {
   const drawRows = () => {
     const focused = el.list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.issueId : undefined;
     el.list.removeAttribute("aria-busy");
+    const held = new Set(state.pending.map(item => item.id));
     el.list.innerHTML = state.pending.map(pendingRow).join("")
       // Where it was written (the place before the project) tells two short titles apart at a glance.
-      + state.rows.map(savedRow).join("")
+      + state.rows.filter(row => !held.has(row.id)).map(savedRow).join("")
       || '<li class="issues-empty">' + esc(t.text("issues.list.empty", { keys: mac ? "⌘⇧I" : "Ctrl+Shift+I" })) + "</li>";
     // Keep interactive diagnostics outside the row button.
     state.pending.forEach((item, index) => {
@@ -112,7 +113,7 @@ export function installList(page: IssuesPage): void {
         if (rows !== state.rows) continue;
         state.rows = [...result.items];
         state.next = result.next_cursor;
-        state.pending = state.pending.filter(item => !item.restored || !state.rows.some(saved => saved.id === item.id));
+        state.pending = state.pending.filter(item => !item.restored || item.edited?.length || state.current === item || !state.rows.some(saved => saved.id === item.id));
         unread = null;
         page.listSettled(drawUnread);
         page.render();

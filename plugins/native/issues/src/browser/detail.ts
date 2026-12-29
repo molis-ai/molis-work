@@ -5,7 +5,7 @@ import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/u
 import { kindLabel } from "./list.js";
 import { invalidNamingNote, issueNote, type IssueNote } from "./note.js";
 import type {
-  CaptureWait, CreatedIssue, Current, Issue, IssueImage, IssuesHost, IssuesPage,
+  CaptureWait, CreatedIssue, Current, EditorData, Issue, IssueImage, IssuesHost, IssuesPage,
   NamedResult, PageReport, Pending, QuestionResult, ReviewJob, SavedResult, TitledResult,
 } from "./types.js";
 
@@ -18,10 +18,19 @@ const UNSENT = "molis:issue-unsent";
 export const isPending = (current: Current | null): current is Pending => current !== null && !("version" in current);
 const isUnreadable = (error: unknown) => { const status = statusOf(error); return status === 404 || status === 403; };
 
+// Keep the last submission in this frame only. The stored draft carries field names, never a second copy of the words or images.
+const submitted = new WeakMap<Pending, EditorData>();
+const fields = ["title", "type", "description", "images"] as const;
+const differs = (left: EditorData, right: EditorData, key: keyof EditorData) =>
+  left[key] !== right[key] && (key !== "images" || JSON.stringify(left.images) !== JSON.stringify(right.images));
+
 export function retainDraft(page: IssuesPage): void {
   const { current } = page.state;
   if (!isPending(current)) return;
-  const { title, type, description, images } = page.values();
+  const data = page.values(), initial = submitted.get(current);
+  const previous = initial ?? { title: current.card?.title ?? "", type: current.card?.type ?? "", description: current.text, images: current.images };
+  current.edited = fields.filter(key => (!initial && current.edited?.includes(key)) || differs(data, previous, key));
+  const { title, type, description, images } = data;
   current.text = description;
   current.images = images;
   current.card = { title, type };
@@ -407,8 +416,24 @@ async function settleCapture(page: IssuesPage, item: Pending, created: CreatedIs
   page.toast(t.text("issues.capture.recorded", { title: record.title }), original && token ? () => undoCapture(page, record, original, token) : undefined);
 }
 
+/** A lost reply confirms only the original submission. Review later edits on the saved record before writing any of them. */
+async function recoverCapture(page: IssuesPage, item: Pending, saved: Issue, data: EditorData): Promise<void> {
+  const missing = item.edited?.includes("images") && item.missingShots && !data.images.length;
+  const edits = fields.filter(key => item.edited?.includes(key) && !(key === "images" && missing) && differs(data, saved, key));
+  if (!edits.length && !missing) return settleCapture(page, item, saved);
+  dropPending(page, item);
+  prependSaved(page, saved);
+  page.render();
+  page.show(saved);
+  page.state.editing = true;
+  page.fill({ ...saved, ...Object.fromEntries(edits.map(key => [key, data[key]])) });
+  page.mode();
+  page.flag(t.text("issues.capture.review-edits"), missing);
+}
+
 async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () => Promise<unknown>): Promise<void> {
   const { state, scope } = page;
+  submitted.set(item, { title: "", type: "", description: item.text, images: item.images });
   item.state = "organizing";
   delete item.note;
   delete item.failure;
@@ -472,10 +497,11 @@ export function installCapture(page: IssuesPage): void {
   };
   page.keep = async (item, data) => {
     const already = await releaseDraft(page, item);
-    if (already) return settleCapture(page, item, already);
+    if (already) return recoverCapture(page, item, already, data);
     // Retain the request identity before dispatch: a lost receipt is checked before another write.
     if (!item.manual) item.id = crypto.randomUUID();
-    Object.assign(item, { manual: true, text: data.description, images: data.images, card: { title: data.title, type: data.type } });
+    submitted.set(item, data);
+    Object.assign(item, { manual: true, restored: false, edited: [], text: data.description, images: data.images, card: { title: data.title, type: data.type } });
     page.remember();
     await prepareDraft(page, item.id, data.description, data.images, item.page);
     const issue = await page.api<CreatedIssue>("capture", { draft_id: item.id, title: data.title, type: data.type });
@@ -487,8 +513,8 @@ export function installCapture(page: IssuesPage): void {
     if (!text.trim() && !shot.length) { page.flag(t.text("issues.composer.need-words")); return; }
     const already = await releaseDraft(page, item);
     if (!page.scope.alive || state.current !== item || state.saving || !state.pending.includes(item)) return;
-    if (already) return settleCapture(page, item, already);
     if (state.importing || JSON.stringify(page.values()) !== JSON.stringify(data)) { page.flag(t.text("issues.review.changed")); return; }
+    if (already) return recoverCapture(page, item, already, data);
     const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page };
     state.pending[state.pending.indexOf(item)] = next;
     await closeEditor(page);

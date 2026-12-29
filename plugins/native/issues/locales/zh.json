@@ -10,6 +10,7 @@
     "issues.capture.model-down": "模型暂时不可用。填写标题并选择类型即可手动保存，也可以检查模型设置。",
     "issues.capture.pick-type": "标题已生成。请选择类型后保存。",
     "issues.capture.recorded": "已记录：{title}",
+    "issues.capture.review-edits": "问题已记录。后续修改尚未保存，请核对后再保存。",
     "issues.capture.timed-out": "自动整理超时。请填写标题并选择类型。",
     "issues.capture.undone": "已撤销",
     "issues.capture.undone-restored": "已撤销，内容已恢复到输入框",

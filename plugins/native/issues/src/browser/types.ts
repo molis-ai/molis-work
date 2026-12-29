@@ -42,6 +42,8 @@ export interface Pending {
   kind?: CaptureWait;
   restored?: boolean;
   manual?: boolean;
+  /** Fields changed since the last capture request, including changes awaiting a receipt check after reload. */
+  edited?: (keyof EditorData)[];
   shots?: number;
   card?: { title: string; type: string };
 }

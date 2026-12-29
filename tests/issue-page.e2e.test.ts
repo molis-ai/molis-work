@@ -167,6 +167,83 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.ok((await main.evaluate<string>("document.querySelector('[data-issue-flag]').textContent")).includes(pageText("en", "issues")("issues.capture.unfinished-shots")));
 });
 
+test("Issues retains edits after losing a successful capture reply", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "empty", undefined, null);
+  assert.ok(browser);
+  const capture = await issueView(t, browser);
+  const main = await pluginFrameBrowser(t, browser, builtinPluginUuid("issues"));
+  await capture.go("/locale?lang=en&next=" + encodeURIComponent(ISSUES_PAGE));
+  const editor = "document.querySelector('[data-issue-editor]')";
+  const change = (name: "title" | "description", value: string) => main.evaluate(`((input) => {
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })(${editor}.elements.${name})`);
+  const held = "[data-issue-id][data-state=held]";
+  for (const action of ["save", "redo"]) {
+    await main.waitFor("document.querySelector('[data-issue-list]:not([aria-busy])')");
+    await main.evaluate(`(() => {
+      const form = document.querySelector('[data-issue-composer]');
+      form.elements.description.value = "First report";
+      form.elements.description.dispatchEvent(new Event('input', { bubbles: true }));
+      form.requestSubmit();
+    })()`);
+    await main.waitFor(`document.querySelector('${held}')`);
+    await main.click(held);
+    await main.waitFor(`${editor}.checkVisibility()`);
+    await change("title", "Export stalled");
+    await main.click("button[data-type=bug]");
+    // The request reaches the real store. Lose only the first reply in this frame.
+    await main.evaluate(`(() => {
+      const original = window.molisWorkRequest;
+      delete window.lostCapture;
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        const reply = await original(url, init);
+        if (String(url).endsWith('/capture')) {
+          window.molisWorkRequest = original;
+          window.lostCapture = reply.id;
+          throw Object.assign(new Error('Lost capture reply'), { status: 0 });
+        }
+        return reply;
+      }, original);
+    })()`);
+    await main.click("[data-issue-save]");
+    await main.waitFor(`window.lostCapture && !${editor}.inert`);
+    const id = await main.evaluate<string>("window.lostCapture");
+    const title = "Export from another view\r\n" + action;
+    await browser.web.post(ISSUES_API + "/update", { id, title, type: "experience" });
+    const before = await capture.read(id);
+    const description = "First report\n  More detail " + action;
+    await change("description", description);
+    if (action === "save") {
+      await main.evaluate(pasteScreenshot("detail.png", "[data-issue-editor] [name=description]"));
+      await main.waitFor("document.querySelector('[data-issue-edit-shots] figure')");
+    } else {
+      await browser.reloadPage();
+      await main.waitFor("document.querySelector('[data-issue-list]:not([aria-busy])')");
+      assert.ok(await main.evaluate(`document.querySelector('${held}')?.checkVisibility()`), "refresh keeps unsaved edits to an already recorded issue");
+      await main.click(held);
+      await main.click("button[data-type=feature]");
+    }
+    await main.click(`[data-issue-${action}]`);
+    const cancel = pageText("en", "issues")("issues.editor.cancel");
+    await main.waitFor(`document.querySelector('[data-issue-detail]').hidden || document.querySelector('[data-issue-cancel]').textContent === ${JSON.stringify(cancel)}`);
+    assert.equal(await main.evaluate(`${editor}.checkVisibility()`), true, "show the recovered edits for review");
+    assert.equal(await main.evaluate("document.querySelector('[data-issue-flag]').textContent"), pageText("en", "issues")("issues.capture.review-edits"));
+    const type = action === "save" ? "experience" : "feature";
+    assert.deepEqual(await main.evaluate(`[${editor}.elements.title.value, ${editor}.dataset.type, ${editor}.elements.description.value]`),
+      [title.replace("\r\n", "\n"), type, description]);
+    assert.deepEqual(await capture.read(id), before, "do not overwrite the other view or create another version before confirmation");
+    await main.click("[data-issue-save]");
+    await main.waitFor("document.querySelector('[data-issue-view]').checkVisibility()");
+    const saved = await capture.read(id);
+    assert.deepEqual([saved.title, saved.type, saved.description, saved.images.map(image => image.name), saved.version],
+      [title, type, description, action === "save" ? ["detail.png"] : [], before.version + 1]);
+    assert.equal((await capture.list()).items.length, action === "save" ? 1 : 2);
+    await main.click("[data-issue-back]");
+    await main.waitFor("document.querySelector('[data-issue-home]').checkVisibility()");
+  }
+});
+
 test("Issues shows the full screenshot error in the editor and preserves the text", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, null);
   assert.ok(browser);

@@ -10,6 +10,7 @@
     "issues.capture.model-down": "モデルを一時的に利用できません。タイトルを入力して種類を選び、手動で保存するか、モデル設定を確認してください。",
     "issues.capture.pick-type": "タイトルを作成しました。種類を選んで保存してください。",
     "issues.capture.recorded": "記録しました：{title}",
+    "issues.capture.review-edits": "問題は記録済みです。その後の変更はまだ保存されていません。内容を確認して保存してください。",
     "issues.capture.timed-out": "自動整理がタイムアウトしました。タイトルを入力し、種類を選んでください。",
     "issues.capture.undone": "元に戻しました",
     "issues.capture.undone-restored": "記録を取り消し、内容を入力欄に戻しました",

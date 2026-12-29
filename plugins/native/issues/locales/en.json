@@ -10,6 +10,7 @@
     "issues.capture.model-down": "The model is unavailable. Add a title and choose a type to save manually, or check model settings.",
     "issues.capture.pick-type": "The title is ready. Choose a type and save.",
     "issues.capture.recorded": "Recorded: {title}",
+    "issues.capture.review-edits": "The issue was recorded. Review and save your latest edits.",
     "issues.capture.timed-out": "Organizing timed out. Add a title and choose a type.",
     "issues.capture.undone": "Undone",
     "issues.capture.undone-restored": "Undone. The draft is back in the editor.",

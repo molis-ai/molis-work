@@ -125,7 +125,8 @@ CREATE TABLE sync_heads (
   deleted_at INTEGER,purged_at INTEGER,
   PRIMARY KEY(space, namespace, key)
 );
-CREATE INDEX sync_heads_revision ON sync_heads(space, namespace, revision);
+-- Keep the revision lookup covering when a team scope filters on the project key.
+CREATE INDEX sync_heads_revision ON sync_heads(space, namespace, revision, key);
 CREATE INDEX sync_heads_trash ON sync_heads(space,deleted_at,purged_at,revision);
 CREATE INDEX sync_heads_expiry ON sync_heads(deleted_at,purged_at);
 CREATE INDEX sync_heads_purge ON sync_heads(purged_at,revision);

@@ -51,22 +51,27 @@ export function openGroupMenu(ports: ListPorts, from: HTMLElement, id: string): 
 }
 
 /** Name a new matter for an object without leaving the object’s page. */
-export function nameMatterForObject(from: HTMLElement, named: (name: string) => void): void {
+export function nameMatterForObject(from: HTMLElement, named: (name: string, requestId: string) => Promise<boolean>): void {
   const holder = document.createElement("div"), { signal, abort } = (() => { const ended = new AbortController(); return { signal: ended.signal, abort: () => ended.abort() }; })();
   holder.className = "mw-menu"; holder.setAttribute("popover", "manual"); holder.setAttribute("role", "dialog"); holder.setAttribute("aria-label", t.text("workbench.matters.add")); holder.innerHTML = renderMatterJot();
   const close = (back = false) => { if (signal.aborted) return; abort(); holder.remove(); from.setAttribute("aria-expanded", "false"); if (back && from.isConnected) from.focus({ preventScroll: true }); };
-  holder.addEventListener("submit", event => {
+  const input = holder.querySelector("input")!, attempts = new Map<string, string>();
+  holder.addEventListener("submit", async event => {
     event.preventDefault();
-    const name = holder.querySelector("input")!.value.trim();
-    if (!name) return;
-    close();
-    named(name);
+    const name = input.value.trim();
+    if (!name || input.readOnly || signal.aborted) return;
+    // A lost reply may mean that the new matter already exists. Retry only that name with its own request.
+    const requestId = attempts.get(name) ?? crypto.randomUUID();
+    attempts.set(name, requestId);
+    input.readOnly = true;
+    try { if (await named(name, requestId)) close(); }
+    finally { input.readOnly = false; }
   });
   holder.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); close(true); } });
   document.addEventListener("pointerdown", event => { const trail = event.composedPath(); if (!trail.includes(holder) && !trail.includes(from)) close(); }, { capture: true, signal });
   document.body.append(holder); holder.showPopover();
   const at = from.getBoundingClientRect(); holder.style.position = "fixed"; holder.style.inset = "auto"; holder.style.margin = "0"; holder.style.left = `${Math.max(10, Math.min(at.left, innerWidth - holder.offsetWidth - 10))}px`; holder.style.top = `${at.bottom + 4}px`;
-  from.setAttribute("aria-expanded", "true"); const input = holder.querySelector("input")!; input.focus();
+  from.setAttribute("aria-expanded", "true"); input.focus();
 }
 
 export function newList(edits: ListState["edits"]): ListState {

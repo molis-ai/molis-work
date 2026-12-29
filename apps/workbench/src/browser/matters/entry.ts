@@ -446,19 +446,24 @@ async function makeInMatter(host: MattersHost, state: MattersState, id: string, 
   } catch (error) { host.toast(error, true); } finally { state.begun.delete(id); }
 }
 
+type MatterDestination = { readonly item_id: string } | { readonly name: string; readonly request_id: string };
+
 async function putSubjectIntoMatter(
   host: MattersHost,
   change: MattersControls["change"],
   draw: MattersControls["draw"],
   subject: ActionSubject,
-  to: { readonly item_id: string } | { readonly name: string },
-): Promise<void> {
+  to: MatterDestination,
+): Promise<boolean> {
+  const made = "name" in to, name = made ? to.name : itemName(host.view.read(), to.item_id);
+  let target: ActionSubject;
   try {
-    const made = "name" in to, target = made ? (await host.call<{ targets: ActionSubject[] }>("/api/mainline/holds/create", { subject, name: to.name })).targets[0]! : { kind: "work_item", id: to.item_id };
+    target = made ? (await host.call<{ targets: ActionSubject[] }>("/api/mainline/holds/create", { subject, ...to })).targets[0]! : { kind: "work_item", id: to.item_id };
     if (!made) await host.call("/api/mainline/holds/bind", { subject, target });
-    await host.view.refresh(); draw();
-    host.undoable(t.text("workbench.discussion.put-in-named", { name: itemName(host.view.read(), target.id) }), () => void (made ? change("/api/mainline/items/remove", { item_id: target.id }) : change("/api/mainline/holds/release", { subject, target })));
-  } catch (error) { host.toast(error, true); }
+  } catch (error) { host.toast(error, true); return false; }
+  host.undoable(t.text("workbench.discussion.put-in-named", { name }), () => void (made ? change("/api/mainline/items/remove", { item_id: target.id }) : change("/api/mainline/holds/release", { subject, target })));
+  void host.view.refresh().then(() => draw(), error => host.toast(error, true));
+  return true;
 }
 
 function paintMattersBeside(
@@ -686,13 +691,13 @@ export function createMatters(host: MattersHost) {
     host.toast(t.text("workbench.mainline.created-toast", { name }));
     return item.item_id;
   };
-  const putInto = (subject: ActionSubject, to: { readonly item_id: string } | { readonly name: string }) => putSubjectIntoMatter(host, change, draw, subject, to);
+  const putInto = (subject: ActionSubject, to: MatterDestination) => putSubjectIntoMatter(host, change, draw, subject, to);
   const choose = async (subject: ActionSubject, from: HTMLElement) => {
     if (host.view.state() !== "ready") await host.view.refresh();
     if (!from.isConnected) return;
     openChoices({ from, within: document.body, title: t.text("workbench.discussion.which-matter"), groups: [
       view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void putInto(subject, { item_id }) })),
-      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, name => void putInto(subject, { name })) }]].filter(group => group.length) });
+      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, (name, request_id) => putInto(subject, { name, request_id })) }]].filter(group => group.length) });
   };
   const ctrl: MattersControls = { host, state, path, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, openThing, unfold, showItem, chooseDay, finish, note, change,
     link(id) {

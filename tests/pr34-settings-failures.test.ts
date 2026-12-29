@@ -997,6 +997,55 @@ test("MLC-06 opening two linked objects with the same id stays with each selecte
   ]);
 });
 
+for (const renamed of [false, true]) {
+  test("MLC-06 adding a message to a new matter keeps the name through a failed write, renamed=" + renamed, async t => {
+    const subject = { kind: "discussion_message", id: "message" };
+    const pending = Promise.withResolvers<unknown>();
+    const writes: { path: string; body: Record<string, unknown> }[] = [];
+    const { matters, errors, undo } = await matterPage(t, async (path, body) => {
+      writes.push({ path, body });
+      if (writes.length === 1) return pending.promise;
+      return { targets: [{ kind: "work_item", id: "made" }] };
+    });
+    const from = doc.createElement("button");
+    doc.body.append(from);
+    await matters.choose(subject, from as never);
+    doc.querySelectorAll("[data-choice]").at(-1)!.click();
+    const form = doc.querySelector('[data-mt-name="jot"]')!;
+    const input = form.querySelector("input")!;
+    const value = "  Prepare #2  + 🟢  ";
+    input.value = value;
+    form.dispatchEvent(new FakeEvent("submit"));
+    assert.ok(form.isConnected);
+    assert.equal(Reflect.get(input, "readOnly"), true);
+    form.dispatchEvent(new FakeEvent("submit"));
+    assert.equal(writes.length, 1);
+    pending.reject(makeError("Lost reply"));
+    await flush();
+    assert.equal(errors.length, 1);
+    assert.equal(undo.length, 0);
+    assert.ok(form.isConnected && !input.disabled);
+    assert.equal(Reflect.get(input, "readOnly"), false);
+    assert.equal(input.value, value);
+    if (renamed) input.value = value + "New";
+    const name = input.value.trim();
+    form.dispatchEvent(new FakeEvent("submit"));
+    await flush();
+    assert.ok(!form.isConnected);
+    const request = writes[0]!.body.request_id, next = writes[1]!.body.request_id;
+    assert.ok(typeof request === "string" && request && typeof next === "string" && next);
+    assert.equal(request !== next, renamed);
+    assert.deepEqual(writes, [
+      { path: "/api/mainline/holds/create", body: { subject, name: value.trim(), request_id: request } },
+      { path: "/api/mainline/holds/create", body: { subject, name, request_id: next } },
+    ]);
+    assert.equal(undo[0]?.message, sdkUi.t.text("workbench.discussion.put-in-named", { name }));
+    undo[0]!.run();
+    await flush();
+    assert.deepEqual(writes[2], { path: "/api/mainline/items/remove", body: { item_id: "made" } });
+  });
+}
+
 const SAMPLE_WORK = {
   work_id: "w-1",
   revision: 1,

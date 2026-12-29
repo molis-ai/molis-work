@@ -196,11 +196,15 @@ export async function selectAuthorizedContextSources(home: string, id: string, i
 /** The scene the page says was picked, with the answer as the person gave it: which option, or their own words. */
 function scenePick(value: unknown): ScenePick | undefined {
   if (!isRecord(value) || typeof value.scene_id !== "string") return undefined;
-  const { scene_id, answer } = value;
-  if (answer === null) return { scene_id, answer };
-  if (!isRecord(answer) || typeof answer.question !== "number") return { scene_id };
+  const { scene_id, answer, title, first_task, personal } = value;
+  const pick: ScenePick = { scene_id };
+  if (typeof title === "string" && title.trim()) pick.title = title.trim();
+  if (typeof first_task === "string") pick.first_task = first_task;
+  if (typeof personal === "boolean") pick.personal = personal;
+  if (answer === null) return { ...pick, answer };
+  if (!isRecord(answer) || typeof answer.question !== "number") return pick;
   const { question, indexes, other, value: words } = answer;
-  return { scene_id, answer: { question, ...(Array.isArray(indexes) ? { indexes: indexes.filter(index => typeof index === "number") } : {}),
+  return { ...pick, answer: { question, ...(Array.isArray(indexes) ? { indexes: indexes.filter(index => typeof index === "number") } : {}),
     ...(typeof other === "string" ? { other } : {}), ...(typeof words === "string" ? { value: words } : {}) } };
 }
 

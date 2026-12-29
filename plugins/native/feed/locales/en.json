@@ -362,6 +362,7 @@
     "feed.ui.restore-feed": "Restore to Feed",
     "feed.ui.resume-source": "Resume source",
     "feed.ui.retry": "Retry",
+    "feed.ui.reload-source-list": "Reload source list",
     "feed.ui.reuse-rule": "Reuse a rule",
     "feed.ui.rule-name": "Rule name",
     "feed.ui.save-enable": "Save and enable",

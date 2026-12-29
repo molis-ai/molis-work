@@ -314,6 +314,7 @@
     "feed.ui.restore-feed": "恢复到订阅",
     "feed.ui.resume-source": "恢复来源",
     "feed.ui.retry": "重试",
+    "feed.ui.reload-source-list": "重新加载来源列表",
     "feed.ui.reuse-rule": "复用规则",
     "feed.ui.rule-name": "规则名称",
     "feed.ui.save-enable": "保存并启用",

@@ -162,14 +162,31 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
   all("[data-feed-task-config]", dialog).forEach(node => node.hidden = node.dataset.feedTaskConfig !== page.selection);
   all("[data-feed-config-section]", dialog).forEach(node => node.hidden = node.dataset.feedConfigSection !== view);
   const draft = q<HTMLFormElement>(ADD_FORM, dialog);
+  // Choosing another source after a completed write leaves its read-back receipt behind.
+  if (view === "choose") for (const saved of all<HTMLFormElement>("form[data-saved-source-id]", dialog)) {
+    saved.reset();
+    delete saved.dataset.savedSourceId;
+  }
   const back = q("[data-feed-setup-back]", dialog); if (back) back.hidden = Boolean(draft?.dataset.createdSourceId);
-  all("[data-feed-setup-kind]", dialog).forEach(panel => { panel.hidden = !setup || panel.dataset.feedSetupKind !== kind; all<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea", panel).forEach(input => input.disabled = panel.hidden || Boolean(draft?.dataset.createdSourceId)); });
-  if (draft) draft.hidden = !setup || kind === "github" || kind === "gmail" || kind === "account";
+  all("[data-feed-setup-kind]", dialog).forEach(panel => {
+    panel.hidden = !setup || panel.dataset.feedSetupKind !== kind;
+    const account = q<HTMLFormElement>("[data-feed-add-account]", panel);
+    const saved = Boolean((account ?? draft)?.dataset.savedSourceId);
+    all<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea", panel).forEach(input => input.disabled = panel.hidden || saved || Boolean(draft?.dataset.createdSourceId));
+    const submit = account && q<HTMLButtonElement>('button[type="submit"]', account);
+    if (submit) submit.textContent = uiText.text(saved ? "feed.ui.reload-source-list" : "feed.ui.create-source");
+  });
+  if (draft) {
+    draft.hidden = !setup || kind === "github" || kind === "gmail" || kind === "account";
+    const name = q<HTMLTextAreaElement>("[data-feed-add-name]", draft), frequency = q<HTMLSelectElement>("[data-feed-create-frequency]", draft);
+    if (name) name.disabled = Boolean(draft.dataset.createdSourceId || draft.dataset.savedSourceId);
+    if (frequency) frequency.disabled = Boolean(draft.dataset.savedSourceId);
+  }
   const create = q<HTMLButtonElement>(REGISTER, dialog);
   if (create) {
     create.hidden = Boolean(draft?.hidden);
     create.dataset.feedSourceRegister = kind;
-    create.textContent = uiText.text(draft?.dataset.createdSourceId ? "feed.ui.save-pull-schedule" : "feed.sources.add-source");
+    create.textContent = uiText.text(draft?.dataset.savedSourceId ? "feed.ui.reload-source-list" : draft?.dataset.createdSourceId ? "feed.ui.save-pull-schedule" : "feed.sources.add-source");
   }
   // A source's settings save in place (one 「保存来源设置」 under the parts it saves), so the footer is only the add flow's.
   const footer = q("[data-feed-sources-footer]", dialog); if (footer) footer.hidden = config;
@@ -249,7 +266,11 @@ export function feedSources(page: FeedPage) {
     if (next instanceof HTMLElement && next.dataset.feedRunPage) button.dataset.feedRunPage = next.dataset.feedRunPage;
     else button.remove();
   };
+  // Navigation frees a form immediately. A later edit or submission owns that form even while the previous write finishes.
+  const submissions = new WeakMap<HTMLFormElement, () => void>();
   for (const type of ["input", "change"] as const) page.listen(type, event => {
+    const form = event.target instanceof Element && event.target.closest<HTMLFormElement>("[data-feed-add-account],[data-feed-add-form]");
+    if (form) submissions.delete(form);
     const settings = event.target instanceof Element && event.target.matches(DETAIL_FIELDS + "," + SCHEDULE_FIELDS) ? event.target.closest<HTMLElement>("[data-source-settings]") : null;
     if (settings) reflectSettingsEdits(settings);
   });
@@ -272,6 +293,9 @@ export function feedSources(page: FeedPage) {
     if (!form.reportValidity()) return;
     void run(button, async () => {
       const check = page.guard();
+      submissions.set(form, check);
+      const dialog = form.closest<HTMLElement>("[data-feed-sources-dialog]"), setup = dialog?.dataset.setupKind;
+      const owns = () => submissions.get(form) === check && dialog?.dataset.setupKind === setup;
       const option = form.querySelector<HTMLSelectElement>("[data-feed-account-service]")?.selectedOptions[0];
       const account = form.dataset.feedAddAccount || option?.dataset.serviceId, kind = button.dataset.feedSourceRegister || "";
       const panel = q('[data-feed-setup-kind="' + CSS.escape(kind) + '"]', form);
@@ -281,21 +305,40 @@ export function feedSources(page: FeedPage) {
         : kind === "web_query" ? { kind, name, query: field(form, '[data-feed-source-value="web_query"]') }
         : { kind: "configured", name, integration_id: kind.split(":")[1], values, preset_id: panel && field(panel, "[data-feed-preset-id]") || undefined };
       // Read as pressed: the person may have moved on before the second write is sent.
-      const minutes = Number(field(form, "[data-feed-create-frequency]"));
-      let id = form.dataset.createdSourceId;
-      if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else if (page.holds(check)) show("setup", kind); }
-      if (minutes) try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", { mode: "interval", enabled: true, interval_minutes: minutes }); }
+      const saved = form.dataset.savedSourceId, minutes = Number(field(form, "[data-feed-create-frequency]"));
+      let id = saved || form.dataset.createdSourceId;
+      if (!id) {
+        const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body);
+        id = result.source.source_id;
+        if (account) added(id);
+      }
+      if (minutes && !saved) try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", { mode: "interval", enabled: true, interval_minutes: minutes }); }
       catch (error) {
         const uncertain = stepOf(error) === "check_result";
         const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
-        await page.reread(check, changed(id));
+        if (owns()) form.dataset.createdSourceId = id;
+        await page.reread(check, changed(id)).catch(page.error);
+        if (owns() && page.holds(check)) show("setup", kind);
         page.failed(check, error, () => status(form, error)?.prepend(lead, " "), lead);
         return;
       }
-      form.reset(); delete form.dataset.createdSourceId;
-      await page.reread(check, changed(id));
+      // The registration and schedule are complete. A failed read retries neither write.
+      try { await page.reread(check, changed(id)); }
+      catch (error) {
+        if (!owns()) { page.error(error); return; }
+        delete form.dataset.createdSourceId;
+        form.dataset.savedSourceId = id;
+        show("setup", setup);
+        status(form, error)?.prepend(uiText.text("feed.sources.source-added"), " ", uiText.text("feed.factory.list-refresh-failed-input-kept"), " ");
+        return;
+      }
+      if (owns()) {
+        form.reset();
+        delete form.dataset.createdSourceId;
+        delete form.dataset.savedSourceId;
+      }
       // A person who moved on stays where they are and is told; one still here is taken to the source.
-      if (!page.holds(check)) { host.showToast(uiText.text("feed.sources.source-added")); return; }
+      if (!owns() || !page.holds(check)) { host.showToast(uiText.text("feed.sources.source-added")); return; }
       page.select(id, "open", account ? "settings" : "messages");
       host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
     });

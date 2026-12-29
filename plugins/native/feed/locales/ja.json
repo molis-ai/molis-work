@@ -344,6 +344,7 @@
     "feed.ui.restore-feed": "Feed に戻す",
     "feed.ui.resume-source": "ソースを再開",
     "feed.ui.retry": "再試行",
+    "feed.ui.reload-source-list": "ソース一覧を再読み込み",
     "feed.ui.reuse-rule": "ルールを再利用",
     "feed.ui.rule-name": "ルール名",
     "feed.ui.save-enable": "保存して有効にする",

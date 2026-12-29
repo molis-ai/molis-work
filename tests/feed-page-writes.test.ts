@@ -84,7 +84,13 @@ class SelectNode extends Node {
     this.value = chosen;
   }
 }
-class FormNode extends Node {}
+class FormNode extends Node {
+  override reset() {
+    for (const input of this.querySelectorAll("input,select,textarea")) {
+      input.value = input instanceof SelectNode ? input.options.find(option => option.defaultSelected)?.value ?? "" : input.defaultValue;
+    }
+  }
+}
 
 /** Splits on a separator that is not inside brackets or parentheses. */
 function split(selector: string, separator: "," | " "): string[] {
@@ -147,7 +153,7 @@ const words = { text: (key: string, args?: Record<string, unknown>) => args ? ke
 
 async function feedPage(t: TestContext, controls: Node[]) {
   const sent: Sent[] = [], toasts: string[] = [], named: string[][] = [];
-  const reads = { count: 0 };
+  const reads = { count: 0, failures: 0 }, opened: Array<{ id: string; panel: string }> = [];
   const molisWorkRequest = Object.assign((url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => new Promise((resolve, reject) => {
     options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
     sent.push({ url, method: options.method ?? "GET", body: options.body, signal: options.signal, answer: resolve, refuse: reject });
@@ -187,9 +193,13 @@ async function feedPage(t: TestContext, controls: Node[]) {
   const host = {
     root,
     scope: { alive: true, visible: true, signal: new AbortController().signal, assertCurrent: () => {}, own: () => () => {}, whenVisible: () => () => {} },
-    view: { initial: { data }, readData: async () => { reads.count++; return { data }; } },
+    view: { initial: { data }, readData: async () => {
+      reads.count++;
+      if (reads.failures) { reads.failures--; throw new Error("offline"); }
+      return { data };
+    } },
     route: (path: string) => path, pluginRoute: (path: string) => path, mount: { surface: "workbench" }, placeKey: "tab-1", search: "",
-    showToast: (message: string) => void toasts.push(message), invalidate: () => {}, openView: () => {}, openItem: () => {}, openPlugin: () => {}, recordSelected: (...record: string[]) => void named.push(record),
+    showToast: (message: string) => void toasts.push(message), invalidate: () => {}, openView: (view: { id: string; panel: string }) => void opened.push(view), openItem: () => {}, openPlugin: () => {}, recordSelected: (...record: string[]) => void named.push(record),
     connectionSlot: async () => null, connectionNeed: () => need.promise, confirm: async () => true,
     invokeAction: async () => ({}), actionAvailability: async () => ({ available: true }),
   };
@@ -197,7 +207,7 @@ async function feedPage(t: TestContext, controls: Node[]) {
   await settle();
   const event = (target: Node, extra: Record<string, unknown> = {}) => ({ target, preventDefault: () => {}, ...extra });
   return {
-    root, sent, toasts, reads, need, named,
+    root, sent, toasts, reads, need, named, opened,
     click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
     submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
     /** The person opens another source: the page lets go of every read it was making for the one before. */
@@ -278,6 +288,140 @@ test("adding a source still sets how often it pulls after the person moved on", 
   await settle();
   assert.deepEqual(page.toasts, ["feed.sources.source-added"]);
   assert.equal(form.dataset.createdSourceId, undefined, "the form is free for the next source");
+});
+
+async function addSourcePage(t: TestContext) {
+  const register = new Node("button", { "data-feed-source-register": "" });
+  const pick = new Node("button", { "data-feed-choose-kind": "web_query" });
+  const query = new Node("textarea", { "data-feed-source-value": "web_query" });
+  const name = new Node("textarea", { "data-feed-add-name": "" });
+  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "360"], "360", "0");
+  const status = new Node("p", { "data-feed-add-error": "" });
+  const form = new FormNode("form", { "data-feed-add-form": "" }, [
+    name, new Node("label", { "data-feed-setup-kind": "web_query" }, [query]), frequency, status,
+  ]);
+  const chooseAccount = new Node("button", { "data-feed-choose-kind": "gmail" });
+  const addAccount = new Node("button", { type: "submit" });
+  const accountName = new Node("textarea", { "data-feed-account-name": "" });
+  const accountForm = new FormNode("form", { "data-feed-add-account": "gmail" }, [accountName, addAccount]);
+  const accountStatus = new Node("p", { "data-feed-source-error": "" });
+  const dialog = new Node("section", { "data-feed-sources-dialog": "" }, [
+    pick, form, register, chooseAccount, new Node("article", { "data-feed-setup-kind": "gmail" }, [accountForm]), accountStatus,
+  ]);
+  const page = await feedPage(t, [dialog]);
+  await page.click(pick);
+  query.value = "agent\n  OS";
+  name.value = "项目周报";
+  return { page, pick, form, query, name, frequency, register, status, chooseAccount, accountForm, addAccount, accountName, accountStatus };
+}
+
+test("a saved source with a schedule retries the list only, including after another failed read", async t => {
+  const { page, form, query, name, frequency, register, status } = await addSourcePage(t);
+  await page.submit(form);
+  page.underWay("POST", "/sources").answer({ source: { source_id: "source-1" } });
+  await settle();
+  page.reads.failures = 2;
+  const before = page.reads.count;
+  page.underWay("PUT", "/sources/source-1/schedule").answer({});
+  await settle();
+  for (const attempts of [1, 2]) {
+    assert.deepEqual([name.value, query.value, frequency.value], ["项目周报", "agent\n  OS", "360"]);
+    assert.equal(register.textContent, "feed.ui.reload-source-list");
+    assert.equal(register.disabled, false);
+    assert.equal(status.hidden, false);
+    assert.ok(status.textContent.includes("feed.sources.source-added") && status.textContent.includes("offline"));
+    assert.equal(page.reads.count, before + attempts);
+    assert.equal(page.opened.length, 0);
+    await page.submit(form);
+  }
+  assert.deepEqual(page.sent.map(({ method, url }) => [method, url]), [["POST", "/sources"], ["PUT", "/sources/source-1/schedule"]]);
+  assert.deepEqual(page.opened.map(view => [view.id, view.panel]), [["source-1", "messages"]]);
+  assert.equal(query.value, "");
+});
+
+test("an account source saved before a failed refresh reopens its settings without creating another source", async t => {
+  const { page, chooseAccount, accountForm, addAccount, accountName, accountStatus } = await addSourcePage(t);
+  await page.click(chooseAccount);
+  accountName.value = "My\n  mail";
+  await page.submit(accountForm);
+  page.reads.failures = 1;
+  page.underWay("POST", "/sources/accounts").answer({ source: { source_id: "source-1" } });
+  await settle();
+  assert.equal(accountName.value, "My\n  mail");
+  assert.equal(addAccount.textContent, "feed.ui.reload-source-list");
+  assert.ok(accountStatus.textContent.includes("feed.sources.source-added"));
+  await page.submit(accountForm);
+  assert.equal(page.sent.length, 1);
+  assert.deepEqual(page.opened.map(view => [view.id, view.panel]), [["source-1", "settings"]]);
+});
+
+test("a failed schedule retries that schedule, then a failed refresh retries only the list", async t => {
+  const { page, form, register, status } = await addSourcePage(t);
+  await page.submit(form);
+  page.underWay("POST", "/sources").answer({ source: { source_id: "source-1" } });
+  await settle();
+  page.underWay("PUT", "/sources/source-1/schedule").refuse(new Error("Try again"));
+  await settle();
+  assert.equal(register.textContent, "feed.ui.save-pull-schedule");
+  assert.ok(status.textContent.includes("feed.sources.source-added-pull-schedule-wasn-t-saved"));
+  await page.submit(form);
+  page.reads.failures = 1;
+  page.underWay("PUT", "/sources/source-1/schedule").answer({});
+  await settle();
+  assert.equal(register.textContent, "feed.ui.reload-source-list");
+  await page.submit(form);
+  assert.deepEqual(page.sent.map(r => r.method), ["POST", "PUT", "PUT"]);
+  assert.equal(page.opened[0]?.id, "source-1");
+});
+
+for (const scheduleFails of [false, true]) test("a late source receipt leaves the next draft and its frequency alone, schedule " + (scheduleFails ? "failed" : "saved"), async t => {
+  const { page, form, pick, query, name, frequency, register } = await addSourcePage(t);
+  await page.submit(form);
+  const first = page.underWay("POST", "/sources");
+  await page.moveOn();
+  await page.click(pick);
+  name.value = "Next";
+  query.value = "new\n  words";
+  frequency.value = "0";
+  page.root.dispatch("input", { target: query });
+  page.root.dispatch("change", { target: frequency });
+  first.answer({ source: { source_id: "source-1" } });
+  await settle();
+  const scheduled = page.underWay("PUT", "/sources/source-1/schedule");
+  assert.deepEqual(scheduled.body, { mode: "interval", enabled: true, interval_minutes: 360 });
+  if (scheduleFails) scheduled.refuse(new Error("Try again")); else scheduled.answer({});
+  await settle();
+  assert.deepEqual([name.value, query.value, frequency.value], ["Next", "new\n  words", "0"]);
+  assert.equal(page.opened.length, 0);
+  assert.equal(register.textContent, "feed.sources.add-source");
+  await page.submit(form);
+  assert.deepEqual(page.underWay("POST", "/sources").body, { kind: "web_query", name: "Next", query: "new\n  words" });
+});
+
+test("an earlier registration still schedules its source while a later one awaits only a list read", async t => {
+  const { page, form, pick, query, frequency, register } = await addSourcePage(t);
+  await page.submit(form);
+  const first = page.underWay("POST", "/sources");
+  await page.moveOn();
+  await page.click(pick);
+  query.value = "different query";
+  frequency.value = "0";
+  page.root.dispatch("input", { target: query });
+  await page.submit(form);
+  page.reads.failures = 1;
+  page.underWay("POST", "/sources").answer({ source: { source_id: "source-2" } });
+  await settle();
+  assert.equal(register.textContent, "feed.ui.reload-source-list");
+  first.answer({ source: { source_id: "source-1" } });
+  await settle();
+  const scheduled = page.underWay("PUT", "/sources/source-1/schedule");
+  assert.deepEqual(scheduled.body, { mode: "interval", enabled: true, interval_minutes: 360 });
+  scheduled.answer({});
+  await settle();
+  assert.equal(query.value, "different query");
+  await page.submit(form);
+  assert.deepEqual(page.opened.map(view => [view.id, view.panel]), [["source-2", "messages"]]);
+  assert.equal(page.sent.length, 3);
 });
 
 function sourceSettings() {

@@ -1,7 +1,17 @@
 import type { AgentWriteChecker, SavedAgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
 
 // Pure, DOM-independent settings form and authorization monitor helpers shared between browser settings controllers
 // (bundled into settings scripts) and Node tests (exported via `@molis-ai/molis-work-app-workbench/testing`).
+
+/** Use the same account and source labels on first render and after a change in another window. */
+export function webSearchSourceLabel(source: WebSearchSourceView, text: (key: string, args?: Record<string, string>) => string) {
+  if (source.kind === "builtin") return text(source.state === "quota_exhausted"
+    ? "workbench.connection-lines.builtin-search-used-up" : "workbench.connection-lines.builtin-search");
+  const name = source.account_label
+    ? text("workbench.connection-lines.source-account", { source: source.title, account: source.account_label }) : source.title;
+  return source.state === "needs_attention" ? text("workbench.connection-lines.source-attention", { source: name }) : name;
+}
 
 // ---- After-write checkers (specs/prologue-adoption §6.0p.13, PA-42) --------------------------------------------------------
 

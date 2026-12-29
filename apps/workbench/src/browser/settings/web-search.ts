@@ -1,3 +1,6 @@
+import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
+import { webSearchSourceLabel } from "../../scripts/settings-helpers.js";
+
 interface SearchEngines {
   engines: { name: string; id: string }[];
   selected: string;
@@ -49,10 +52,21 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
     said.hidden = !message;
     said.textContent = message;
   };
-  const use = async (id: string, name: string) => {
-    const view = await molisWorkRequest<{ default_source: string }>("/api/settings/web-search/default", { method: "POST", body: { source_id: id } });
-    saved = view.default_source;
-    root.dataset.webSearchDefault = saved;
+  const use = async (id: string) => {
+    const view = await molisWorkRequest<WebSearchSettingsView>("/api/settings/web-search/default", { method: "POST", body: { source_id: id } });
+    // The Host reads the current choice after saving. A newer choice may already have reached it.
+    const current = view.sources.find(source => source.is_default);
+    saved = current?.source_id ?? "";
+    root.dataset.webSearchDefault = view.default_source;
+    const name = current ? webSearchSourceLabel(current, globalThis.t.text) : globalThis.t.text("workbench.connection-lines.source-gone");
+    let selected = [...pick.options].find(entry => entry.value === saved);
+    if (!selected) {
+      selected = new Option(name, saved);
+      pick.add(selected);
+    }
+    selected.textContent = name;
+    selected.disabled = !current;
+    if (current) selected.dataset.state = current.state;
     root.querySelector(".connection-say.is-needed")?.remove();
     // The Host forgets that the built-in search ran out once another source is chosen.
     for (const left of pick.querySelectorAll<HTMLOptionElement>('option[data-state="quota_exhausted"]')) {
@@ -60,7 +74,9 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
       left.dataset.state = "ready";
       left.textContent = globalThis.t.text("workbench.connection-lines.builtin-search");
     }
-    const message = globalThis.t.text("workbench.connection-lines.search-now", { source: name });
+    const message = !current || view.default_unusable
+      ? globalThis.t.text("workbench.connection-lines.search-stopped")
+      : globalThis.t.text("workbench.connection-lines.search-now", { source: name });
     say(message);
     return message;
   };
@@ -83,7 +99,7 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
     const option = pick.selectedOptions[0]!;
     const form = option.dataset.state === "not_connected" ? forms.find((entry) => entry.dataset.webSearchKey === option.dataset.service) : undefined;
     for (const entry of forms) entry.hidden = entry !== form;
-    if (!form) return void attempt(() => use(option.value, option.textContent!));
+    if (!form) return void attempt(() => use(option.value));
     // Searches keep the source they have until this one has a key that works.
     error.hidden = true;
     say("");
@@ -110,7 +126,7 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
         option.value = made.connection.connection_id;
         option.dataset.state = "ready";
         let message;
-        try { message = await use(option.value, name); }
+        try { message = await use(option.value); }
         catch (failure) {
           // The account already exists. A missing reply cannot tell us which source was selected.
           say(globalThis.t.text("workbench.connection-lines.search-key-saved", { source: name }));

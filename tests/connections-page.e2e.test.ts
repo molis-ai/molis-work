@@ -911,7 +911,7 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   await choose("builtin:anysearch");
   const first = await next();
   assert.equal(await page.evaluate(`${pick}.disabled`), true, "a second choice waits for the first");
-  answer(first, { default_source: "builtin:anysearch" });
+  answer(first, { default_source: "builtin:anysearch", default_unusable: false, sources: [{ ...builtin, is_default: true }] });
   await page.wait(`!${pick}.disabled`);
   assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
   assert.equal(await text(page, said), "网页搜索已切换为 内置搜索。");
@@ -948,7 +948,8 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   // The new account gets its line at once, and the page that was read again still works.
   rows.push(account(KEY, "tavily", "Tavily", null, "token"));
   setSearch({ default_source: KEY, default_unusable: false, last_use: null, sources: [{ ...builtin, is_default: false }, { source_id: KEY, kind: "connection", service_id: "tavily", title: "Tavily", state: "ready", is_default: true }] });
-  answer(chosen, { default_source: KEY });
+  answer(chosen, { default_source: KEY, default_unusable: false, sources: [
+    { source_id: KEY, kind: "connection", service_id: "tavily", title: "Tavily", state: "ready", is_default: true }] });
   await page.wait(`document.querySelector('${line(KEY)}') && ${pick}.value === '${KEY}'`);
   await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索已切换为 Tavily。'))");
   await page.wait(`!${engine}.disabled`);
@@ -997,9 +998,39 @@ test("saving a web search key once survives a second submit and a failed source 
     await choose(KEY);
     const retry = await next();
     assert.deepEqual([retry.url, JSON.parse(retry.body)], [switchRequest.url, { source_id: KEY }]);
-    answer(retry, { default_source: KEY });
+    answer(retry, { default_source: KEY, default_unusable: false, sources: [
+      { source_id: KEY, kind: "connection", service_id: "tavily", title: "Tavily", state: "ready", is_default: true }] });
     await page.wait(`!${pick}.disabled && ${pick}.value === '${KEY}'`);
     assert.equal(pending(), 0);
+  }
+  assert.deepEqual(exceptions, []);
+});
+
+test("ASC-54 web search reports the current account from the reply, including later changes in another window", { timeout: 60_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, setSearch, pending, setLocale, exceptions } = browser;
+  const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready", is_default: true } as const;
+  const requested = { source_id: WORK, kind: "connection", service_id: "brave-search", title: "Brave Search", state: "ready", is_default: false } as const;
+  const other = { source_id: HOME, kind: "connection", service_id: "tavily", title: "Tavily", account_label: "Design", state: "ready", is_default: true } as const;
+  const pick = "document.querySelector('[data-web-search-pick]')", said = "document.querySelector('[data-web-search-said]')";
+  setSearch({ default_source: builtin.source_id, default_unusable: false, last_use: null, sources: [builtin, requested] });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    setLocale(locale);
+    await open("");
+    for (const unavailable of [false, true]) {
+      await page.evaluate(`(${pick}.value = '${WORK}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+      const change = await next();
+      assert.deepEqual([change.url, JSON.parse(change.body)], ["/api/settings/web-search/default", { source_id: WORK }]);
+      answer(change, { default_source: HOME, default_unusable: unavailable, last_use: null,
+        sources: [{ ...builtin, is_default: false }, requested, { ...other, state: unavailable ? "needs_attention" : "ready" }] });
+      await page.wait(`!${pick}.disabled && ${pick}.value === '${HOME}'`);
+      const label = await text(page, `${pick}.selectedOptions[0]`);
+      assert.ok(label.includes("Design") && label.includes("Tavily"));
+      const message = await text(page, said);
+      if (unavailable) assert.equal(message, word(locale, "workbench.connection-lines.search-stopped"));
+      else assert.ok(message.includes(label) && !message.includes("Brave"));
+      assert.equal(pending(), 0);
+    }
   }
   assert.deepEqual(exceptions, []);
 });
@@ -1020,7 +1051,8 @@ test("the built-in search that ran out of its free quota stops saying so as soon
   await page.wait("!document.querySelector('[data-web-search-error]').hidden");
   assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search-used-up"), "a change that was not saved leaves it");
   await choose();
-  answer(await next(), { default_source: HOME });
+  answer(await next(), { default_source: HOME, default_unusable: false, sources: [
+    { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave Search", state: "ready", is_default: true }] });
   await page.wait(`!${pick}.disabled && ${pick}.value === '${HOME}'`);
   assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
   assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search"));

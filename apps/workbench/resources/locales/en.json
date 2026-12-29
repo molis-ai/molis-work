@@ -13124,6 +13124,7 @@
     "workbench.settings-work-records.cause-paused": "Recording was paused during this window",
     "workbench.settings-work-records.cause-manual-cleanup": "You cleared records for this window manually",
     "workbench.settings-work-records.cause-auto-cleanup": "Cleared automatically by your retention period",
+    "workbench.settings-work-records.cause-disk-cap": "Work records exceeded the storage limit. The oldest unprotected records were cleared.",
     "workbench.settings-work-records.cause-storage-failed": {
       "plural_arg": "count",
       "forms": {

@@ -295,6 +295,7 @@ function reasonCause(reason: string | null | undefined, count: number): string {
   if (reason === "recording_paused") return readText("workbench.settings-work-records.cause-paused");
   if (reason === "manual_cleanup") return readText("workbench.settings-work-records.cause-manual-cleanup");
   if (reason === "retention_expired") return readText("workbench.settings-work-records.cause-auto-cleanup");
+  if (reason === "disk_cap") return readText("workbench.settings-work-records.cause-disk-cap");
   if (reason === "write_failed" || reason === "store_unavailable") return readText("workbench.settings-work-records.cause-storage-failed", { count: fmtNum(count || 1) });
   if (reason === "queue_full") return readText("workbench.settings-work-records.cause-queue-full", { count: fmtNum(count || 1) });
   if (reason === "plugin_data_cleared") return readText("workbench.settings-work-records.cause-plugin-cleared");

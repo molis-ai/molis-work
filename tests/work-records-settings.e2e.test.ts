@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { enforceDiskCap } from "../horizontal/observation/dist/cleanup.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ObservationCleanupPreview, ObservationSettingsView } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ObservationCleanupPreview, ObservationCoverageGetOutput, ObservationSettingsView } from "@molis-ai/molis-work-contracts/services/observation";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -45,6 +48,35 @@ test("work records keep exact space reminders and the results of the last select
   await page.evaluate("release()");
   assert.equal(await page.evaluate("document.querySelector('[data-wr-panel]').textContent.includes('source-entry')"), false);
   assert.equal(await page.evaluate("document.querySelector('[data-wr-filter][aria-pressed=true]').dataset.wrFilter"), "plugin");
+});
+
+test("the work record gap gives the reason when the storage limit cleared a record", async t => {
+  const home = await serveHomeRuntime(t);
+  const observation = home.host.observation;
+  assert.ok(observation);
+  observation.sink("agent").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, entry: "agent" })
+    .record({ fact: "agent.usage", outcome: "succeeded", occurred_at: new Date().toISOString() });
+  observation.layer.flush();
+  // Exercise the same sweep with a tiny budget instead of filling the test Home.
+  const db = new DatabaseSync(homeSqlitePath(home.home, "observation"));
+  try { assert.ok(enforceDiskCap(db, 1, new Date()).result?.gap_recorded); }
+  finally { db.close(); }
+  const { gaps } = await home.web.post<ObservationCoverageGetOutput>("/api/observation/coverage", { use: "lookback", all_projects: true });
+  const gap = gaps.find(g => g.state === "expired" && g.reason === "disk_cap");
+  assert.ok(gap);
+
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+  await page.wait("document.querySelector('[data-wr-use]')");
+  await page.click('[data-wr-tab="gaps"]');
+  const target = `document.querySelector('[data-wr-open="gap-${gap.gap_id}"]')`;
+  await page.wait(target);
+  const visibleReason = await page.evaluate(`${target}.closest("li").querySelector("small").textContent`);
+  assert.ok(!String(visibleReason).includes(await page.evaluate<string>('t.text("workbench.settings-work-records.cause-generic")')));
+  const expected = await page.evaluate<string>('t.text("workbench.settings-work-records.cause-disk-cap")');
+  assert.ok(String(visibleReason).includes(expected));
 });
 
 test("work records require confirmation before applying an automatic cleanup period", async t => {

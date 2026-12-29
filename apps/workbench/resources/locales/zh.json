@@ -12052,6 +12052,7 @@
     "workbench.settings-work-records.cause-paused": "你在这段时间暂停了记录",
     "workbench.settings-work-records.cause-manual-cleanup": "你在手动清理时清除了这段记录",
     "workbench.settings-work-records.cause-auto-cleanup": "按自动清理期限到期清除",
+    "workbench.settings-work-records.cause-disk-cap": "工作记录超过存储上限，系统已清除较早且未受保护的记录。",
     "workbench.settings-work-records.cause-storage-failed": "磁盘或数据库写入失败，{count} 条未能保存",
     "workbench.settings-work-records.cause-queue-full": "待写队列已满，{count} 条未能保存",
     "workbench.settings-work-records.cause-plugin-cleared": "清除插件数据时已一并清除了这段记录",

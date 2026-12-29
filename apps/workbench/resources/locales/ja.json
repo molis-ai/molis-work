@@ -11922,6 +11922,7 @@
     "workbench.settings-work-records.cause-paused": "この期間は記録を一時停止していました",
     "workbench.settings-work-records.cause-manual-cleanup": "手動整理でこの期間の記録を削除しました",
     "workbench.settings-work-records.cause-auto-cleanup": "自動整理の保持期限により削除されました",
+    "workbench.settings-work-records.cause-disk-cap": "作業記録が保存容量の上限を超えたため、保護されていない古い記録から削除しました。",
     "workbench.settings-work-records.cause-storage-failed": "ディスクまたはデータベースへの書き込みに失敗し、{count}件を保存できませんでした",
     "workbench.settings-work-records.cause-queue-full": "書き込みキューが満杯になり、{count}件を保存できませんでした",
     "workbench.settings-work-records.cause-plugin-cleared": "プラグインのデータを削除した際にあわせて消去されました",

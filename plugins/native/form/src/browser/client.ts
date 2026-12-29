@@ -260,7 +260,7 @@ const COMMANDS: readonly Command[] = [
   { find: on("[data-form-fill]"), async run(page) { await save(page); openFillPage(page, open(page)); } },
   { find: on("[data-form-export-fill]"), run: page => exportFile(page, "/fill-page", "text/html;charset=utf-8", () => uiText.text("form.export.fill-file-format")) },
   { find: on("[data-form-export-csv]"), run: page => exportFile(page, "/results.csv", "text/csv;charset=utf-8", table => uiText.text("form.export.csv-format", { count: table.count })) },
-  { when: "here", find: (page, target) => page.sel && page.importInput ? target.closest<HTMLElement>("[data-form-import]") : null, run(page) { page.importInput!.value = ""; page.importInput!.click(); } },
+  { when: "here", find: on("[data-form-import]"), run: importAnswers },
   { find: on("[data-form-table-new]"), async run(page) { await save(page); await page.tables!.make(); } },
   { find: on("[data-form-table-fill]"), run: page => page.tables!.fill() },
   {
@@ -485,7 +485,6 @@ const listen = (page: FormPage) => {
     }
   });
   page.previewForm.addEventListener("submit", (event) => { event.preventDefault(); void submitPreview(page); });
-  page.importInput?.addEventListener("change", () => void importAnswers(page, page.importInput!));
   host.scope.own(() => { clearTimeout(page.saveTimer); page.autosave?.dispose(); page.draft?.dispose(); });
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
   bench.addEventListener("molis-work:select-item", event => {

@@ -340,35 +340,47 @@ export const submitPreview = async (page: FormPage) => {
 };
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */
-export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.work.press(page.one<HTMLButtonElement>("[data-form-import]"), () => page.work.inTurn(async () => {
-  const { sel } = page;
-  const files = [...input.files || []];
-  if (!files.length || !sel) return;
-  try {
-    const read = await Promise.allSettled(files.map(file => file.text()));
-    const contents = read.flatMap((item, i) => item.status === "fulfilled" ? [{ name: files[i]!.name, content: item.value }] : []);
-    const result: Imported = contents.length ? await page.request<Imported>("POST", formPath(sel.id, "/answers"), { files: contents }) : { imported: 0, skipped: 0, rejected: [] };
-    if (page.sel?.id !== sel.id) return;
-    if (result.imported > 0) page.bench.removeAttribute("data-stage-new");
-    read.forEach((item, i) => {
-      if (item.status === "rejected") result.rejected.push({ name: files[i]!.name, reason: uiText.text("form.error.file-unreadable") });
-    });
-    const parts = [uiText.text("form.import.done", { count: result.imported })];
-    if (result.skipped) parts.push(uiText.text("form.import.skipped", { count: result.skipped }));
-    if (result.rejected.length) {
-      const items = listArg(result.rejected.map((item) => uiText.text("form.import.rejected-item", { name: item.name, reason: item.reason })));
-      parts.push(uiText.text("form.import.rejected-detail", { count: result.rejected.length, items }));
+export const importAnswers = (page: FormPage) => {
+  const id = page.sel?.id, editor = page.editorSeq;
+  const input = page.one<HTMLInputElement>("[data-form-import-files]");
+  if (!id || !input) return;
+  const current = () => !page.host.scope.signal.aborted && page.editorSeq === editor && page.sel?.id === id;
+  const take = async (files: File[]) => {
+    if (!current()) return;
+    try {
+      const read = await Promise.allSettled(files.map(file => file.text()));
+      if (!current()) return;
+      const contents = read.flatMap((item, i) => item.status === "fulfilled" ? [{ name: files[i]!.name, content: item.value }] : []);
+      const result: Imported = contents.length ? await page.request<Imported>("POST", formPath(id, "/answers"), { files: contents }) : { imported: 0, skipped: 0, rejected: [] };
+      if (!current()) return;
+      if (result.imported > 0) page.bench.removeAttribute("data-stage-new");
+      read.forEach((item, i) => {
+        if (item.status === "rejected") result.rejected.push({ name: files[i]!.name, reason: uiText.text("form.error.file-unreadable") });
+      });
+      const parts = [uiText.text("form.import.done", { count: result.imported })];
+      if (result.skipped) parts.push(uiText.text("form.import.skipped", { count: result.skipped }));
+      if (result.rejected.length) {
+        const items = listArg(result.rejected.map((item) => uiText.text("form.import.rejected-item", { name: item.name, reason: item.reason })));
+        parts.push(uiText.text("form.import.rejected-detail", { count: result.rejected.length, items }));
+      }
+      showNote(page, parts.join(" · "), result.rejected.length > 0);
+      if (!contents.length) return;
+    } catch (error) {
+      if (!current()) return;
+      // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
+      const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
+      if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
+      else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
+      return;
     }
-    showNote(page, parts.join(" · "), result.rejected.length > 0);
-    if (!contents.length) return;
-  } catch (error) {
-    if (page.sel?.id !== sel.id) return;
-    // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
-    const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
-    if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
-    else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
-    return;
-  } finally { input.value = ""; }
-  if (page.sel?.id !== sel.id) return;
-  await loadResults(page);
-}));
+    await loadResults(page);
+  };
+  // Bind the picker to the editor that opened it, and snapshot the files before waiting for other page work.
+  input.onchange = () => {
+    input.onchange = null;
+    const files = [...input.files || []];
+    input.value = "";
+    if (files.length && current()) void page.work.press(page.one<HTMLButtonElement>("[data-form-import]"), () => page.work.inTurn(() => take(files)));
+  };
+  input.click();
+};

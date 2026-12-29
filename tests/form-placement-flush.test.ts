@@ -1,4 +1,4 @@
-import { pageRequest } from "./fixtures/page-request.js";
+import { holdPageRequest, pageRequest } from "./fixtures/page-request.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -14,7 +14,7 @@ interface Node {
   hidden: boolean; textContent: string; value: string; className: string; innerHTML: string; disabled: boolean; inert: boolean;
   type: string; checked: boolean; placeholder: string; title: string; id: string; htmlFor: string; maxLength: number;
   dataset: Record<string, string>; style: Record<string, string>; children: Node[];
-  listeners: Record<string, (event: unknown) => void>;
+  listeners: Record<string, (event: unknown) => void>; onchange?: () => void;
   classList: { toggle(): void; add(): void; remove(): void; contains(): boolean };
   setAttribute(name?: string, value?: string): void; getAttribute(name?: string): string | null; hasAttribute(name: string): boolean; removeAttribute(name?: string): void;
   isConnected: boolean; remove(): void;
@@ -625,6 +625,7 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
   let fresh: ReturnType<typeof baseForm>;
   const writes: string[] = [];
   const submit = Promise.withResolvers<unknown>(), imported = Promise.withResolvers<unknown>();
+  let opening: ReturnType<typeof holdPageRequest> | undefined;
   const lifetime = new AbortController();
   const parts = new Map<string, Node>();
   const bench = element(parts), label = element();
@@ -678,7 +679,7 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
         }
         if (pathname.endsWith("/answers")) return imported.promise;
         const form = listForms.find(row => pathname === "/forms/" + row.id);
-        if (form && method === "GET") return { form };
+        if (form && method === "GET") { await opening?.wait(); return { form }; }
         throw new Error("Unexpected request " + method + " " + pathname);
       }, pageRequest({
         origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
@@ -753,10 +754,17 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     assert.equal(title.value, "");
     assert.equal(note.textContent, "");
 
-    const input = parts.get("[data-form-import-files]")!;
-    Object.assign(input, { files: [{ name: "a.json", text: async () => "{}" }] });
-    input.listeners.change!({});
-    await settle();
+    const input = bench.querySelector("[data-form-import-files]")!;
+    let reads = 0, picks = 0;
+    input.click = () => { picks++; };
+    const chooseFile = async () => {
+      Object.assign(input, { files: [{ name: "a.json", text: async () => { reads++; return "{}"; } }] });
+      input.listeners.change?.({});
+      input.onchange?.();
+      await settle();
+    };
+    await click("[data-form-import]");
+    await chooseFile();
     assert.equal(writes.at(-1), "/forms/f-tbl/answers");
     await open("f1", "editor");
     assert.equal(title.value, "");
@@ -764,6 +772,26 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     await settle();
     assert.equal(title.value, "已有表单");
     assert.equal(note.textContent, "");
+
+    // Opening the next form is already in the queue when the file picker returns.
+    await open("f-tbl", "results");
+    await click("[data-form-import]");
+    opening = holdPageRequest(t);
+    await open("f1", "results");
+    assert.ok(opening.waiting());
+    await chooseFile();
+    opening.release();
+    await settle();
+    assert.equal(title.value, "已有表单");
+
+    // Even revisiting the same form is a new editor. A late file selection belongs to the old one.
+    await click("[data-form-import]");
+    await open("f-tbl", "results");
+    await open("f1", "results");
+    await chooseFile();
+    assert.deepEqual(writes.filter(path => path.endsWith("/answers")), ["/forms/f-tbl/answers"]);
+    assert.equal(picks, 3);
+    assert.equal(reads, 1, "stale file selections are not read");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

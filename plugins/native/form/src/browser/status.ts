@@ -85,7 +85,6 @@ export interface FormPage {
   readonly summaryEl: HTMLElement;
   readonly resultListEl: HTMLElement;
   readonly statsEl: HTMLElement;
-  readonly importInput: HTMLInputElement | null;
   readonly confirmDialog: HTMLDialogElement | null;
   directory: DirectoryState;
   sel: FormRecord | null;
@@ -139,7 +138,6 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     summaryEl: one("[data-form-result-summary]")!,
     resultListEl: one("[data-form-result-list]")!,
     statsEl: one("[data-form-result-stats]")!,
-    importInput: one<HTMLInputElement>("[data-form-import-files]"),
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     directory: createDirectory(), sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null, editorSeq: 0,
     autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], answerRev: 0,

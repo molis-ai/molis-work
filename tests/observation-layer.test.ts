@@ -7,7 +7,7 @@ import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OBSERVATION_LIMITS } from "@molis-ai/molis-work-contracts/services/observation";
 import {
-  ObservationLayer, observationKeys, readCoverage, readCoverageGaps, readRecords, snapshotText, withObservationSource,
+  ObservationLayer, observationKeys, purgeObservationPluginFile, readCoverage, readCoverageGaps, readRecords, snapshotText, withObservationSource,
   type ExitAction, type ExitObservation, type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
@@ -271,6 +271,30 @@ test("OCL-09: clearing a plugin's data removes its records and the content of ca
   assert.equal(f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get()!.n, 2);
   assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "purged" && gap.owner === "plugin:notes"));
 });
+
+for (const pending of [true, false]) {
+  test(`OCL-12: a plugin purge invalidates a ${pending ? "queued" : "stored"} fold target`, t => {
+    const f = fixture(t);
+    const query = () => f.layer.observed(agent(), read, done({ q: "retained?" }, { items: ["a"] }));
+    query();
+    const purge = { plugin_id: "notes", install_ids: ["notes-install"], provider_ids: ["notes-install"], project_id: "p1" };
+    if (pending) f.layer.purgePlugin(purge);
+    else {
+      f.layer.flush();
+      purgeObservationPluginFile(f.home, purge, f.env.now().toISOString());
+    }
+    const [old] = f.records();
+    assert.ok(old && old.evidence.length && old.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "purged"));
+    assert.equal(f.db().prepare("SELECT count(*) AS n FROM evidence_blobs").get()!.n, 0);
+    query(); query();
+    const records = f.records();
+    assert.equal(records.length, 2);
+    assert.deepEqual(records[0], old);
+    assert.equal(records[1]!.coalesced?.count, 2);
+    assert.ok(records[1]!.evidence.every(item => item.ref.kind === "snapshot"));
+    assert.equal(f.db().prepare("SELECT count(*) AS n FROM evidence_blobs WHERE digest NOT IN (SELECT digest FROM record_evidence)").get()!.n, 0);
+  });
+}
 
 test("OCL-15: a batch that cannot be written is kept as a lost stretch, and the work it recorded is not failed", t => {
   const f = fixture(t);

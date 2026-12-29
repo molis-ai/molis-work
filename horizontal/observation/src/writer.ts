@@ -229,6 +229,7 @@ export class ObservationWriter {
   private write(db: DatabaseSync, record: PendingRecord, now: string, tallies: Map<string, Tally>): number {
     const keys = this.keys!;
     const resolved = resolveEvidence(db, keys, record.evidence, now);
+    const evidenceJson = JSON.stringify(resolved.evidence);
     const tally = tallies.get(keyId(record.coverage)) ?? { key: record.coverage, truncated: 0, redacted: 0, by_rule: 0 };
     tally.truncated += resolved.truncated + (record.cut ? 1 : 0); tally.redacted += resolved.redacted; tally.by_rule += resolved.by_rule;
     tallies.set(keyId(record.coverage), tally);
@@ -238,14 +239,15 @@ export class ObservationWriter {
       const fold = createHash("sha256").update(record.coalesce_key).update(resolved.digests.join(",")).digest("hex");
       const at = Date.parse(record.row.occurred_at), held = this.folds.get(fold);
       if (held && at - held.at <= COALESCE_MS) {
-        const updated = this.run(db, "UPDATE records SET coalesced_count = COALESCE(coalesced_count, 1) + 1, coalesced_last_at = ? WHERE record_id = ?", record.row.occurred_at, held.record_id);
+        // A purge can retain the old call but remove every evidence link, even from another process.
+        const updated = this.run(db, "UPDATE records SET coalesced_count = COALESCE(coalesced_count, 1) + 1, coalesced_last_at = ? WHERE record_id = ? AND evidence = ?",
+          record.row.occurred_at, held.record_id, evidenceJson);
         if (Number(updated.changes) > 0) return resolved.stored_blob_bytes;
         this.folds.delete(fold);
       }
       this.folds.set(fold, { record_id: record.row.record_id, at });
       if (this.folds.size > 4096) for (const [key, value] of this.folds) if (at - value.at > COALESCE_MS) this.folds.delete(key);
     }
-    const evidenceJson = JSON.stringify(resolved.evidence);
     const row = { ...record.row, evidence: evidenceJson };
     const columns = Object.keys(row);
     const inserted = this.run(db, `INSERT INTO records (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})`, ...Object.values(row));
@@ -352,9 +354,8 @@ export class ObservationWriter {
   /** The person cleared a plugin's data (contract-design §6): its own records go, and the content of the calls it answered or made. */
   purgePlugin(purge: PluginPurge): void {
     // What waits is written first, so the clean-up below sees it: its calls keep their rows, their content goes like the rest.
-    this.folds.clear();
-    this.approxStoredBytes = undefined;
     this.flush();
+    this.clearFolds();
     const now = this.options.env.now().toISOString();
     const done = this.borrow(db => homeTransaction(db, () => {
       purgePluginRows(db, purge, now);

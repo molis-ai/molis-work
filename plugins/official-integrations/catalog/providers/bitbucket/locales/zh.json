@@ -13,7 +13,7 @@
     "bitbucket.guide.mcp-connected-note": "Bitbucket 工作区需关联 Atlassian 组织。",
     "bitbucket.guide.mcp-link": "查看 Atlassian Rovo MCP",
     "bitbucket.guide.oauth-link": "查看 Bitbucket OAuth 2.0",
-    "bitbucket.guide.token-note": "使用 Atlassian 邮箱和 Bitbucket API 令牌，分别填写。",
+    "bitbucket.guide.token-note": "在 Atlassian 账号设置中获取用于 Bitbucket 的 API 令牌。",
     "bitbucket.oauth.note": "请在 OAuth Consumer 中启用 account、repository 和 pullrequest 权限。发表评论还需启用 pullrequest:write。",
     "bitbucket.setup.create-atlassian-api-token": "创建 Atlassian API 令牌",
     "bitbucket.permission.network.reason": "读取 Bitbucket 账号数据，并执行你确认的外部操作",

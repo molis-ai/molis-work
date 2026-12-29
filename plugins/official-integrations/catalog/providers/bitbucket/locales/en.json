@@ -13,7 +13,7 @@
     "bitbucket.guide.mcp-connected-note": "The Bitbucket workspace must be linked to an Atlassian organization.",
     "bitbucket.guide.mcp-link": "View Atlassian Rovo MCP",
     "bitbucket.guide.oauth-link": "View Bitbucket OAuth 2.0",
-    "bitbucket.guide.token-note": "Enter your Atlassian email and Bitbucket API token in separate fields.",
+    "bitbucket.guide.token-note": "Get an API token for Bitbucket in your Atlassian account settings.",
     "bitbucket.oauth.note": "Enable account, repository and pullrequest in the OAuth consumer. To post comments, also enable pullrequest:write.",
     "bitbucket.setup.create-atlassian-api-token": "Create Atlassian API token",
     "bitbucket.permission.network.reason": "Read Bitbucket account data and perform the external actions you approve",

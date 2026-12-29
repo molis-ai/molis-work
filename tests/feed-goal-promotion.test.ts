@@ -8,6 +8,7 @@ import { createFeedItemHandlers, feedItemActions, feedQueryActions, feedSubjectA
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
 import { PROJECT, afterGoalsCall, fixture, withFeedText } from "./fixtures/feed-goal-promotion.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
@@ -420,7 +421,7 @@ test("P2-14 whitespace-only Feed item title is treated as untitled in Feed displ
   const original = f.items[0]!, at = { item_id: original.item_id };
   // Simulate a stored whitespace-only title bypassing ingest-time trim.
   await f.host.withProject(f.reference, runtime => {
-    runtime.store.db.prepare("UPDATE feed_items SET title = ? WHERE item_id = ?").run("   \t\n ", original.item_id);
+    feedDatabaseOf(runtime.store.db, PROJECT).prepare("UPDATE feed_items SET title = ? WHERE item_id = ?").run("   \t\n ", original.item_id);
   });
 
   const enUntitled = withFeedText("en", () => uiText.text("feed.ui.untitled-message"));

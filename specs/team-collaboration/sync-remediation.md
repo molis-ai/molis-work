@@ -11,7 +11,7 @@
 **先复现 P0-1。** 在 [IM 集成测试](../../server/tests/im.test.mjs)里保留原用例，另加一例。让甲发消息，暂停已取得的成员查询响应。移除甲，用甲的另一请求访问 `/v1/team/status`，等它返回 `403 TEAM_MEMBERSHIP_REVOKED`，再放行旧响应。现在旧消息会返回 200 并新增一行。修好后，旧请求必须失败，消息表、会话序号和订阅事件都不变。让甲在旧响应返回前重新加入团队再测一次，旧请求仍应失败，新发的消息可以成功。
 
 - **范围**　按 [molis-code-review](../../skills/molis-code-review/SKILL.md) 专项模式复核 [#3053](https://github.com/molis-ai/molis-work/pull/3053)、[#3055](https://github.com/molis-ai/molis-work/pull/3055)、[#3060](https://github.com/molis-ai/molis-work/pull/3060)。初审 `da53b013a2`，方案核对基线 [09d37ef660](https://github.com/molis-ai/molis-work/commit/09d37ef660049cb6c84c1185c91f47957330cf63)。下面的编号沿用初审，复现、设计和验收均写在本文，不依赖本机审查附件。
-- **保留**　[#2429](https://github.com/molis-ai/molis-work/pull/2429) 与 [#2484](https://github.com/molis-ai/molis-work/pull/2484) 已有统一权限服务（UPS）。[#3020](https://github.com/molis-ai/molis-work/pull/3020) 已有 IM 提交时核验。团队已复用 Auth 成员与角色、Billing 席位、[个人复制引擎及变更日志](../../apps/local-host/src/team-sync.ts)、两字段集合、精确回执回滚、公开房间 SDK 和[清退恢复](../../apps/local-host/src/team-revocation.ts)。继续保留本机暂停、冲突双版本和账号隔离。
+- **保留**　[#2429](https://github.com/molis-ai/molis-work/pull/2429) 与 [#2484](https://github.com/molis-ai/molis-work/pull/2484) 已有统一权限服务（UPS）。[#3020](https://github.com/molis-ai/molis-work/pull/3020) 已有 IM 提交时核验。团队已复用 Auth 成员与角色、Billing 席位、[个人复制引擎及变更日志](../../apps/local-host/src/personal-sync.ts)、两字段集合、精确回执回滚、公开房间 SDK 和[清退恢复](../../apps/local-host/src/team-spaces.ts)。继续保留本机暂停、冲突双版本和账号隔离。
 - **本轮范围**　原方案的 5 项 P0、3 项 P1、3 项 P2，另补普通草稿和表单字段在撤权后丢字的 P0。先证明撤权后没有旧写入、回收项目不会继续广播、本人未发内容可恢复。P0-5 在托管推理绑定时生效。P2-2 来自后续主线变化，P2-3 是旧文冲突，均单列处理。
 - **后续范围**　项目三档、完整邀请流程、全插件覆盖和团队记忆融合按第 4 节对接。当前缺少项目共享关系的入口不能宣称已完成项目隔离。禁止为赶本轮进度把“加入团队”解释成“已获全部项目权限”。
 
@@ -80,7 +80,7 @@
 
 ### P0-2　回收项目后停止指导写入、房间协作与回放
 
-**已复现。** 目录点读为第 2 版墓碑，项目指导仍被接受为第 3 版。旧连接发出的操作取得 `seq=1`，另一个账号重连能回放。当前 [Host](../../apps/local-host/src/plugin-realtime.ts)把项目、插件与房间压成哈希，[内部请求](../../server/src/realtime/protocol.mjs)和[实时准入](../../server/src/sync/realtime.rs)无法据此还原项目归属。
+**已复现。** 目录点读为第 2 版墓碑，项目指导仍被接受为第 3 版。旧连接发出的操作取得 `seq=1`，另一个账号重连能回放。当前 [Host](../../apps/local-host/src/plugin-stage-data-http.ts)把项目、插件与房间压成哈希，[内部请求](../../server/src/realtime/protocol.mjs)和[实时准入](../../server/src/sync/realtime.rs)无法据此还原项目归属。
 
 - **指导与目录**　由目录主人提供共同的项目有效性判定。修改 [team_assets.rs](../../server/src/sync/team_assets.rs) 及提交路径，用可信空间与指导键中的实际项目对照当前目录。事务内按操作顺序判断，先创建再写指导可成功，先回收再追加必须失败。保留主动清理、合法历史和恢复路径。核对 [增量分页](../../server/src/sync/change_page.sql)、点读、上传附带的后续变更和游标，过滤不能漏内容、跳过仍可读的下一条或造成死循环。
 - **实时协作**　沿 Host → [Worker 网关](../../apps/sync-worker/src/realtime-worker.mjs) → 实时准入 → [房间](../../server/src/realtime/room.mjs) 传递并验证房间所属的团队空间、项目、插件 UUID 和房间标识。服务端按已核实的归属派生路由，绑定项目或插件的授权版本。会话续接不得用旧连接替换绑定。纯变更提示维持无正文，不能当房间接口使用。
@@ -96,10 +96,10 @@
 
 ### P0-3　清退前保住本人待发的 IM 消息
 
-**已复现。** 在隔离 SQLite 中让 [CloudImClient](../../apps/local-host/src/cloud-im-client.ts) 离线发送，再由拉取消息确认撤权。队列从 1 变为 0，可恢复记录为 0。[缓存清理](../../apps/local-host/src/cloud-im-cache.ts)在 `revoke` 后由 `purgeTenant` 删掉含 `own_body` 的整行。
+**已复现。** 在隔离 SQLite 中让 [CloudImClient](../../apps/local-host/src/cloud-im-client.ts) 离线发送，再由拉取消息确认撤权。队列从 1 变为 0，可恢复记录为 0。[缓存清理](../../apps/local-host/src/cloud-im-client.ts)在 `revoke` 后由 `purgeTenant` 删掉含 `own_body` 的整行。
 
 1. 复用现有 `own_body`。在缓存主人自己的事务中先禁止发送、清历史与引用、隔离本人待发原文。两种顺序都走同一处理，既覆盖 IM 先发现撤权，也覆盖 [Host 先清退](../../apps/local-host/src/space-web-server.ts)。不得把普通策略拒绝、已确认送达或主动丢弃的消息变成恢复草稿。
-2. 由现有 [恢复流程](../../apps/local-host/src/team-revocation.ts)调用缓存主人导出的读取与确认能力，接入[草稿来源](../../apps/local-host/src/team-recovery-drafts.ts)。核实账号、团队、项目、房间和原消息身份。仅转存可证明为本人输入的正文，不含引文、附件、卡片或其他成员发言。
+2. 由现有 [恢复流程](../../apps/local-host/src/team-spaces.ts)调用缓存主人导出的读取与确认能力，接入[草稿来源](../../apps/local-host/src/team-page-drafts.ts)。核实账号、团队、项目、房间和原消息身份。仅转存可证明为本人输入的正文，不含引文、附件、卡片或其他成员发言。
 3. 复用 `markTeamRevoked → evictTeamReplica → resumeTeamEvictions`。用固定来源键与修订调用 `recoverDraft`，确认个人置物架保存后才删除来源。中断后仍保持不可访问并继续恢复。旧发送任务不得借恢复写业务数据，恢复由当前账号独立执行，不新增 C-09 例外。
 
 **验收。** 分别在隔离后、置物架写入后但来源未删时中断，重启两次。核对原文仅一份、消息未重发、其他账号无副本、共享历史和引用不可读。保留 [普通拒绝与延迟发送的既有断言](../../tests/security-invariants-team-discussion.test.ts)。
@@ -109,14 +109,14 @@
 **已复现。** 用真实编辑器状态接模拟房间，离线插入文字后 `confirm()` 为假，撤权关闭时草稿写入为零，重新打开只剩最后确认版。现有评论、备注和助理输入测试没有覆盖富文本。标题使用同一类内存排队路径，需单独回归。
 
 - **平台**　沿 [页面草稿](../../apps/local-host/src/team-page-drafts.ts) 与 [SDK 房间](../../packages/plugin-sdk/src/realtime-room.ts) 补齐持久保存、对应操作确认和恢复。由 Host 绑定账号、空间、项目、插件与安装上下文。插件只能交本页面的对象键、操作身份和有来源的本人增量。持久化成功前不能显示已保存，回执只清确认的那次修改。关闭传输不得清掉未确认的持久内容。
-- **Pages**　在[编辑器](../../plugins/native/pages/src/browser/editor.ts)和[房间绑定](../../plugins/native/pages/src/realtime-room.ts)区分本人输入、远端合并、回放和 AI。按本地编辑事务记录插入、替换、删除和撤销，在输入时持久保存，不能等收到撤权再向旧页面取全文。个人恢复只带仍存在的本人新增原文，严禁用整段差分猜作者。确认后再写正式文档的规则保留。
+- **Pages**　在[编辑器](../../plugins/native/pages/src/browser/document.ts)和[房间绑定](../../plugins/native/pages/src/realtime-room.ts)区分本人输入、远端合并、回放和 AI。按本地编辑事务记录插入、替换、删除和撤销，在输入时持久保存，不能等收到撤权再向旧页面取全文。个人恢复只带仍存在的本人新增原文，严禁用整段差分猜作者。确认后再写正式文档的规则保留。
 - **两条恢复路径**　仍获授权时按原操作 ID 核对回执、恢复未确认操作，断线后收到迟到确认不能删新输入。确认失权时停止提交，通过 P0-3 的个人恢复通道保留本人未确认文字，绝不自动回发。明确区分团队内可重放的操作与可带回个人空间的文字。无法判定远端结果时如实显示待核对。
 
 **验收。** 在 [Pages 实时测试](../../tests/pages-realtime.test.ts) 和[浏览器草稿测试](../../tests/team-composer-revocation.e2e.test.ts)覆盖中文输入法组合完成、粘贴、本人撤销、两人同段交错、标题、AI 候选、乱序回执。断网后关窗并重启进程，分别走仍有权和被移除两条路径。核对最终文档、未发队列和个人置物架，逐字比较，不能混入远端或 AI 内容。
 
 ### P0 补充　撤权后恢复普通草稿和表单里改过的完整词
 
-2026-12-12 在 `32e2bedb31` 复现。[文本提取](../../apps/local-host/src/team-draft-text.ts)裁掉前后缀再分词，词内插入还绕过了分词。对有本人输入记录的普通草稿和表单字段，差异计算只标记新增位置，始终按**完整新文本**的词边界取回命中的词。原样保留本人新增的标点与空白，不带回未改的共享词、无输入记录的字段或纯删除内容。项目标题和项目指导复用该逻辑。Pages 富文本继续使用操作来源。
+2026-12-12 在 `32e2bedb31` 复现。当时的文本提取先裁掉前后缀再分词，词内插入还绕过了分词。[现行文本提取](../../apps/local-host/src/team-page-drafts.ts)对有本人输入记录的普通草稿和表单字段，差异计算只标记新增位置，始终按**完整新文本**的词边界取回命中的词。原样保留本人新增的标点与空白，不带回未改的共享词、无输入记录的字段或纯删除内容。项目标题和项目指导复用该逻辑。Pages 富文本继续使用操作来源。
 
 在 [草稿测试](../../tests/team-page-drafts.test.ts) 与[清退测试](../../tests/team-revocation.test.ts)逐字检查。将 `Ship Monday at noon` 改成 `Ship Tuesday at noon`、`Meet Monday` 改成 `Meet Wednesday`、`color` 改成 `colour` 后，只恢复 `Tuesday`、`Wednesday`、`colour`。检查置物架的来源与正文、团队副本清理，以及中断后两个独立进程恢复不会重复。
 
@@ -132,7 +132,7 @@
 
 **现象**　授权策略中 `work.project.create=NONE`，其他写入允许。本机返回项目 ID，同一项目上传收到 `403 TEAM_POLICY_DENIED`。
 
-**修改**　用 [Team::status](../../server/src/sync/team.rs) 中同一有效策略导出创建能力，同步修改 [storage 合同](../../packages/contracts/src/platform/storage.ts)、[状态解析](../../apps/local-host/src/team-spaces.ts)、[目录权限适配](../../apps/local-host/src/team-catalog-access.ts)、界面和夹具。[项目目录](../../apps/local-host/src/project-catalog.ts)的 `createProject` 与 `createProjectAndBindRuntimeContext` 都在准备文件前和实际提交时复核创建权与当前账号。等待后重用同一份旧状态不足以证明仍有权。远端首次拒绝时按原操作回滚，保留无关本地改动和下载游标。
+**修改**　用 [Team::status](../../server/src/sync/team.rs) 中同一有效策略导出创建能力，同步修改 [storage 合同](../../packages/contracts/src/platform/storage.ts)、[状态解析](../../apps/local-host/src/team-spaces.ts)、[目录权限适配](../../apps/local-host/src/team-spaces.ts)、界面和夹具。[项目目录](../../apps/local-host/src/project-catalog.ts)的 `createProject` 与 `createProjectAndBindRuntimeContext` 都在准备文件前和实际提交时复核创建权与当前账号。等待后重用同一份旧状态不足以证明仍有权。远端首次拒绝时按原操作回滚，保留无关本地改动和下载游标。
 
 **提交边界**　只有需要复核创建权的团队请求才在目录事务内同步移入项目文件。个人创建和接收同步仍在取锁前异步移入，保留原有的中断恢复点。移入过程中切换运行上下文或关闭 Host 时，提交前必须停止并清理本次创建的临时项目，不能误删其他请求已接管的固定标识项目。
 
@@ -142,13 +142,13 @@
 
 **现象**　只删掉 `plugins` 字段，Worker 接受，Host 报 `catalog.sync_project_invalid`。
 
-**修改**　以 [Projects 的公开投影](../../modules/projects/src/portable-project.ts) 为依据，对齐 [Rust 校验](../../server/src/sync/team_assets.rs)。团队投影检查空间、键与项目身份、非空标题、标准时间、必传且严格排序去重的插件 UUID 列表。空列表合法，缺字段不推断为空。团队公开投影只接受明确允许的字段，个人同步透传未知字段的规则保持不变。修正 [Worker 用例](../../server/tests/team-sync.test.mjs) 和 [IM 夹具](../../apps/sync-worker/im.test.mjs) 中的缺字段或占位时间，不保留旧格式分支。
+**修改**　以 [Projects 的公开投影](../../modules/projects/src/replication.ts) 为依据，对齐 [Rust 校验](../../server/src/sync/team_assets.rs)。团队投影检查空间、键与项目身份、非空标题、标准时间、必传且严格排序去重的插件 UUID 列表。空列表合法，缺字段不推断为空。团队公开投影只接受明确允许的字段，个人同步透传未知字段的规则保持不变。修正 [Worker 用例](../../server/tests/team-sync.test.mjs) 和 [IM 夹具](../../apps/sync-worker/im.test.mjs) 中的缺字段或占位时间，不保留旧格式分支。
 
 **验收**　同一组正反样本走生产写入、点读、空 Home 首次接收并重新打开。分别去掉列表、打乱顺序、重复 UUID、填空白标题、非法日期、错空间、错项目和额外私有字段。无效值在产生事件、回执或计量之前拒绝。合法记录往返后标题和插件清单不变。
 
 ### P1-3　团队记忆发布丢回执后不重复
 
-**证据边界**　[面板](../../apps/workbench/src/browser/team-memory.ts)关闭会丢掉本次 `clientId`。隔离 Worker 已验证同一正文换 ID 会新增第二条，关窗路径由源码推导，需补真实界面回归。
+**证据边界**　[面板](../../apps/workbench/src/browser/team-space-switcher.ts)关闭会丢掉本次 `clientId`。隔离 Worker 已验证同一正文换 ID 会新增第二条，关窗路径由源码推导，需补真实界面回归。
 
 **修改**　在用户预览并最终确认后、发出请求前，由发起账号下的 Host 持久保存待核对的发布意图，绑定团队、发布者、原 `clientId` 和已确认内容。沿用 [服务端去重](../../server/src/team_memory.rs)。丢回执先核对原请求，可复用同 ID 的幂等提交做核对。内容被管理员修改或已收回时显示真实结果，不覆盖、不复活、不换 ID 重发。换号后不得读取或代发。用户明确另发相同内容才生成新 ID。
 
@@ -158,7 +158,7 @@
 
 | 编号和证据 | 改动位置与边界 | 必验结果 |
 | --- | --- | --- |
-| **P2-1 审批**　模拟上游先 401 后成功，投票只请求一次即报无权 | [投票入口](../../apps/local-host/src/team-approval-vote.ts)复用 [requestTeamJson](../../apps/local-host/src/team-cloud-request.ts)。保留真人入口、选项版本、同一票与回执身份核对 | 401 同账号刷新一次，403 不重试，409 说明选项变化，切号停止，非 JSON 报不可用。按[服务端计票](../../server/src/team_approvals.rs)核对一人一票 |
+| **P2-1 审批**　模拟上游先 401 后成功，投票只请求一次即报无权 | [投票入口](../../apps/local-host/src/team-spaces.ts)复用 [requestTeamJson](../../apps/local-host/src/team-spaces.ts)。保留真人入口、选项版本、同一票与回执身份核对 | 401 同账号刷新一次，403 不重试，409 说明选项变化，切号停止，非 JSON 报不可用。按[服务端计票](../../server/src/team_approvals.rs)核对一人一票 |
 | **P2-2 集合矩阵**　[#3075](https://github.com/molis-ai/molis-work/pull/3075) 增加固定版本集合后，原预期 38，发现 45，逐项测试未启动 | 修复[独立预期](../../apps/sync-worker/collection-matrix.test.mjs)，按当前生产注册逐个核对 `@fixed_versions`。清单差异和逐项传输分开报告，禁止用发现结果生成期望或仅改总数 | 漏注册时确实失败，完整时逐集合跑两游标、冲突、恢复、回收与隔离。传输通过仍需业务测试证明固定内容可读。历史 QA 保持原样 |
 | **P2-3 记忆规则**　早期需求与后来的 D-45 冲突 | 以[决定 70 对应的 D-45](../slimming-and-unified-permissions/spec.md)和 [SRV-7](../post-anticorruption-roadmap/reference/batches/srv-7.md#srv-7-item-2) 为准，在[团队记忆需求](../team-memory/spec.md)统一规则与验收。[协作总纲](spec.md)和[需求索引](../README.md)只引用。保留旧决定时间与覆盖关系 | 发布者可随时收回，后续检索和使用停止，不承诺抹去别人已看内容。保留本人确认、管理员维护和只读期收回。核对中英日三语、双方视图和所有活文档入链，不恢复旧弹窗 |
 

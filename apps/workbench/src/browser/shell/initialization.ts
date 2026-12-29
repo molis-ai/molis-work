@@ -1,4 +1,5 @@
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { objectsOf } from "../home/objects.js";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -246,15 +247,20 @@ function mountHomeAndDeferred(
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),
     write: () => refs.assistantIsland?.toNow(),
+    openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else tw?.openItem(open.surface, open.id, open.title); },
     settingsHref: (section) => route("/settings/" + section),
     ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),
     offers: (offerHost) => createHomeOffers({ ...offerHost, records: refs.workRecords ?? undefined }),
+    records: () => refs.workRecords ?? undefined,
     projectKey: project.project_id,
     translate: readText,
     receipt: showToast,
     changed: positionChanged,
     offerApi: (path, method, body, signal) => molisWorkRequest(route(path), { method, body, signal }),
     routePrefix: route(""),
+    objects: (kind, query, signal) => objectsOf(route, kind, query, signal),
+    positions: () => refs.projectPositions,
+    keepPicture: (file, signal) => molisWorkRequest(route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
     headers: () => molisWorkControlHeaders(),
     words: (text, signal) =>
       globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
@@ -437,6 +443,7 @@ function mountAssistantAndSurfaces(
     linePlace: (subject) => workLine?.place(subject),
     lineCard: workLine ? (slot, card) => workLine.card(slot, card as Parameters<typeof workLine.card>[1]) : undefined,
     lineConversation: (now) => workLine?.conversation(now),
+    goHome: (block) => { refs.navigation?.openSurfaceEntry("home"); refs.projectHome?.show(block); },
     lineAttention: () => workLine?.conversation({}),
     openBeside: (plugin, id, title) => tw?.openBeside(plugin, id, title),
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),

@@ -55,6 +55,7 @@ test("RAC-2360 APR-19 V7 the project database baseline is version 1 and includes
     "acceptance_subjects",
     "surface_corrections",
     "home_layouts",
+    "home_pieces",
   ]) {
     assert.ok(required in tables, `baseline must include ${required}`);
   }

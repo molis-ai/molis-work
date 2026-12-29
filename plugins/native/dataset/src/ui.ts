@@ -1,23 +1,18 @@
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
+import { RECORD_LIST_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const DATASET_UI_CONTRIBUTION_ID = "io.molis.work.native.dataset.ui.v1";
 
 export const datasetUiContribution: UiPageContribution = definePrimaryPageContribution(DATASET_UI_CONTRIBUTION_ID, "Dataset");
 
-export const DATASET_STYLES = `
+export const DATASET_STYLES = `${RECORD_LIST_STYLES}
   [data-dataset=workbench] { --plugin-tint: var(--ink-soft); }
-  .creative-artifact-row { display: flex; align-items: center; min-width: 0; }
-  body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
   /* The facts of a row stand under each other from table to table: what it is about, its size, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
     body.immersive-workbench [data-dataset-rows] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 7rem 4.5rem; }
     body.immersive-workbench [data-dataset-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 7rem 4.5rem 7rem; }
   }
-  [data-dataset-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
-  [data-dataset-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .dataset-placement-line { margin: 2px 0 10px; }
-  [data-dataset-empty]:not([hidden]) ~ .dataset-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
   [data-dataset-stage-workspace] > .plugin-stage-detail-bar {

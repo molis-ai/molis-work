@@ -230,7 +230,6 @@ export interface SubjectOfferChoice {
 }
 const offerId = { type: "string", minLength: 1 } as const;
 export const ACTION_SUBJECT_SCHEMA = { type: "object", properties: { kind: offerId, id: offerId }, required: ["kind", "id"] } as const;
-export const ENTITY_REF_SCHEMA = { type: "object", properties: { owner: offerId, ...ACTION_SUBJECT_SCHEMA.properties }, required: ["owner", "kind", "id"] } as const;
 export const ACTION_REFERENCE_SCHEMA = { type: "object", properties: { capability_id: offerId, provider_id: offerId }, required: ["capability_id"] } as const;
 export const SUBJECT_OFFERS_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, request_id: offerId }, required: ["subject", "request_id"] } as const;
 export const SUBJECT_OFFER_SCHEMA = { type: "object", properties: { offer_id: offerId, title: offerId, action: ACTION_REFERENCE_SCHEMA, input: {} }, required: ["offer_id", "title", "action", "input"] } as const;

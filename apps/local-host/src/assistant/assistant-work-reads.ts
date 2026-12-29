@@ -446,6 +446,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const ending = owner && assistantWorkEnding(owner, work), grant = await ending?.read().catch(() => null);
   // Archived after a stop, it still says that the person stopped it, and no longer goes on by a word of theirs.
   const closed = grant?.lifecycle === "ended" && (grant.ended_reason === "archived" || grant.ended_reason === "stopped" && !work.delegated_by && !await ending!.mayResume().catch(() => true));
+  const work_cards = store.workCards(work.work_id);
   const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work), ask_each_step = await link.dispatcher.asksEachStep(work);
   return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
     ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
@@ -454,7 +455,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
       ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),
       ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, await link.reads.stateShown(work, state)), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
     ...(delegated_reviews.length ? { delegated_reviews } : {}), ...(delegated_questions.length ? { delegated_questions } : {}),
-    cards: store.cards(work.work_id).map(card => cardView(card)), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
+    cards: store.cards(work.work_id).map(card => cardView(card)), ...(work_cards.length ? { work_cards } : {}), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
     ...(scheduled.length ? { scheduled } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
     ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),
     ...(queue ? { queued_inputs: queue } : {}) };

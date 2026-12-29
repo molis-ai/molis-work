@@ -49,7 +49,7 @@ export const AGENT_CHECK_STATES = ["running", "passed", "failed", "stopped-step"
 export type AgentCheckState = typeof AGENT_CHECK_STATES[number];
 
 /** Why a check has no result. A code, never words: who shows it says it from the dictionary. */
-export const AGENT_CHECK_REASONS = ["timed-out", "program-missing", "turned-off", "cancelled", "not-started", "asks-to-rewrite", "no-git", "no-sandbox"] as const;
+export const AGENT_CHECK_REASONS = ["timed-out", "program-missing", "turned-off", "cancelled", "not-started", "asks-to-rewrite", "no-git", "no-sandbox", "nobody-to-ask"] as const;
 export type AgentCheckReason = typeof AGENT_CHECK_REASONS[number];
 
 /** One run of one check, kept with the round it belongs to. */
@@ -141,13 +141,17 @@ export interface AgentChecksAt { readonly project_id: string; readonly workspace
 export type AgentChecksChange =
   | { readonly save: AgentCheckInput; /** In the repository, for everyone who works on it. */ readonly shared: boolean; readonly replaces?: string }
   | { readonly remove: string }
+  /** The check just removed, exactly as it was: written as it stood, and on only if it was on. */
+  | { readonly restore: string }
   | { readonly turn: string; readonly on: boolean }
-  /** The repository's checks they had not seen: these on, the rest left off, and none of them asked about again. */
-  | { readonly decide: readonly string[] }
+  /** Of the repository's checks they were just shown: these on, the rest of those left off, and none of those asked about again. */
+  | { readonly decide: readonly string[]; readonly shown: readonly string[] }
   /** The hooks of the repository's Claude Code settings: these copied for the person themselves and turned on. */
   | { readonly take: readonly string[] };
 
 export interface AgentChecksCapability {
+  /** Where a conversation's round works, a worktree included, and which of the project's folders that is; none where it has no folder any more. */
+  worksIn(run: import("./agent-host.js").AgentRunRef): Promise<{ readonly workspace_id: string; readonly folder: string } | undefined>;
   read(at: AgentChecksAt): Promise<Omit<AgentChecksView, "folders" | "folder">>;
   change(at: AgentChecksAt, caller: import("../platform/actions.js").ActionExecutionContext, change: AgentChecksChange): Promise<void>;
   /** Runs one now, kept or not: the person's press is the yes for this one run. */

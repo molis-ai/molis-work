@@ -39,7 +39,7 @@ export const agentChecksActions = {
   }, async (entry, _input, caller) => { requireSynchronous(caller.assert_authority_current?.()); entry.page?.assertCurrent(); return viewOf(entry); }),
   change: door.define({ capability_id: "agent_checks.change", ...write, title: "修改检查与 Hooks",
     description: "本人新增、修改、删除、开关检查，或决定仓库带来的检查要不要开。", input_schema: { type: "object", properties: {
-      save: check, shared: { type: "boolean" }, replaces: text, remove: text, turn: text, on: { type: "boolean" }, decide: ids, take: ids } },
+      save: check, shared: { type: "boolean" }, replaces: text, remove: text, restore: text, turn: text, on: { type: "boolean" }, decide: ids, shown: ids, take: ids } },
   }, async (entry, input, caller) => {
     const change = changeOf(input);
     await caller.beforeEffect(); await entry.page?.beforeEffect();
@@ -68,13 +68,16 @@ export const agentChecksProvider = () => webEntryProvider("system.agent-checks",
 const invalid = () => new ActionError("actions.input_invalid", "Unknown change to the checks", { text_key: "common.error.invalid" });
 
 /** Exactly one change: a body that says two things says neither. */
-function changeOf(input: { readonly save?: unknown; readonly shared?: boolean; readonly replaces?: string; readonly remove?: string; readonly turn?: string; readonly on?: boolean; readonly decide?: readonly string[]; readonly take?: readonly string[] }): AgentChecksChange {
-  const said = ([["save", input.save], ["remove", input.remove], ["turn", input.turn], ["decide", input.decide], ["take", input.take]] as const).filter(([, value]) => value !== undefined);
+function changeOf(input: { readonly save?: unknown; readonly shared?: boolean; readonly replaces?: string; readonly remove?: string; readonly restore?: string; readonly turn?: string; readonly on?: boolean; readonly decide?: readonly string[]; readonly shown?: readonly string[]; readonly take?: readonly string[] }): AgentChecksChange {
+  const said = ([["save", input.save], ["remove", input.remove], ["restore", input.restore], ["turn", input.turn], ["decide", input.decide], ["take", input.take]] as const).filter(([, value]) => value !== undefined);
   if (said.length !== 1) throw invalid();
   if (input.save !== undefined) return { save: input.save as AgentCheckInput, shared: input.shared === true, ...(input.replaces === undefined ? {} : { replaces: input.replaces }) };
   if (input.remove !== undefined) return { remove: input.remove };
+  if (input.restore !== undefined) return { restore: input.restore };
   if (input.turn !== undefined) { if (typeof input.on !== "boolean") throw invalid(); return { turn: input.turn, on: input.on }; }
-  return input.decide !== undefined ? { decide: input.decide } : { take: input.take! };
+  if (input.take !== undefined) return { take: input.take };
+  if (input.shown === undefined) throw invalid();
+  return { decide: input.decide!, shown: input.shown };
 }
 
 export interface AgentChecksHttpPorts {
@@ -105,8 +108,8 @@ export async function handleAgentChecksHttp(request: IncomingMessage, response: 
     const page = pluginPageRequest(request), session = url.searchParams.get("session") ?? undefined;
     const folders = (await ports.folders()).map(({ workspace_id, display_name, canonical_path, read_only, prepare }) =>
       ({ workspace_id, name: display_name, read_only, ...(prepare ? { prepare } : {}), at: { project_id: ports.projectId, workspace_id, folder: canonical_path, read_only } }));
-    const worked = session === undefined ? undefined : await workedIn(ports, session, page?.plugin_id);
-    const wanted = url.searchParams.get("workspace") ?? undefined, chosen = folders.find(folder => worked ? worked === folder.at.folder : wanted === undefined || folder.workspace_id === wanted) ?? (worked ? folders[0] : undefined);
+    const worked = session === undefined ? undefined : await workedIn(ports, desk, session, page?.plugin_id), wanted = worked?.workspace_id ?? url.searchParams.get("workspace") ?? undefined;
+    const chosen = checksFolder(folders, wanted, worked?.folder);
     if (!chosen) throw new ActionError("actions.missing", "The folder is not in this project", { text_key: folders.length ? "common.error.not-found" : "workbench.checks.refusal.no-folder" });
     const entry: ChecksEntry = { desk, folders, chosen, ...(page ? { page } : {}) };
     const call = { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
@@ -121,11 +124,20 @@ export async function handleAgentChecksHttp(request: IncomingMessage, response: 
   return true;
 }
 
-/** The folder a conversation of this project works in; a page asks only about its own plugin's. A worktree is its default folder's. */
-async function workedIn({ agentHost, projectId }: AgentChecksHttpPorts, session_id: string, pluginId: string | undefined): Promise<string> {
+/** The folder asked for. A worktree has the switches of the folder it is of, and a `hooks.json` of its own: that is the one its rounds go by. */
+export function checksFolder(folders: readonly CheckFolder[], wanted: string | undefined, worked: string | undefined): CheckFolder | undefined {
+  const listed = folders.find(folder => wanted === undefined || folder.workspace_id === wanted);
+  if (!listed || worked === undefined || worked === listed.at.folder) return listed;
+  const { prepare: _prepare, ...folder } = listed;
+  return { ...folder, at: { ...folder.at, folder: worked } };
+}
+
+/** Where a conversation of this project works; a page asks only about its own plugin's. */
+async function workedIn({ agentHost, projectId }: AgentChecksHttpPorts, desk: AgentChecksCapability, session_id: string, pluginId: string | undefined): Promise<{ readonly workspace_id: string; readonly folder: string }> {
   const missing = () => new ActionError("actions.missing", "Conversation not found here", { text_key: "common.error.not-found" });
   const adapter = agentHost.adapter(RUNTIME), { owner, runs } = await adapter.readSession({ runtime_id: RUNTIME, session_id }).catch(() => { throw missing(); });
   if (owner.project_id !== projectId || pluginId !== undefined && owner.plugin_id !== pluginId) throw missing();
-  const last = runs.at(-1) as AgentRunRef | undefined;
-  return last ? (await adapter.read(last)).frozen.directory?.canonical_path ?? "" : "";
+  const last = runs.at(-1) as AgentRunRef | undefined, place = last && await desk.worksIn(last);
+  if (!place) throw new ActionError("actions.missing", "The conversation has no folder of this project", { text_key: "workbench.checks.refusal.no-folder" });
+  return place;
 }

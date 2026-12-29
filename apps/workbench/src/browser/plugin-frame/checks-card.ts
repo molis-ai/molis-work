@@ -77,8 +77,8 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
     own.busy = true; own.refused = undefined; draw(own);
     try {
       if (name === "skip") { await ask(own, { turn: own.held!.check_id, on: false }); settle(own, "go-on"); return; }
-      const on = name === "decide:all";
-      await ask(own, { decide: on ? own.rows.map(row => row.check_id) : [] });
+      const on = name === "decide:all", shown = own.rows.map(row => row.check_id);
+      await ask(own, { decide: on ? shown : [], shown });
       if (name === "decide:some") {
         settle(own, "off");
         document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: new URL(`/settings/${pluginId}?project=${route("").split("/").at(-1) ?? ""}`, location.origin).href } }));

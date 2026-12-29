@@ -9,6 +9,7 @@ import test from "node:test";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { checksFolder } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 
@@ -80,6 +81,13 @@ test("a new project's default folder has its list before it is there; running on
   assert.deepEqual([tried.status, await made()], [200, "ok"], tried.text);
 });
 
+test("a conversation in a worktree has its folder's switches and the worktree's own hooks file", () => {
+  const folder = (id: string) => ({ workspace_id: id, name: id, read_only: false, prepare: async () => {}, at: { project_id: "p", workspace_id: id, folder: `/${id}`, read_only: false } });
+  const folders = [folder("app"), folder("other")];
+  assert.deepEqual([checksFolder(folders, undefined, undefined), checksFolder(folders, "other", "/other"), checksFolder(folders, "gone", undefined)], [folders[0], folders[1], undefined]);
+  assert.deepEqual(checksFolder(folders, "app", "/trees/one"), { workspace_id: "app", name: "app", read_only: false, at: { project_id: "p", workspace_id: "app", folder: "/trees/one", read_only: false } });
+});
+
 test("a refusal says in the person's words what is wrong, and changes nothing", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   await f.link(f.project, "app");
@@ -87,7 +95,7 @@ test("a refusal says in the person's words what is wrong, and changes nothing", 
   assert.deepEqual(await refused({ save: { ...TYPES, command: "  " }, shared: false }), [400, "先写一条命令。"]);
   assert.deepEqual(await refused({ save: { ...TYPES, files: ["ts"] }, shared: false }), [400, "「ts」不是文件后缀，写成 .ts 这样。"]);
   assert.deepEqual(await refused({ remove: "no-such-check" }), [400, "这条检查已经不在了，列表是最新的。"]);
-  for (const two of [{ remove: "a", decide: [] }, {}, { turn: "a" }]) assert.equal((await refused(two))[0], 400);
+  for (const two of [{ remove: "a", decide: [], shown: [] }, {}, { turn: "a" }, { decide: [] }]) assert.equal((await refused(two))[0], 400);
   assert.deepEqual((await f.request<AgentChecksView>(f.project, ROUTE)).body.checks, []);
 });
 

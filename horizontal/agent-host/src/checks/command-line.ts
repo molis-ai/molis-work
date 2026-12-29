@@ -1,6 +1,6 @@
 import { realpath, readFile, stat } from "node:fs/promises";
 import { realpathSync, statSync } from "node:fs";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentCheck, AgentCheckScript } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -10,9 +10,10 @@ import type { AgentCheck, AgentCheckScript } from "@molis-ai/molis-work-contract
 
 export const FILE_PLACEHOLDER = "{file}";
 
-/** `{file}` as the shell variable that holds the name, kept one word however the writer quoted it. */
+/** `{file}` as the shell variable that holds the name, kept one word however the writer quoted it. A `$(…)` inside quotes starts out unquoted again. */
 function withFileVariable(command: string): string {
   let out = "", quote: "'" | "\"" | undefined;
+  const around: (typeof quote)[] = [];
   for (let at = 0; at < command.length; at += 1) {
     if (command.startsWith(FILE_PLACEHOLDER, at)) {
       out += quote === "'" ? `'"$MOLIS_FILE"'` : quote === "\"" ? "$MOLIS_FILE" : `"$MOLIS_FILE"`;
@@ -21,7 +22,10 @@ function withFileVariable(command: string): string {
     }
     const char = command[at]!;
     if (char === "\\" && quote !== "'") { out += char + (command[at + 1] ?? ""); at += 1; continue; }
-    if (char === "'" || char === "\"") quote = quote === undefined ? char : quote === char ? undefined : quote;
+    if (char === "#" && quote === undefined && /^$|[\s;|&()]$/u.test(out)) { const end = command.indexOf("\n", at), rest = command.slice(at, end < 0 ? undefined : end); out += rest; at += rest.length - 1; continue; }
+    if (char === "(" && (quote === undefined || quote === "\"" && command[at - 1] === "$")) { around.push(quote); quote = undefined; }
+    else if (char === ")" && quote === undefined && around.length) quote = around.pop();
+    else if (char === "'" && quote !== "\"" || char === "\"" && quote !== "'") quote = quote === undefined ? char : undefined;
     out += char;
   }
   return out;
@@ -95,11 +99,24 @@ export async function namedScripts(command: string, folder: string, limit: numbe
   return [...found.values()];
 }
 
-/** The same places, asked for right before a write or a command: it is answered in one tick. */
+/** A word that reads as a file's place and nothing else: only such a one is kept from an AI before the file is there. */
+const PLAIN_PATH = /^(?:\.{0,2}\/)?[\p{L}\p{N}_@+.-]+(?:\/[\p{L}\p{N}_@+.-]+)*$/u;
+/** Where a file that is not there would be made: the last folder on the way that is there, by its real place, and the rest as written. */
+function placeToBe(path: string): string {
+  const above = dirname(path);
+  if (above === path) return path;
+  try { return join(realpathSync(above), basename(path)); } catch { return join(placeToBe(above), basename(path)); }
+}
+
+/** The same places, asked for right before a write or a command: it is answered in one tick. One that is missing counts too, or an AI could write what the check then runs. */
 export function scriptPathsNow(command: string, folder: string): string[] {
+  let root: string;
+  try { root = realpathSync(folder); } catch { return []; }
   return scriptWords(command).flatMap(word => {
-    try { const real = realpathSync(resolve(folder, word)); return insideOf(realpathSync(folder), real) && statSync(real).isFile() ? [real] : []; }
-    catch { return []; }
+    const wanted = resolve(root, word);
+    let real: string | undefined;
+    try { real = realpathSync(wanted); if (!statSync(real).isFile()) return []; } catch { real = PLAIN_PATH.test(word) ? placeToBe(wanted) : undefined; }
+    return real && insideOf(root, real) ? [real] : [];
   });
 }
 

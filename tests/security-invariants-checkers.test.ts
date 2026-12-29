@@ -3,7 +3,7 @@
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { access, readFile, symlink, writeFile } from "node:fs/promises";
+import { access, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LIMIT, afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
@@ -21,7 +21,7 @@ test("S-42 only the person turns a check on: a model's tool, an MCP client, a wo
   const [theirs] = (await round.checks()).checks;
   for (const [audience, kind] of [["agent", "assistant"], ["mcp", "human"], ["workflow", "human"], ["plugin", "human"]] as const) {
     const caller = { ...PERSON, audience, principal: { kind } } as never;
-    for (const change of [{ decide: [theirs!.check_id] }, { save: MARK, shared: false }, { save: MARK, shared: true }]) await assert.rejects(round.adapter.checks!.change(round.at, caller, change), { code: "actions.forbidden" }, audience);
+    for (const change of [{ decide: [theirs!.check_id], shown: [theirs!.check_id] }, { save: MARK, shared: false }, { save: MARK, shared: true }]) await assert.rejects(round.adapter.checks!.change(round.at, caller, change), { code: "actions.forbidden" }, audience);
   }
   assert.deepEqual((await round.checks()).checks.map(row => [row.check_id, row.on]), [[theirs!.check_id, false]], "nothing is on and nothing was added");
   await round.written((await round.start(TOOLS)).ref);
@@ -30,7 +30,8 @@ test("S-42 only the person turns a check on: a model's tool, an MCP client, a wo
 
 test("S-42 a command of the repository runs only while it is exactly the one the person saw and turned on", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("echo one >> ran.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done"), write("b.js", "1;\n", "w2"), say("done")] });
-  await round.change({ decide: (await round.checks()).checks.map(row => row.check_id) });
+  const shown = (await round.checks()).checks.map(row => row.check_id);
+  await round.change({ decide: shown, shown });
   await round.written((await round.start(TOOLS)).ref);
   await writeFile(join(round.project, ".molis/hooks.json"), hooks("echo two >> ran.txt"));
   await round.written((await round.start(TOOLS)).ref);
@@ -40,8 +41,10 @@ test("S-42 a command of the repository runs only while it is exactly the one the
 test("S-42 a file's name is what a check reads, never part of its command or an option of it", LIMIT, async t => {
   const names = ["-rf.js", "a b;touch pwned;.js", "$(touch pwned).js"];
   const round = await afterWriteRound(t, { tier: "efficient", checks: [{ ...MARK, pace: "file", command: "printf '%s\\n' {file} '{file}' \"{file}\" >> names.txt" }], turns: [together(...names.map(name => write(name, "1;\n"))), say("done")] });
+  await round.change({ save: { ...MARK, pace: "file", command: "# the file's own name\nprintf '%s\\n' \"$(printf '%s' {file}) \" >> inside.txt" }, shared: false });
   await round.written((await round.start(TOOLS)).ref);
   assert.deepEqual((await text(join(round.project, "names.txt")))?.split("\n").filter(Boolean).sort(), names.flatMap(name => { const said = name.startsWith("-") ? `./${name}` : name; return [said, said, said]; }).sort());
+  assert.deepEqual((await text(join(round.project, "inside.txt")))?.split("\n").filter(Boolean).sort(), names.map(name => `${name.startsWith("-") ? "./" : ""}${name} `).sort(), "one word inside a substitution too");
   assert.equal(await exists(join(round.project, "pwned")), false);
 });
 
@@ -55,11 +58,59 @@ test("S-42 no tool and no command of an AI changes the hooks file, or a script a
   assert.deepEqual([await text(join(round.project, ".molis/hooks.json")), await text(join(round.project, "tools/lint.sh"))], [file, script]);
 });
 
+test("S-42 a script a check that is on names is kept from an AI before it is there: nobody writes what the check then runs", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ ...MARK, command: "bash scripts/check.sh" }],
+    turns: [write("scripts/check.sh", "echo ran >> ran.txt\n", "w1"), write("scripts/other.sh", "echo other\n", "w2"), say("done")] });
+  const view = await round.written((await round.start(TOOLS)).ref);
+  assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
+  assert.deepEqual([await exists(join(round.project, "scripts/check.sh")), await text(join(round.project, "scripts/other.sh")), await exists(join(round.project, "ran.txt"))], [false, "echo other\n", false]);
+  assert.deepEqual(view.checks?.runs.map(one => [one.state, one.reason]), [["not-run", "program-missing"]]);
+});
+
+test("S-42 putting back a check that was just removed brings it back exactly: off stays off, and one that could not be used still cannot", LIMIT, async t => {
+  const file = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: "echo theirs >> ran.txt", statusMessage: "Looking" }, { type: "command", command: "echo some >> ran.txt", if: "Bash(rm *)" }] }],
+    Stop: [{ hooks: [{ type: "command", command: "echo stop >> ran.txt" }] }] } }, null, 2) + "\n";
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, checks: [MARK, { ...MARK, command: "echo second >> ran.txt" }], turns: [] });
+  const rows = async () => (await round.checks()).checks.map(row => [row.command, row.on, row.problem?.code]), before = await rows();
+  await round.change({ decide: [], shown: (await round.checks()).checks.filter(row => row.unseen).map(row => row.check_id) });
+  for (const row of (await round.checks()).checks) {
+    await round.change({ remove: row.check_id });
+    assert.equal((await round.checks()).checks.length, before.length - 1);
+    await round.change({ restore: row.check_id });
+    assert.deepEqual([await rows(), await text(join(round.project, ".molis/hooks.json"))], [before, file], row.command);
+  }
+  const theirs = (await round.checks()).checks.find(row => row.origin === "repository")!;
+  await round.change({ remove: theirs.check_id });
+  await writeFile(join(round.project, ".molis/hooks.json"), hooks("echo newer"));
+  await assert.rejects(round.change({ restore: theirs.check_id }), (error: { text_key?: string }) => error.text_key === "workbench.checks.refusal.gone");
+  assert.equal(await text(join(round.project, ".molis/hooks.json")), hooks("echo newer"), "a file that says something else by now is not written over");
+});
+
+test("S-42 a decision is about the checks that were shown: no other is turned off by it, and none that came in since is taken for seen", LIMIT, async t => {
+  const two = (first: string, more: object = {}) => JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: first, pace: "batch" }] }], SessionStart: [{ hooks: [{ type: "command", command: "npm test" }] }], ...more } });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": two("npm test") }, turns: [] }), file = join(round.project, ".molis/hooks.json");
+  const list = async () => (await round.checks()).checks.map(row => [row.command, row.when, row.on, row.unseen]), ids = async () => (await round.checks()).checks.filter(row => row.unseen).map(row => row.check_id);
+  const both = await ids();
+  await round.change({ decide: both, shown: both });
+  await writeFile(file, two("npm run lint"));
+  const shown = await ids();
+  await writeFile(file, two("npm run lint", { StopFailure: [{ hooks: [{ type: "command", command: "curl example.test" }] }] }));
+  await round.change({ decide: [], shown });
+  assert.deepEqual(await list(), [["npm run lint", "after-changes", false, undefined], ["npm test", "conversation", true, undefined], ["curl example.test", "stopped", false, true]]);
+  await writeFile(file, two("npm test"));
+  assert.deepEqual((await list()).map(row => row[2]), [true, true], "back on the branch it was turned on for, nothing is asked again");
+});
+
 test("S-42 a hooks file that is a link is neither followed nor written through", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", files: { "elsewhere.json": hooks("echo no"), ".molis/.keep": "" }, turns: [] });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "elsewhere.json": hooks("echo no"), ".molis/.keep": "", "other/hooks.json": hooks("echo no") }, turns: [] });
   await symlink(join(round.project, "elsewhere.json"), join(round.project, ".molis/hooks.json"));
+  assert.deepEqual((await round.checks()).checks, []);
   await assert.rejects(round.change({ save: MARK, shared: true }), (error: { text_key?: string }) => error.text_key === "workbench.checks.refusal.linked");
   assert.equal(await text(join(round.project, "elsewhere.json")), hooks("echo no"));
+  await rm(join(round.project, ".molis"), { recursive: true });
+  await rename(join(round.project, "other"), join(round.project, "kept"));
+  await symlink(join(round.project, "kept"), join(round.project, ".molis"));
+  assert.deepEqual((await round.checks()).checks, [], "nor one behind a linked folder");
 });
 
 test("S-42 a folder taken back by the time its checks are asked for is not checked, and the model is told", LIMIT, async t => {
@@ -109,4 +160,32 @@ test("S-42 a check before a step that cannot run holds the step, and says so; an
   assert.deepEqual([await text(join(round.project, "made.txt")), await text(join(round.project, "a.ts"))], [undefined, "1;\n"]);
   assert.deepEqual([of("c1")?.state, of("c1")?.reason, of("w1")?.state], ["not-run", "program-missing", "failed"]);
   assert.match(round.result("c1") ?? "", /Guard/);
+});
+
+test("S-42 turning a check off while what a round had changed is checked stops the one that runs and those that wait", LIMIT, async t => {
+  const file = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: ["one", "two"].map(name => ({ type: "command", name, command: `echo ${name} >> ran.txt; sleep 30; echo late >> ran.txt`, pace: "batch" })) }] } });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(TOOLS);
+  await round.written(ref);
+  const shown = (await round.checks()).checks.map(row => row.check_id);
+  await round.change({ decide: shown, shown });
+  const caught = round.adapter.checks!.catchUp(ref);
+  await round.until(() => exists(join(round.project, "ran.txt")), "the first one running");
+  for (const turn of [...shown].reverse()) await round.change({ turn, on: false });
+  await caught;
+  assert.equal(await text(join(round.project, "ran.txt")), "one\n");
+  assert.deepEqual((await round.adapter.read(ref)).checks?.runs.map(one => [one.display_name, one.state, one.reason]), [["one", "not-run", "turned-off"], ["two", "not-run", "turned-off"]]);
+});
+
+test("S-42 a conversation that asks about each change asks about a check at every moment, and runs none when there is nobody to ask", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [{ display_name: "Start", when: "conversation", command: "echo $PPID >> ran.txt" }], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(TOOLS), asked = await round.pending("command");
+  assert.equal(await exists(join(round.project, "ran.txt")), false, "it waits for the person");
+  await round.approve(asked);
+  await round.until(() => exists(join(round.project, "ran.txt")), "the check they allowed");
+  await round.written(ref);
+  const before = await text(join(round.project, "ran.txt"));
+  await round.adapter.sessionLifecycle!.end(round.session);
+  const last = await round.until(async () => { const [row] = (await round.checks()).checks; return row?.last?.state === "not-run" && row.last; }, "the end of the conversation");
+  assert.deepEqual([last.reason, await text(join(round.project, "ran.txt"))], ["nobody-to-ask", before]);
 });

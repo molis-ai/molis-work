@@ -75,13 +75,36 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
   };
   const placesOf = (repository: RepositoryChecks, id: string) => repository.hooks.filter(hook => hook.check.check_id === id).map(hook => hook.place);
 
+  /** What each folder lost last, for as long as this Host runs: enough to put it back exactly, with everything its file said. */
+  const removed = new Map<string, { readonly check: AgentCheck; readonly on: boolean; readonly at?: number; readonly file?: { readonly before: string; readonly after: string } }>();
+  const folderKey = (at: AgentChecksAt) => `${at.project_id}\0${at.workspace_id}\0${at.folder}`;
   const remove = async (at: AgentChecksAt, caller: ActionExecutionContext, id: string) => {
     const [kept, repository] = await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]);
-    const own = kept.own.find(check => check.check_id === id), places = placesOf(repository, id);
-    if (own) await keep(at, held => ({ ...held, own: held.own.filter(check => check.check_id !== id) }));
-    else if (places.length) { writable(at); await caller.beforeEffect(); await writeHooks(at.folder, edited(() => removeHook(repository.source!, places))); }
-    else throw missing();
-    await turn(at, caller, [own ?? repository.hooks.find(hook => hook.check.check_id === id)!.check], false);
+    const place = kept.own.findIndex(check => check.check_id === id), places = placesOf(repository, id), on = isOn(at)(id);
+    if (place >= 0) {
+      await keep(at, held => ({ ...held, own: held.own.filter(check => check.check_id !== id) }));
+      removed.set(folderKey(at), { check: kept.own[place]!, on, at: place });
+    } else if (places.length) {
+      writable(at);
+      const before = repository.source!, after = edited(() => removeHook(before, places));
+      await caller.beforeEffect();
+      await writeHooks(at.folder, after);
+      removed.set(folderKey(at), { check: repository.hooks.find(hook => hook.check.check_id === id)!.check, on, file: { before, after } });
+    } else throw missing();
+    await turn(at, caller, [removed.get(folderKey(at))!.check], false);
+  };
+  /** Undoes the last removal. A file that says something else by now is not written over. */
+  const restore = async (at: AgentChecksAt, caller: ActionExecutionContext, id: string) => {
+    const last = removed.get(folderKey(at));
+    if (last?.check.check_id !== id) throw missing();
+    if (last.file) {
+      writable(at);
+      if ((await repositoryChecks(at.folder)).source !== last.file.after) throw missing();
+      await caller.beforeEffect();
+      await writeHooks(at.folder, last.file.before);
+    } else await keep(at, held => { const others = held.own.filter(one => one.check_id !== id); return { ...held, own: [...others.slice(0, last.at), last.check, ...others.slice(last.at)] }; });
+    removed.delete(folderKey(at));
+    if (last.on) await turn(at, caller, [last.check], true);
   };
 
   const save = async (at: AgentChecksAt, caller: ActionExecutionContext, change: Extract<AgentChecksChange, { save: unknown }>) => {
@@ -114,6 +137,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
   };
 
   return {
+    worksIn: run => checks.worksIn(run.session_id, run.run_id),
     async read(at) {
       const [kept, last, repository, claude] = await Promise.all([store.read(at.project_id, at.workspace_id), store.last(at.project_id, at.workspace_id), repositoryChecks(at.folder), claudeHooks(at.folder)]);
       const rows = await checkRows({ folder: at.folder, kept, repository, last, isOn: isOn(at) });
@@ -125,6 +149,7 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
       if (!isDirectPerson(caller)) throw notThePerson("Only the person changes their checks");
       if ("save" in change) return save(at, caller, change);
       if ("remove" in change) return remove(at, caller, change.remove);
+      if ("restore" in change) return restore(at, caller, change.restore);
       const [kept, repository] = await Promise.all([store.read(at.project_id, at.workspace_id), repositoryChecks(at.folder)]);
       if ("take" in change) {
         const claude = await claudeHooks(at.folder), taken = (claude?.rows ?? []).filter(row => change.take.includes(row.check_id) && !row.problem).map(({ on: _on, scripts: _scripts, problem: _problem, ...check }): AgentCheck => check);
@@ -132,13 +157,11 @@ export function createChecksDesk({ checks, permissions, sandboxed, folderState, 
         return turn(at, caller, taken, true);
       }
       if ("decide" in change) {
-        const unseen = unseenHooks(repository, kept, isOn(at)), rows = await checkRows({ folder: at.folder, kept, repository, last: {}, isOn: isOn(at) });
-        const chosen = unseen.filter(hook => change.decide.includes(hook.check.check_id)).map(hook => hook.check);
-        // What each of them took the place of was allowed as it was, and is no longer there to run.
-        const replaced = rows.flatMap(row => row.was === undefined ? [] : kept.seen.filter(one => one.command === row.was)).map(one => ({ ...one, when: "after-changes" as const, origin: "repository" as const }));
-        await keep(at, held => rememberSeen(held, unseen));
-        await turn(at, caller, replaced, false);
-        return turn(at, caller, chosen, true);
+        // One that came into the file after the question was drawn was not part of it, and is still asked about. What a changed one was before keeps
+        // its own yes: it is not there to run, and back on the branch that has it nothing is asked again.
+        const shown = unseenHooks(repository, kept, isOn(at)).filter(hook => change.shown.includes(hook.check.check_id));
+        await keep(at, held => rememberSeen(held, shown));
+        return turn(at, caller, shown.map(hook => hook.check).filter(check => change.decide.includes(check.check_id)), true);
       }
       const hook = repository.hooks.find(one => one.check.check_id === change.turn), check = kept.own.find(one => one.check_id === change.turn) ?? hook?.check;
       if (!check || hook?.problem && check === hook.check) throw missing();

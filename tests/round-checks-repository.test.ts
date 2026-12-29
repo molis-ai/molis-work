@@ -13,12 +13,13 @@ const lines = async (path: string) => (await readFile(path, "utf8").catch(() => 
 const hooks = (...commands: string[]) => JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: commands.map(command => ({ type: "command", command, pace: "batch", name: command.split(" ").at(-1) })) }] } }, null, 2);
 
 test("a repository's checks do not run until the person has seen them; turned on, they check what the round had changed", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("echo ran >> one.log", "echo ran >> two.log") }, turns: [write("a.ts", "1;\n", "w1"), say("done"), write("b.ts", "1;\n", "w2"), say("done")] });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("echo ran >> one.log", "echo ran >> two.log") }, turns: [write("a.ts", "1;\n", "w1"), run("true", "c1"), say("done"), write("b.ts", "1;\n", "w2"), say("done")] });
   const first = await round.start(TOOLS), view = await round.written(first.ref);
-  assert.deepEqual([view.checks?.runs, view.checks?.unseen], [[], 2]);
+  assert.deepEqual([view.checks?.runs, view.checks?.unseen], [[], 2], "a later reply that changes nothing does not take the question back");
   assert.deepEqual((await round.checks()).checks.map(row => [row.origin, row.on, row.unseen]), [["repository", false, true], ["repository", false, true]]);
-  const [one] = (await round.checks()).checks;
-  await round.change({ decide: [one!.check_id] });
+  assert.deepEqual(await round.adapter.checks!.worksIn(first.ref), { workspace_id: "app", folder: round.project });
+  const shown = (await round.checks()).checks.map(row => row.check_id);
+  await round.change({ decide: shown.slice(0, 1), shown });
   assert.deepEqual((await round.checks()).checks.map(row => [row.on, row.unseen]), [[true, undefined], [false, undefined]]);
   await round.adapter.checks!.catchUp(first.ref);
   const caught = await round.adapter.read(first.ref);
@@ -30,7 +31,8 @@ test("a repository's checks do not run until the person has seen them; turned on
 
 test("a changed command is held with what it was, the others go on, and the old command back again needs no new yes", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": hooks("echo ran >> one.log", "echo ran >> two.log") }, turns: [write("a.ts", "1;\n", "w1"), say("done")] });
-  await round.change({ decide: (await round.checks()).checks.map(row => row.check_id) });
+  const shown = (await round.checks()).checks.map(row => row.check_id);
+  await round.change({ decide: shown, shown });
   await writeFile(join(round.project, ".molis/hooks.json"), hooks("echo changed >> one.log", "echo ran >> two.log"));
   assert.deepEqual((await round.checks()).checks.map(row => [row.command, row.on, row.unseen, row.was]), [["echo changed >> one.log", false, true, "echo ran >> one.log"], ["echo ran >> two.log", true, undefined, undefined]]);
   const view = await round.written((await round.start(TOOLS)).ref);

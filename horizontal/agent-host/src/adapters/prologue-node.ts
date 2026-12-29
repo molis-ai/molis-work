@@ -361,7 +361,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       await control?.recheckTold?.();
       if (attempt) await control?.approveModelAttempt?.(attempt);
     },
-    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => network?.starting(command, folderChecks?.projectOf(command.commandId))),
+    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => network?.starting(command, folderChecks?.startedFor(command.commandId))),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
     retryUnansweredModelCalls: true,

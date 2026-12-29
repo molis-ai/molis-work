@@ -84,3 +84,11 @@ test("a pass says less when the round changed what the command does", LIMIT, asy
   const view = await round.written((await round.start(TOOLS)).ref);
   assert.deepEqual(view.checks?.runs.map(one => one.loosened_by), [["package.json"]]);
 });
+
+test("closing the Host stops the check that runs beside a round and starts none of those after it", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("conversation", "echo one >> moments.log; sleep 30", { edge: "start" }), check("conversation", "echo two >> moments.log", { edge: "start" })], turns: [say("done")] }), log = join(round.project, "moments.log");
+  await round.written((await round.start(TOOLS)).ref);
+  await round.until(async () => (await lines(log)).length === 1, "the first one running");
+  await round.adapter.close();
+  assert.deepEqual(await lines(log), ["one"]);
+});

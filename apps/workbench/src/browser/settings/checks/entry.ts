@@ -57,7 +57,6 @@ export function mount(root: HTMLElement): void {
     }
   };
   const row = (id: string): AgentCheckRow | undefined => screen?.view.checks.find(one => one.check_id === id);
-  const asSaved = (check: AgentCheckRow): AgentChecksChange => ({ save: checkFromForm(formOf(check)), shared: check.origin === "repository" });
   const rowOf = (id: string) => `[data-check="${CSS.escape(id)}"] summary`;
 
   const tryOne = async (of: string) => {
@@ -96,9 +95,9 @@ export function mount(root: HTMLElement): void {
       }
       case "scripts": screen.scripts = screen.scripts === of ? undefined : of; draw(); break;
       case "try": void tryOne(of); break;
-      case "remove": { const check = row(of); if (check) { screen.open = undefined; void change({ remove: of }, { said: uiText.text(check.origin === "own" ? "workbench.checks.said.removed" : "workbench.checks.said.removed-shared", { name: check.display_name }), undo: asSaved(check), focus: `[data-checks-act="new"]` }); } break; }
+      case "remove": { const check = row(of); if (check) { screen.open = undefined; void change({ remove: of }, { said: uiText.text(check.origin === "own" ? "workbench.checks.said.removed" : "workbench.checks.said.removed-shared", { name: check.display_name }), undo: { restore: of }, focus: `[data-checks-act="new"]` }); } break; }
       case "suggest": { const one = screen.view.suggested?.find(({ command }) => command === of); if (one) void change({ save: { display_name: button.closest(".mw-setting-row")?.querySelector("strong")?.textContent ?? "", when: "after-changes", pace: "batch", command: one.command }, shared: false }, { said: uiText.text("workbench.checks.said.saved") }); break; }
-      case "decide": { const rows = screen.view.checks.filter(one => one.unseen), on = of === "all" ? rows.map(one => one.check_id) : []; void change({ decide: on }, { said: uiText.text(on.length ? "workbench.checks.said.on" : of === "some" ? "workbench.checks.said.pick" : "workbench.checks.said.left-off", { count: on.length }) }); break; }
+      case "decide": { const rows = screen.view.checks.filter(one => one.unseen), shown = rows.map(one => one.check_id), on = of === "all" ? shown : []; void change({ decide: on, shown }, { said: uiText.text(on.length ? "workbench.checks.said.on" : of === "some" ? "workbench.checks.said.pick" : "workbench.checks.said.left-off", { count: on.length }) }); break; }
       case "take": { const take = of === "picked" ? [...screen.picked] : []; void change({ take }, take.length ? { said: uiText.text("workbench.checks.said.taken", { count: take.length }) } : {}); break; }
     }
   });

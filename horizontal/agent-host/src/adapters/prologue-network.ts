@@ -47,7 +47,7 @@ export interface RoundNetwork {
    * conversation that is offline by now. With one, the relay refuses its connections instead. From here on a command given this Mac's
    * ports is known, as the system cannot take them back from it: going offline stops it.
    */
-  starting(command: Pick<CommandDispatchContext, "rootRef" | "commandId" | "localPorts">, project?: string): void;
+  starting(command: Pick<CommandDispatchContext, "rootRef" | "commandId" | "localPorts">, check?: { readonly project: string; readonly session: string }): void;
   /** Whether a message from one session to another would have an online conversation work for an offline one. An answer to its own request may go. */
   leavesOffline(from: string, to: string): boolean;
   /** Runs one tool attempt as its round's, so a conversation opened while it works is known to be opened by it. */
@@ -245,10 +245,10 @@ export function createRoundNetwork(deps: {
       if (COMMAND_TOOLS.has(name) && !deps.sandboxed()) return { kind: "deny", why: toolReply(GATEWAY_FEEDBACK.commandsNeedNetworkOff, select) };
       return { kind: "allow" };
     },
-    starting({ rootRef, commandId, localPorts }, project) {
-      // A check the person runs by hand, outside any round, answers to the project's switch alone.
-      if (!deps.sandboxed() && !(project !== undefined && permissions.agentNetworkOpen(project))) {
-        const session = rootRef ? sessionForRoot(rootRef.id) : undefined;
+    starting({ rootRef, commandId, localPorts }, check) {
+      // A check answers to its conversation like any other command; one the person runs by hand, outside any, to the project's switch.
+      if (!deps.sandboxed() && !(check && !check.session && permissions.agentNetworkOpen(check.project))) {
+        const session = check?.session || (rootRef ? sessionForRoot(rootRef.id) : undefined);
         if (session === undefined) throw agentErrors.review_not_permitted("Network is off for this conversation", { key: "workbench.agent-network.error.off" });
         this.assertOpen(session);
       }

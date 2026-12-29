@@ -35,6 +35,8 @@ const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): 
 export const PERSON = { actor_id: "user", project_id: OWNER.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"], beforeEffect: async () => {} } as unknown as ActionExecutionContext;
 
 export async function afterWriteRound(t: TestContext, setup: { readonly checks?: readonly AgentCheckInput[]; readonly tier?: "cautious" | "efficient"; /** Files the folder has before the round, by path. */ readonly files?: Readonly<Record<string, string>>; readonly git?: boolean; readonly turns: readonly (Turn | Reading)[];
+  /** The conversation has the person see every change, as the Assistant's do. */
+  readonly each?: true;
   /** The round's own check before anything leaves for it (its plugin instance, its Character), as the Host gives it to `start`; absent, nothing is checked. */
   readonly beforeDispatch?: () => void | Promise<void> }) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "after-write-"))), project = join(root, "project");
@@ -73,6 +75,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
   const change = (what: AgentChecksChange) => adapter.checks!.change(at, PERSON, what);
   for (const check of setup.checks ?? []) await change({ save: check, shared: false });
   const directory = { canonical_path: project, realpath_verified: true };
+  const directories = setup.each ? { directories: { review_each_change: true as const, directories_revision: "r1", default: "app", read_write: ["app"], read: [], execution: { kind: "folder" as const, workspace_id: "app" } } } : {};
   const session = await adapter.createSession({ ...OWNER, title: "after-write checks" });
   /** The text of the tool result the model got back for this call, in the request that followed it. */
   const result = (callId: string): string | undefined => {
@@ -100,7 +103,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
     start: (tools: readonly string[] = ["read-file", "write"], turns?: number, in_session = session) => {
       const dispatch = promptDispatch(prompts, OWNER.plugin_id);
       return adapter.start({ ...OWNER, directory, session: in_session, task: "Write the files.", role_id: "writer",
-        role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools] }, ...(turns ? { budget: { max_turns: turns } } : {}) },
+        role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools], ...directories }, ...(turns ? { budget: { max_turns: turns } } : {}) },
       { beforeDispatch: modelDispatch(() => setup.beforeDispatch?.(), dispatch.sent, dispatch.select) });
     },
     /** The next review not yet answered, of this kind. */

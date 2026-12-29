@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstat, readFile } from "node:fs/promises";
+import { lstatSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { capability, subjectKeyOf, type PermissionCaller, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckLast, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -126,12 +126,15 @@ const readRepository = (source: string | undefined): RepositoryChecks => {
   return "broken" in read ? { source, hooks: [], broken: read.broken } : { source, hooks: read.hooks };
 };
 
+/** The file itself and only it: one that is a link, or stands behind one, is not the repository's own and is not read. */
 export async function repositoryChecks(folder: string): Promise<RepositoryChecks> {
-  return readRepository(await readFile(join(folder, MOLIS_HOOKS_FILE), "utf8").catch(() => undefined));
+  const file = join(folder, MOLIS_HOOKS_FILE), linked = async (path: string) => (await lstat(path)).isSymbolicLink();
+  try { return readRepository(await linked(dirname(file)) || await linked(file) ? undefined : await readFile(file, "utf8")); } catch { return readRepository(undefined); }
 }
 export function repositoryChecksNow(folder: string): RepositoryChecks {
   let source: string | undefined;
-  try { source = readFileSync(join(folder, MOLIS_HOOKS_FILE), "utf8"); } catch { /* none */ }
+  const file = join(folder, MOLIS_HOOKS_FILE);
+  try { if (![dirname(file), file].some(path => lstatSync(path).isSymbolicLink())) source = readFileSync(file, "utf8"); } catch { /* none */ }
   return readRepository(source);
 }
 
@@ -143,10 +146,10 @@ export function unseenHooks(repository: RepositoryChecks, kept: KeptChecks, isOn
 
 const samePlace = (a: HookPlace, b: HookPlace) => a.event === b.event && a.group === b.group && a.hook === b.hook;
 
-/** What stood where this one stands now, or under its name, and is no longer in the file: the command it was turned on with. */
+/** What stood where this one stands now, or under its name, and is no longer in the file: the one the person decided about last. */
 function before(hook: ReadHook, repository: RepositoryChecks, kept: KeptChecks): SeenCheck | undefined {
   const present = new Set(repository.hooks.map(one => one.check.check_id)), gone = kept.seen.filter(one => !present.has(one.check_id));
-  return gone.find(one => one.display_name === hook.check.display_name && one.display_name !== one.command) ?? gone.find(one => samePlace(one.place, hook.place));
+  return gone.filter(one => one.display_name === hook.check.display_name && one.display_name !== one.command).at(-1) ?? gone.filter(one => samePlace(one.place, hook.place)).at(-1);
 }
 
 export async function checkRows(input: { readonly folder: string; readonly kept: KeptChecks; readonly repository: RepositoryChecks; readonly last: Readonly<Record<string, AgentCheckLast>>; isOn(id: string): boolean }): Promise<AgentCheckRow[]> {

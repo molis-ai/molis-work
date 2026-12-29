@@ -136,7 +136,9 @@ export function readHooks(source: string, origin: AgentCheckOrigin): ReadHooks {
       for (const [hook, one] of held.hooks.entries()) {
         if (!isRecord(one)) return { broken: {} };
         const { input, problem: why } = readHook(event, held.matcher, one);
-        hooks.push({ place: { event, group, hook }, check: checkOf(origin, input), ...(why ? { problem: why } : {}) });
+        const check = checkOf(origin, input);
+        // One that cannot be used is a row of its own, never the check it would be without what makes it unusable.
+        hooks.push({ place: { event, group, hook }, check: why ? { ...check, check_id: sha256Json([check.check_id, event, why.code]).slice(0, 32) } : check, ...(why ? { problem: why } : {}) });
       }
     }
   }

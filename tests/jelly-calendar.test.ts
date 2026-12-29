@@ -169,3 +169,24 @@ test("a reminder says when the entry begins: the clock time on its own day, the 
   const tokyo = new Date("2026-12-17T15:00:00.000Z");
   assert.deepEqual(said("day", tokyo, 0, 1), { key: "jelly.reminder.all-day", args: [{ name: "date", kind: "date", at: tokyo.toISOString(), style: "month-day", time_zone: "Asia/Tokyo" }] }, "18 December there, whatever this computer's date is");
 });
+
+test("moving a series keeps the last occurrence, its note and its completion in a short month", () => {
+  for (const [year, last] of [["2027", "28"], ["2028", "29"]] as const) {
+    const start = `${year}-01-31`, moved = `${year}-01-30`, feb = `${year}-02-${last}`;
+    const value = series({ start_date: start, end_date: start, rule: { unit: "month", every: 1, day: { on: "date", date: 31 }, missing: "last", until: feb },
+      exceptions: { [feb]: { patch: { notes: "凭证" } } }, completions: { [feb]: at } });
+    for (const scope of ["all", "thisAndFuture"] as const) {
+      const result = changeJellySeries(value, start, scope, { start_date: moved, rule: value.rule }, at, "n");
+      const next = (scope === "all" ? result.series : result.created)!;
+      assert.equal(next.rule.until, feb);
+      const list = jellyOccurrences([], [next], moved, `${year}-03-31`);
+      assert.deepEqual(days(list), [moved, feb]);
+      assert.deepEqual([list[1]!.notes, list[1]!.completed_at], ["凭证", at]);
+    }
+    const shortened = changeJellySeries(value, start, "all", { start_date: moved, rule: { ...value.rule, until: `${year}-02-20` } }, at, "n").series!;
+    assert.equal(shortened.rule.until, `${year}-02-20`);
+    assert.deepEqual(days(jellyOccurrences([], [shortened], moved, feb)), [moved]);
+    const between = { ...value, rule: { ...value.rule, until: `${year}-03-15` } };
+    assert.equal(changeJellySeries(between, start, "all", { start_date: moved }, at, "n").series!.rule.until, `${year}-03-14`);
+  }
+});

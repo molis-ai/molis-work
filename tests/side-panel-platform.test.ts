@@ -763,7 +763,8 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   assert.doesNotMatch(bodyHtml, /<a\b|data:/u, "a non-previewable file offers no link built from plugin bytes");
   assert.equal(bodyHtml.includes("data:image/svg+xml"), false, "base64 image/svg+xml must not emit a data:image/svg+xml URL");
   assert.equal(bodyHtml.includes("<img"), false, "base64 image/svg+xml must not render <img>");
-  assert.match(bodyHtml, /side-files-note.*image\/svg\+xml/u, "base64 image/svg+xml falls back to non-previewable note");
+  assert.match(bodyHtml, /side-files-note.*SVG/u, "the blocked image gets a readable format, never its contents");
+  assert.doesNotMatch(bodyHtml, /image\/svg\+xml/u);
 
   // 7. P2-05: base64 raster images (e.g. image/png) continue to render <img> normally.
   contentReply = { content: { title: "ok.png", media_type: "image/png", encoding: "base64", data: "iVBORw==" } };
@@ -776,8 +777,18 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
     contentReply = { content: { title: "empty.png", media_type: "image/png", encoding: "base64", data } };
     bodyHtml = "";
     await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
-    assert.match(bodyHtml, /side-files-note.*image\/png/u);
+    assert.match(bodyHtml, /side-files-note.*PNG/u);
+    assert.doesNotMatch(bodyHtml, /image\/png/u);
     assert.doesNotMatch(bodyHtml, /<img|<a\b|data:/u);
+  }
+
+  for (const title of ["Plan.PpTx", "no-extension"]) {
+    contentReply = { content: { title, media_type: "application/octet-stream", encoding: "base64", data: "AAEC" } };
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+    assert.match(bodyHtml, /side-files-note[^>]*>[^<]+/u);
+    if (title === "Plan.PpTx") assert.match(bodyHtml, /PPTX/u);
+    assert.doesNotMatch(bodyHtml, /octet-stream|AAEC|<img|<a\b|data:/u);
   }
 
   // A cited image stays while a neighbour changes, and loses its zoom listener as soon as the work loses access.

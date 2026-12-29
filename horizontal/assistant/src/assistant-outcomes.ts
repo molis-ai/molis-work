@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { afterParkedAnswer, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, conversationOf, ownerOf, type ReviewDecision, roundAfterParkedAnswer, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { assistantWords, assistantErrors } from "./assistant-errors.js";
@@ -344,6 +345,6 @@ export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard">
   store.addCard({ card_id: `card-${randomUUID()}`, work_id: work.work_id, run_id: run_id ?? null,
     revision: 1, status: "done", title: view.action.title, summary: presentation.summary, provider: view.provider.title,
     capability_title: view.action.title, effect: view.action.effect,
-    reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+    reference: actionReferenceOf(view),
     input: {}, input_schema: {}, editable: [], missing: [], outcome: presentation.summary_text ?? { literal: presentation.summary }, presentation, created_at: at, updated_at: at });
 }

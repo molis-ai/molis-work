@@ -25,7 +25,7 @@ export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } fro
 export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purge.js";
 export { AssistantRelations, identity, type OpenRelationsLedger } from "./assistant-relations.js";
 export {
-  actionReference, assistantActionContext, assistantActionOwners, assistantActionRows, assistantActionScope, assistantContributions,
+  assistantActionContext, assistantActionOwners, assistantActionRows, assistantActionScope, assistantContributions,
   assistantRoundActions, mayBeGiven,
 } from "./assistant-round-actions.js";
 export { assistantSetupMaterial } from "./assistant-round-materials.js";

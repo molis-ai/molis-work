@@ -122,15 +122,10 @@ export function hunkRows(hunks: readonly UnifiedHunk[]): TextDiffRow[] {
   return hunks.flatMap((hunk) => [...hunk.rows]);
 }
 
-export function countChangedLines(hunks: readonly UnifiedHunk[]): { added: number; removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const hunk of hunks) {
-    for (const row of hunk.rows) {
-      if (row.kind === "insert") added += 1;
-      else if (row.kind === "delete") removed += 1;
-    }
-  }
+/** How many lines these rows or steps add and remove. */
+export function countChangedLines(rows: readonly { readonly kind: string }[]): { added: number; removed: number } {
+  let added = 0, removed = 0;
+  for (const { kind } of rows) if (kind === "insert") added++; else if (kind === "delete") removed++;
   return { added, removed };
 }
 

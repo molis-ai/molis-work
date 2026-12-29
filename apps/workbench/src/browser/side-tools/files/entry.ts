@@ -9,6 +9,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { FileHandlerTarget } from "../../../file-handlers.js";
+import { readClientPluginTitles } from "../../../client-directory.js";
 import { subscribeShellEvents } from "../../shell-event-stream.js";
 import type { RestoreSide, SideShown } from "../reviews.js";
 import {
@@ -161,7 +162,8 @@ async function openSideFile(
     stamp.dateTime = item!.updated_at!;
     stamp.textContent = wordsAt(stamp.dateTime);
   }
-  const details = [source?.title, stamp, sizeText(item?.size)].filter((detail): detail is string | HTMLTimeElement =>
+  const owner = source && readClientPluginTitles(document)[source.plugin_id];
+  const details = [owner || source?.title, sizeText(item?.size), stamp].filter((detail): detail is string | HTMLTimeElement =>
     Boolean(detail),
   );
   rt.meta.replaceChildren(...details.flatMap((detail, index) => (index ? [" · ", detail] : [detail])));
@@ -682,11 +684,15 @@ export function mountFiles(host: FilesHost) {
       openButton.hidden = !target;
       openButton.dataset.surface = target?.surface || "";
       openButton.dataset.id = target?.id || "";
-      if (rt.openLabel)
+      if (rt.openLabel) {
+        const plugin = target && readClientPluginTitles(document)[target.surface];
         rt.openLabel.textContent =
           target?.surface === "materials"
             ? globalThis.t.text("workbench.side-panel-files.open-main")
-            : globalThis.t.text("workbench.side-panel-files.open-its-plugin");
+            : plugin
+              ? globalThis.t.text("workbench.file-handlers.open-in-plugin", { plugin })
+              : globalThis.t.text("workbench.side-panel-files.open-its-plugin");
+      }
     },
     paintHandlers(target) {
       rt.currentFileTarget = target;

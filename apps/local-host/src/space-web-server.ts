@@ -164,6 +164,7 @@ async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, 
     teamHome: selected.space.kind === "team" ? selected.directory : undefined,
     readOnly: () => ctx.surfaces.get(selected.space.spaceId)?.readOnly() === true,
     expired: () => session.auth.expired(),
+    signedIn: () => session.auth.identity() != null,
     service: () => { if (!selected.current?.()) throw spaceChangedError(); return ctx.syncFor(selected, request); },
     copy: () => ctx.copyContextFor(selected, request, response),
   });

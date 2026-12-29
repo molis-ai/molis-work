@@ -55,7 +55,7 @@ function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input:
     kind,
     name: filename,
     relative_path: relative,
-    mime: input.mime || mimeFor(kind, filename),
+    mime: mimeFor(kind, filename, input.mime),
     size_bytes: referenceOnly ? (input.size_bytes ?? 0) : bytes.byteLength,
     origin_hash: digest,
     copy_hash: digest,

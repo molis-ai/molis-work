@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { openHomelessInstallStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 const sharedRepositories = new WeakMap<PluginRuntimeDatabase, PluginRuntimeRepository>();
 
@@ -138,7 +139,7 @@ const ownInstallTable = new WeakMap<PluginRuntimeDatabase, boolean>();
 function holdsInstallTable(db: PluginRuntimeDatabase): boolean {
   let holds = ownInstallTable.get(db);
   if (holds === undefined) {
-    holds = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get() !== undefined;
+    holds = sqliteTableExists(db, "plugin_runtime_installs");
     ownInstallTable.set(db, holds);
   }
   return holds;

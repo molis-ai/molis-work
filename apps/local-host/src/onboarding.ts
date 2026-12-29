@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { intakeMaterial, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -7,7 +6,7 @@ import type {
   OnboardingDraftGetInput, OnboardingDraftInput, OnboardingDraftKeepInput, OnboardingTakeResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
-import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, atomicWriteFileSync, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { readVersionedFileOr } from "./directory-access.js";
 import { effectiveManifestText, effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -117,14 +116,10 @@ export function writeMolisWorkOnboardingState(
   state: MolisWorkOnboardingState,
 ): MolisWorkOnboardingState {
   const home = molisWorkHome(homeDirectory);
-  const configDirectory = path.join(home, "config");
   const statePath = path.join(home, ONBOARDING_STATE_RELATIVE_PATH);
-  const tempPath = path.join(configDirectory, `.onboarding-${process.pid}-${randomUUID()}.tmp`);
   const normalized = normalizeState(state);
   assertOnboardingWritable(homeDirectory);
-  mkdirSync(configDirectory, { recursive: true });
-  writeFileSync(tempPath, `${JSON.stringify(normalized, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-  renameSync(tempPath, statePath);
+  atomicWriteFileSync(statePath, `${JSON.stringify(normalized, null, 2)}\n`);
   return normalized;
 }
 

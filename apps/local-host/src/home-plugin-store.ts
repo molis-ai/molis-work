@@ -16,6 +16,7 @@ import {
   type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { SKILL_TABLES_SQL, SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-settings.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Pure leaf Home table/store declarations and Home plugin store helpers (`SLIM-05`).
@@ -93,7 +94,7 @@ function namedOpenRefusal(error: unknown): unknown {
 }
 
 const hasInstallsTable = (db: { prepare(sql: string): { get(): unknown } }): boolean =>
-  Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get());
+  sqliteTableExists(db, "plugin_runtime_installs");
 
 /** Opens the Home's installation records table inside `home/home.db` (`SLIM-05`), preserving `C-11` space ownership. */
 export function openHomePluginStore(home: string) {

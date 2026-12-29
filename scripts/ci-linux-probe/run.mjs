@@ -3,7 +3,7 @@
 // files at once, and turns each run into a record.
 import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,14 +14,40 @@ const TAIL_BYTES = 128 * 1024;
 const DETAIL_CHARS = 1800;
 const COUNTERS = ["tests", "pass", "fail", "cancelled", "skipped", "todo"];
 
+// Every test file gets one temporary directory of its own, named after the process that made it: `mwt-<pid>-XXXXXX`.
+const TEMPORARY_PREFIX = "mwt-";
+const removal = { recursive: true, force: true, maxRetries: 3 };
+
+const isRunning = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; } };
+
+/** Removes the temporary directories of runs that were killed before they could remove them themselves. */
+async function removeAbandoned(parent) {
+  for (const name of await readdir(parent)) {
+    const pid = Number(new RegExp(`^${TEMPORARY_PREFIX}(\\d+)-[A-Za-z0-9]{6}$`).exec(name)?.[1]);
+    if (pid && !isRunning(pid)) await rm(join(parent, name), removal).catch(() => { /* another run is removing it, or it is not ours */ });
+  }
+}
+
 /**
- * Prepares an isolated per-file test environment: a real-path temporary MOLIS_WORK_HOME, the file secret store (never touching
+ * Prepares an isolated per-file test environment: a temporary directory of its own (TMPDIR, so whatever a test leaves in tmpdir() goes
+ * with it, also after a failure or a timeout), inside it a real-path MOLIS_WORK_HOME, the file secret store (never touching
  * Keychain), a free loopback MOLIS_WORK_WEB_URL (never reaching a real Home service on 4173/4207), no proxy of this machine (the
  * services a test stands in for are on loopback), and no inherited NODE_TEST_CONTEXT. Call `cleanup()` after the child process exits.
+ * What runs share stays in the caller's own temporary directory: the machine slots, tsx's cache, and MOLIS_WORK_TEST_OUTPUT, where a
+ * test writes what a person looks at after the run.
  */
 export async function prepareIsolatedTestEnv(baseEnvironment = process.env) {
-  const temporary = await realpath(tmpdir());
-  const home = await mkdtemp(join(temporary, "molis-test-home-"));
+  const shared = await realpath(tmpdir());
+  // A Unix socket path holds 103 bytes on macOS, and its per-user temporary directory already takes 56 of them.
+  const parent = process.platform === "darwin" ? await realpath("/tmp") : shared;
+  await removeAbandoned(parent);
+  const temporary = await mkdtemp(join(parent, `${TEMPORARY_PREFIX}${process.pid}-`));
+  const home = join(temporary, "home");
+  await mkdir(home, { mode: 0o700 });
+  // tsx keeps its compiled files in tmpdir(); without the shared ones every test file would compile the workspace again.
+  const compiled = `tsx-${process.getuid?.() ?? ""}`;
+  await mkdir(join(shared, compiled), { recursive: true });
+  await symlink(join(shared, compiled), join(temporary, compiled));
   const residentUrl = await new Promise((resolveUrl, reject) => {
     const probe = createServer().once("error", reject);
     probe.listen(0, "127.0.0.1", () => {
@@ -34,17 +60,20 @@ export async function prepareIsolatedTestEnv(baseEnvironment = process.env) {
   delete environment.NODE_TEST_CONTEXT;
   for (const name of Object.keys(environment)) if (/^(?:https?|all|no)_proxy$/iu.test(name)) delete environment[name];
   return {
+    temporary,
     home,
     env: {
       ...environment,
       NODE_ENV: "test",
       TMPDIR: temporary,
+      MOLIS_WORK_TEST_OUTPUT: environment.MOLIS_WORK_TEST_OUTPUT || shared,
+      MOLIS_WORK_SLOT_DIR: environment.MOLIS_WORK_SLOT_DIR || join(shared, "molis-work-slots"),
       MOLIS_WORK_HOME: home,
       MOLIS_WORK_WEB_URL: residentUrl,
       MOLIS_WORK_SECRET_BACKEND: "file",
       MOLIS_WORK_ENCRYPTION_KEY: "",
     },
-    cleanup: () => rm(home, { recursive: true, force: true }),
+    cleanup: () => rm(temporary, removal),
   };
 }
 
@@ -73,14 +102,14 @@ export function failureDetail(output) {
 }
 
 // Process groups of the attempts running now. They are detached, so a signal to the probe does not reach them: a cancelled probe
-// stops them itself (stopRunning). Active temp homes are tracked so an immediate signal exit leaves no stray directories.
+// stops them itself (stopRunning). Active temporary directories are tracked so an immediate signal exit leaves no stray directories.
 const running = new Set();
-const activeHomes = new Set();
+const activeDirectories = new Set();
 export function stopRunning() {
   for (const pid of running) { try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ } }
   running.clear();
-  for (const home of activeHomes) { try { rmSync(home, { recursive: true, force: true }); } catch { /* already gone */ } }
-  activeHomes.clear();
+  for (const directory of activeDirectories) { try { rmSync(directory, removal); } catch { /* already gone */ } }
+  activeDirectories.clear();
 }
 
 // Both the single-file command and the pool run one test file per child.
@@ -99,7 +128,7 @@ export function testArguments(args) {
 export async function runOnce(root, file, timeoutMs, { environment = testEnvironment(), testArgs = [] } = {}) {
   const started = Date.now();
   const isolated = await prepareIsolatedTestEnv(environment);
-  activeHomes.add(isolated.home);
+  activeDirectories.add(isolated.temporary);
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [...testArguments(testArgs), file], {
       cwd: root, env: isolated.env, detached: true, stdio: ["ignore", "pipe", "pipe"],
@@ -120,7 +149,7 @@ export async function runOnce(root, file, timeoutMs, { environment = testEnviron
       killGroup();
       running.delete(child.pid);
       const seconds = Math.round((Date.now() - started) / 100) / 10;
-      activeHomes.delete(isolated.home);
+      activeDirectories.delete(isolated.temporary);
       void isolated.cleanup().catch(() => { /* best-effort temp cleanup */ }).finally(() => {
         resolve({ code, signal, timedOut, error, output: tail, seconds });
       });

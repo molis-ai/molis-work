@@ -12,7 +12,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
  */
 const EVIDENCE = process.env.MOLIS_TURN_SHOTS, NOTICES = "system.assistant/conversation/notices";
 const WORDS = ["通知先写时间和地点，不然总有人问。", "对外的通知发出前先给赵敏看一遍。\n\n上次没给她看，时间写错了，补发了一次。"];
-const flat = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g," ").trim() ?? null`;
+const flat = (selector: string) => `(document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g," ").trim() ?? null)`;
 async function shot(take: () => Promise<{ data: string }>, name: string) {
   if (!EVIDENCE) return;
   await mkdir(EVIDENCE, { recursive: true });

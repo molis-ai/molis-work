@@ -301,7 +301,8 @@ function draw(page: BriefPage, drawn: Drawn): void {
 /** A write on the brief: the page is busy while it runs; a conflict means someone else moved the brief, so it is read again and said. */
 async function write<O>(page: BriefPage, capability: string, input: Record<string, unknown>): Promise<O | null> {
   const selection = page.state.selection;
-  page.state.busy = "write";
+  // A late receipt closes the submitted editor. Do not take new input there while the request is in flight.
+  page.state.busy = capability === "work-brief.briefs.edit" ? "claim" : "write";
   page.render();
   try {
     const answer = await page.call<O>(capability, input);
@@ -438,7 +439,7 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
 function closeLayer(page: BriefPage): void {
   const { state } = page;
   const trigger = state.pop ? `pop:${state.pop}` : state.editing ? `edit:${state.editing.id}` : "";
-  if (!trigger) return;
+  if (!trigger || (!state.pop && state.busy === "claim")) return;
   if (state.pop) state.pop = "";
   else state.editing = null;
   page.render();

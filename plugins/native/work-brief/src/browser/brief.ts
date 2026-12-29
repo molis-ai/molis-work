@@ -45,7 +45,7 @@ export interface BriefPageState {
   picks: Map<string, "mine" | "theirs">;
   /** What the last refresh reported, until the page is left or refreshed again. */
   delta: { changed: boolean; version: number; changes: BriefChange[] } | null;
-  busy: "" | "refresh" | "write";
+  busy: "" | "refresh" | "write" | "claim";
 }
 
 export interface BriefPage {
@@ -225,18 +225,19 @@ function citeCard(cite: Cite, names: Map<string, string>): string {
   return popover(`${renderPreviewCard({ title: cite.title, body })}<div class="wb-pop-foot">${gap}</div>`);
 }
 
-function claimEditor(claim: Claim | null, busy: boolean): string {
+function claimEditor(claim: Claim | null, pending: BriefPageState["busy"]): string {
+  const busy = Boolean(pending), submitting = pending === "claim";
   const id = claim?.claim_id ?? "";
   return `<form class="wb-edit" data-wb-form="claim" data-wb-value="${esc(id)}">${renderTextarea({ name: "text", value: claim?.text ?? "", rows: 3,
-    attrs: { "aria-label": uiText.text(claim ? "work-brief.claim.edit" : "work-brief.claim.add-placeholder"), required: true, "data-wb-focus": "editor" } })}<div class="wb-actions">${
+    attrs: { "aria-label": uiText.text(claim ? "work-brief.claim.edit" : "work-brief.claim.add-placeholder"), required: true, readonly: submitting, "data-wb-focus": "editor" } })}<div class="wb-actions">${
     // Taking the sentence out stands apart; Cancel then the save, left to right (DESIGN.md「Irreversible or external action」).
     claim ? act(uiText.text("work-brief.claim.remove"), "remove-claim", { variant: "ghost", value: id, disabled: busy, className: "wb-actions__aside" }) : ""}${
-    act(uiText.text("work-brief.claim.cancel"), "cancel-edit", { variant: "ghost" })}${act(uiText.text("work-brief.claim.save"), "save-claim", { variant: "primary", type: "submit", disabled: busy })}</div></form>`;
+    act(uiText.text("work-brief.claim.cancel"), "cancel-edit", { variant: "ghost", disabled: submitting })}${act(uiText.text("work-brief.claim.save"), "save-claim", { variant: "primary", type: "submit", disabled: busy })}</div></form>`;
 }
 
 function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<string, string>): string {
   const { state } = page, old = Boolean(state.old);
-  if (!old && state.editing?.id === claim.claim_id) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${claimEditor(claim, Boolean(state.busy))}</li>`;
+  if (!old && state.editing?.id === claim.claim_id) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${claimEditor(claim, state.busy)}</li>`;
   const conflict = !old && state.head?.proposal?.conflicts.find(entry => entry.claim_id === claim.claim_id);
   if (conflict) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)}</li>`;
   const change = !old && state.delta?.changes.find(entry => (entry.kind === "claim" || entry.kind === "cite") && entry.claim_id === claim.claim_id);
@@ -282,7 +283,7 @@ function claims(page: BriefPage, view: BriefView): string {
   const basis = `<p class="wb-basis">${icon("info")}<span>${esc(uiText.text("work-brief.basis.line", { count: read, time: when(version.as_of) }) + (missing.length ? " · " + uiText.text("work-brief.basis.missing", { names: listArg(missing) }) : ""))}</span></p>`;
   if (old) return list + basis;
   const proposal = view.proposal ? proposalFoot(page, view.proposal, version) : "";
-  const own = view.proposal ? "" : state.editing?.id === "" ? claimEditor(null, Boolean(state.busy))
+  const own = view.proposal ? "" : state.editing?.id === "" ? claimEditor(null, state.busy)
     : `<div class="wb-actions">${act(uiText.text("work-brief.claim.add"), "edit-claim", { variant: "ghost", icon: "plus", disabled: Boolean(state.busy), attrs: { "data-wb-focus": "edit:" } })}${act(uiText.text("work-brief.claim.ask"), "ask", { variant: version.claims.length ? "ghost" : "secondary", icon: "sparkles" })}</div>`;
   return list + proposal + own + basis;
 }

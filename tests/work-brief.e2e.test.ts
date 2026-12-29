@@ -257,6 +257,63 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
   } finally { await browser.close(); }
 });
 
+test("Work Brief keeps the submitted sentence intact until a slow save returns, then allows corrections after a refusal", { timeout: 90_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const project = await home.project("冬日市集", [WORK_BRIEF_PLUGIN_ID]);
+  const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE], project.project_id));
+  const first = await action.invoke(workBriefActions.save, { request_id: "start", draft: { claims: [{ text: "从北门进场。" }] } });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1024, 820);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, WORK_BRIEF_PLUGIN_ID);
+    const path = `/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`;
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(path) });
+    const editor = "document.querySelector('[data-wb-focus=editor]')";
+    const submit = async (value: string) => {
+      await frame.evaluate(editor + ".select()");
+      await frame.frameCommand("Input.insertText", { text: value });
+      assert.equal(await frame.evaluate(editor + ".value"), value);
+      await frame.click("[data-wb-act=save-claim]");
+      await page.wait("typeof window.finishEdit === 'function'");
+      try {
+        await frame.evaluate(editor + ".focus()");
+        await frame.frameCommand("Input.insertText", { text: "还没提交的改动" });
+        assert.equal(await frame.evaluate(editor + ".value"), value);
+        assert.equal(await frame.evaluate("document.querySelector('[data-wb-act=cancel-edit]').disabled"), true);
+        for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        assert.equal(await frame.evaluate(editor + "?.value"), value);
+      } finally { await page.evaluate("window.finishEdit()"); }
+    };
+    await frame.waitFor("document.querySelector('.wb-claim__edit')");
+    // The frame's request goes through the workbench bridge. Hold only the edit, after the page has mounted.
+    await page.evaluate(`(() => {
+      const request = window.molisWorkRequest;
+      let edits = 0;
+      window.molisWorkRequest = Object.assign(async (url, options) => {
+        if (options?.body?.reference?.capability_id !== "work-brief.briefs.edit") return request(url, options);
+        const reply = ++edits === 1 ? Response.json({ error: "暂时无法保存" }, { status: 503 }) : await request(url, options);
+        await new Promise(resolve => { window.finishEdit = () => { delete window.finishEdit; resolve(); }; });
+        return reply;
+      }, request);
+    })()`);
+    await frame.click(".wb-claim__edit");
+    await frame.waitFor(editor + "?.value === '从北门进场。'");
+    await submit("改从东门进场。");
+    await frame.waitFor(editor + "?.readOnly === false && !document.querySelector('[data-wb-act=save-claim]').disabled");
+    assert.equal(await frame.evaluate(editor + ".value"), "改从东门进场。");
+    assert.equal((await action.invoke(workBriefActions.get, {})).version?.version, first.version!.version);
+    const corrected = "改从东门进场。\n  只限餐车。";
+    await submit(corrected);
+    await frame.waitFor(`document.querySelector('.wb-words')?.textContent === ${JSON.stringify(corrected)}`);
+    const current = (await action.invoke(workBriefActions.get, {})).version!;
+    assert.equal(current.version, first.version!.version + 1);
+    assert.deepEqual(current.claims.map(claim => claim.text), [corrected]);
+  } finally { await browser.close(); }
+});
+
 test("Work Brief keeps edits separate by sentence, including a plus sign and an inherited property name as ids", { timeout: 90_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const project = await home.project("来月の予定", [WORK_BRIEF_PLUGIN_ID]);

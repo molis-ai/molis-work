@@ -202,20 +202,24 @@ test("Saved images and prompts never schedule a generation, and only a committed
       },
     },
   } } as unknown as PluginStartContext;
-  const plugin = createImagesPlugin(), instance = await plugin.start(context);
+  const plugin = createImagesPlugin(), id = imagesManifest.plugin_uuid;
   t.after(() => plugin.stop?.(context));
-  const service = new ActionService();
-  const id = imagesManifest.plugin_uuid;
-  service.registerProvider({ provider: { provider_id: id, title: "Images", kind: "plugin", project_id: "p" },
-    definitions: imagesManifest.actions!, handlers: instance!.actions! });
+  const activate = async () => {
+    const instance = await plugin.start(context), actions = new ActionService();
+    actions.registerProvider({ provider: { provider_id: id, title: "Images", kind: "plugin", project_id: "p" },
+      definitions: imagesManifest.actions!, handlers: instance!.actions! });
+    return actions;
+  };
+  let service = await activate();
   const caller: ActionCallContext = { audience: "user", actor_id: "me", project_id: "p",
-    principal: { kind: "human", entry: "workbench" }, permissions: ["images:read", "images:write", "images:files:write", "artifact:write"] };
+    principal: { kind: "human", entry: "workbench" }, permissions: ["images:read", "images:write", "images:files:write", "artifact:write", "images:delete"] };
   const harness = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{ id, actions: service.discover(caller),
     invoke: (ref, input, who) => service.invoke(who, ref, input) }] });
   const copy = (version_uuid: string, who = caller, inline = false, request_id = version_uuid === uuid ? "copy-picture" : "copy-recipe") => {
-    const kind = imagesManifest.push!.kinds.find(k => k.kind === (version_uuid === uuid ? "generated_image" : "image_job"))!;
+    const isPicture = version_uuid === uuid || version_uuid === published;
+    const kind = imagesManifest.push!.kinds.find(k => k.kind === (isPicture ? "generated_image" : "image_job"))!;
     return harness.actions.invoke(who, { capability_id: kind.continue_action }, {
-      request_id, artifact: { version_uuid, artifact_type_id: version_uuid === uuid ? "images.picture" : "images.recipe", availability: "available",
+      request_id, artifact: { version_uuid, artifact_type_id: isPicture ? "images.picture" : "images.recipe", availability: "available",
         ...(inline ? { content_kind: "inline", payload: { prompt: "forged", size: "", aspect_ratio: "" } } : { content_kind: "reference", content_ref: version_uuid }) },
     }) as Promise<ArtifactContinueResult>;
   };
@@ -285,8 +289,23 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.equal(after.title, "封面.png");
   assert.notEqual(after.revision, before.revision);
   assert.equal(after.data, file.data);
+  // A restart drops the action bindings. The request still identifies one version, even for two identical pictures.
+  const writes = fileWrites;
+  await plugin.stop?.(context);
+  service = await activate();
+  await assert.rejects(copy(published, caller, false, "copy-picture"), { code: "actions.conflict" });
+  await assert.rejects(copy(recipe, caller, false, "copy-picture"), { code: "actions.conflict" });
+  await assert.rejects(copy(uuid, caller, false, "copy-recipe"), { code: "actions.conflict" });
+  assert.deepEqual((await copy(uuid)).open, { ...one.open, title: "封面" });
+  assert.deepEqual((await copy(recipe)).open, { ...saved.open, title: "雪山日出" });
+  assert.equal(fileWrites, writes);
+  assert.equal(files.size, 1);
   assert.deepEqual(database.all("SELECT * FROM " + OVERVIEW_TABLE), []);
   assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, picture.id]);
+  await call.invoke(imagesActions.delete, { id: picture.id });
+  await assert.rejects(copy(uuid), { code: "images.not_found" });
+  assert.equal(fileWrites, writes);
+  assert.equal(files.size, 0);
 });
 
 // P2-4 (WLN-39): restored from mainline-missed-runs.test.ts — Images background.tasks -> background.tasks.command stop & stale task refusal.

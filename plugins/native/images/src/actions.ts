@@ -52,7 +52,7 @@ import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./declarations.js";
 import { checkedImage, imagesErrors } from "./providers.js";
 import { imageExtensions, pictureId } from "./replication.js";
 import type { ImagesService } from "./service.js";
-import { imagesBackgroundTasks, imagesBackgroundTasksOf } from "./store.js";
+import { copyConflict, imagesBackgroundTasks, imagesBackgroundTasksOf } from "./store.js";
 
 const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const;
 const format = { enum: [...IMAGE_MODEL_API_FORMATS] } as const;
@@ -137,29 +137,24 @@ export function bindImagePublications(
     // The extension process receives binary values as typed arrays, including Buffers sent by the Host.
     return checkedImage(Buffer.from(value.bytes.buffer, value.bytes.byteOffset, value.bytes.byteLength), value.mime);
   };
-  // Shared across both `images.recipe.continue` and `images.picture.continue` so reusing `(projectId, requestId)`
-  // for a different version UUID (within or across kinds) fails with 409 instead of returning another artifact's job.
-  const requests = new Map<string, { readonly versionUuid: string; active: number; settled: boolean }>();
+  // Reserve the request only while a copy is in flight. After commit the partition's request journal checks retries.
+  const requests = new Map<string, { readonly versionUuid: string; active: number }>();
   const runClaimed = async <T>(versionUuid: string, requestId: string | undefined, run: () => Promise<T>): Promise<T> => {
     if (!requestId) return run();
     const key = JSON.stringify([projectId, requestId]);
     let claim = requests.get(key);
     if (claim) {
-      if (claim.versionUuid !== versionUuid) {
-        throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
-      }
+      if (claim.versionUuid !== versionUuid) throw copyConflict();
       claim.active += 1;
     } else {
-      claim = { versionUuid, active: 1, settled: false };
+      claim = { versionUuid, active: 1 };
       requests.set(key, claim);
     }
     try {
-      const result = await run();
-      claim.settled = true;
-      return result;
+      return await run();
     } finally {
       claim.active -= 1;
-      if (!claim.settled && claim.active === 0 && requests.get(key) === claim) requests.delete(key);
+      if (claim.active === 0 && requests.get(key) === claim) requests.delete(key);
     }
   };
   const recipeResume = defineArtifactContinueAction(recipe.push.continue_action, recipe.produces.title, [...pubRead, ...pubWrite],
@@ -181,7 +176,7 @@ export function bindImagePublications(
     bindArtifactContinue(recipeResume, [recipe.produces.artifact_type_id], async (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
       const copyId = publishedCopyId(caller.project_id, requestId);
-      return runClaimed(artifact.version_uuid, requestId, async () => openJob(await service.saveRecipe(copyId, checkedRecipe(value as Recipe), caller)));
+      return runClaimed(artifact.version_uuid, requestId, async () => openJob(await service.saveRecipe(copyId, checkedRecipe(value as Recipe), caller, requestId ? artifact.version_uuid : undefined)));
     }, uuid => fixed.readJson(uuid, recipe.produces.artifact_type_id)),
     bindActionHandler(pin, async ({ subject_id }) => {
       const { bytes, mime } = service.picture(projectId, subject_id);
@@ -200,7 +195,7 @@ export function bindImagePublications(
     bindArtifactContinue(resume, [pictureType], async (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Continuing an image requires a fixed version", { text_key: "images.error.fixed-version-required" });
       const copyId = publishedCopyId(projectId, requestId);
-      return runClaimed(artifact.version_uuid, requestId, async () => openJob(await service.savePicture(copyId, asPicture(value), caller)));
+      return runClaimed(artifact.version_uuid, requestId, async () => openJob(await service.savePicture(copyId, asPicture(value), caller, requestId ? artifact.version_uuid : undefined)));
     }, readPicture),
   ];
 }

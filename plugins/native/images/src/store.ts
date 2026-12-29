@@ -1,6 +1,6 @@
 import { OVERVIEW_TABLE, type OverviewBackgroundTaskRow, type PluginDatabaseTransaction, type PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { defineBackgroundTasksAction, finishMappedPage, overviewRows, parseJsonTupleCursor, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineBackgroundTasksAction, finishMappedPage, madeOnce, overviewRows, parseJsonTupleCursor, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_PAGE_SIZE } from "./constants.js";
 import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure, type ImageJobStatus } from "./contract.js";
@@ -11,6 +11,8 @@ import { portableColumns, type PortableImage } from "./replication.js";
 export { IMAGES_DATABASE };
 
 export const INTERRUPTED: ImageJobFailure = "interrupted";
+
+export const copyConflict = () => new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
 type Row = Record<string, unknown>;
 
 const FAILURE_KEYS = {
@@ -188,16 +190,25 @@ export class ImagesStore {
   }
 
   /** A copy never enters the runner queue. The transaction checks for a replay before creating a local file. */
-  saveCopy(id: string, content: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, picture?: () => GeneratedImage): ImageJob {
-    const prior = this.findJob(id);
-    if (prior) return prior;
-    const job: ImageJob = {
-      id, project_id: this.partition, request_id: `saved:${id}`, connection_id: "", connection_name: "",
-      api_format: "", model: "", prompt: content.prompt, size: content.size, aspect_ratio: content.aspect_ratio,
-      status: "saved", images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null,
-    };
-    this.insert(job, "");
-    return job;
+  saveCopy(id: string, content: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, versionUuid?: string, picture?: () => GeneratedImage): ImageJob {
+    return madeOnce(this.db.requests, {
+      operation: "images.continue", key: versionUuid ? id : undefined,
+      input: { version_uuid: versionUuid, kind: picture ? "generated_image" : "image_job" }, reused: copyConflict,
+    }, () => {
+      // A matching ID alone (for instance, after sync) is not evidence that this request made the copy.
+      if (this.findJob(id)) throw copyConflict();
+      const job: ImageJob = {
+        id, project_id: this.partition, request_id: `saved:${id}`, connection_id: "", connection_name: "",
+        api_format: "", model: "", prompt: content.prompt, size: content.size, aspect_ratio: content.aspect_ratio,
+        status: "saved", images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null,
+      };
+      this.insert(job, "");
+      return job;
+    }, savedId => {
+      const job = this.getJob(savedId);
+      if (job.status !== "saved" || job.images.length !== (picture ? 1 : 0)) throw copyConflict();
+      return job;
+    });
   }
 
   editCopy(id: string, prompt: string): ImageJob {

@@ -388,16 +388,16 @@ export class ImagesService {
     return { bytes, mime, job, image };
   }
 
-  saveRecipe(id: string, recipe: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, control: ImagesControl) {
-    return writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, recipe));
+  saveRecipe(id: string, recipe: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, control: ImagesControl, versionUuid?: string) {
+    return writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, recipe, versionUuid));
   }
 
-  savePicture(id: string, picture: ReturnType<typeof checkedImage>, control: ImagesControl) {
+  savePicture(id: string, picture: ReturnType<typeof checkedImage>, control: ImagesControl, versionUuid?: string) {
     // One file for the winning insert. The writer and the database both recheck the original caller.
     return this.options.files.write(async writer => {
       let created: string | undefined;
       try {
-        return await writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, { prompt: "", size: "", aspect_ratio: "" }, () => {
+        return await writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, { prompt: "", size: "", aspect_ratio: "" }, versionUuid, () => {
           const imageId = randomUUID(), filename = `${imageId}.${imageExtensions[picture.mime]}`;
           const path = `${IMAGES_ASSETS}/${filename}`;
           writer.writeFile(path, picture.bytes, "create");

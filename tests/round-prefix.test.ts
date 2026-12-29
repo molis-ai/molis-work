@@ -103,7 +103,9 @@ for (const idle of [false, true]) test(`a compaction ${idle ? "between two round
   compact = async () => (await f.call(project, `${coding}/${await open()}/compact`, {})).body;
   await say("Read them.");
   if (idle) assert.deepEqual(await compact(), { status: "compacted" });
-  assert.ok(summaries.length === 2 && summaries.every(one => holds(one, "BIG line")), "one stretch and the page on where things stand");
+  // Between two rounds nothing was sent that the page could go on from: it is written from what the stretch says.
+  assert.equal(summaries.length, 2, "one stretch and the page on where things stand");
+  assert.ok(holds(summaries[0]!, "BIG line") && holds(summaries[1]!, idle ? "THE_SNAPSHOT" : "BIG line"));
   await say("Is all done?"); await say("Sure?");
   for (const end of ends.slice(0, -1)) assert.ok(holds(requests[end]!, "THE_SNAPSHOT"));
   goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the round after");

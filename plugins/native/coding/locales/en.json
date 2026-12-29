@@ -806,8 +806,8 @@
     "coding.meter.compactions-value": {
       "plural_arg": "calls",
       "forms": {
-        "one": "{calls} call · {tokens} tokens",
-        "other": "{calls} calls · {tokens} tokens"
+        "one": "{calls} request · {tokens} tokens",
+        "other": "{calls} requests · {tokens} tokens"
       }
     },
     "coding.meter.compaction-cost": "No cost was reported for compaction between turns. The total covers turns only.",

@@ -8,15 +8,14 @@ import type { AddressInfo } from "node:net";
  */
 export type Asked = "round" | "summary-prefix" | "summary-cold" | "aside";
 /** What a summary is of, where the conversation is summed up matter by matter. Without it: of everything. */
-export type Writes = "matter" | "matters" | "page";
+export type Writes = "matter" | "page";
 /** The first and the last round, counted from one. */
 export type Span = readonly [number, number];
 /**
- * What stands in a request for the rounds it no longer holds: summaries, those of several matters in one (`together`), those told in a few lines
- * (`briefs`), and title lines.
+ * What stands in a request for the rounds it no longer holds: summaries, those told in a few lines (`briefs`), and title lines.
  * Tokens are counted as the runtime counts them against its limit.
  */
-export interface Parts { readonly tokens: number; readonly summaries: readonly Span[]; readonly together: number; readonly briefs?: readonly Span[]; readonly titles: readonly Span[] }
+export interface Parts { readonly tokens: number; readonly summaries: readonly Span[]; readonly briefs?: readonly Span[]; readonly titles: readonly Span[] }
 export interface Call {
   readonly asked: Asked; readonly round: number; readonly status: number; readonly ms: number;
   /** When it was asked, in milliseconds since the first call: several summaries are written at once. */
@@ -40,8 +39,7 @@ export function askedFor({ messages, tools }: Wire): Asked {
 
 export function writesOf({ messages }: Wire): Writes | undefined {
   const asked = `${textOf(messages[0]?.content)}\n${textOf(messages.at(-1)?.content)}`;
-  return asked.includes("Write one page that says where this conversation stands") ? "page" : !asked.includes("one stretch of a longer conversation") ? undefined
-    : asked.includes("This stretch covers several matters") ? "matters" : "matter";
+  return asked.includes("Write one page that says where this conversation stands") ? "page" : !asked.includes("one stretch of a longer conversation") ? undefined : "matter";
 }
 /** The runtime's own words around each part. Quoted by nobody else in this set. */
 export function partsOf({ messages }: Wire, tokensIn: (text: string) => number): Parts | undefined {
@@ -50,7 +48,7 @@ export function partsOf({ messages }: Wire, tokensIn: (text: string) => number):
   const summaries = own.filter(text => text.includes("[earlier in this conversation")), titles = own.filter(text => text.includes("[the beginning of this conversation"));
   const told = titles.flatMap(text => [...text.matchAll(/(?:\\n|\n)rounds? (\d+)(?:-(\d+))?: .*? \(entr(?:y|ies) r[^)]*\)(:?)/gu)]), short = (lines: boolean) => spans(told.filter(([, , , more]) => (more === ":") === lines));
   return own.length < 1 ? undefined : { tokens: own.reduce((sum, text) => sum + tokensIn(text), 0),
-    summaries: summaries.flatMap(text => spans(text.matchAll(/\[earlier in this conversation, rounds? (\d+)(?:-(\d+))?/gu))), together: summaries.filter(text => /, rounds? [\d-]+, in brief/u.test(text)).length,
+    summaries: summaries.flatMap(text => spans(text.matchAll(/\[earlier in this conversation, rounds? (\d+)(?:-(\d+))?/gu))),
     briefs: short(true), titles: short(false) };
 }
 /** Whether all that is left of a round is a title line. */

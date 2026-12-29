@@ -121,12 +121,12 @@ test("a summary is told from the round's own requests by how the runtime asks fo
 
 test("summed up matter by matter: what each summary is of, what stands for which rounds, and how long the person waits", () => {
   const cold = (system: string): Wire => ({ messages: [{ role: "system", content: system }, { role: "user", content: "<records-0a>" }] });
-  assert.deepEqual(["Write down what happened in one stretch of a longer conversation.", "Write down what happened in one stretch of a longer conversation. This stretch covers several matters.", "Write one page that says where this conversation stands now", "Write a concise working snapshot"].map(text => writesOf(cold(text))), ["matter", "matters", "page", undefined]);
+  assert.deepEqual(["Write down what happened in one stretch of a longer conversation.", "Write one page that says where this conversation stands now", "Write a concise working snapshot"].map(text => writesOf(cold(text))), ["matter", "page", undefined]);
   // As the runtime sends them: each in its own message, as data.
   const part = (text: string) => ({ role: "user", content: `<snapshot-0a>\n${JSON.stringify({ source: "cross-session", text })}\n</snapshot-0a>` });
   const parts = partsOf({ messages: [part("[the beginning of this conversation, in short: what else was found there is not in view.]\nrounds 1-2: 2 parts (entries r1 and r2)\nround 3: Seats (sold) twice — Two sales read the same row before either wrote (entry r3)\nround 7: Refunds (entry r7.4):\n  The export left the coach out.\n  - round 8: tried twice (entry"),
-    part("[earlier in this conversation, rounds 3-4, in brief: what was so then.]\nx"), part("[earlier in this conversation, round 5: what was so then.]\nx"), { role: "user", content: "round 6: hello (entry" }] }, text => text.length)!;
-  assert.deepEqual({ ...parts, tokens: 0 }, { tokens: 0, summaries: [[3, 4], [5, 5]], together: 1, briefs: [[7, 7]], titles: [[1, 2], [3, 3]] });
+    part("[earlier in this conversation, rounds 3-4: what was so then.]\nx"), part("[earlier in this conversation, round 5: what was so then.]\nx"), { role: "user", content: "round 6: hello (entry" }] }, text => text.length)!;
+  assert.deepEqual({ ...parts, tokens: 0 }, { tokens: 0, summaries: [[3, 4], [5, 5]], briefs: [[7, 7]], titles: [[1, 2], [3, 3]] });
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(round => byTitleOnly(parts, round)), [true, true, false, false, false, false, false]);
   assert.equal(partsOf({ messages: [{ role: "user", content: "看一下" }] }, text => text.length), undefined);
   const call = (asked: Call["asked"], at: number, ms: number): Call => ({ asked, at, ms, round: 1, status: 200, input: 1, cached: 0, output: 1, tools: [] });

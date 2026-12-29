@@ -262,6 +262,7 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
     await page.loadList();
     return Array.from(state.items, item => [item.id, item.status]).sort();
   };
+  // TDF-03 The same list reader finds the archived items and their original states after undo.
   const closed = [[ids[0], "done"], [ids[1], "cancelled"]].sort();
   assert.deepEqual(await matches("closed"), []);
   assert.deepEqual(await matches("all", "项目"), []);
@@ -681,7 +682,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal((state.noteView as { id: string }).id, "new");
   assert.equal(shownFailures.length, 1);
 
-  // Single-item success survives read failures, including an Undo whose own refresh fails.
+  // TDF-02 Single-item success survives read failures, including an Undo whose own refresh fails.
   const writes: string[] = [];
   page.request = async (method: string, path: string, body: { change_id?: string }) => {
     writes.push([method, path, body.change_id].join(" "));
@@ -747,9 +748,24 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   el.search.value = "find-me";
   for (const fn of el.search.listeners.get("input") ?? []) fn({});
   assert.ok(timers.size >= 2, "noteTimer and searchTimer were scheduled");
+  // TDF-02 The archive has already succeeded when the person leaves. A failed read must not open or notify on the closed page.
+  const leaving = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  state.selected = { id: "a", title: "A" };
+  let reopened = 0;
+  page.openDetail = async () => { reopened++; };
+  page.post = async () => ({ item: { id: "a", archived_at: "2026-01-01" }, change_id: "left" });
+  page.load = () => { leaving.resolve(); return late.promise; };
+  const closing = todoBrowser.runCommand(page, archive);
+  await leaving.promise;
   const loadsBefore = loads;
+  host.scope.alive = false;
   controller.abort();
   for (const fn of cleanups) fn();
+  late.reject(realError);
+  await closing;
+  assert.equal(reopened, 0);
+  assert.equal(el.noteText.textContent, "saved");
+  assert.equal(state.undo, null);
   assert.equal(timers.size, 0, "scope.own cleanup must clear active noteTimer, toastTimer and searchTimer");
   assert.equal(loads, loadsBefore);
 });

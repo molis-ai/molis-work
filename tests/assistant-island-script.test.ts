@@ -197,6 +197,41 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
   }
 });
 
+test("the Assistant keeps a one-time key read-only until the save and the following card read finish", async () => {
+  const setup = { service_id: "example-files", display_name: "Work files", generation: "original", setup_id: "prepared" };
+  const prepared = { state: "prepared", html: "key", setup };
+  let click!: (event: unknown) => Promise<void>, writes = 0, reads = 0;
+  const first = Promise.withResolvers<void>(), next = Promise.withResolvers<void>();
+  const request = () => (++writes === 1 ? first.promise : next.promise);
+  const globals = { t, clearTimeout, document: listener, window: listener, molisWorkRequest: Object.assign(request, { show: showFailureWords }) };
+  const refreshed = Promise.withResolvers<{ state: string; html: string }>();
+  const card = assistantModule("connection", globals).createConnection({ session: { signal: new AbortController().signal }, thread: listener,
+    api: async () => ++reads === 1 ? prepared : refreshed.promise });
+  const key = { value: "", readOnly: false };
+  const root = { dataset: {} as Record<string, string>, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
+    querySelector: (selector: string) => selector === "[data-connection-need-key]" ? key : null,
+    addEventListener: (_type: string, handler: typeof click) => { click = handler; } };
+  card.connectionCard(root, { work_id: "w" }, { card_id: "c" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  key.value = "fixture-connection-key";
+  const save = () => click({ isTrusted: true, target: { closest: () => ({ dataset: { framedControl: "save" } }) } });
+  const refused = save();
+  assert.equal(key.readOnly, true);
+  await save();
+  assert.equal(writes, 1);
+  first.reject(new Error("refused"));
+  await refused;
+  assert.deepEqual(key, { value: "fixture-connection-key", readOnly: false });
+  key.value = "fixture-edited-key";
+  const saved = save();
+  next.resolve();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual([reads, writes, key.readOnly], [2, 2, true]);
+  refreshed.resolve({ state: "connected", html: "done" });
+  await saved;
+  assert.equal(root.dataset.stage, "line");
+});
+
 test("S-104 the Assistant returns the prepared service version when saving a pasted key", async () => {
   const setup = { service_id: "example-files", display_name: "Work files", generation: "original", setup_id: "prepared" };
   const calls: unknown[] = [];

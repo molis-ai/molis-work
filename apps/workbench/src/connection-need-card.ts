@@ -74,7 +74,7 @@ export function connectionNeedHtml(t: Say, owner: string, entry: ConnectionNeedV
   // Every step that hands over a key or an account says in the fixed header what will use it.
   const fixedScope = keyed || entry.stage === "choose" || entry.stage === "other" ? some("scope", scope) : "";
   const note = p("note" + (entry.danger ? " is-error" : ""), entry.note, ' role="status"');
-  const field = keyed ? `<div class="${PART}key"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.connection-need-card.name-api-key", name))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-connection-need-key${entry.danger ? ' aria-invalid="true"' : ""}></label></div>`
+  const field = keyed ? `<div class="${PART}key"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.connection-need-card.name-api-key", name))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-connection-need-key${entry.busy ? " readonly" : ""}${entry.danger ? ' aria-invalid="true"' : ""}></label></div>`
     + note : "";
   const list = entry.stage === "choose" ? `<div class="mw-choice-group ${PART}accounts" role="group" aria-label="${escape(t("workbench.connection-need-card.accounts"))}">${entry.accounts.map(row =>
     `<button type="button" class="mw-choice" data-slot="choice" data-framed-control="${escape("use:" + row.connection_id)}"><span class="mw-choice__label">${escape(row.account_label || row.display_name)}</span></button>`).join("")}</div>` : "";

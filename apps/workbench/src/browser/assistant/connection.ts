@@ -55,6 +55,8 @@ export function createConnection({ api, thread, session }: Options) {
       if (!control || !event.isTrusted || busy || !state || !state.html) return;
       const step = control.dataset.framedControl, setup = state.setup, external = globalThis.molisWorkOpenExternalUrl;
       const popup = step === "connect" && !external ? window.open("", "_blank") : null; if (popup) popup.opener = null;
+      const input = mount.querySelector<HTMLInputElement>(KEY);
+      if (input) input.readOnly = true;
       busy = true; mount.setAttribute("aria-busy", "true");
       try {
         if (step === "cancel") show(await api<Connection>(path, "POST", { step: "cancel" }));
@@ -67,14 +69,17 @@ export function createConnection({ api, thread, session }: Options) {
           else { say(globalThis.t.text("workbench.assistant-connection.browser-blocked-new-window-allow-pop-ups-then")); return; }
           await read();
         } else if (step === "save" && setup) {
-          const input = mount.querySelector<HTMLInputElement>(KEY), token = input ? input.value.trim() : "";
+          const token = input ? input.value.trim() : "";
           if (!token) { input?.focus(); return; }
           await (setup.connection_id ? settings("connections/" + encodeURIComponent(setup.connection_id), { token, setup_id: setup.setup_id }, "PATCH")
             : settings("connections", { service_id: setup.service_id, display_name: setup.display_name, token, setup_id: setup.setup_id, generation: setup.generation }));
           await read();
         }
       } catch (error) { popup?.close(); say(failed, error); }
-      finally { busy = false; mount.removeAttribute("aria-busy"); }
+      finally {
+        if (input) input.readOnly = false;
+        busy = false; mount.removeAttribute("aria-busy");
+      }
     });
     void read();
   };

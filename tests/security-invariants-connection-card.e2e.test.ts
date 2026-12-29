@@ -393,6 +393,7 @@ test("ASC-67 S-plugin-connection-card a saved key survives a failed bind and che
       const url = new URL(input instanceof Request ? input.url : String(input), location.href);
       if (url.pathname === "/api/settings/connectors/connections" && init?.method === "POST") {
         window.saves++;
+        await new Promise(resolve => { window.finishSave = resolve; });
         return Response.json({ connection: { connection_id: ${JSON.stringify(account.connection_id)} } });
       }
       if (url.pathname.endsWith("/api/host/plugin-page-connection")) {
@@ -411,6 +412,12 @@ test("ASC-67 S-plugin-connection-card a saved key survives a failed bind and che
   await p.shown("save");
   await browser.evaluate(`document.querySelector("[data-connection-need-key]").value = "fixture-saved-key"`);
   await press("save");
+  await browser.waitFor("typeof window.finishSave === 'function'");
+  const key = "document.querySelector('[data-connection-need-key]')";
+  await browser.evaluate(`${key}.focus()`);
+  await browser.command("Input.insertText", { text: "late-change" }, browser.sessionId);
+  assert.deepEqual(await browser.evaluate(`[${key}.readOnly, ${key}.value]`), [true, "fixture-saved-key"]);
+  await browser.evaluate("window.finishSave()");
   await browser.waitFor(`window.binds === 1 && !document.querySelector("${CARD} [aria-busy]")`);
   assert.equal(await p.stage(), "saved");
   assert.equal(await browser.evaluate(`document.querySelectorAll("[data-connection-need-key]").length`), 0);

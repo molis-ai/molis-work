@@ -30,7 +30,7 @@ function round(t: TestContext, locale = "en", tidy = true) {
       if (path === "/api/onboarding/context/round/selection") {
         saved.push(body.wish); await api.save(); return { ...original, wish: body.wish };
       }
-      if (path === "/api/onboarding/context/round/say") { sent.push(body); return api.say(body); }
+      if (path.endsWith("/say")) { sent.push(body); return api.say(body); }
       if (path === "/api/onboarding/context/round/reopen") return api.reopen();
       throw new Error("Unexpected request " + path);
     }, { text: (error: Error) => error.message }),
@@ -156,4 +156,92 @@ test("an edit made while entering the materials review keeps the wish and the ch
   view.begin(); await setImmediate();
   assert.equal(view.page.at, "materials");
   assert.equal(view.sent.length, 0);
+});
+
+for (const locale of ["zh", "en", "ja"]) test("only Retry repeats the unconfirmed request with its original identity and exact words in " + locale, async t => {
+  const view = round(t, locale), wait = Promise.withResolvers<Journey>();
+  const opened = { ...view.selection.journey!, phase: "arranging" as const };
+  view.api.say = async () => {
+    if (view.sent.length === 1) throw new Error("Receipt lost");
+    return wait.promise;
+  };
+  view.type(first); view.begin(); await setImmediate();
+  assert.equal(view.page.at, "talk");
+  assert.ok(view.page.error);
+  assert.equal(view.sent.length, 1);
+  assert.ok(view.sent[0]?.request_id);
+  view.click({ action: "again" }); view.click({ action: "again" }); await setImmediate();
+  assert.deepEqual(view.sent, Array(2).fill({ text: first, request_id: view.sent[0].request_id }));
+  wait.resolve(opened); await setImmediate();
+  assert.equal(view.page.error, "");
+  assert.equal(view.selection.journey?.wish, first);
+  await view.flow.tell(first);
+  assert.notEqual(view.sent[2]?.request_id, view.sent[0].request_id);
+});
+
+test("the next explicit Start after editing back to the same words is a new request", async t => {
+  const view = round(t);
+  const say = view.api.say;
+  view.api.say = async () => { throw new Error("Not started"); };
+  view.type(first); view.begin(); await setImmediate();
+  view.click({ action: "back" }); await setImmediate();
+  view.type(later); view.type(first);
+  assert.equal(view.sent.length, 1);
+  view.api.say = say;
+  view.begin(); await setImmediate();
+  assert.deepEqual(view.sent.map(message => message.text), [first, first]);
+  assert.notEqual(view.sent[0]?.request_id, view.sent[1]?.request_id);
+});
+
+for (const change of [{ id: "another" }, { project_id: "q" }]) {
+  test("Retry cannot send a previous request into a new " + Object.keys(change)[0], async t => {
+    const view = round(t);
+    view.api.say = async () => { throw new Error("Receipt lost"); };
+    view.type(first); view.begin(); await setImmediate();
+    view.selection.journey = { ...view.selection.journey!, ...change, wish: later };
+    view.click({ action: "again" }); await setImmediate();
+    assert.equal(view.sent.length, 1);
+    assert.equal(view.selection.journey?.wish, later);
+  });
+
+  test("a late conversation receipt cannot replace the current " + Object.keys(change)[0], async t => {
+    const view = round(t), wait = Promise.withResolvers<Journey>(), previous = view.selection.journey!;
+    view.api.say = () => wait.promise;
+    view.type(first); view.begin(); await setImmediate();
+    const next = { ...previous, ...change, wish: later };
+    view.selection.journey = next;
+    wait.resolve({ ...previous, phase: "arranging" }); await setImmediate();
+    assert.equal(view.selection.journey, next);
+    assert.equal(view.sent.length, 1);
+  });
+}
+
+test("a retry of a follow-up in the existing conversation cannot land on a different conversation", async t => {
+  const view = round(t);
+  const current = view.selection.journey!;
+  current.phase = "arranging";
+  current.arrangement = { target: "project", work_id: "original", proposal: null };
+  view.page.at = "talk";
+  view.api.say = async () => { throw new Error("Receipt lost"); };
+  await view.flow.tell(later);
+  view.click({ action: "again" }); await setImmediate();
+  assert.equal(view.sent[0]?.text, later);
+  assert.deepEqual(view.sent[1], view.sent[0]);
+  current.arrangement.work_id = "another";
+  view.click({ action: "again" }); await setImmediate();
+  assert.equal(view.sent.length, 2);
+});
+
+test("the original request survives a lost receipt even if the first press created the conversation", async t => {
+  const view = round(t);
+  const current = view.selection.journey!;
+  view.api.say = async () => { throw new Error("Receipt lost"); };
+  view.type(first); view.begin(); await setImmediate();
+  current.arrangement = { target: "project", work_id: "created", proposal: null };
+  current.phase = "arranging";
+  view.api.say = async () => current;
+  view.click({ action: "again" }); await setImmediate();
+  assert.deepEqual(view.sent[1], view.sent[0]);
+  assert.equal(view.selection.journey?.arrangement?.work_id, "created");
+  assert.equal(view.page.error, "");
 });

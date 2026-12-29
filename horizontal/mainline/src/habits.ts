@@ -104,14 +104,18 @@ export function goesAlong(matters: readonly HabitMatter[], { touches, missing }:
   const atOnce = new Map<string, number>(), callOf = ({ at, session }: ObjectTouch): string => JSON.stringify([at, session]);
   const changed = touches.filter(({ did }) => did === "changed");
   for (const touch of changed) atOnce.set(callOf(touch), (atOnce.get(callOf(touch)) ?? 0) + 1);
-  const changes = new Map<string, number[]>(), latest = new Map<string, string>(), versions = new Map<string, string>(), slots = new Set<number>(), slotOf = (at: number): number => Math.floor(at / WITHIN_MS);
+  const changes = new Map<string, number[]>(), latest = new Map<string, string>(), versions = new Map<string, string>();
+  /** The half hours in which anything was changed, each from its first change on and not by the clock: the same habit counts the same at five to and at five past. */
+  const halfHourOf = new Map<number, number>();
+  let halfHours = 0, began = -Infinity;
   for (const { did, subject, at } of recent) if (did !== "used") latest.set(keyOf(subject), at);
   for (const touch of changed) {
     const key = keyOf(touch.subject), at = Date.parse(touch.at);
     if (touch.version !== undefined) versions.set(key, touch.version);
     if (atOnce.get(callOf(touch))! > AT_ONCE) continue;
     const own = changes.get(key); if (own) own.push(at); else changes.set(key, [at]);
-    slots.add(slotOf(at));
+    if (at - began >= WITHIN_MS) { began = at; halfHours += 1; }
+    halfHourOf.set(at, halfHours);
   }
   const gaps = missing.map(({ from, to }) => ({ from: from === undefined ? -Infinity : Date.parse(from), to: to === undefined ? Infinity : Date.parse(to) })), whole = ({ from, to }: Time): boolean => gaps.every(gap => gap.to < from || gap.from > to + WITHIN_MS);
   const holders = new Map<string, number>(), today = Date.parse(now);
@@ -125,9 +129,8 @@ export function goesAlong(matters: readonly HabitMatter[], { touches, missing }:
       if (then.item_id === first.item_id || (latest.get(then.key) ?? "") >= time(last.from - WITHIN_MS)!) return [];
       const own = changes.get(then.key)!, along = before.map(time => own.find(at => at >= time.from && at <= time.to + WITHIN_MS)), went = along.filter(at => at !== undefined);
       if (went.length < least.along || dates(went) < least.days) return [];
-      // In how many of the half hours in which anything was changed it was, for as many half hours as each of those times took with the one after it.
-      // By how long they took, not by which half hours of the clock they fell into: the same habit counts the same at five to and at five past.
-      const share = new Set(own.map(slotOf)).size / slots.size, chances = before.map(({ from, to }) => 1 - (1 - share) ** (1 + (to - from) / WITHIN_MS));
+      // In how many of those half hours it was changed, for as many of them as each of the times took with the one after it.
+      const share = new Set(own.map(at => halfHourOf.get(at))).size / halfHours, chances = before.map(({ from, to }) => 1 - (1 - share) ** (1 + (to - from) / WITHIN_MS));
       if (atLeast(went.length, chances) >= least.chance) return [];
       const version = versions.get(then.key);
       return [{ kind: "affected", code: "goes_along", a: first.item_id, b: then.item_id, evidence: [], rests_on: [first.key, then.key, time(last.from)!], at: time(last.to)!,

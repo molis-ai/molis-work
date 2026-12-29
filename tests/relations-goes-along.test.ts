@@ -43,6 +43,8 @@ test("122-3 a thing is said to be left behind only when it nearly always went al
     ["kept while it is written, a change is one time", [...weeks([1, 2, 3, 4, 5]), ...Array.from({ length: 30 }, (_, index) => changed(130 - index, guide))], {}, ["affected A-B 5/5"]],
     ["all on one day", [...[1, 2, 3, 4, 5].flatMap(time => [changed(2 * DAY + time * 90, guide), changed(2 * DAY + time * 90 - 5, page)]), ...weeks([], 0), today], {}, []],
     ["both are changed every day anyway", daily, {}, []],
+    // Every week the guide is worked on for four hours, and the page is changed once in them: it is on ten other days as well.
+    ["the other one is changed for hours, so that much falls into them", [...[1, 2, 3, 4, 5].flatMap(week => [...Array.from({ length: 13 }, (_, index) => changed(week * 7 * DAY - index * 20, guide)), changed(week * 7 * DAY - 130, page)]), ...Array.from({ length: 10 }, (_, index) => changed((index * 3 + 2) * DAY + 400, page)), ...weeks([], 0), today], {}, []],
     ["put in order with many others at once", [...[1, 2, 3, 4, 5].flatMap(week => [guide, page, ...Array.from({ length: 30 }, (_, index) => ({ kind: "note", id: `n-${index}` }))].map(subject => changed(week * 7 * DAY, subject, { session: `s-${week}` }))), ...busy, today], {}, []],
     ["a part of the records is missing of one of the times", [...weeks([1, 2, 3, 4, 5]), today], { missing: [{ code: "lost", from: at(14 * DAY + 5), to: at(14 * DAY - 5) }] }, []],
     ["a part is missing in the half hour after one of the times", [...weeks([1, 2, 3, 4, 5]), today], { missing: [{ code: "lost", from: at(14 * DAY - 20), to: at(14 * DAY - 25) }] }, []],
@@ -53,9 +55,13 @@ test("122-3 a thing is said to be left behind only when it nearly always went al
     ["it is in two matters", [...weeks([1, 2, 3, 4, 5]), today], { matters: [...apart, { item_id: "C", things: [page] }] }, []],
     ["it is a conversation", [...weeks([1, 2, 3, 4, 5]).map(touch => touch.subject === page ? { ...touch, subject: { kind: "talk", id: "page" } } : touch), today], { matters: [{ item_id: "A", things: [guide] }, { item_id: "B", things: [{ kind: "talk", id: "page" }] }] }, []],
   ];
-  // The same habit, at whatever minute of the hour they work: with not much else changed, so that it is a close thing.
-  const often = [...weeks([1, 2, 3, 5]).filter(({ subject }) => !subject.id.startsWith("other-") || Number(subject.id.slice(6)) < 15), today];
-  for (const minutes of [0, 5, 10, 15, 20, 25]) assert.deepEqual(found(often.map(touch => ({ ...touch, at: new Date(Date.parse(touch.at) - minutes * 60_000).toISOString() }))), ["affected A-B 4/5"], `${minutes} minutes earlier`);
+  // The same habit counts the same at whatever minute of the hour they work, also where little else was changed and it is a close thing.
+  for (const along of [[1, 2, 3, 4, 5], [1, 2, 3, 5]]) for (const others of [2, 4, 6, 8, 10, 12, 15]) {
+    const touches = [...weeks(along).filter(({ subject }) => !subject.id.startsWith("other-") || Number(subject.id.slice(6)) < others), today];
+    const said = Array.from({ length: 30 }, (_, minutes) => found(touches.map(touch => ({ ...touch, at: new Date(Date.parse(touch.at) - minutes * 60_000).toISOString() }))).join());
+    assert.equal(new Set(said).size, 1, `${along.length} of 5 with ${others} other changes: ${said.join("|")}`);
+    if (others === 15) assert.equal(said[0], `affected A-B ${along.length}/5`);
+  }
   for (const [what, touches, more, expected] of cases) assert.deepEqual(found(touches, more), expected, what);
 });
 

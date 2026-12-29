@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import vm from "node:vm";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { pageClientScript } from "./page-client-script.js";
 import { pageRequest } from "./page-request.js";
@@ -168,6 +169,15 @@ class MiniElement {
   get children(): MiniElement[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get childElementCount(): number { return this.children.length; }
   set innerHTML(html: string) { this.replaceChildren(...parseMiniHtml(html, this.onMutate)); }
+  get innerHTML(): string {
+    if (!this.childNodes.length) return escapeHtml(this._text);
+    return this.childNodes.map(child => {
+      const tag = child.localName;
+      if (tag === "#text") return escapeHtml(child.textContent);
+      const attrs = [...child.attrs].map(([name, value]) => ` ${name}="${escapeHtml(value)}"`).join("");
+      return `<${tag}${attrs}>` + (VOID_TAGS.has(tag) ? "" : `${child.innerHTML}</${tag}>`);
+    }).join("");
+  }
   // The SDK's content renderer walks the comparison's elements and attributes before displaying it.
   get localName() { return this.tagName.toLowerCase(); }
   readonly namespaceURI = "http://www.w3.org/1999/xhtml";
@@ -249,6 +259,7 @@ class MiniElement {
     this.parentNode = null;
   }
   focus() {}
+  scrollBy({ top }: { top: number }) { this.scrollTop = Math.max(0, this.scrollTop + top); }
   contains(node: MiniElement | null): boolean { for (let cur = node; cur; cur = cur.parentElement) if (cur === this) return true; return false; }
   checkVisibility(): boolean { return this.isConnected && !this.closest("[hidden]"); }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
@@ -417,7 +428,7 @@ export function mountGitClientHarness(
   }
   const fakeDocument = {
     body,
-    documentElement: { lang: locale },
+    documentElement: Object.assign(new MiniElement("html"), { lang: locale }),
     hasFocus: () => visible,
     createElement: (tag: string) => {
       if (tag !== "template") return new MiniElement(tag, notifyMutated);

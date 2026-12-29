@@ -195,7 +195,8 @@ function close(state: Held): void {
 
 /** Reads the open pull request and what people said on it. Results belong to a commit: once the head moves, what was read of the old one goes. */
 async function readDetail(page: GitPage, state: Held, number: number): Promise<void> {
-  const ticket = ++state.detailTicket, first = state.detail === null, here = () => current(page, state) && ticket === state.detailTicket && state.open === number;
+  const ticket = ++state.detailTicket, first = state.detail === null, signal = page.viewSignal;
+  const here = () => !signal?.aborted && current(page, state) && ticket === state.detailTicket && state.open === number;
   const query = (path: string) => inFolder(`${path}?number=${number}`, state.workspace);
   clearTimeout(state.timer);
   // Read each time: a review can have gone out from another window, and then its draft here is not one any more.
@@ -247,7 +248,7 @@ async function readFile(page: GitPage, state: Held, path: string, detail = state
   const query = new URLSearchParams({ number: String(detail.number), path, position: String(position) });
   let read: PullFile | "failed" | "moved";
   try { read = await request<PullFile>(page, inFolder("/pulls/file?" + query, state.workspace)); }
-  catch (error) { if (isAbort(error)) { state.patches.delete(path); return; } read = codeOf(error) === "git.changed" ? "moved" : "failed"; }
+  catch (error) { if (isAbort(error)) return; read = codeOf(error) === "git.changed" ? "moved" : "failed"; }
   if (!current(page, state) || state.detail?.number !== detail.number || state.detail.head_sha !== detail.head_sha) return;
   state.patches.set(path, read);
   draw(page);
@@ -264,7 +265,7 @@ async function readCheck(page: GitPage, state: Held, id: string, kind: "run" | "
   state.checks.set(id, "reading");
   let read: PullCheck | "failed";
   try { read = await request<PullCheck>(page, inFolder("/pulls/check?" + new URLSearchParams({ id }), state.workspace)); }
-  catch (error) { if (isAbort(error)) { state.checks.delete(id); return; } read = "failed"; }
+  catch (error) { if (isAbort(error)) return; read = "failed"; }
   if (!current(page, state) || !state.detail?.check_rows.some(check => check.id === id)) return;
   state.checks.set(id, read);
   draw(page);
@@ -386,14 +387,30 @@ export function installPulls(page: GitPage): void {
   lifetime.listen(section, "change", event => { const state = held.get(page), select = (event.target as Element).closest<HTMLSelectElement>("[data-pull-method]"); if (state && select) { state.method = select.value; draw(page); } });
   // The timer that reads running checks again does not run while the page is hidden; what may have finished meanwhile is read on return.
   // Read once the page has taken up the signal of this visit (`viewSignal`): the last one's has ended, and with it anything asked under it.
-  lifetime.whenVisible(() => {
+  lifetime.whenVisible(signal => {
     const state = held.get(page);
     queueMicrotask(() => {
-      if (!state || !current(page, state) || state.open === null || !lifetime.visible) return;
-      if (state.detail?.checks?.running) void readDetail(page, state, state.open); else void readFixes(fixes(page, state));
+      if (!state || !current(page, state) || state.open === null || signal.aborted) return;
+      const { detail } = state, incomplete = detail ? !state.talk && !state.talkFailed : !state.detailFailed;
+      if (incomplete || detail?.checks?.running) void readDetail(page, state, state.open);
+      else {
+        void readFixes(fixes(page, state));
+        if (detail && state.items.has("checks")) {
+          for (const check of failing(detail)) if (!state.checks.has(check.id)) void readCheck(page, state, check.id, check.kind);
+        }
+      }
+      for (const path of state.files) if (!state.patches.has(path)) void readFile(page, state, path);
       // The card went with the last visit; what it asks still waits.
       if (state.card?.stage === "shown") void page.inPlace?.show();
     });
-    return () => { if (state) { clearTimeout(state.timer); clearTimeout(state.fixTimer); } };
+    return () => {
+      // What was open at the end of this visit. A late abort must not clear a new visit's read.
+      const last = held.get(page);
+      if (!last) return;
+      clearTimeout(last.timer);
+      clearTimeout(last.fixTimer);
+      for (const [id, value] of last.checks) if (value === "reading") last.checks.delete(id);
+      for (const [path, value] of last.patches) if (value === "reading") last.patches.delete(path);
+    };
   });
 }

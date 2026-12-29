@@ -30,19 +30,34 @@ const seeded = (steps: readonly EvaluationTaskStep[]) => steps.flatMap(step => {
 
 /** Does the question with a model that makes `calls`, one a turn, and then answers. `told`: what each call gave back. */
 async function answered(t: TestContext, sample: EvaluationSampleView, calls: readonly ScriptedCall[]) {
-  const told: string[] = [];
-  const { base } = await scriptedModelServer(t, (body, turn) => {
-    const last = (body.messages as { content: unknown }[]).at(-1)?.content;
-    if (turn > 1 && turn <= calls.length + 1) told.push(...(Array.isArray(last) ? last : []).flatMap((part: { type?: string; content?: unknown }) => part.type !== "tool_result" ? []
-      : typeof part.content === "string" ? [part.content] : (part.content as { text?: string }[]).flatMap(piece => piece.text ?? [])));
-    return calls[turn - 1] ?? "好的。";
-  });
+  const { base, requests } = await scriptedModelServer(t, (_, turn) => calls[turn - 1] ?? "好的。");
   const now = new Date().toISOString(), room = isolatedEvalHome();
   t.after(() => room.remove());
   const model: RoomModel = { api_key: KEY, model: { model_id: "fixture", enabled: true }, provider: { provider_id: "memory-bank", display_name: "Fixture", base_url: base, api_format: "anthropic-messages",
     credential_ref: "fixture-ref", enabled: true, prompt_cache: "best-effort", thinking: "off", models: [{ model_id: "fixture", enabled: true }], created_at: now, updated_at: now } };
   const { answer } = await answerInRoom(room.home, sample, model);
-  return { answer, told, home: room.home };
+  // A tool reply may be followed by more materials. Look for the reply to that very call.
+  type Block = { type: string; id?: string; name?: string; tool_use_id?: string; is_error?: boolean; text?: string; content?: string | { text?: string }[] };
+  const recalled = new Map<string, string>();
+  const told = calls.map(({ name }, index) => {
+    const messages = requests[index + 1]?.messages as { role: string; content: string | Block[] }[];
+    const blocks = (role: string) => messages.flatMap(message => message.role === role && Array.isArray(message.content) ? message.content : []);
+    const call = blocks("assistant").findLast(block => block.type === "tool_use");
+    assert.ok(call?.id && call.name === name);
+    const reply = blocks("user").find(block => block.type === "tool_result" && block.tool_use_id === call.id);
+    assert.ok(reply?.content && !reply.is_error);
+    for (const { role, content } of messages) {
+      if (role !== "user") continue;
+      const texts = typeof content === "string" ? [content] : content.flatMap(block => block.type === "text" ? block.text ?? [] : []);
+      for (const text of texts) for (const line of text.split("\n")) {
+        if (!line.startsWith('{"source":"memory-recall"')) continue;
+        const data = JSON.parse(line) as { memory: { id: string }; text: string };
+        recalled.set(data.memory.id, data.text);
+      }
+    }
+    return typeof reply.content === "string" ? reply.content : reply.content.map(piece => piece.text).join("");
+  });
+  return { answer, told, recalled, home: room.home };
 }
 
 const view = (sample: (typeof QUESTIONS)[number]) => ({ ...sample, frozen_digest: "d", hold_id: null, held_record_count: 0, created_at: "2026-12-27T00:00:00.000Z" }) as EvaluationSampleView;
@@ -109,7 +124,7 @@ test("116-4: a memory only named to the model was not handed over, and a recall 
 
 test("116-4: the memory to be checked first is told apart when the Assistant opens its card", { timeout: 120_000 }, async t => {
   const sample = named("stale-price"), [need] = needsOf(sample), { card } = seeded(sample.task!.setup!).find(memory => memory.text === need)!;
-  const { told } = await answered(t, view(sample), [{ name: "list-memories", input: { card_id: card } }]);
-  const { items } = JSON.parse(told[0]!) as { items: { text: string; check_first?: true }[] };
-  assert.deepEqual(items.filter(item => item.check_first).map(item => item.text), [need]);
+  const { told, recalled } = await answered(t, view(sample), [{ name: "list-memories", input: { card_id: card } }]);
+  const { items } = JSON.parse(told[0]!) as { items: { memory_id: string; text?: string; check_first?: true }[] };
+  assert.deepEqual(items.filter(item => item.check_first).map(item => item.text ?? recalled.get(item.memory_id)), [need]);
 });

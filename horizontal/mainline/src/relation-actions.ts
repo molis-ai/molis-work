@@ -104,10 +104,9 @@ async function candidatesNow(caller: ActionCallContext, client: ActionClient, po
   const now = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(now) - LOOK_BACK_MS).toISOString();
   const { matters, found, missing, asked, past, touches, ignored } = await standing(caller, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
   const theirs = matters.open.size > 1 && toldTo(caller) ? [...matters.open].map(item_id => ({ item_id, things: matters.things.get(item_id) ?? [], itself: matters.items.get(item_id)?.source })) : [];
-  // Most of the time nothing that is in a matter was just changed: only then is there any reason to look far back.
   // What the page draws comes first: what is only told in the matter itself hides nothing that is drawn.
   const habits = [...theirs.length ? openedTogether(theirs, await relations.views(caller, since), ignored) : [],
-    ...mayGoAlong(theirs, touches, now) ? goesAlong(theirs, await relations.touches(caller, new Date(Date.parse(now) - HABIT_BACK_MS).toISOString(), { changed: true }), touches, now, ignored) : []];
+    ...mayGoAlong(theirs, touches, now, ignored) ? goesAlong(theirs, await relations.touches(caller, new Date(Date.parse(now) - HABIT_BACK_MS).toISOString(), { changed: true }), touches, now, ignored) : []];
   const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
   const open = (id: string) => matters.open.has(id) && !done.has(id);
   const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));

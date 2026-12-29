@@ -3,6 +3,7 @@ import test from "node:test";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ObjectTouch, ObjectTouches } from "@molis-ai/molis-work-contracts/services/relations";
 import { goesAlong, type HabitMatter, mayGoAlong } from "../horizontal/mainline/dist/habits.js";
+import { observed } from "./fixtures/observation-block.js";
 import { relationsRig } from "./fixtures/relations-rig.js";
 
 /*
@@ -19,26 +20,32 @@ test("122-3 a thing is said to be left behind only when it nearly always went al
   const apart: HabitMatter[] = [{ item_id: "A", things: [guide] }, { item_id: "B", things: [page] }], today = changed(100, guide);
   const found = (touches: readonly ObjectTouch[], { matters = apart, missing = [], more = [] }: { matters?: HabitMatter[]; missing?: ObjectTouches["missing"]; more?: ObjectTouch[] } = {}) => {
     const sorted = [...touches].sort((one, other) => one.at < other.at ? -1 : 1), recent = [...sorted, ...more];
-    return (mayGoAlong(matters, recent, NOW) ? goesAlong(matters, { touches: sorted, missing }, recent, NOW, ({ kind }) => kind === "talk") : []).map(({ kind, a, b, habit }) => `${kind} ${a}-${b} ${habit!.things[1].times.filter(time => time !== null).length}/${habit!.things[0].times.length}`);
+    const talks = ({ kind }: ActionSubject) => kind === "talk", said = goesAlong(matters, { touches: sorted, missing }, recent, NOW, talks);
+    assert.ok(!said.length || mayGoAlong(matters, recent, NOW, talks), "what was done lately is enough to see that it may be so");
+    return said.map(({ kind, a, b, habit }) => `${kind} ${a}-${b} ${habit!.things[1].times.filter(time => time !== null).length}/${habit!.things[0].times.length}`);
   };
+  /** Much else is changed as well, so that nothing goes along by chance. */
+  const busy = Array.from({ length: 90 }, (_, index) => changed(index * 1_100 + 700, { kind: "note", id: `busy-${index}` })), extra: ActionSubject = { kind: "note", id: "extra" };
   const daily = Array.from({ length: 40 }, (_, day) => [changed(day * DAY + 100, guide), ...(day ? [changed(day * DAY + 90, page)] : [])]).flat();
   const cases: [string, readonly ObjectTouch[], Parameters<typeof found>[1], string[]][] = [
     ["always, but for today", [...weeks([1, 2, 3, 4, 5]), today], {}, ["affected A-B 5/5"]],
     ["in four of five", [...weeks([1, 2, 3, 5]), today], {}, ["affected A-B 4/5"]],
-    ["in three of five", [...weeks([1, 2, 5]), today], {}, []],
+    ["in three of five", [...weeks([1, 2, 5]), ...busy, today], {}, []],
     ["only four times so far", [...weeks([1, 2, 3, 4], 4), today], {}, []],
     ["the last two times it did not", [...weeks([3, 4, 5, 6, 7], 7), today], {}, []],
     ["it was changed as well by now", [...weeks([1, 2, 3, 4, 5]), today, changed(80, page)], {}, []],
+    ["this time it came first", [...weeks([1, 2, 3, 4, 5]), changed(125, page), today], {}, []],
     ["something was done to it, with no version on record", [...weeks([1, 2, 3, 4, 5]), today], { more: [{ at: at(80), did: "other", subject: page }] }, []],
     ["an AI was only given it", [...weeks([1, 2, 3, 4, 5]), today], { more: [{ at: at(80), did: "used", subject: page, session: "s" }] }, ["affected A-B 5/5"]],
     ["half an hour has not passed", [...weeks([1, 2, 3, 4, 5]), changed(20, guide)], {}, []],
     ["it is still being changed", [...weeks([1, 2, 3, 4, 5]), changed(100, guide), changed(75, guide), changed(50, guide), changed(25, guide)], {}, []],
-    ["it was four days ago", [...weeks([1, 2, 3, 4, 5]), changed(4 * DAY, guide)], {}, []],
+    ["it was four days ago", [...weeks([1, 2, 3, 4, 5]), changed(4 * DAY, guide), changed(100, extra)], { matters: [{ item_id: "A", things: [guide, extra] }, { item_id: "B", things: [page] }] }, []],
     ["kept while it is written, a change is one time", [...weeks([1, 2, 3, 4, 5]), ...Array.from({ length: 30 }, (_, index) => changed(130 - index, guide))], {}, ["affected A-B 5/5"]],
     ["all on one day", [...[1, 2, 3, 4, 5].flatMap(time => [changed(2 * DAY + time * 90, guide), changed(2 * DAY + time * 90 - 5, page)]), ...weeks([], 0), today], {}, []],
     ["both are changed every day anyway", daily, {}, []],
-    ["put in order with many others at once", [...[1, 2, 3, 4, 5].flatMap(week => [guide, page, ...Array.from({ length: 30 }, (_, index) => ({ kind: "note", id: `n-${index}` }))].map(subject => changed(week * 7 * DAY, subject, { session: `s-${week}` }))), today], {}, []],
+    ["put in order with many others at once", [...[1, 2, 3, 4, 5].flatMap(week => [guide, page, ...Array.from({ length: 30 }, (_, index) => ({ kind: "note", id: `n-${index}` }))].map(subject => changed(week * 7 * DAY, subject, { session: `s-${week}` }))), ...busy, today], {}, []],
     ["a part of the records is missing of one of the times", [...weeks([1, 2, 3, 4, 5]), today], { missing: [{ code: "lost", from: at(14 * DAY + 5), to: at(14 * DAY - 5) }] }, []],
+    ["a part is missing in the half hour after one of the times", [...weeks([1, 2, 3, 4, 5]), today], { missing: [{ code: "lost", from: at(14 * DAY - 20), to: at(14 * DAY - 25) }] }, []],
     ["of a sixth time, five are left", [...weeks([1, 3, 4, 5, 6], 6), today], { missing: [{ code: "paused", from: at(14 * DAY + 5), to: at(14 * DAY - 5) }] }, ["affected A-B 5/5"]],
     ["a part is missing since", [...weeks([1, 2, 3, 4, 5]), today], { missing: [{ code: "lost", from: at(90), to: at(85) }] }, []],
     ["none are kept now", [...weeks([1, 2, 3, 4, 5]), today], { missing: [{ code: "paused", from: at(60) }] }, []],
@@ -64,6 +71,14 @@ test("122-3 what was left behind is told to the person with the times before, no
   assert.deepEqual([first.subject.title, first.times.length, then.subject.title, then.times.map(time => time !== null)], ["入场指引", 5, "报名页", [true, true, false, true, true]]);
   assert.ok(Date.now() - Date.parse(one!.habit!.now!) < 2 * 3_600_000);
   assert.deepEqual((await f.find({}, f.agent())).relations, [], "it is a hint for the person, no fact to work from");
+
+  // Twice for a minute, with weeks between them, nothing was kept: that leaves out none of the times in between.
+  observed(f.layer, db => {
+    const lose = db.prepare("INSERT INTO coverage_gaps (owner, fact, entry, project_id, state, started_at, ended_at, count, reason) VALUES ('service:gateway', 'action.call', 'workbench', ?, 'lost', ?, ?, 1, 'unknown_exit')");
+    for (const days of [38, 2]) lose.run(f.person.project_id!, ...[0, 1].map(minute => new Date(Date.now() - days * 86_400_000 + minute * 60_000).toISOString()) as [string, string]);
+    return undefined;
+  });
+  assert.equal((await f.find()).relations[0]?.relation_id, one!.relation_id);
 
   const note = f.notes.state.notes.get("page")!, revision = note.revision;
   note.revision = "99";

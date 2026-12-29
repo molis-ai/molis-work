@@ -51,8 +51,10 @@ export async function readObjectTouches({ env, writer }: { readonly env: Observa
         subject: { kind, id }, ...(version === undefined ? {} : { version: String(version) }) }));
     });
     const stored = readStoredSettings(db);
-    const lost = db.prepare(`SELECT state, reason, MIN(started_at) AS started_at, MAX(ended_at) AS ended_at FROM coverage_gaps WHERE ${gaps.sql} AND ended_at >= ?
-      AND owner IN ('service:gateway', 'service:agent', 'observation') AND (state IN ('lost', 'expired') OR reason = 'recording_paused') GROUP BY state, reason`).all(...gaps.params, since) as { state: string; started_at: string; ended_at: string }[];
+    // Whoever tells the person of them needs one stretch for each reason; whoever leaves out what falls into one needs them one by one.
+    const [from, to, each] = changed ? ["started_at", "ended_at", ""] : ["MIN(started_at) AS started_at", "MAX(ended_at) AS ended_at", "GROUP BY state, reason"];
+    const lost = db.prepare(`SELECT state, ${from}, ${to} FROM coverage_gaps WHERE ${gaps.sql} AND ended_at >= ?
+      AND owner IN ('service:gateway', 'service:agent', 'observation') AND (state IN ('lost', 'expired') OR reason = 'recording_paused') ${each}`).all(...gaps.params, since) as { state: string; started_at: string; ended_at: string }[];
     return { touches, missing: [...(stored.paused ? [{ code: "paused" as const, ...(stored.paused_at ? { from: stored.paused_at } : {}) }] : []),
       ...lost.map(gap => ({ code: gap.state === "expired" ? "expired" as const : gap.state === "lost" ? "lost" as const : "paused" as const, from: gap.started_at, to: gap.ended_at }))] };
   });

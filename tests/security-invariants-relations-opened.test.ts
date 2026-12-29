@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionDefinition, type ActionExecutionContext, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import { decideRelation, findRelations, undoRelation } from "@molis-ai/molis-work-service-mainline";
 import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
+import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { observationHome, person } from "./fixtures/observation-home.js";
 import { relationsRig } from "./fixtures/relations-rig.js";
 
 /*
@@ -93,4 +95,26 @@ test("S-observation-records 15: that two things usually change together is told 
   assert.equal((await f.find()).relations.length, 1);
   await f.client.invoke(f.person, observationActions.settingsSet, { uses: { assistant: false } } as never);
   assert.deepEqual((await f.find()).relations, []);
+});
+
+test("S-observation-records 15: only an action of the platform's own leaves out what it and the calls inside it were about, and only when the person calls it", async t => {
+  const f = observationHome(t), action = (capability_id: string, more: object = {}): ActionDefinition => ({ capability_id, operation: "query", action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object", properties: { id: { type: "string" } } }, output_schema: { type: "object", properties: {} }, ...more } }) as ActionDefinition;
+  const read = action("inner.read"), asks = { system: action("mine.ask", { person_only: true }), plugin: action("theirs.ask", { person_only: true }) };
+  f.service.registerProvider({ provider: { provider_id: "system.inner", title: "Inner", kind: "system" }, definitions: [read], handlers: [bindActionHandler(read, () => ({}))] });
+  const calls = (ask: ActionDefinition) => bindActionHandler(ask, async (input, caller) => { await f.service.invoke(caller, { capability_id: "inner.read", provider_id: "system.inner" }, input); return {}; });
+  f.service.registerProvider({ provider: { provider_id: "system.mine", title: "Mine", kind: "system" }, definitions: [asks.system], handlers: [calls(asks.system)] });
+  f.service.registerProvider({ provider: { provider_id: "theirs", title: "Theirs", kind: "plugin", plugin_id: "theirs", plugin_install_id: "theirs", project_id: "p1" }, definitions: [asks.plugin], handlers: [calls(asks.plugin)] });
+  assert.match(manifestProblems(declarationManifest({ actions: [asks.plugin] })), /cannot declare person_only/u);
+  const agent = person({ audience: "agent", principal: { kind: "assistant" } });
+  for (const [who, caller, provider_id, ask, keeps] of [["the person", person(), "system.mine", asks.system, false], ["an Assistant", agent, "system.mine", asks.system, true], ["the person, of a plugin", person(), "theirs", asks.plugin, true]] as const) {
+    const before = new Set((await f.records({ fact: "action.call" })).map(({ record_id }) => record_id));
+    await f.service.invoke(caller, { capability_id: ask.capability_id, provider_id }, { id: "the-thing" });
+    const made = (await f.records({ fact: "action.call" })).filter(({ record_id, detail }) => !before.has(record_id) && !String(detail.action).startsWith("observation."));
+    assert.deepEqual(made.map(({ detail }) => detail.action).sort(), [ask.capability_id, "inner.read"].sort(), who);
+    for (const { record_id, detail } of made) {
+      const { items } = await f.service.invoke(person(), observationActions.evidenceGet, { record_id }), input = items.find(({ role }) => role === "input")!;
+      assert.equal(input.status === "available" ? input.text : input.status === "missing" ? input.reason : input.status, keeps ? JSON.stringify({ id: "the-thing" }) : "by_rule", `${who}: ${String(detail.action)}`);
+    }
+  }
 });

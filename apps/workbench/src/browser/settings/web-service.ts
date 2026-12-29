@@ -18,6 +18,13 @@ let leave: (() => void) | undefined;
 // The directory can put the very same diagnostic controls back after visiting another section.
 document.addEventListener("molis-work:settings-embed", () => leave?.());
 let settle: ((decision: Decision) => void) | null = null;
+const choose = (decision: Decision) => {
+  if (!settle) return;
+  const resolve = settle;
+  settle = null;
+  if (dialog.open) dialog.close();
+  resolve(decision);
+};
 const ensureDialog = () => {
   if (dialog) return dialog;
   dialog = document.createElement("dialog");
@@ -29,14 +36,6 @@ const ensureDialog = () => {
   const cancel = dialog.querySelector<HTMLButtonElement>("[data-service-cancel]")!;
   const apply = dialog.querySelector<HTMLButtonElement>("[data-service-apply]")!;
   cancel.textContent = globalThis.t.text("common.control.cancel");
-  const choose = (decision: Decision) => {
-    if (settle) {
-      const resolve = settle;
-      settle = null;
-      dialog.close();
-      resolve(decision);
-    }
-  };
   cancel.addEventListener("click", () => choose("declined"));
   apply.addEventListener("click", () => choose("confirmed"));
   dialog.addEventListener("cancel", (event) => {
@@ -95,7 +94,7 @@ document.addEventListener("click", async (event) => {
   };
   const left = () => {
     stale = true;
-    if (dialog.open) dialog.close();
+    choose("declined");
     if (!changing) finish();
   };
   leave = left;

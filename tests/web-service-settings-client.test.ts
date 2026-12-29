@@ -178,6 +178,28 @@ test("an already running service only rereads its section and shows current acti
   assert.equal(f.button.disabled, false);
 });
 
+test("leaving an open dialog finishes the old preview before its delayed close event", async () => {
+  const f = fixture();
+  let settled = false;
+  const first = Promise.resolve(f.click()).then(() => { settled = true; });
+  await flush();
+  const dialog = f.dialog();
+  assert.ok(dialog.open);
+  dialog.close = () => { dialog.open = false; };
+  f.reenter();
+  const second = f.click();
+  await flush();
+  assert.equal(settled, true);
+  assert.ok(dialog.open);
+  dialog.fire("close");
+  assert.ok(dialog.open);
+  assert.deepEqual(f.requests.map(r => r.suffix), ["plan", "plan"]);
+  dialog.querySelector("[data-service-cancel]").fire("click");
+  await Promise.all([first, second]);
+  assert.deepEqual(f.requests[2], { suffix: "confirm", body: { plan_id: "plan-actual", decision: "declined" } });
+  assert.equal(f.requests.length, 3);
+});
+
 test("a late preview cannot open a confirmation after leaving or reopening diagnostics", async () => {
   for (const again of [false, true]) {
     const plan = Promise.withResolvers<void>(), f = fixture(undefined, { plan: plan.promise });

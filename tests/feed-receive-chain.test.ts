@@ -343,13 +343,24 @@ test("Raw Event becomes one durable Signal and resumes after adapter failure wit
       });
       const revised = restartedSignals.query.list(DEMO_PROJECT_ID, sourceId)
         .find((signal) => signal.provider_dedupe_id === "two");
-      assert.equal(revised?.revision, 2);
+      assert.ok(revised);
+      assert.equal(revised.revision, 2);
       assert.equal(restartedSignals.query.list(DEMO_PROJECT_ID, sourceId).length, 2);
       assert.deepEqual(
         restartedSignals.events.list(DEMO_PROJECT_ID, sourceId).map((event) => event.type),
         ["signal.accepted", "signal.accepted", "signal.changed"],
       );
       assert.deepEqual(revisionListener.checkpoint(DEMO_PROJECT_ID, sourceId).cursor, { page: 3 });
+
+      // A fast poll can record the update in the same millisecond as both originals.
+      // Give the update the first sort key to reproduce the adverse UUID order every time.
+      store.db.prepare("UPDATE signal_events SET at = ?, event_id = CASE WHEN revision = 2 THEN ? ELSE event_id END WHERE source_id = ?")
+        .run("2026-09-02T08:00:02.000Z", "signal-event-00000000-0000-4000-8000-000000000000", sourceId);
+      const firstPage = restartedSignals.events.list(DEMO_PROJECT_ID, sourceId, { limit: 2 });
+      const secondPage = restartedSignals.events.list(DEMO_PROJECT_ID, sourceId, { limit: 2, offset: 2 });
+      assert.deepEqual(firstPage.map(event => event.type), ["signal.accepted", "signal.accepted"]);
+      assert.deepEqual(secondPage.map(event => [event.signal_id, event.revision]), [[revised.signal_id, 2]]);
+      assert.deepEqual(restartedSignals.events.list(DEMO_PROJECT_ID), [...firstPage, ...secondPage]);
 
       const sourceColumns = (store.db.pragma("table_info(feed_sources)") as Array<{ name: string }>).map((column) => column.name);
       assert.equal(sourceColumns.includes("cursor_json"), false, "the Source table holds no cursor; Listener Host owns it");

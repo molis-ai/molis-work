@@ -486,6 +486,38 @@ test("Shelf retries the initial read, then selects a visible range and returns t
   assert.equal(await evaluate("document.querySelector('[data-shelf-search]').value"), "Review");
 });
 
+test("A shelf dialog owns its keys and paste without moving or hiding the file behind it", async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, command, sessionId, shelf, requests } = browser;
+  await shelf.admit({ filename: "second.md", bytes: Buffer.from("second"), mime: "text/markdown" });
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor("document.querySelectorAll('[data-shelf-item]').length === 2");
+  const row = "document.querySelector('[data-shelf-item][aria-expanded=true]')";
+  await evaluate("document.querySelector('[data-shelf-item]').click()");
+  await waitFor(row);
+  const current = await evaluate(row + ".dataset.shelfItem");
+  await evaluate("document.querySelector('[data-shelf-side-more]').click()");
+  await waitFor("document.querySelector('[data-shelf-note]').checkVisibility()");
+  await evaluate("document.querySelector('[data-shelf-note]').click()");
+  const dialog = "document.querySelector('[data-shelf-note-dialog]')";
+  await waitFor(dialog + ".open");
+  const before = requests.filter(line => line.startsWith("POST "));
+  await evaluate(`(() => {
+    const cancel = document.querySelector('[data-shelf-note-close]');
+    cancel.focus();
+    const data = new DataTransfer();
+    data.setData('text/plain', 'only inside the dialog');
+    cancel.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true, cancelable:true}));
+  })()`);
+  for (const [key, code] of [["ArrowDown", 40], ["Backspace", 8], ["Escape", 27]] as const) {
+    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code }, sessionId);
+  }
+  await waitFor("!" + dialog + ".open");
+  assert.equal(await evaluate(row + "?.dataset.shelfItem"), current);
+  assert.deepEqual(requests.filter(line => line.startsWith("POST ")), before);
+  assert.equal((await shelf.snapshot()).materials.length, 2);
+});
+
 test("writing a note stores literal text, including a URL, without changing the clipboard", async t => {
   const browser = await openShelfBrowser(t, { empty: true }); if (!browser) return;
   const { shelf, evaluate, waitFor } = browser;

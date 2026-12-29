@@ -24,7 +24,7 @@ function dropFiles(page: ShelfPage, event: Event): Promise<void> {
 
 async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
   const data = (event as ClipboardEvent).clipboardData;
-  if (closest(event, INPUTS) || !data) return;
+  if (closest(event, INPUTS + ",dialog") || !data) return;
   const types = [...data.types];
   if (isConcealed(types)) return;
   event.preventDefault();
@@ -80,7 +80,7 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
 }
 
 async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
-  if (page.bench.hidden || event.defaultPrevented || event.isComposing) return;
+  if (page.bench.hidden || event.defaultPrevented || event.isComposing || closest(event, "dialog")) return;
   if (page.bench.querySelector("[data-shelf-more-menu]:popover-open")) return;
   if (matchesPanelKey(page, event, "hide") && page.editing) {
     event.preventDefault();

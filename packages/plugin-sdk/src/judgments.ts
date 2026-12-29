@@ -1,5 +1,5 @@
 import { actionErrorFromAvailability, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorKind } from "./errors.js";
+import { actionErrorKind, errorCode } from "./errors.js";
 import type { PluginJudgmentInput, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin-judgments";
 
 /** Refusals that say the rule was never asked, or was edited, swapped or withdrawn before its answer could be used. */
@@ -24,7 +24,7 @@ export async function askForRecord(judgments: PluginJudgmentsClient, input: { re
   } catch (error) {
     signal?.throwIfAborted();
     if (judgmentNotAnswered(error)) throw error;
-    const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed";
+    const code = errorCode(error) ?? "actions.judgment_failed";
     return { outcome: "needs_review", suggested_behavior_ids: [], error_code: code };
   }
 }

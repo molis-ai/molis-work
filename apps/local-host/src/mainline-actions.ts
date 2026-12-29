@@ -1,6 +1,6 @@
 import {
   ActionError, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient,
+  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -189,8 +189,7 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
       if (!owner || !queue) throw changed();
       const assertCurrent = (request: AgentReviewRequest | null) => {
         assertPerson();
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
+        assertCallerCurrent(caller);
         source.authority.assertCurrent();
         if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version || picksFolder(request)) throw changed();
       };

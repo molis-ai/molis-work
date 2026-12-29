@@ -15,7 +15,7 @@ import type {
   PluginUiClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { readOnlyPluginDatabase, createExecutionLifetime, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { readOnlyPluginDatabase, createExecutionLifetime, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { ImageGenerateInput } from "./actions.js";
 import { IMAGE_JOB_TOPICS } from "./constants.js";
 import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure, type ImageModel } from "./contract.js";
@@ -100,7 +100,7 @@ function withInterruption(interruptions: Map<string, { projectId: string; at: st
 }
 
 function failureReason(error: unknown): ImageJobFailure {
-  const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
+  const code = errorCode(error) ?? "";
   if (error && typeof error === "object" && "kind" in error && error.kind === "timeout") return "timeout";
   if (code === "host.image_provider_failed") return "provider_failed";
   if (code === "host.image_runtime_unavailable") return "runtime_unavailable";

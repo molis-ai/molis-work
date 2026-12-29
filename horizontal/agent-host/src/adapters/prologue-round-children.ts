@@ -3,7 +3,7 @@ import { pushUniqueReceipt, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice, childGrant, verifySubagentStart } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
 import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle } from "@prologue/sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
@@ -308,7 +308,7 @@ async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, t
       return existing;
     }
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
+    if (errorCode(error) !== "CHARACTER_NOT_FOUND") throw error;
   }
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
@@ -327,7 +327,7 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
       if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("Child role registration does not match the original", { key: "common.error.invalid" });
       if (one.input.instructionsRef && runtime.resources.inspect(one.input.instructionsRef)) return;
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
+      if (errorCode(error) !== "CHARACTER_NOT_FOUND") throw error;
     }
     const tools = [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools), ...(gateway ? childGatewayTools(child.tools ?? [], role.execution) : [])];
     const one = await ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets);

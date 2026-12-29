@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, promises as fs, type Stats } from "node:fs";
 import path from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorBody, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorBody, type ActionErrorBody, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { lstatOrNull, statOrNull } from "@molis-ai/molis-work-host-base";
 
 // ── Request-local confirmation authority ─────────────────────────────────────
@@ -130,7 +130,7 @@ export async function textWriteMatches(filePath: string, contents: string | null
   if (!state?.isFile() || !identity || !sameFile(state, identity)) return false;
   let file;
   try { file = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW); }
-  catch (error) { if (["ENOENT", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) return false; throw error; }
+  catch (error) { if (["ENOENT", "ELOOP"].includes(errorCode(error) ?? "")) return false; throw error; }
   try {
     if (!sameFile(await file.stat(), identity) || await file.readFile("utf8") !== contents) return false;
     const named = await lstatOrNull(filePath);

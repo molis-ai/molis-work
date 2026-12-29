@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type DynamicTool, type ExactRef, type ResolveCheck, type Run, type Runtime } from "@prologue/sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
@@ -324,7 +324,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         try { return await start(); }
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.
-          if ((error as { code?: string }).code !== "CONTEXT_BUDGET_EXCEEDED" || deps.effects.accepted()
+          if (errorCode(error) !== "CONTEXT_BUDGET_EXCEEDED" || deps.effects.accepted()
             || !input.character.instructions.some(part => part.on_demand_id)) throw error;
           fences.assertDispatchCurrent();
           const deferred = await res.prepareRole(true);

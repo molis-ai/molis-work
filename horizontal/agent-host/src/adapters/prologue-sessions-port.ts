@@ -1,11 +1,12 @@
+import { boardGoal, goalOf, measuredFromHere } from "./prologue-goal.js";
 import type { Runtime } from "@prologue/sdk";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
-import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { type ConversationBoards, ENDED_CELL } from "./prologue-conversation-board.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { queuedForLater } from "./prologue-execution-reminders.js";
 import type { createPrologueMcpLibrary } from "./prologue-mcp.js";
@@ -76,7 +77,7 @@ async function cancelSessionWaits(deps: SessionsPortDeps, sessionIds: Iterable<s
   for (const sessionId of sessionIds) {
     for (const wait of deps.runtime.waits.list({ session: sessionId, states: ["waiting"] })) {
       await deps.runtime.waits.cancel(wait.ref.id, note).catch((error: unknown) => {
-        const code = (error as { code?: string })?.code ?? "";
+        const code = errorCode(error) ?? "";
         if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
         throw error;
       });
@@ -125,7 +126,7 @@ async function stopConversationSubagents(deps: SessionsPortDeps, chain: readonly
       try {
         await deps.runtime.subagents.cancel(child.ref);
       } catch (error) {
-        const code = (error as { code?: string })?.code;
+        const code = errorCode(error);
         const current = deps.runtime.subagents.get(child.ref);
         if (code === "SUBAGENT_NOT_RUNNING" && (!current || (current.state !== "running" && current.queued === undefined))) continue;
         throw error;
@@ -155,9 +156,14 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
     }
     await cancelSessionWaits(deps, chainIds);
     await stopConversationSubagents(deps, chain);
+    if (session.state !== "active") return;
+    // Before the steps go: cut off in between, the goal is still to reach, never reached by the ones already done.
+    const held = await session.objective(), board = await deps.conversationBoards.read(ref.session_id), wanted = (await boardGoal(held, board, ref.session_id, deps.index))?.open ?? [];
+    if (board.nodes.some(node => wanted.includes(node.id) && !ENDED_CELL.includes(node.state))) await session.setObjective(measuredFromHere(held!));
   });
   await cancelSessionWaits(deps, chainIds);
-  if (session.state === "active") await session.closeObjective();
+  // What the person wrote down as done stays theirs: the conversation goes on with it when it is taken up again.
+  if (session.state === "active" && !goalOf(await session.objective())?.with_open_steps) await session.closeObjective();
   return ended;
 }
 

@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, defineWorkExecutorActions, requireSynchronous, TAKEN_WORK_ACTION_PREFIX, type ActionDefinition, type ActionExecutionContext, type WorkExecutorActionOptions, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineWorkExecutorActions, TAKEN_WORK_ACTION_PREFIX, type ActionDefinition, type ActionExecutionContext, type WorkExecutorActionOptions, type WorkExecutorRole, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionClient, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -78,7 +78,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
   const taking = <T>(context: ActionExecutionContext, work: (at: Taking) => Promise<T>): Promise<T> => {
     const runtime = agents();
     if (!runtime) throw new ActionError("actions.unavailable", "No Agent runtime is served here", { text_key: "common.error.unavailable" });
-    return runtime.taking(caller, { beforeEffect: () => context.beforeEffect(), assertCurrent: () => { context.signal?.throwIfAborted(); requireSynchronous(context.assert_authority_current?.()); } }, work);
+    return runtime.taking(caller, { beforeEffect: () => context.beforeEffect(), assertCurrent: () => { assertCallerCurrent(context); } }, work);
   };
   const session = (session_id: string) => ({ runtime_id: "prologue", session_id });
   const definitions = Object.values(six) as ActionDefinition[];

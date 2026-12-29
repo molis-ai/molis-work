@@ -1,3 +1,4 @@
+import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginIntegrationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { existsSync, mkdirSync } from "node:fs";
@@ -199,7 +200,7 @@ export class PartitionPluginHost {
     this.state = {
       host: this, startInstance, entries: new Map(), fixtureIds: new Set(), installedStamp: undefined,
       open: new Map(), failures: new Map(), incompleteStarts: new Map(), installs: undefined,
-      opener: undefined, sweep: undefined, originalsSweptAt: 0, stopAttentionMarks: undefined, stopZoneWatch: undefined, rounds: new Map(),
+      opener: undefined, sweep: undefined, originalsSweptAt: 0, stopAttentionMarks: undefined, stopZoneWatch: undefined, rounds: createKeyedQueue(),
       releasing: new Map(), peers: new Map(), installing: new Map(),
       bindStoreHost: store => { storeHosts.set(store, this); },
       closeHost: () => this.close(),
@@ -268,7 +269,7 @@ export class PartitionPluginHost {
   }
 
   /** Over once what a partition enables is up, when it is just being opened or changed; at once otherwise. */
-  async settled(partitionId: string): Promise<void> { await this.state.rounds.get(partitionId); }
+  async settled(partitionId: string): Promise<void> { await this.state.rounds.settled(partitionId); }
 
   /** Whether anybody has a plugin of this partition up besides the open partition itself: a round of its AI, a call, what fell due. Closing it would cut that off. */
   inUse(partitionId: string): boolean {
@@ -388,13 +389,8 @@ export class PartitionPluginHost {
   /** Starts what the partition now enables and stops what it no longer does, with its due entries and overview rows there (`pluginDisabled`). */
   refresh(partitionId: string, reason: "open" | "refresh" = "refresh"): Promise<ProjectPluginRefreshResult> {
     // One round at a time per partition, so an earlier start cannot outlive a later stop.
-    const next = (this.state.rounds.get(partitionId) ?? Promise.resolve())
-      .then(() => inPluginChangeRound(this.home, () =>
-        withPartitionMembershipCatalog(this.home, () => reconcile(this.state, partitionId, reason))));
-    const tail = next.then(() => undefined, () => undefined);
-    this.state.rounds.set(partitionId, tail);
-    void tail.then(() => { if (this.state.rounds.get(partitionId) === tail) this.state.rounds.delete(partitionId); });
-    return next;
+    return this.state.rounds.run(partitionId, () => inPluginChangeRound(this.home, () =>
+      withPartitionMembershipCatalog(this.home, () => reconcile(this.state, partitionId, reason))));
   }
 
   /** The partition closes (its runtime, or the project is deleted): its leases go and every instance in it stops. */

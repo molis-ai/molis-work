@@ -1,3 +1,4 @@
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
@@ -359,7 +360,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     const received = item.received_at || "";
     const date = new Date(received);
     const validDate = !Number.isNaN(date.getTime());
-    const day = validDate ? date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) : globalThis.t.text("goals.event-document-client.no-date");
+    const day = validDate ? formatLocalDate(date) : globalThis.t.text("goals.event-document-client.no-date");
     if (day !== lastDay) {
       const heading = document.createElement("div");
       heading.className = "day-label";

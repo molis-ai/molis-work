@@ -1,3 +1,4 @@
+import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { createProjectJudgments } from "./judgment-uses.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
@@ -70,7 +71,7 @@ export interface PartitionMembers {
 type InstalledPluginHost = Awaited<ReturnType<typeof openInstalledPlugins>>;
 const hosts = new WeakMap<LocalProjectDatabase, Map<string, { home: string; actor: string; project: string; ready: Promise<InstalledPluginHost>; current?: InstalledPluginHost }>>();
 /** In-flight partition package restores keyed by `[canonicalHome, projectId, pluginId]` so concurrent `ensureInstalledPlugins` calls never race `platform.start()`. */
-const activeRestores = new Map<string, Promise<void>>();
+const activeRestores = createKeyedQueue();
 /** The open installed-plugin hosts of this process, for a version switch in one partition to stop and restart the package in the others (ruling (a)). */
 const live = new Set<{ home: string; projectId: string; suspend(pluginId: string): Promise<void>; reload(pluginId: string): Promise<void> }>();
 
@@ -639,13 +640,7 @@ async function restoreInstalledRecord(ctx: InstalledRecoveryContext, record: Plu
       throw new ActionError(failure?.code ?? "actions.plugin_unavailable", "Installed plugin failed to recover", supervisorWords(failure));
     }
   };
-  if (!assertCurrent) {
-    const tracked = (activeRestores.get(restoreKey) ?? Promise.resolve()).catch(() => {}).then(run);
-    activeRestores.set(restoreKey, tracked);
-    try { await tracked; } finally { if (activeRestores.get(restoreKey) === tracked) activeRestores.delete(restoreKey); }
-    return;
-  }
-  await run();
+  await (assertCurrent ? run() : activeRestores.run(restoreKey, run));
 }
 
 /** Brings each installation that runs a package back when the partition opens, preinstalled or installed by a person (129-6 ⑤a), and repairs damaged packages in place. */

@@ -82,6 +82,11 @@ export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifac
   return { filename: `${artifact.title}.${text ? "txt" : "md"}`, mime: `${text ? "text/plain" : "text/markdown"}; charset=utf-8`, text: payload.content };
 }
 
+/** Whether a version can still be read and used: its content is here and nobody archived it. */
+export function isUsableVersion(record: { readonly availability: string; readonly lifecycle_state: string } | null | undefined): boolean {
+  return record?.availability === "available" && record.lifecycle_state === "active";
+}
+
 /** A subject names one immutable version: its UUID. */
 export function artifactSubjectId(reference: ArtifactReference): string {
   if (!isUuid(reference.version_uuid)) throw new TypeError("Artifact subject requires the version's UUID");

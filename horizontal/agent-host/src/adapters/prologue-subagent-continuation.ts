@@ -466,7 +466,7 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
         && item.session.id === attempt.session_id && item.run.id === attempt.run_id);
       if (!child || deps.state.unconfirmedQueues.has(child)) return;
       deps.state.unconfirmedQueues.add(child);
-      for (const notify of deps.state.queueChanges) notify(parent.session_id);
+      for (const notify of deps.state.viewChanges) notify(parent.session_id);
       for (const notify of deps.state.subagentListeners) notify(parent.run_id);
     },
     async resumeQueued(parentRun, id, expected, { execution, actor_id }) {

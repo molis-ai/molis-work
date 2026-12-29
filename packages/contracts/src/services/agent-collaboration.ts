@@ -309,6 +309,8 @@ export interface AgentHandout {
   unheard?: readonly { readonly run_id?: string; readonly node_id?: string; readonly original: AgentHandoutOriginal }[];
   /** The steps of it that carried words of the person's it had not been given: those were asked for by them, and do not count against how often it may be called back. */
   asked_for?: readonly string[];
+  /** The steps of it that whoever handed it out stopped itself. Of any other that was stopped, the person stopped it. */
+  stopped?: readonly string[];
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;

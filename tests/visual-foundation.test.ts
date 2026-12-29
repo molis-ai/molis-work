@@ -19,8 +19,7 @@ import {
   TYPEFACE_STYLES,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_STYLES,
-  interVariableFontFilePath,
-  notoSansScFontFilePath,
+  baselinePackageFile,
   renderSkinScope,
 } from "@molis-ai/molis-work-design-system";
 import { pluginWorkbenchClientAsset, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
@@ -271,8 +270,8 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   assert.match(TYPEFACE_STYLES, /--weight-body: 400;[^}]*--weight-control: 500;[^}]*--weight-title: 600;/);
   assert.match(TYPEFACE_STYLES, /font-synthesis-weight: none/);
   assert.doesNotMatch(TYPEFACE_STYLES, /--font-quote|QUOTE_FONT|immersive-home blockquote/);
-  assert.equal(existsSync(interVariableFontFilePath()), true);
-  assert.equal(existsSync(notoSansScFontFilePath()), true);
+  assert.equal(existsSync(baselinePackageFile("font.inter-latin-variable")), true);
+  assert.equal(existsSync(baselinePackageFile("font.noto-sans-sc-400")), true);
   assert.match(workbench, /font: 13px\/1\.5 /);
   assert.match(workbench, /font-family: "Inter Variable"/);
   assert.match(workbench, /font-family: "Noto Sans SC"/);

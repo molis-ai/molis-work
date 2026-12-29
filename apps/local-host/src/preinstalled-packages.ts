@@ -18,7 +18,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
 import { assertPluginPackagePath, pluginLocaleFilePaths, pluginLocaleReader, pluginManifestDigest, type PluginLocaleRead, type PluginLocaleReader, type PreinstalledPackages } from "@molis-ai/molis-work-plugin-runtime";
 import { freezeReleaseManifest } from "@molis-ai/molis-work-plugin-runtime/release-manifest";
-import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { packagedMethodBodies } from "./code-package.js";
 import { PREINSTALLED_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
 import type { InstalledRelease } from "./installed-release.js";
@@ -128,7 +128,7 @@ function packageFile(entry: PreinstalledDeclaration, path: string): Buffer | nul
   if (!formats.has(entry.manifest)) formats.set(entry.manifest, codePackageFiles(entry.manifest).paths);
   if (!formats.get(entry.manifest)!.has(path)) throw pluginErrors.package_invalid("Not a file of the package format", { key: "common.error.invalid" });
   try { return readFileSync(join(preinstalledDirectory(entry), path)); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
+  catch (error) { if (errorCode(error) === "ENOENT") return null; throw error; }
 }
 
 /** The bodies a listed package ships, read by the same readers as a stored package's (`readPackagedSkills`, `readPackagedPrompts`). */

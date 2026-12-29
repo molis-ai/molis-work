@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
@@ -8,7 +9,7 @@ import { withPluginInteraction } from "./plugin-callers.js";
 const CALL_ID_HEADER = "x-molis-work-call-id";
 
 const isErrorBody = (body: unknown): body is Record<string, unknown> =>
-  typeof body === "object" && body !== null && !Array.isArray(body) && ("error" in body || "code" in body);
+  isRecord(body) && ("error" in body || "code" in body);
 
 /**
  * What a JSON answer says of the operation it answers: its number, but only when the call log holds a row for the operation, so the number a
@@ -98,7 +99,7 @@ export async function readNativePluginJsonBody(
   maxBytes = 1_000_000,
 ): Promise<Record<string, unknown>> {
   const body = await readRequestJson(request, maxBytes);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (!isRecord(body)) {
     throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
   }
   return body as Record<string, unknown>;

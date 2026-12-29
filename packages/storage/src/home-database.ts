@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -260,7 +261,6 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
 /** What a borrow or a transaction on a block may hand back: anything but a promise. */
 export type HomeDatabaseResult<T> = T extends PromiseLike<unknown> ? never : T;
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as { then?: unknown } | null)?.then === "function";
 const notSynchronous = (owner: string, what: string, value: PromiseLike<unknown>) => {
   value.then(undefined, () => undefined);
   return new ActionError("actions.definition_invalid", `${owner} returned a promise from a ${what} callback`, { text_key: "common.error.invalid" });

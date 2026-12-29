@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentCompactionChoice, AgentCompactionExecution, AgentConversationCompactResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -107,7 +107,7 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
     }));
     status = outcome.status === "compacted" ? "compacted" : "nothing";
   } catch (error) {
-    const code = (error as { code?: string }).code;
+    const code = errorCode(error);
     if (receipts.length) await settle("failed", code).catch(() => undefined);
     throw code === "SESSION_RUN_ACTIVE" || code === "SESSION_RECOVERY_BUSY" ? busy() : error;
   } finally { done.abort(); }

@@ -456,6 +456,7 @@
     "shelf.action.preferences-write.title": "更改置物架本机偏好",
     "shelf.action.preferences-write.description": "在这台电脑上应用或恢复一项置物架设置。",
     "shelf.action.search-entries.title": "搜索置物架材料",
+    "shelf.search.item-kind": "置物架材料",
     "shelf.action.search-entries.description": "提供置物架上的材料和结果供全局搜索。",
     "shelf.action.clipboard-search-entries.title": "搜索剪贴板记录",
     "shelf.action.clipboard-search-entries.description": "提供本机剪贴板历史供你搜索，不对外部或助理开放。",

@@ -1,9 +1,11 @@
+import { madeRecorder } from "./fixtures/round-made.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { aiReadingAuthority } from "@molis-ai/molis-work-service-knowledge";
+import { ActionError, actionInputSubject, actionResultSubject, changedObjects, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness, fakeActionClient } from "@molis-ai/molis-work-test-kit";
@@ -221,7 +223,26 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const saved = await copy(recipe);
   const draft = (await call.invoke(imagesActions.get, { id: saved.open.id })).job;
   assert.deepEqual([draft.prompt, draft.aspect_ratio, draft.connection_id, draft.status, draft.images], ["雪山", "3:2", "", "saved", []]);
-  await call.invoke(imagesActions.editCopy, { id: draft.id, prompt: "雪山日出" });
+  const edit = imagesActions.editCopy, input = { id: draft.id, prompt: "雪山日出" };
+  const agent: ActionCallContext = { ...caller, audience: "agent", principal: { kind: "assistant" } };
+  for (const kind of ["image_job", "generated_image"]) {
+    const cards = { get: () => null, excluded: () => [{ kind, id: draft.id }], addReceipt() {} };
+    const authority = aiReadingAuthority(cards, agent, edit, input)!;
+    assert.throws(() => authority.assertCurrent(), { code: "knowledge.excluded" });
+  }
+  const edited = await harness.actions.invoke(agent, { capability_id: edit.capability_id }, input);
+  const { subject, revision } = await call.invoke(imagesActions.subject, { subject_id: draft.id });
+  assert.deepEqual(actionInputSubject(edit.action, input), subject);
+  assert.deepEqual(actionResultSubject(edit.action, input, edited), { subject, revision });
+  assert.deepEqual(changedObjects(edit, input, edited), [{ subject, revision }]);
+  const records = madeRecorder();
+  const [made] = records.round([edit, input, edited]);
+  assert.deepEqual([made?.subject, made?.revision, made?.change], [subject, revision, "updated"]);
+  assert.equal(records.recorded(draft.id), revision);
+  const same = await call.invoke(edit, input);
+  assert.deepEqual(records.round([edit, input, same]), []);
+  assert.equal(actionResultSubject(edit.action, input, same), null);
+  assert.deepEqual(changedObjects(edit, input, same), []);
   assert.equal((await copy(recipe)).open.id, draft.id);
   assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
   // Reusing a settled request_id for a different version (across picture/recipe kinds) must reject with 409 conflict.
@@ -251,7 +272,9 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const currentFile = () => call.invoke(imagesActions.fileContent, { subject: { kind: "generated_image", id: picture.id } });
   const before = await currentFile();
   assert.equal(before.title, "Generation record.png");
-  await call.invoke(imagesActions.editCopy, { id: picture.id, prompt: "封面" });
+  const caption = { id: picture.id, prompt: "封面" }, updated = await call.invoke(edit, caption);
+  const current = await call.invoke(imagesActions.subject, { subject_id: picture.id });
+  assert.deepEqual(actionResultSubject(edit.action, caption, updated), { subject: { kind: "image_job", id: picture.id }, revision: current.revision });
   const after = await currentFile();
   assert.equal(after.title, "封面.png");
   assert.notEqual(after.revision, before.revision);

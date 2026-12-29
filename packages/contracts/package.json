@@ -402,6 +402,10 @@
       "types": "./dist/services/mainline.d.ts",
       "import": "./dist/services/mainline.js"
     },
+    "./services/project-line": {
+      "types": "./dist/services/project-line.d.ts",
+      "import": "./dist/services/project-line.js"
+    },
     "./services/relations": {
       "types": "./dist/services/relations.d.ts",
       "import": "./dist/services/relations.js"

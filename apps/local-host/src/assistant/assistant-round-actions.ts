@@ -8,7 +8,7 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionKey, directEligible } from "./change-undos.js";
@@ -574,8 +574,8 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     // Linked: the change names one kind of object as its result (result_subject is read with it), and that kind can be
     // read back. A result whose kind nobody reads would sit in the work as a bare identifier.
     // One that answers with something else than its kind (`result_subject: false`) says so itself: neither a linked result nor a gap.
-    const other = commands.filter(view => view.action.result_subject === false), named = commands.filter(view => view.action.subject_kinds.length === 1 && !other.includes(view));
-    const linked = named.filter(view => readableAnywhere.has(view.action.subject_kinds[0]!));
+    const other = commands.filter(view => view.action.result_subject === false), named = commands.filter(view => actionResultKind(view.action));
+    const linked = named.filter(view => readableAnywhere.has(actionResultKind(view.action)!));
     const searchable = rows.some(view => Boolean((view.action as { search_source?: unknown }).search_source));
     const undescribed = rows.filter(view => !view.action.description?.trim() || view.action.description.trim() === view.action.title.trim());
     const untitled = rows.filter(view => Object.values((view.action.input_schema as Schema | undefined)?.properties ?? {}).some(field => !field.title && !field.description));
@@ -585,7 +585,7 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     else for (const kind of unread) gaps.push({ area: "context", text: uiText.text("workbench.assistant-contributions.unreadable-kind", { kind }) });
     const unnamed = commands.filter(view => !named.includes(view) && !other.includes(view)), unreadable = named.filter(view => !linked.includes(view));
     if (unnamed.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unnamed-result", { count: unnamed.length, examples: examples(unnamed) }) });
-    if (unreadable.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unreadable-result", { count: unreadable.length, kinds: listArg([...new Set(unreadable.flatMap(view => view.action.subject_kinds.slice(0, 1)))]), examples: examples(unreadable) }) });
+    if (unreadable.length) gaps.push({ area: "results", text: uiText.text("workbench.assistant-contributions.unreadable-result", { count: unreadable.length, kinds: listArg([...new Set(unreadable.map(view => actionResultKind(view.action)!))]), examples: examples(unreadable) }) });
     if (undescribed.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.no-purpose", { count: undescribed.length, examples: examples(undescribed) }) });
     if (untitled.length) gaps.push({ area: "capabilities", text: uiText.text("workbench.assistant-contributions.unlabeled-input", { count: untitled.length, examples: examples(untitled) }) });
     return { provider_id: provider.provider_id, title: provider.title, ...(provider.plugin_id ? { plugin_id: provider.plugin_id } : {}),

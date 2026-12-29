@@ -3,6 +3,7 @@ import { bindPresentationValuesHandler, definePresentationBlockAction, definePre
 import { ActionError, bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationOverviewHandler, isCalendarDate } from "@molis-ai/molis-work-plugin-sdk";
 import type { DatasetColumn, DatasetTable } from "./contract.js";
+import { displaySum } from "./display-sum.js";
 import { datasetDisplayTitle } from "./display-title.js";
 import { datasetErrors } from "./errors.js";
 import type { DatasetStore, DatasetStores } from "./store.js";
@@ -86,12 +87,16 @@ function tallyOf(store: DatasetStore, input: PresentationBlockInput): Presentati
     points: shown.map((group): PresentationBlockPoint => ({ name: group.value ? { literal: group.value } : { key: "dataset.presentation.blank" }, value: group.row_count, ...(dated ? { at: group.value } : {}) })) };
 }
 
-const ROWS = "rows";
+const ROWS = "rows", COLUMN = "column:";
 function figureOf(store: DatasetStore, input: PresentationBlockInput): PresentationBlockValue {
-  const { table, chosen, base } = asked(store, input, table => [{ id: ROWS, label: { key: "dataset.presentation.rows" } }, ...named(table.columns.filter(column => column.type === "number"))], () => ROWS);
-  if (chosen === ROWS) return { ...base, value: table.row_count, unit: { key: "dataset.presentation.rows-unit" } };
+  const { table, chosen: choice, base } = asked(store, input, table => [
+    { id: ROWS, label: { key: "dataset.presentation.rows" } },
+    ...named(table.columns.filter(column => column.type === "number")).map(column => ({ ...column, id: COLUMN + column.id })),
+  ], () => ROWS);
+  if (choice === ROWS) return { ...base, value: table.row_count, unit: { key: "dataset.presentation.rows-unit" } };
+  const chosen = choice?.slice(COLUMN.length);
   const sum = store.summary(table.id, { cursor: null }).totals.find(total => total.column_id === chosen)?.sum ?? null;
-  return { ...base, value: sum === null ? null : Number(sum) };
+  return { ...base, value: sum === null ? null : displaySum(sum) };
 }
 
 export function bindDatasetBlocks(read: DatasetStores["read"]): ActionHandlerBinding[] {

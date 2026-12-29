@@ -250,7 +250,7 @@ const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "submi
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", "form", "问卷", [...write, "artifact:write"]);
-const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
+const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "Form", title_text: { key: "form.create.kind-title" }, surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
 const subjectReaderBase = defineSubjectContextAction("form.subject.read", "form", "form", read);
 
 export const formActions = {

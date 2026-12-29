@@ -238,6 +238,7 @@ export interface FailureFacts {
   readonly stop_category?: AgentStopCategory;
   readonly model_failure?: ModelProviderCheckReason;
   readonly phase?: string;
+  readonly state?: string;
 }
 
 const FAILURE_KEYS = {
@@ -326,7 +327,8 @@ const failureKindOf = (input: FailureFacts): FailureKind | null => {
   }
   const category = input.stop_category;
   // The runtime ends such a round only once nothing of it is unknown any more (`reconcile-required` until then).
-  if (category === "outcome-unknown" && input.phase === "failed") return "confirmed";
+  // A helper can also have an unknown Host record. Only use its failed state for a write the Runtime held.
+  if (category === "outcome-unknown" && (input.phase === "failed" || input.state === "failed" && code === "EFFECT_RECONCILE_REQUIRED")) return "confirmed";
   return category && category !== "stopped" && category !== "cancelled" ? STOP_CATEGORY_FAILURE[category] : null;
 };
 export function explainCodingFailure(input: FailureFacts, readText: (key: string) => string) {

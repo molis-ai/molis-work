@@ -3,8 +3,54 @@ import test from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+
+test("retrying an unreadable homepage preview keeps its origin and cannot reopen a dismissed dialog", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!b) return;
+  const project = b.projectId!;
+  goalApplicationFor(b.store, project).goalEvents.createIntent({ project_id: project, actor_kind: "user", actor_id: "goal-browser",
+    goal_id: "FREIGHT", title: "Compare quotes", outcome: "Check eight crates", idempotency_key: "preview-freight" });
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  const title = '[data-home-subject-id="FREIGHT"] .mw-presentation__row-title[aria-haspopup]';
+  const preview = "[data-home-peek][open]", retry = preview + ' [data-home-control="retry-peek"]';
+  const close = preview + " [data-home-close]";
+  await b.waitFor(`document.querySelector('${title}')?.checkVisibility()`, 25_000);
+  // Keep the real lookup, but lose its values. In the second round hold the new reply until after dismissal.
+  for (const dismiss of [false, true]) {
+    await b.evaluate(`(() => {
+      const read = Response.prototype.text;
+      let first = true;
+      Response.prototype.text = async function () {
+        const body = await read.call(this);
+        if (!this.url.endsWith("/surface-home/click")) return body;
+        const result = JSON.parse(body);
+        if (result.kind !== "peek") return body;
+        if (first) {
+          first = false;
+          result.row.read = { state: "unreadable" };
+          return JSON.stringify(result);
+        }
+        Response.prototype.text = read;
+        if (${dismiss}) await new Promise(resolve => { window.releasePreview = resolve; });
+        return body;
+      };
+    })()`);
+    await b.click(title);
+    await b.waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
+    await b.click(retry);
+    if (dismiss) await b.waitFor("typeof window.releasePreview === 'function'");
+    else await b.waitFor(`document.querySelector('${preview}')?.innerText.includes("Check eight crates") && !document.querySelector('${retry}')`);
+    await b.click(close);
+    await b.waitFor(`document.activeElement.matches('${title}')`);
+    if (dismiss) {
+      await b.evaluate("window.releasePreview(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+      assert.equal(await b.evaluate(`!!document.querySelector('${preview}')`), false);
+    }
+  }
+});
 
 test("a plugin's section on the home draws as many rows as the person set, fills up what they took off, and says how many more there are", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] }); if (!b) return;

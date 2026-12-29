@@ -214,9 +214,13 @@ function createHomePeek(
     inspecting?.abort(); inspecting = null; inspected = null;
     if (peek.open) peek.close();
   };
-  const open = (display: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, nextOpener: PeekOpener) => {
-    opener = nextOpener; inspecting?.abort(); inspecting = new AbortController(); inspected = row;
-    peekContent.innerHTML = renderHomePeek(display, row, controls);
+  const open = (display: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, nextOpener: PeekOpener, control: HomeControl) => {
+    if (!peek.open) opener = nextOpener;
+    inspecting?.abort(); inspecting = new AbortController(); inspected = row;
+    controls.clear();
+    const retry = row.read.state === "unreadable" && control.target.kind === "peek";
+    if (retry) controls.set("retry-peek", control);
+    peekContent.innerHTML = renderHomePeek(display, row, controls) + (retry ? homeButton("retry-peek", homeWord("workbench.home.retry")) : "");
     if (!peek.open) peek.showModal();
     peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
     if (row.read.state === "ok") offers.refresh();
@@ -819,7 +823,8 @@ export function mountHome(host: HomeHost) {
     try {
       const result = await withAnswerWords(await host.read<ClickResult>("/click", control, request.signal), host.keepWords, request.signal);
       if (request.signal.aborted || clicking !== request || !visible()) return;
-      if (result.kind === "peek" && shared[0]) openPeek(shared[0], result.row, opener);
+      if (key === "retry-peek" && (!peek.open || !peek.contains(focus))) return;
+      if (result.kind === "peek" && shared[0]) openPeek(shared[0], result.row, opener, control);
       else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
         if (peek.open) closePeek(true);
         if (!navigate(result)) { caption("workbench.home.navigation-failed", "refresh"); return; }

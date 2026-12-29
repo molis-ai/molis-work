@@ -30,7 +30,7 @@ const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ ma
   }))] as const);
 }));
 const officialMethodsFor = (id: string) => OFFICIAL_CONNECTOR_METHODS[id] ?? [];
-type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup">;
+type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "web_search">;
 const renderDirectory = (view: DirectoryView, locale = "zh") => runWithLocale(locale, () => renderMolisWorkSettings({
   section: "connectors", projects: [], runtimes: [],
   web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false,
@@ -300,6 +300,26 @@ test("show setup and usage conditions before filling a service form, including v
         assert.ok(instructions.includes(card.auth_help), `${locale} ${id} usage`);
       }
       assert.ok(beforeInput(settings, "data-connection-replace=").includes(card.auth_help));
+    }
+  });
+});
+
+for (const locale of ["zh", "en", "ja"]) test(`web search shows how each new source verifies a key before entry (${locale})`, async () => {
+  await runWithLocale(locale, async () => {
+    const directory = await listConnectorSettingsCards();
+    const cards = ["brave-search", "tavily", "deepseek-search"].map(id => directory.find(card => card.connector_id === id)!);
+    const html = renderDirectory({ connectors: cards, web_search: {
+      default_source: "builtin:anysearch", default_unusable: false, last_use: null,
+      sources: [
+        { kind: "builtin", source_id: "builtin:anysearch", title: "AnySearch", state: "ready", is_default: true },
+        ...cards.map(card => ({ kind: "service", source_id: "service:" + card.connector_id, title: card.title,
+          service_id: card.connector_id, state: "not_connected", is_default: false } as const)),
+      ],
+    } }, locale);
+    for (const card of cards) {
+      const form = html.split(`data-web-search-key="${card.connector_id}"`)[1]?.split("</form>")[0];
+      assert.ok(form && form.includes("<input") && card.auth_help);
+      assert.ok(form.split("<input")[0]!.includes(card.auth_help), card.connector_id);
     }
   });
 });

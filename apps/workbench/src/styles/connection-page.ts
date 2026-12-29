@@ -46,9 +46,10 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-say .mw-select-picker { display: inline-block; width: auto; margin: 0 2px; vertical-align: baseline; }
   .connection-page .connection-say .mw-select-picker .mw-select-picker__trigger { width: auto; min-height: 28px; height: 28px; padding-block: 0; padding-inline: 10px 26px; font-size: inherit; line-height: 1.5; }
   .connection-say select.mw-select:not([hidden]) { display: inline-block; width: auto; height: 28px; min-height: 28px; margin: 0 2px; padding-block: 0; font-size: inherit; }
-  .connection-say__key { display: flex; gap: 6px; max-width: 360px; margin: 6px 0 4px; }
+  .connection-say__key { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; max-width: 360px; margin: 6px 0 4px; }
   .connection-say__key[hidden] { display: none; }
-  .connection-say__key .mw-input { flex: 1; min-width: 0; }
+  .connection-say__key p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+  .connection-say__key .mw-input { min-width: 0; }
   .connection-say__result { margin: 2px 0 6px; color: var(--muted); font-size: 13px; }
 
   .connection-box .mw-list-toolbar { position: sticky; top: 0; z-index: 1; margin: 0; padding: 6px 0; background: var(--page); }

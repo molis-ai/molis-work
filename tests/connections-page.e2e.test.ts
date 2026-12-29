@@ -895,7 +895,8 @@ test("a typed MCP address keeps its submitted header and waits together until th
 test("124-2: the search source changes in its sentence; one without a key asks for it there and the old one stays until it works", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, setSearch, rows, cards, exceptions } = browser;
-  cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "网页搜索", card: undefined });
+  const help = "Tavily 通过查询用量验证密钥，验证时不执行搜索。";
+  cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "网页搜索", card: undefined, auth_help: help });
   const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready" } as const, brave = { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave", state: "ready" } as const;
   setSearch({ default_source: WORK, default_unusable: true, last_use: { source_id: "builtin:anysearch", title: "AnySearch", used_at: new Date().toISOString(), audience: "agent" }, sources: [{ ...builtin, is_default: false }, { ...brave, is_default: false },
     { source_id: ORPHAN, kind: "connection", service_id: "deepseek-search", title: "DeepSeek", state: "needs_attention", is_default: false },
@@ -921,6 +922,14 @@ test("124-2: the search source changes in its sentence; one without a key asks f
 
   await choose("service:tavily");
   assert.equal(await page.evaluate(`document.querySelector('${form}').hidden`), false);
+  const canIdentify = `(() => {
+    const form = document.querySelector('${form}'), input = form.querySelector('input');
+    const help = document.getElementById(input.getAttribute('aria-describedby'));
+    return help?.checkVisibility() && help.textContent === ${JSON.stringify(help)}
+      && help.getBoundingClientRect().bottom <= input.getBoundingClientRect().top
+      && form.scrollWidth <= form.clientWidth + 1;
+  })()`;
+  assert.equal(await page.evaluate(canIdentify), true);
   await page.fill(`${form} input`, "fixture-only-tavily-key");
   await page.click(`${form} button`);
   const made = await next();
@@ -929,6 +938,8 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   answer(made, { error: "Tavily 拒绝了这把密钥", code: "connector.read.refused" }, 502);
   await page.wait("!document.querySelector('[data-web-search-error]').hidden");
   assert.equal(await page.evaluate(`${pick}.value`), "builtin:anysearch", "searches keep the source they have");
+  await page.viewport(390, 844);
+  assert.equal(await page.evaluate(canIdentify), true, "the retry still names the service beside the filled field on a narrow screen");
   await page.click(`${form} button`);
   answer(await next(), { connection: { connection_id: KEY } }, 201);
   const chosen = await next();

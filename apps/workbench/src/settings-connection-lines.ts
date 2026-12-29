@@ -196,7 +196,11 @@ export function renderWebSearchSentence(view: WebSearchSettingsView | undefined,
   const pick = renderSelect({ optionsHtml: gone + view.sources.map(option).join(""), attrs: { "data-web-search-pick": true, "aria-label": uiText.text("workbench.settings-web-search.default-source") } });
   const keys = view.sources.filter(source => source.kind === "service").map(source => {
     const card = cards.find(row => row.connector_id === source.service_id), label = uiText.text("workbench.connection-lines.key-of", { name: source.title });
-    return `<form class="connection-say__key" data-web-search-key="${e(source.service_id)}" data-service-generation="${e(card?.generation ?? "")}" data-service-title="${e(source.title)}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${e(label)}" aria-label="${e(label)}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>`;
+    const help = "web-search-help-" + e(source.service_id);
+    return `<form class="connection-say__key" data-web-search-key="${e(source.service_id)}" data-service-generation="${e(card?.generation ?? "")}" data-service-title="${e(source.title)}" hidden>
+      <p class="mw-muted" id="${help}">${e(card?.auth_help || label)}</p>
+      <input class="mw-input" type="password" autocomplete="off" required placeholder="${e(label)}" aria-label="${e(label)}" aria-describedby="${help}">
+      ${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>`;
   }).join("");
   const spent = view.sources.find(source => source.is_default && source.state === "quota_exhausted");
   const broken = view.default_unusable ? `<p class="connection-say is-needed">${renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } })}${spent?.refused_at ? uiText("workbench.connection-lines.search-used-up", { time: shortTime(spent.refused_at) }) : uiText("workbench.connection-lines.search-stopped")}</p>` : "";

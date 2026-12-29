@@ -1,9 +1,8 @@
-import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { readReviewWords, type AgentReviewRemember } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView, type AssistantReviewDisplay, type AssistantReviewField, type FormattedReviewField } from "@molis-ai/molis-work-contracts/services/assistant";
+import { readReviewWords, type AgentReviewRemember, refusedAsUnreadable, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { citationHtml, citationOf, escapeHtml, textArgs, type Citation } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
-import { refusedAsUnreadable, renderFullChange, renderOpens } from "./agent-review-diff.js";
+import { renderFullChange, renderOpens } from "./agent-review-diff.js";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
@@ -274,7 +273,7 @@ const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#1
 /** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref && ref.owner === "workbench" ? ' data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '"' : "") + ' translate="no">' + escaped(words) + '</span>';
 
-type FieldParts = { readonly copy: (words: AssistantReviewWords) => string; readonly say: (key: string) => string; readonly ports: AssistantTextPorts };
+type FieldParts = { readonly copy: (words: AgentReviewWords) => string; readonly say: (key: string) => string; readonly ports: AssistantTextPorts };
 const fieldParts = (ports: AssistantTextPorts, read: UiSayTool["text"]): FieldParts => ({ ports,
   copy: words => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join(""),
   say: key => fixedWord({ owner: "workbench", key }, ports.say(key)) });

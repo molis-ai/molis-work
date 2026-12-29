@@ -8,8 +8,9 @@ import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/act
 import type {UiPageDrafts} from '@molis-ai/molis-work-contracts/platform/ui';
 import {DraftStore} from '@molis-ai/molis-work-plugin-sdk/page-drafts';
 import {ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
-import {recoverAssistantDrafts} from '../apps/local-host/dist/assistant/assistant-store.js';
-import {heldDraftTexts, insertedText, recoverPageDrafts, teamPageDraft} from '../apps/local-host/dist/team-page-drafts.js';
+import {recoverAssistantDrafts} from '../horizontal/assistant/dist/assistant-store.js';
+import {insertedText} from '@molis-ai/molis-work-host-base';
+import {heldDraftTexts, recoverPageDrafts, teamPageDraft} from '../apps/local-host/dist/team-page-drafts.js';
 import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
 import {installFormDrafts, loadForm, reconcileEdits, rememberForm, rememberOperation} from '../plugins/native/git/src/browser/form-drafts.js';
 import type {GitPage} from '../plugins/native/git/src/browser/page.js';

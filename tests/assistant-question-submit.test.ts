@@ -209,7 +209,7 @@ const view = {
   queued_inputs: [other, accepted], problem: queued,
 };
 function waiting(initial: object) {
-  const { createViewLifecycle } = assistantModule("island");
+  const { createViewLifecycle } = assistantModule("view-lifecycle");
   const session = { curId: view.work.work_id, view: initial, problem: null as Error | null, signal: new AbortController().signal };
   const owner = createViewLifecycle(session, String, () => assert.fail("stream owns the page"), {
     streaming: () => true, readRole: noop, render: noop, renderRecords: noop, drawBoard: noop,

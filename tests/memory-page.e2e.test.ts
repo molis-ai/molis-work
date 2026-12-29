@@ -26,7 +26,11 @@ after(async () => { const one = await shared?.catch(() => undefined); if (one) t
 function refuseFirstUpdate(t: TestContext) {
   const change = MemoryService.prototype.change, updates: string[] = [];
   t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
-    if (args[1].action === "update" && updates.push(args[1].text) === 1) throw new Error("The store is not there");
+    if (args[1].action === "update") {
+      assert.equal(typeof args[1].text, "string");
+      updates.push(args[1].text!);
+      if (updates.length === 1) throw new Error("The store is not there");
+    }
     return change.apply(this, args);
   });
   return updates;

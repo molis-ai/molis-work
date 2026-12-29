@@ -15825,6 +15825,7 @@
     "workbench.matters.link-both": "都在修改「{thing}」",
     "workbench.matters.link-wants": "都要修改「{thing}」",
     "workbench.matters.link-basis": "引用的「{thing}」已修改",
+    "workbench.matters.link-basis-other": "引用「{thing}」的事项待核对",
     "workbench.matters.link-first": "先完成「{name}」",
     "workbench.matters.link-none": "已选择不设先后顺序",
     "workbench.matters.link-checked": "已核对",

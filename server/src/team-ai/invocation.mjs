@@ -1,4 +1,3 @@
-import { enqueue } from '../serial-work.mjs';
 import {sha256Text} from '../team-content.mjs';
 import { teamChatTask } from '../ai-gateway/task-context.mjs';
 import {
@@ -73,11 +72,17 @@ export class TeamAIInvocation {
     this.keepAliveChain = null;
   }
 
+  enqueue(work) {
+    const op = this.tail.then(work);
+    this.tail = op.catch(() => {});
+    return op;
+  }
+
   async fetch(request) {
     const body = await request.json();
     const cancel = new URL(request.url).pathname === '/cancel';
     if (cancel) this.controller?.abort();
-    const op = enqueue(this, async () => {
+    const op = this.enqueue(async () => {
       if (cancel) {
         const old = await this.store.get('op');
         if (!old) await this.saveCompleted({failure:fail(cancelled())});
@@ -125,7 +130,7 @@ export class TeamAIInvocation {
   }
 
   async alarm() {
-    await enqueue(this, () => this.handleAlarm());
+    await this.enqueue(() => this.handleAlarm());
   }
 
   async handleAlarm() {

@@ -75,7 +75,7 @@ export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShel
           <div class="home-bar" data-home-bar hidden></div>
         </div>
         <h1>${e(name)}</h1>
-        ${personal ? `${firstRun ? renderFirstRunCard(firstRun) : ""}${renderJotLine()}${renderCollapsible({
+        ${personal ? `<div data-my-workbench></div>${firstRun ? renderFirstRunCard(firstRun) : ""}${renderJotLine()}${renderCollapsible({
           summary: uiText.text("workbench.personal-tasks.all"), attrs: { "data-personal-tasks": true },
           body: '<div data-personal-tasks-body aria-live="polite"></div>',
         })}` : ""}

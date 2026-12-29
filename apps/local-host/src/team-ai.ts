@@ -26,6 +26,7 @@ export function recordTeamInference(home: string, user: string, label: string, r
 export interface TeamAiAuthority {
   lease: PersonalAccountLease;
   teamId: string;
+  projectMaterial?: { projectId: string; source: "guidance" | "discussion" };
   assertCurrent(): void;
 }
 
@@ -35,10 +36,11 @@ function teamAiEndpoint(operation: "access" | "invoke") {
   return new URL("/v1/team/ai/" + operation, endpoint);
 }
 
-function postTeamAi(endpoint: URL, token: string, teamId: string, body: string, signal: AbortSignal) {
+function postTeamAi(endpoint: URL, token: string, teamId: string, body: string, signal: AbortSignal, material?: TeamAiAuthority["projectMaterial"]) {
   return fetch(endpoint, {
     method: "POST", redirect: "error", signal,
-    headers: { Authorization: "Bearer " + token, [TEAM_ID_HEADER]: teamId, "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer " + token, [TEAM_ID_HEADER]: teamId, "Content-Type": "application/json",
+      ...(material && { "X-Molis-Project-Id": material.projectId, "X-Molis-Project-Source": material.source }) },
     body,
   });
 }
@@ -50,7 +52,7 @@ async function teamAiRequest(authority: TeamAiAuthority, endpoint: URL, body: Re
   const payload = JSON.stringify(body);
   const reply = await requestTeamJson(lease, signal, token => {
     onDispatch?.();
-    return postTeamAi(endpoint, token, teamId, payload, signal);
+    return postTeamAi(endpoint, token, teamId, payload, signal, authority.projectMaterial);
   }, authority.assertCurrent);
   const data = reply.data;
   if (!reply.ok || !data) {
@@ -190,18 +192,33 @@ export async function handleTeamAiHttp(req: IncomingMessage, res: ServerResponse
 }
 
 export async function runTeamAi(input: Record<string, unknown>, authority: TeamAiAuthority, installation: string, teamHome: string, signal: AbortSignal) {
-  const { track, requestId, prompt } = teamAiInput(input);
+  const {projectId, teamId, source, ...request} = input;
+  const { track, requestId, prompt } = teamAiInput(request);
+  if (projectId !== undefined || source !== undefined || teamId !== undefined) {
+    if (track !== "managed" || teamId !== authority.teamId || typeof projectId !== "string" || !projectId ||
+      (source !== "guidance" && source !== "discussion")) {
+      throw new ActionError("actions.forbidden", "Invalid team material scope", { text_key: "common.error.forbidden" });
+    }
+    authority = { ...authority, projectMaterial: {projectId, source} };
+  }
   if (track === "managed") {
-    const result = await invokeManaged(authority, { requestId, prompt }, signal);
+    const prepared = authority.projectMaterial ? preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt }) : undefined;
+    const result = await invokeManaged(authority, { requestId, prompt, ...(prepared && { system: prepared.system }) }, signal);
     assertRecipient(authority, signal);
     recordTeamInference(teamHome, authority.lease.userId, result.label, requestId, track);
     const receipt = managedTeamReceipt(requestId, typeof result.configuredModel === "string" ? result.configuredModel : "managed");
     observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id)?.(receipt);
     return result;
   }
+  let revision: string | undefined;
   const check = async () => {
     signal.throwIfAborted();
-    return readTeamAiAccess(authority, signal);
+    const current = await readTeamAiAccess(authority, signal);
+    if (typeof current.accessRevision !== "string" || !current.accessRevision || revision && revision !== current.accessRevision) {
+      throw new ActionError("actions.forbidden", "Team project authority changed", { text_key: "common.error.forbidden" });
+    }
+    revision = current.accessRevision;
+    return current;
   };
   const identity = await check();
   const generate = hostTextGeneration({ homeDirectory: memberModelHome(installation, authority), savedOnly: true, resolveInference: () => resolvePrologueInference(teamHome) });

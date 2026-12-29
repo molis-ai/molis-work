@@ -8,7 +8,7 @@ import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers, type Material } from "@molis-ai/molis-work-plugin-cognia";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
-import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 type Listener = (event: unknown) => void;
@@ -48,11 +48,12 @@ class Element {
 
 const script = buildSync({
   stdin: { resolveDir: join(process.cwd(), "plugins/native/cognia/src/browser"), contents:
-    'export { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts"; export { openEditor, installEditor, leaveEditor, fold } from "./reading.ts";' },
+    'export { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts"; export { openEditor, installEditor, leaveEditor, fold } from "./reading.ts";'
+    + 'export { settleRecheck } from "./recheck.ts"; export { reload } from "./list.ts";' },
   bundle: true, platform: "browser", format: "iife", globalName: "editor", write: false,
 }).outputFiles[0]!.text;
 
-function mount(t: TestContext) {
+function mount(t: TestContext, locale = "zh") {
   const db = memoryPluginDatabase(COGNIA_DATABASE.schema);
   t.after(() => db.close());
   const store = new CogniaStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) });
@@ -66,7 +67,8 @@ function mount(t: TestContext) {
         return handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
       } }],
   });
-  const word = pageTextForPacks("zh", chinesePagePacks("cognia")), errors: unknown[] = [], retries: (() => void)[] = [];
+  const word = pageTextForPacks(locale, ["workbench", "cognia"].map(owner => shippedPagePack(owner, locale)));
+  const errors: unknown[] = [], retries: (() => void)[] = [];
   const toast: { message: string; undo?: () => void }[] = [];
   const editor = runInNewContext(script + "\neditor", {
     t: Object.assign(word, { text: word }), navigator: { platform: "Mac" }, window: {}, CSS: { escape: (key: string) => key },
@@ -82,6 +84,8 @@ function mount(t: TestContext) {
     leaveEditor(page: object): Promise<void>;
     installEditor(page: object): void;
     fold(page: object): void;
+    reload(page: object): Promise<void>;
+    settleRecheck(page: object, button: object, refresh: () => Promise<void>): Promise<void>;
   };
   const sheet = new Element("form"), root = new Element(), button = new Element("button");
   root.querySelector = key => key === "[data-cognia-editor]" ? sheet : key === "[data-cognia-save]" ? button : new Element();
@@ -102,13 +106,14 @@ function mount(t: TestContext) {
     root, seq: 0, outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
     host: { scope: { alive: true, signal: new AbortController().signal }, pluginRoute: () => "", confirm: async () => true,
       showToast: (message: string, options?: { undo?: () => void }) => toast.push({ message, ...options }) },
-    state: { domains: [], materials: [], rechecks: [], sources: [], drafts: [] },
+    state: { domains: [], materials: [], rechecks: [] as ReturnType<CogniaStore["rechecks"]>["items"], sources: [], drafts: [] },
     work: { track: (fn: () => unknown) => fn(), press: (_el: unknown, fn: () => unknown) => fn() },
     drafts: {} as object, editing: null as { follow(): void } | null, cur: null as ReturnType<CogniaStore["detail"]> | null, fixedRevision: undefined as number | undefined,
-    async api(key: string, input?: { title: string; body: string }) {
+    async api(key: string, input?: { title: string; body: string } | { seen: { material_id: string; revision: number }[]; settled: boolean }) {
       if (key.startsWith("?")) return store.workspacePage({}, {});
-      if (key.startsWith("/rechecks")) return store.rechecks({}, {});
       const id = key.split("/")[2]?.split("?")[0];
+      if (input && "seen" in input) return boundActions.invoke(cogniaActions.settleRecheck, { ...input, id: id! });
+      if (key.startsWith("/rechecks")) return store.rechecks({}, {});
       if (readStatus && key.includes("?revision=")) throw Object.assign(new Error("Cannot read earlier version"), { status: readStatus });
       if (!input) return store.detail(id!, Number(key.split("?revision=")[1]) || undefined);
       if (fail) { fail = false; throw new Error("Save failed"); }
@@ -128,6 +133,14 @@ function mount(t: TestContext) {
     holdWrite() { const ready = Promise.withResolvers<void>(); nextWrite = ready.promise; return ready.resolve; },
     fixed(id: string, revision: number) { page.cur = store.detail(id, revision); page.fixedRevision = revision; },
     viewed: () => page.cur?.material,
+    rechecks: () => page.state.rechecks,
+    async markUnaffected() {
+      await editor.reload(page);
+      const item = page.state.rechecks[0]!;
+      const seen = item.sources.map(source => ({ material_id: source.material_id, revision: source.current_revision }));
+      const row = { dataset: { cogniaRecheck: item.id, seen: JSON.stringify(seen) } };
+      await editor.settleRecheck(page, { closest: () => row }, () => editor.reload(page));
+    },
     refuseVersion(status: number) { readStatus = status; },
     async open(id?: string) { page.cur = id ? store.detail(id) : null; await editor.openEditor(page, page.cur?.material ?? null); await settle(); },
     read: (key: string) => field(key)?.value,
@@ -393,5 +406,30 @@ test("D6 Cognia undo leaves another title being typed in the editor intact", asy
   await p.save();
   assert.equal(p.store.read(merged.id).title, "我的  新标题\nSecond");
   assert.equal(p.store.read(merged.id).body, "Sent");
+  assert.deepEqual(p.errors, []);
+});
+
+for (const locale of ["zh", "en", "ja"]) test("Cognia recheck keeps undo available for long titles and honors later reviews in " + locale, async t => {
+  const p = mount(t, locale), source = p.store.createMaterial({ title: "Source", body: "First" });
+  const title = "甲  乙\n" + "長".repeat(3_999);
+  const draft = p.store.addDraft({ id: "conclusion", title, body: "Conclusion [S1]", domain_id: null, mode: "synthesize",
+    saved_id: null, created_at: new Date().toISOString(), references: [{ label: "S1", material_id: source.id,
+      revision: 1, title: source.title, path: source.path, body: source.body }] });
+  const conclusion = p.store.saveDraft(draft.id);
+  p.store.updateMaterial(source.id, { title: source.title, body: "Second" });
+  await p.markUnaffected();
+  assert.equal(p.rechecks().length, 0);
+  const first = p.toast[0]!;
+  assert.ok(first.undo && first.message.length > 0 && first.message.length <= 4_000);
+  p.store.updateMaterial(source.id, { title: source.title, body: "Third" });
+  await p.markUnaffected();
+  first.undo();
+  await settle();
+  assert.equal(p.rechecks().length, 0);
+  p.toast[1]!.undo!();
+  await settle();
+  assert.equal(p.rechecks()[0]?.sources[0]?.current_revision, 3);
+  assert.equal(p.rechecks()[0]?.title, title);
+  assert.deepEqual(p.store.read(conclusion.id), conclusion);
   assert.deepEqual(p.errors, []);
 });

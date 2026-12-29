@@ -164,16 +164,6 @@ async function saveDraft(page: CogniaPage): Promise<void> {
   await reload(page);
 }
 
-/** The conclusion stands: it leaves the list, and the same words bring it back. */
-async function settle(page: CogniaPage, element: HTMLElement): Promise<void> {
-  const row = element.closest<HTMLElement>("[data-cognia-recheck]"), item = page.state.rechecks.find(one => one.id === idOf(element));
-  if (!row || !item) return;
-  const say = settleRecheck(page, row);
-  await say(true);
-  page.host.showToast(uiText.text("cognia.recheck.settled", { title: item.title }), { undo: () => void say(false).then(() => reload(page), (error: unknown) => noticeFailure(page, error)) });
-  await reload(page);
-}
-
 const HANDLERS: Readonly<Record<string, Handler>> = {
   import: page => openImport(page),
   "choose-folder": page => chooseFolder(page),
@@ -207,7 +197,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "delete-draft": page => discardDraft(page),
   "see-change": (page, element) => toggleChange(page, element),
   recheck: (page, element) => askAgain(page, idOf(element)),
-  "settle-recheck": (page, element) => settle(page, element),
+  "settle-recheck": (page, element) => settleRecheck(page, element, () => reload(page)),
   "all-rechecks": page => { page.allRechecks = true; paintRechecks(page); },
   query: page => askQuestion(page),
   synthesize: (page, element) => openSynthesis(page, element.closest<HTMLElement>("[data-selection-bar]")!, false),

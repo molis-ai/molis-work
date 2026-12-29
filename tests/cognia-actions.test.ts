@@ -283,6 +283,11 @@ test("124-6 a conclusion is written again with its own question and the present 
   assert.deepEqual(items.map(item => [item.id, item.title, item.sources]), [[conclusion.id, "Seats 120", [{ material_id: material.id, title: "Venue", revision: 1, current_revision: 2 }]]]);
   const seen = [{ material_id: material.id, revision: 2 }];
   await assert.rejects(agent.invoke(actions.settleRecheck, { id: conclusion.id, seen, settled: true }), { code: "actions.forbidden" });
+  await f.bound.invoke(actions.settleRecheck, { id: conclusion.id, seen, settled: true });
+  assert.deepEqual((await f.bound.invoke(actions.rechecks, {})).items, []);
+  await f.bound.invoke(actions.settleRecheck, { id: conclusion.id, seen, settled: false });
+  assert.deepEqual((await f.bound.invoke(actions.rechecks, {})).items, items);
+  assert.equal(asked.length, 1, "marking and undoing do not ask the model");
   const { draft } = await f.bound.invoke(actions.synthesize, { replaces: conclusion.id });
   assert.match(asked[1]!, /How many seats\?/u);
   assert.match(asked[1]!, /seats 100/u);

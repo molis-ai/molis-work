@@ -416,6 +416,25 @@ test("a conclusion said to be unaffected stays away until the text changes again
   assert.equal("checked" in store.drafts()[0]!, false, "what the library keeps for itself is not part of the draft");
   assert.ok(home);
 }));
+test("Cognia recheck undo keeps later reviews of other text, including across a reopen", fixture((store, home) => {
+  const a = store.createMaterial({ title: "A", body: "First" }), b = store.createMaterial({ title: "B", body: "First" });
+  const conclusion = store.saveDraft(conclude(store, "two-sources", [a, b]).id);
+  const seen = [a, b].map(({ id, title }) => ({ material_id: id, revision: store.updateMaterial(id, { title, body: "Second" }).revision }));
+  store.settleRecheck(conclusion.id, seen, true);
+  const next = store.updateMaterial(a.id, { title: a.title, body: "Third" });
+  store.settleRecheck(conclusion.id, [{ material_id: a.id, revision: next.revision }], true);
+  store.settleRecheck(conclusion.id, seen, false);
+  store.settleRecheck(conclusion.id, seen, false);
+  const reopened = openCogniaStore(home);
+  try {
+    assert.deepEqual(again(reopened), [[conclusion.id, [["B", 1, 2]]]]);
+    // A rename does not create a new text. The same source and content still share a single review.
+    const renamed = reopened.updateMaterial(a.id, { title: "New A", body: next.body });
+    reopened.settleRecheck(conclusion.id, [{ material_id: a.id, revision: renamed.revision }], true);
+    reopened.settleRecheck(conclusion.id, [{ material_id: a.id, revision: next.revision }], false);
+    assert.deepEqual(again(reopened), [[conclusion.id, [["New A", 1, 4], ["B", 1, 2]]]]);
+  } finally { reopened.close(); }
+}));
 test("a conclusion written again becomes its own next version, and each version keeps the sources it was written from", fixture((store, home) => {
   const place = store.createMaterial({ title: "场地说明", body: "一" }), conclusion = store.saveDraft(conclude(store, "one", [place], { mode: "query", question: "  能坐多少人？" }).id);
   store.updateMaterial(place.id, { title: "场地说明", body: "二" });

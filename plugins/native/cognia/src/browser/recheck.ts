@@ -1,7 +1,7 @@
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml as esc, icon, listArg, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { filterValue, q, type CogniaPage, type Detail, type Recheck } from "./page.js";
+import { filterValue, noticeFailure, q, type CogniaPage, type Detail, type Recheck } from "./page.js";
 
 const uiText = globalThis.t;
 /** More than this many open on request, so the library stays in sight under them. */
@@ -83,9 +83,17 @@ interface Seen { material_id: string; revision: number; cited: number; title: st
 const seenIn = (row: HTMLElement): Seen[] => JSON.parse(row.dataset.seen ?? "[]") as Seen[];
 
 /** Says that the conclusion stands with the versions this row showed, or takes that back. */
-export function settleRecheck(page: CogniaPage, row: HTMLElement): (settled: boolean) => Promise<unknown> {
-  const seen = seenIn(row).map(({ material_id, revision }) => ({ material_id, revision })), id = row.dataset.cogniaRecheck ?? "";
-  return settled => page.api(`/rechecks/${encodeURIComponent(id)}/settle`, { seen, settled });
+export async function settleRecheck(page: CogniaPage, button: HTMLElement, refresh: () => Promise<void>): Promise<void> {
+  const row = button.closest<HTMLElement>("[data-cognia-recheck]"), item = page.state.rechecks.find(one => one.id === row?.dataset.cogniaRecheck);
+  if (!row || !item) return;
+  const seen = seenIn(row).map(({ material_id, revision }) => ({ material_id, revision }));
+  const say = (settled: boolean) => page.api(`/rechecks/${encodeURIComponent(item.id)}/settle`, { seen, settled });
+  await say(true);
+  const message = uiText.text("cognia.recheck.settled", { title: item.title });
+  page.host.showToast(message.length <= 4_000 ? message : uiText.text("cognia.recheck.settled-short"), {
+    undo: () => void say(false).then(refresh, (error: unknown) => noticeFailure(page, error)),
+  });
+  await refresh();
 }
 
 /** A number and a word written in letters stay whole: 120 against 100 is not the same from its first digit on. */

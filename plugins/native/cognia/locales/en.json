@@ -320,7 +320,8 @@
     "cognia.recheck.usage": "Rechecking sends the original question or instructions and all cited texts to the model. It uses current versions, or the cited versions for removed materials. Fees may apply.",
     "cognia.recheck.running": "Rechecking…",
     "cognia.recheck.settle": "Unaffected",
-    "cognia.recheck.settled": "Marked “{title}” as unaffected",
+    "cognia.recheck.settled": "Marked “{title}” as unaffected by these changes",
+    "cognia.recheck.settled-short": "Marked the conclusion as unaffected by these changes",
     "cognia.recheck.more": {
       "plural_arg": "count",
       "forms": {

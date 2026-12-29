@@ -410,12 +410,16 @@ export class CogniaStore {
   /** The person looked at these versions and the conclusion stands; `settled` false takes that back. A later change of the text asks again. */
   settleRecheck(id: string, seen: readonly MaterialVersion[], settled: boolean): void { this.transaction(() => {
     const draft = this.conclusionDraft(id);
-    const checked = (draft.checked ?? []).filter(kept => !seen.some(one => one.material_id === kept.material_id));
-    if (settled) for (const { material_id, revision } of seen) {
+    const reviewed = seen.map(({ material_id, revision }) => {
       const hash = hashOf(this.db, material_id, revision);
       requireCognia(hash, "Material or revision not found", { key: "cognia.error.revision-not-found" }, cogniaErrors.not_found);
-      checked.push({ material_id, hash });
-    }
+      return { material_id, hash };
+    });
+    // A later review of other text on this same source must survive undo of an earlier one.
+    const prior = draft.checked ?? [];
+    const checked = prior.filter(kept => !reviewed.some(one => one.material_id === kept.material_id && (settled || one.hash === kept.hash)));
+    if (settled) checked.push(...reviewed);
+    else if (checked.length === prior.length) return;
     this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify({ ...draft, checked }), draft.id]);
   }); }
   private conclusionDraft(id: string): StoredDraft {

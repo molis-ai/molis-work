@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { setImmediate as flush } from "node:timers/promises";
+import { installDom, makeRoot } from "./fixtures/evaluation-page.js";
 import test from "node:test";
 import type {
   EvaluationHumanReview,
@@ -14,337 +15,6 @@ import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platf
 
 /** A stored reason as the engine writes it (decision 97). */
 const reason = (name: string, args?: readonly TextArg[]): OwnedTextRef => ({ owner: "workbench", key: `workbench.evaluation.reason.${name}`, ...(args ? { args } : {}) });
-const argValues = (args: readonly TextArg[] = []) => Object.fromEntries(args.map(arg => [arg.name, arg.kind === "text" ? arg.text : arg]));
-
-type LocaleEntry = string | { plural_arg: string; forms: Record<string, string> };
-type LocaleTable = Record<string, LocaleEntry>;
-
-function loadLocale(locale: "en" | "zh" | "ja"): (key: string, params?: Record<string, unknown>) => string {
-  const raw = JSON.parse(
-    readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"),
-  ) as { messages: LocaleTable };
-  const strings = raw.messages;
-  return (key: string, params?: Record<string, unknown>) => {
-    const entry = strings[key];
-    assert.ok(entry !== undefined, `missing locale key ${key} in ${locale}`);
-    const template = typeof entry === "string"
-      ? entry
-      : Number(params?.[entry.plural_arg] ?? 0) === 1 && entry.forms.one
-        ? entry.forms.one
-        : (entry.forms.other ?? Object.values(entry.forms)[0] ?? "");
-    return template.replace(/\{([^}]+)\}/g, (_, name: string) => {
-      const value = params?.[name];
-      if (value && typeof value === "object" && "kind" in value) {
-        const spec = value as { kind: string; number?: number; at?: string; style?: string };
-        if (spec.kind === "number") {
-          return new Intl.NumberFormat(
-            locale,
-            spec.style === "compact" ? { notation: "compact" } : spec.style === "percent" ? { style: "percent" } : undefined,
-          ).format(spec.number ?? 0);
-        }
-        if (spec.kind === "date") return spec.at ?? "";
-      }
-      return String(value ?? "");
-    });
-  };
-}
-
-const flush = async (turns = 10) => {
-  for (let i = 0; i < turns; i++) await Promise.resolve();
-};
-
-const unescapeAttr = (value: string) =>
-  value
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&");
-
-const kebabToCamel = (name: string) => name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
-
-type Listener = (event: FakeEvent) => void;
-
-class FakeEvent {
-  type: string;
-  target: FakeElement | null;
-  bubbles: boolean;
-  key?: string;
-  private stopped = false;
-
-  constructor(type: string, init: { target?: FakeElement | null; bubbles?: boolean; key?: string } = {}) {
-    this.type = type;
-    this.target = init.target ?? null;
-    this.bubbles = init.bubbles ?? false;
-    this.key = init.key;
-  }
-  stopPropagation() { this.stopped = true; }
-  get propagationStopped() { return this.stopped; }
-}
-
-const VOID_TAGS = new Set(["input", "br", "hr", "img", "meta", "link"]);
-
-class FakeElement {
-  tagName: string;
-  parentElement: FakeElement | null = null;
-  children: FakeElement[] = [];
-  attrs = new Map<string, string>();
-  value = "";
-  text = "";
-  private listeners = new Map<string, Array<{ fn: Listener; capture: boolean }>>();
-  private doc: FakeDocument;
-
-  constructor(tagName: string, doc: FakeDocument) {
-    this.tagName = tagName.toUpperCase();
-    this.doc = doc;
-  }
-  get id() { return this.attrs.get("id") ?? ""; }
-  set id(v: string) { this.attrs.set("id", v); }
-  get className() { return this.attrs.get("class") ?? ""; }
-  set className(v: string) { this.attrs.set("class", v); }
-  get classList() {
-    const tokens = () => new Set((this.attrs.get("class") ?? "").split(/\s+/).filter(Boolean));
-    return {
-      contains: (name: string) => tokens().has(name),
-    };
-  }
-  get dataset(): Record<string, string | undefined> {
-    return new Proxy({}, {
-      get: (_, prop: string) => this.attrs.get("data-" + prop.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())),
-      set: (_, prop: string, value: string) => {
-        this.attrs.set("data-" + prop.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), String(value));
-        return true;
-      },
-      deleteProperty: (_, prop: string) => {
-        this.attrs.delete("data-" + prop.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()));
-        return true;
-      },
-      ownKeys: () => [...this.attrs.keys()].filter((k) => k.startsWith("data-")).map((k) => kebabToCamel(k.slice(5))),
-      getOwnPropertyDescriptor: (_, prop: string) => {
-        const key = "data-" + prop.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
-        return this.attrs.has(key) ? { enumerable: true, configurable: true, value: this.attrs.get(key) } : undefined;
-      },
-    });
-  }
-  get attributes() {
-    return [...this.attrs.entries()].map(([name, value]) => ({ name, value }));
-  }
-  get isConnected(): boolean {
-    let cur: FakeElement | null = this;
-    while (cur) {
-      if (cur === this.doc.documentElement) return true;
-      cur = cur.parentElement;
-    }
-    return false;
-  }
-  get innerHTML() {
-    return this.children.map((c) => c.outerHTML).join("") || this.text;
-  }
-  set innerHTML(html: string) {
-    this.children = [];
-    this.text = "";
-    const parsed = parseHtml(html, this.doc);
-    for (const child of parsed.children) this.append(child);
-    this.text = parsed.text;
-  }
-  get textContent(): string {
-    return this.children.length ? this.children.map((c) => c.textContent).join("") : this.text;
-  }
-  set textContent(value: string) {
-    this.children = [];
-    this.text = value;
-  }
-  get outerHTML(): string {
-    const tag = this.tagName.toLowerCase();
-    const attrStr = [...this.attrs.entries()].map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${v}"`)).join("");
-    return `<${tag}${attrStr}>${this.innerHTML}</${tag}>`;
-  }
-  setAttribute(name: string, value: string) {
-    this.attrs.set(name, String(value));
-    if (name === "value") this.value = String(value);
-  }
-  getAttribute(name: string) { return this.attrs.has(name) ? this.attrs.get(name)! : null; }
-  hasAttribute(name: string) { return this.attrs.has(name); }
-  removeAttribute(name: string) { this.attrs.delete(name); }
-  append(...nodes: FakeElement[]) {
-    for (const node of nodes) {
-      node.remove();
-      node.parentElement = this;
-      this.children.push(node);
-    }
-  }
-  remove() {
-    if (!this.parentElement) return;
-    this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
-    this.parentElement = null;
-  }
-  contains(node: FakeElement | null): boolean {
-    let cur = node;
-    while (cur) {
-      if (cur === this) return true;
-      cur = cur.parentElement;
-    }
-    return false;
-  }
-  checkVisibility() { return true; }
-  focus() { this.doc.activeElement = this; }
-  click() {
-    this.doc.dispatch(this, new FakeEvent("click", { target: this, bubbles: true }));
-  }
-  addEventListener(type: string, fn: Listener, options?: boolean | { capture?: boolean }) {
-    const capture = typeof options === "boolean" ? options : Boolean(options?.capture);
-    const list = this.listeners.get(type) ?? [];
-    list.push({ fn, capture });
-    this.listeners.set(type, list);
-  }
-  invokeListeners(event: FakeEvent, capturePhase: boolean) {
-    for (const entry of this.listeners.get(event.type) ?? []) {
-      if (entry.capture === capturePhase) entry.fn(event);
-    }
-  }
-  matches(selector: string): boolean {
-    return selector.split(",").some((part) => this.matchesSingle(part.trim()));
-  }
-  private matchesSingle(sel: string): boolean {
-    if (!sel) return false;
-    const tagMatch = sel.match(/^[a-zA-Z][a-zA-Z0-9-]*/);
-    if (tagMatch && this.tagName !== tagMatch[0].toUpperCase()) return false;
-    for (const m of sel.matchAll(/#([a-zA-Z0-9_-]+)/g)) {
-      if (this.id !== m[1]) return false;
-    }
-    for (const m of sel.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
-      if (!this.classList.contains(m[1]!)) return false;
-    }
-    for (const m of sel.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)) {
-      const name = m[1]!;
-      const expected = m[2];
-      if (!this.attrs.has(name)) return false;
-      if (expected !== undefined && this.attrs.get(name) !== expected) return false;
-    }
-    return true;
-  }
-  closest(selector: string): FakeElement | null {
-    let cur: FakeElement | null = this;
-    while (cur) {
-      if (cur.matches(selector)) return cur;
-      cur = cur.parentElement;
-    }
-    return null;
-  }
-  querySelectorAll(selector: string): FakeElement[] {
-    const out: FakeElement[] = [];
-    const walk = (node: FakeElement) => {
-      for (const child of node.children) {
-        if (child.matches(selector)) out.push(child);
-        walk(child);
-      }
-    };
-    walk(this);
-    return out;
-  }
-  querySelector(selector: string): FakeElement | null {
-    return this.querySelectorAll(selector)[0] ?? null;
-  }
-}
-
-function parseHtml(html: string, doc: FakeDocument): { children: FakeElement[]; text: string } {
-  const root = new FakeElement("template", doc);
-  const stack: FakeElement[] = [root];
-  const token = /<\/?([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>|([^<]+)/g;
-  for (const match of html.matchAll(token)) {
-    const raw = match[0];
-    const tag = match[1];
-    const rest = match[2] ?? "";
-    const textChunk = match[3];
-    if (textChunk !== undefined) {
-      const current = stack.at(-1)!;
-      if (textChunk.trim() || current.children.length === 0) {
-        const decoded = unescapeAttr(textChunk);
-        if (current.tagName === "TEXTAREA") current.value += decoded;
-        current.text += decoded;
-      }
-      continue;
-    }
-    if (raw.startsWith("</")) {
-      if (stack.length > 1) stack.pop();
-      continue;
-    }
-    const el = new FakeElement(tag!, doc);
-    for (const attr of rest.matchAll(/([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:="([^"]*)")?/g)) {
-      el.setAttribute(attr[1]!, attr[2] !== undefined ? unescapeAttr(attr[2]) : "");
-    }
-    stack.at(-1)!.append(el);
-    if (!VOID_TAGS.has(tag!.toLowerCase()) && !rest.trim().endsWith("/")) stack.push(el);
-  }
-  return { children: root.children, text: root.text };
-}
-
-class FakeDocument {
-  documentElement: FakeElement;
-  body: FakeElement;
-  activeElement: FakeElement | null = null;
-
-  constructor() {
-    this.documentElement = new FakeElement("html", this);
-    this.body = new FakeElement("body", this);
-    this.documentElement.append(this.body);
-  }
-  createElement(tag: string) { return new FakeElement(tag, this); }
-  querySelector(selector: string) { return this.documentElement.querySelector(selector); }
-  querySelectorAll(selector: string) { return this.documentElement.querySelectorAll(selector); }
-  dispatch(target: FakeElement, event: FakeEvent) {
-    event.target = target;
-    const chain: FakeElement[] = [];
-    for (let cur: FakeElement | null = target; cur; cur = cur.parentElement) chain.unshift(cur);
-    for (const node of chain) {
-      if (event.propagationStopped) return event;
-      node.invokeListeners(event, true);
-    }
-    for (let i = chain.length - 1; i >= 0; i--) {
-      if (event.propagationStopped) return event;
-      chain[i]!.invokeListeners(event, false);
-      if (!event.bubbles) break;
-    }
-    return event;
-  }
-}
-
-let activeLocale: "en" | "zh" | "ja" = "en";
-let activeTranslate = loadLocale("en");
-const delegatedTranslate = (key: string, params?: Record<string, unknown>) => activeTranslate(key, params);
-
-function installDom(locale: "en" | "zh" | "ja" = "en") {
-  const doc = new FakeDocument();
-  const translate = loadLocale(locale);
-  activeLocale = locale;
-  activeTranslate = translate;
-  const g = globalThis as Record<string, unknown>;
-  g.document = doc;
-  g.HTMLElement = FakeElement;
-  g.CSS = { escape: (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, "\\$&") };
-  g.addEventListener = () => {};
-  g.t = { text: delegatedTranslate };
-  g.say = { text: (v: { key: string; args?: readonly TextArg[] }) => delegatedTranslate(v.key, argValues(v.args)) };
-  g.format = {
-    number: (v: number) => new Intl.NumberFormat(activeLocale).format(v),
-    list: { text: (items: readonly string[]) => new Intl.ListFormat(activeLocale, { style: "short", type: "conjunction" }).format(items) },
-  };
-  g.molisWorkSubscribeShellEvents = () => ({ close() {} });
-  const toast = doc.createElement("div");
-  toast.setAttribute("data-settings-toast", "");
-  doc.body.append(toast);
-  return { doc, translate };
-}
-
-function makeRoot(doc: FakeDocument) {
-  const root = doc.createElement("section");
-  root.setAttribute("data-ev-models", "[]");
-  const body = doc.createElement("div");
-  body.setAttribute("data-ev-body", "");
-  root.append(body);
-  doc.body.append(root);
-  return { root, body };
-}
 
 function makeRun(overrides: Partial<EvaluationRunView> & { run_id: string; sample_id: string }): EvaluationRunView {
   const verdict: EvaluationVerdict = overrides.effective_verdict ?? overrides.automated_verdict ?? "passed";
@@ -510,15 +180,15 @@ test("times: 3 multi-trial question opens on the failing trial, supports switchi
 
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root as unknown as HTMLElement);
-  await flush(16);
+  mountEvaluation(root);
+  await flush();
 
   // Overview initially shows 0 / 1 passed.
   assert.ok(body.textContent.includes("0 / 1"));
   body.querySelector('[data-ev-set="tool"]')!.click();
-  await flush(4);
+  await flush();
   body.querySelector('[data-ev-question="tool-send"]')!.click();
-  await flush(16);
+  await flush();
 
   assert.deepEqual(fetchedRunIds, ["run-t1", "run-t2", "run-t3"]);
   const sideBody = root.querySelector("[data-ev-side-body]")!;
@@ -530,17 +200,17 @@ test("times: 3 multi-trial question opens on the failing trial, supports switchi
 
   // Switching to Trial 2 displays Trial 2's steps.
   sideBody.querySelector('[data-ev-trial="1"]')!.click();
-  await flush(4);
+  await flush();
   assert.equal(sideBody.querySelector('[data-ev-trial="1"]')?.getAttribute("aria-pressed"), "true");
   assert.ok(sideBody.textContent.includes("Step for run-t2"));
 
   // Switch back to Trial 1 and override to passed with rationale.
   sideBody.querySelector('[data-ev-trial="0"]')!.click();
-  await flush(4);
+  await flush();
   const why = sideBody.querySelector("[data-ev-why]")!;
   why.value = "Verified receipt manually";
   sideBody.querySelector('[data-ev-mark="passed"]')!.click();
-  await flush(24);
+  await flush();
 
   assert.deepEqual(recordedReviews, [{ run_id: "run-t1", verdict: "passed", rationale: "Verified receipt manually" }]);
   // Drawer stays on Trial 1, shows saved verdict and rationale.
@@ -556,13 +226,13 @@ test("times: 3 multi-trial question opens on the failing trial, supports switchi
   runsById.set("run-p1", makeRun({ run_id: "run-p1", sample_id: "tool-send", round_id: "r-mid-fail", automated_verdict: "passed", effective_verdict: "passed" }));
   runsById.set("run-f2", makeRun({ run_id: "run-f2", sample_id: "tool-send", round_id: "r-mid-fail", automated_verdict: "failed", effective_verdict: "failed" }));
   runsById.set("run-p3", makeRun({ run_id: "run-p3", sample_id: "tool-send", round_id: "r-mid-fail", automated_verdict: "passed", effective_verdict: "passed" }));
-  openQuestion(root as unknown as HTMLElement, {
+  openQuestion(root, {
     sample_id: "tool-send",
     run_ids: ["run-p1", "run-f2", "run-p3"],
     results: [],
     edit: () => {},
   }, async () => {});
-  await flush(16);
+  await flush();
   const side2 = root.querySelector("[data-ev-side-body]")!;
   assert.equal(side2.querySelector('[data-ev-trial="1"]')?.getAttribute("aria-pressed"), "true");
   assert.ok(side2.textContent.includes("Step for run-f2"));
@@ -645,40 +315,40 @@ test("question comparison respects the user-selected against baseline round for 
 
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root as unknown as HTMLElement);
-  await flush(16);
+  mountEvaluation(root);
+  await flush();
 
   // A completed round is evidence of what ran then, even if today’s bank has since changed.
   assert.equal(body.querySelector('[data-ev-pick="scope"]')?.textContent, translate("workbench.settings-evaluation.scope-all"));
 
   // Select r-old (skipping r-mid) as the baseline comparison round.
   body.querySelector('[data-ev-against="r-old"]')!.click();
-  await flush(16);
+  await flush();
   body.querySelector('[data-ev-set="tool"]')!.click();
-  await flush(4);
+  await flush();
 
   // 1) Changed question compares directly against r-old's run.
   body.querySelector('[data-ev-question="q-changed"]')!.click();
-  await flush(16);
+  await flush();
   let sideBody = root.querySelector("[data-ev-side-body]")!;
   assert.ok(sideBody.textContent.includes("Step for run-new-changed"));
   sideBody.querySelector('[data-ev-showing="was"]')!.click();
-  await flush(4);
+  await flush();
   assert.ok(sideBody.textContent.includes("Step for run-old-changed"), "must compare against selected r-old, not r-mid");
   assert.equal(sideBody.textContent.includes("Step for run-mid-changed"), false);
 
   // 2) Unchanged question resolves r-old via rounds/get rather than substituting r-mid.
   body.querySelector('[data-ev-question="q-same"]')!.click();
-  await flush(16);
+  await flush();
   sideBody = root.querySelector("[data-ev-side-body]")!;
   sideBody.querySelector('[data-ev-showing="was"]')!.click();
-  await flush(4);
+  await flush();
   assert.ok(sideBody.textContent.includes("Step for run-old-same"), "unchanged question must compare against r-old");
   assert.equal(sideBody.textContent.includes("Step for run-mid-same"), false);
 
   // 3) Version mismatch in r-old (v1 vs v2) hides the comparison toggle instead of falling back to r-mid.
   body.querySelector('[data-ev-question="q-v2"]')!.click();
-  await flush(16);
+  await flush();
   sideBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(sideBody.querySelector('[data-ev-showing="was"]'), null, "must not fall back to r-mid when selected r-old has different sample version");
   assert.equal(runsListCalls, 0, "must not call runs/list when explicit run_ids and against_round_id are supplied");
@@ -822,13 +492,13 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   const { root } = makeRoot(doc);
 
   // 1) Point quotes, unsettled rationale, task board in full record, and human review verdict + rationale.
-  openQuestion(root as unknown as HTMLElement, {
+  openQuestion(root, {
     sample_id: "board-in-order",
     run_ids: ["run-board-1"],
     results: [],
     edit: () => {},
   }, async () => {});
-  await flush(16);
+  await flush();
 
   const sideBody = root.querySelector("[data-ev-side-body]")!;
   const quotes = sideBody.querySelectorAll("[data-ev-quote]").map(el => el.textContent);
@@ -846,7 +516,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
 
   // Expanding full record displays answer.board tasks with localized state and dependency.
   sideBody.querySelector("[data-ev-full]")!.click();
-  await flush(4);
+  await flush();
   const boardText = sideBody.querySelector("[data-ev-board]")?.textContent ?? "";
   assert.ok(boardText.includes(`Deduplicate signups · ${translate("workbench.assistant-board.done")}`), `unexpected board text: ${boardText}`);
   assert.ok(boardText.includes(`Order lunch boxes · ${translate("workbench.assistant-board.waiting")}`), `unexpected board text: ${boardText}`);
@@ -854,22 +524,22 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
 
   // Re-judging pre-fills existing rationale and toggling full record preserves edits.
   sideBody.querySelector("[data-ev-rejudge]")!.click();
-  await flush(4);
+  await flush();
   const whyInput = sideBody.querySelector("[data-ev-why]")!;
   assert.equal(whyInput.value, "Missed duplicate entry for Wang Lei");
   whyInput.value = "Updated rationale draft";
   sideBody.querySelector("[data-ev-full]")!.click();
-  await flush(4);
+  await flush();
   assert.equal(sideBody.querySelector("[data-ev-why]")?.value, "Updated rationale draft");
 
   // 2) Judge failure renders localized unavailable message, rationale, and judge_failure.
-  openQuestion(root as unknown as HTMLElement, {
+  openQuestion(root, {
     sample_id: "board-in-order",
     run_ids: ["run-judge-fail"],
     results: [],
     edit: () => {},
   }, async () => {});
-  await flush(16);
+  await flush();
   const failBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(failBody.querySelector('[data-ev-unknown-reason="judge_unavailable"]')?.textContent, translate("workbench.evaluation.error.model-unavailable"));
   assert.equal(failBody.querySelector("[data-ev-rationale]")?.textContent, translate("workbench.evaluation.reason.judge-no-answer"));
@@ -892,8 +562,8 @@ async function costRows(round: EvaluationRoundView, previous: EvaluationRoundVie
   }, { toast: () => {} });
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root as unknown as HTMLElement);
-  await flush(12);
+  mountEvaluation(root);
+  await flush();
   const row = (label: string) => {
     const cells = body.querySelectorAll("tr").map(tr => tr.querySelectorAll("td")).find(items => items[0]?.textContent === label);
     assert.ok(cells, label);
@@ -978,11 +648,11 @@ test("single-set recent round with no 'all' latest round displays localized ques
 
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root as unknown as HTMLElement);
-  await flush(16);
+  mountEvaluation(root);
+  await flush();
 
   body.querySelector('[data-ev-question="board-quick-question"]')!.click();
-  await flush(16);
+  await flush();
   const sideBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(sideBody.querySelector(".ev-q-title")?.textContent, translate("workbench.evaluation.question.board-quick-question"));
   assert.notEqual(sideBody.querySelector(".ev-q-title")?.textContent, "board-quick-question");
@@ -992,12 +662,12 @@ test("single-set recent round with no 'all' latest round displays localized ques
 
   // Direct openQuestion without question metadata still updates title & subtitle once sample loads.
   const { openQuestion } = await import("../apps/workbench/src/browser/evaluation/question.js");
-  openQuestion(root as unknown as HTMLElement, {
+  openQuestion(root, {
     sample_id: "board-quick-question",
     results: [],
     edit: () => {},
   }, async () => {});
-  await flush(16);
+  await flush();
   const directBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(directBody.querySelector(".ev-q-title")?.textContent, sample.title);
   assert.ok((directBody.querySelectorAll("p")[1]?.textContent ?? "").includes(translate("workbench.settings-evaluation.set-board")));
@@ -1047,8 +717,8 @@ test("form save-and-try blocks double-click concurrent samples/put + rounds/star
 
   const { openForm } = await import("../apps/workbench/src/browser/evaluation/form.js");
   const { root } = makeRoot(doc);
-  openForm(root as unknown as HTMLElement, { mode: "write" }, async () => {});
-  await flush(12);
+  openForm(root, { mode: "write" }, async () => {});
+  await flush();
 
   root.querySelector("[data-ev-request]")!.value = "Summarize weekly signups";
   root.querySelector('[data-ev-point="0"]')!.value = "Includes total count";
@@ -1060,11 +730,11 @@ test("form save-and-try blocks double-click concurrent samples/put + rounds/star
   assert.equal(root.querySelector('[data-ev-save=""]')?.hasAttribute("disabled"), true, "just-save must also be disabled while in flight");
   // Even a programmatic second click while disabled must be ignored by the saving lock.
   root.querySelector('[data-ev-save="try"]')!.click();
-  await flush(4);
+  await flush();
   assert.equal(putCalls, 1, "double-click must not fire a second samples/put");
 
   releasePut();
-  await flush(20);
+  await flush();
   assert.equal(putCalls, 1);
   assert.equal(startCalls, 1, "double-click must not fire a second rounds/start");
 
@@ -1080,7 +750,7 @@ test("form save-and-try blocks double-click concurrent samples/put + rounds/star
   // 2) Retrying after stopped does NOT re-call samples/put and handles stopped_by="person" cleanly.
   nextStopMode = "person";
   sideBody.querySelector('[data-ev-save="try"]')!.click();
-  await flush(20);
+  await flush();
   assert.equal(putCalls, 1, "retrying unchanged draft must reuse saved sample");
   assert.equal(startCalls, 2);
   assert.ok(sideBody.querySelector('[data-ev-try-stopped="person"]'));
@@ -1093,7 +763,7 @@ test("form save-and-try blocks double-click concurrent samples/put + rounds/star
   // 3) Retrying again when round completes shows tried-right and Done button.
   nextStopMode = "completed";
   sideBody.querySelector('[data-ev-save="try"]')!.click();
-  await flush(20);
+  await flush();
   assert.equal(putCalls, 1);
   assert.equal(startCalls, 3);
   assert.ok(sideBody.textContent.includes(translate("workbench.settings-evaluation.tried-right")));
@@ -1173,31 +843,31 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   const { root } = makeRoot(doc);
 
   // Un-run own question must render not-done-yet without throwing.
-  openQuestion(root as unknown as HTMLElement, {
+  openQuestion(root, {
     sample_id: "own-new",
     own: ownSample,
     results: [],
     edit: () => {},
   }, async () => {});
-  await flush(16);
+  await flush();
   const emptyBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(emptyBody.querySelector(".ev-q-title")?.textContent, "把本周报名数发给我");
   assert.ok(emptyBody.textContent.includes(translate("workbench.settings-evaluation.not-done-yet")));
 
   // Chinese locale quotes, board state, and review rationale use localized dictionary punctuation/words.
-  openQuestion(root as unknown as HTMLElement, {
+  openQuestion(root, {
     sample_id: "board-zh",
     run_ids: ["run-zh-1"],
     results: [],
     edit: () => {},
   }, async () => {});
-  await flush(16);
+  await flush();
   const zhBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(zhBody.querySelector("[data-ev-quote]")?.textContent, "「去重后共 4 人」");
   assert.equal(zhBody.querySelector("[data-ev-review-verdict]")?.textContent, "通过");
   assert.equal(zhBody.querySelector("[data-ev-review-rationale]")?.textContent, "理由：人工核对通过");
   zhBody.querySelector("[data-ev-full]")!.click();
-  await flush(4);
+  await flush();
   assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 已完成"));
 });
 
@@ -1219,11 +889,11 @@ test("a shipped question's checks and the reason of a result are written in the 
       return { samples: [sample] };
     }, { toast: () => {} });
     const { root } = makeRoot(doc);
-    openQuestion(root as unknown as HTMLElement, { sample_id: sample.sample_id, run_ids: [run.run_id], results: [], edit: () => {}, question: {
+    openQuestion(root, { sample_id: sample.sample_id, run_ids: [run.run_id], results: [], edit: () => {}, question: {
       sample_id: sample.sample_id, sample_version: 1, set_id: "documents", purpose: "tuning", title: sample.title, verdict: "failed", run_ids: [run.run_id], unknown_reasons: [],
       expectation_texts: { "check-1": { owner: "workbench", key: "workbench.evaluation.check.not-rebuilt" } },
     } }, async () => {});
-    await flush(16);
+    await flush();
     const body = root.querySelector("[data-ev-side-body]")!;
     assert.ok(body.textContent.includes(translate("workbench.evaluation.check.not-rebuilt")), body.textContent);
     assert.equal(body.textContent.includes("没有尝试重建"), locale === "zh");
@@ -1259,8 +929,8 @@ test("experiment results distinguish lost evidence from confirmed failures, incl
       throw new Error(`unexpected path: ${path}`);
     }, { toast: () => {} });
     const { root, body } = makeRoot(doc);
-    mountEvaluation(root as unknown as HTMLElement);
-    await flush(16);
+    mountEvaluation(root);
+    await flush();
     const row = (id: string) => body.querySelector(`[data-ev-try="${id}"]`)!.closest("tr")!;
     const missingLabel = (value: string) => translate("common.punctuation.label-value", { label: translate("workbench.settings-evaluation.mark-cannot-tell"), value });
     const failure = translate("common.punctuation.label-value", { label: translate("workbench.settings-evaluation.mark-failed"), value: "0 → 1" });

@@ -173,6 +173,7 @@ export class FeedModule implements FeedApi {
       materials: records.materials,
       hasVersion: records.hasVersion,
       facets: records.facets,
+      publishedDates: records.publishedDates,
       get: records.get,
       exists: records.exists,
       countBySource: records.countBySource,

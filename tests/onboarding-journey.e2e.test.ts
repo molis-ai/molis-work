@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
+import { untilPasses } from "./fixtures/until-passes.js";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -52,8 +53,8 @@ async function openPage(t: TestContext, options: { mode?: true | "empty"; round?
   if (options.model !== false) await connect();
   const view = (width: number, height = 900, scheme: "light" | "dark" = "light") => Promise.all([browser.setViewport(width, height, width < 600),
     command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: scheme }] }, sessionId)]);
-  const press = async (key: "Enter" | "Escape") => {
-    const base = { key, code: key, windowsVirtualKeyCode: key === "Enter" ? 13 : 27 };
+  const press = async (key: "Enter" | "Escape" | "Tab" | "Backspace") => {
+    const base = { key, code: key, windowsVirtualKeyCode: { Enter: 13, Escape: 27, Tab: 9, Backspace: 8 }[key] };
     await command("Input.dispatchKeyEvent", key === "Enter" ? { type: "keyDown", ...base, text: "\r", unmodifiedText: "\r" } : { type: "rawKeyDown", ...base }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyUp", ...base }, sessionId);
   };
@@ -390,6 +391,43 @@ test("111-3a the personal home resumes the chosen scene after the WebView loses 
   await waitFor(on("plan"));
   assert.deepEqual(await evaluate(`[new URL(location.href).searchParams.get('journey'), document.body.dataset.onboardingMode, ${text("#ob-first-word")}]`),
     [journey, "first_run", "检查交货日期"]);
+
+  const edit = async (selector: string, value: string) => {
+    await evaluate(`(() => { const field = document.querySelector('${selector}'); field.focus(); getSelection().selectAllChildren(field); })()`);
+    if (value) await page.command("Input.insertText", { text: value }, page.sessionId);
+    else await press("Backspace");
+    await press("Tab");
+  };
+  const title = "布展交接跟踪", message = "检查  12 个展台的交货日期";
+  await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
+  await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '新项目'");
+  await edit("#ob-title-word", title);
+  await edit("#ob-first-word", message);
+  const id = await page.id();
+  await untilPasses(() => {
+    const pick = page.round(id).pick;
+    assert.equal(pick?.personal, false);
+    assert.equal(pick?.title, title);
+    assert.equal(pick?.first_task, message);
+  }, { timeout: 10_000 });
+  const resume = async () => {
+    await evaluate("sessionStorage.clear(); localStorage.removeItem('molis-work:onboarding-intro')");
+    await go("/");
+    await waitFor(`document.querySelector('[data-first-run]')?.innerText.includes('${title}')`);
+    await navigate(() => click("[data-first-run-start]"));
+    await waitFor(on("plan"));
+    assert.equal(await page.id(), id);
+    assert.equal(await evaluate(text("#ob-title-word")), title);
+  };
+  await resume();
+  assert.equal(await evaluate(text("#ob-first-word")), message);
+  await edit("#ob-first-word", "");
+  await untilPasses(() => assert.equal(page.round(id).pick?.first_task, ""), { timeout: 10_000 });
+  await resume();
+  assert.equal(await evaluate(text("#ob-first-word")), "", "an empty message is a choice, not the default");
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("plan"));
+  assert.deepEqual(await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}]`), ["整理采购单", "检查交货日期"]);
 });
 
 test("118-3 a ready-made scene asks its one thing without a model, keeps the answer as it was given, and goes where it says", { timeout: 180_000 }, async t => {
@@ -718,6 +756,39 @@ test("118-2 writing is never interrupted: the field stays the same one through a
   await evaluate("window.field = document.querySelector('.ob-own')");
   await write(".ob-own", "十二月"); await compose("mo");
   assert.deepEqual(await evaluate("[window.field.isConnected, document.activeElement === window.field, window.field.value]"), [true, true, "十二月mo"]);
+});
+
+test("118-2 retrying a lost final adoption response opens the original project exactly once", { timeout: 90_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click } = page;
+  await go(NEW); await waitFor(on("ask"));
+  await click("[data-pack]"); await waitFor(on("plan"));
+  const id = await page.id(), before = await page.projects();
+  // Let the Host finish the real request, then lose its reply before the page can read it.
+  await evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = async (at, ...rest) => {
+      const reply = await send(at, ...rest);
+      if (reply.ok && new URL(reply.url).pathname.endsWith("/adopt")) {
+        window.fetch = send;
+        await reply.arrayBuffer();
+        throw new TypeError("lost response");
+      }
+      return reply;
+    };
+  })()`);
+  await click("[data-action=adopt]");
+  await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
+  const completed = page.round(id);
+  assert.equal(completed.phase, "complete");
+  const created = await page.projects();
+  assert.equal(created.length, before.length + 1);
+  assert.ok(created.some(project => project.id === completed.project_id));
+  await click("[data-action=adopt]");
+  await enter(page);
+  assert.equal(await evaluate("location.pathname"), `/projects/${completed.project_id}/`);
+  assert.deepEqual(await page.projects(), created);
 });
 
 test("118-2 a scene that stops part way keeps its project and goes on in it; whoever does not wait still lands there", { timeout: 120_000 }, async t => {

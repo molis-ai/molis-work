@@ -228,6 +228,7 @@
     "inbox.ui.ai-actions": "AI 处理",
     "inbox.ui.message-summary": "消息摘要",
     "inbox.ui.no-preview": "没有正文预览",
-    "inbox.ui.original-actions": "原消息操作"
+    "inbox.ui.original-actions": "原消息操作",
+    "inbox.ui.open-todo": "查看已建待办"
   }
 }

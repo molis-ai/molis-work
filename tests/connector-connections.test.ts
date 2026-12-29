@@ -293,7 +293,7 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
       const before = withConnectorConnections(home, store => store.require(first.connection_id));
       const beforeTokens = (["access", "refresh"] as const).map(kind => secret(first.connection_id, kind));
       assert.ok(raiseConnectionNotice(home, { connection_id: first.connection_id, revision: before.updated_at, name: before.display_name,
-        failure_class: "unavailable", failing_since: before.updated_at, settings_path: "/settings/connectors" }));
+        failure_class: "unavailable", failing_since: before.updated_at, settings_path: "/settings/connections" }));
       hold = false;
       const stale = await start(first.connection_id);
       let staleResponse: Promise<Response> | undefined;

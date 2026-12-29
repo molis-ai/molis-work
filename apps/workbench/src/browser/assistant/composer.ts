@@ -46,13 +46,16 @@ function buildReceiverAndControls(opts: Options, startNew: () => void, openConve
   const receiverNow = () => {
     const work = getWork();
     const open = globalThis.molisBarReceivers?.front() || session.project || opts.host.spaces ? openSendTo : openConversation;
+    const expanded = opts.panel?.hasAttribute("data-max");
+    const project = expanded && session.project && choices.selectedPartition() === session.project.id
+      ? session.project.title || readText("workbench.assistant-island.project") : "";
     const place = session.project && targeting.nextScope !== "project" ? readText("workbench.assistant-island.personal") + " · " : "";
     const about = heading.eventOf();
     if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
-    const space = work ? null : spaceNow();
+    const space = work ? null : project ? { label: project } : spaceNow();
     if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return space && { open: openSendTo, icon: "folder" as const, label: space.label };
     if (!work) return { open, icon: "sparkles" as const, label: (space ? space.label + " · " : "") + place + (targeting.nextExec !== "assistant" ? choices.executorOffer(targeting.nextExec)?.title || choices.executorIssue() : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")) };
-    const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
+    const where = expanded || work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     const to = work.executor.kind === "plugin" ? work.executor.title : choices.chosenCharacter()?.title || (globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") : "");
     const destination = work.reply_target ? readText("workbench.assistant-composer.original-comment-title", { title: work.reply_target.title }) : where;
     const label = [to, destination].filter(Boolean).join(" · ");
@@ -133,7 +136,7 @@ export function createComposer(options: Options) {
   input.addEventListener("input", () => { edited = true; }, { signal: session.signal });
   const pageInFront = () => { const page = globalThis.molisBarReceivers?.front() || null; if (editorState.declined && page !== editorState.declined) editorState.declined = null; return !page || page === editorState.declined ? null : page; };
   const askAssistant = () => { const page = globalThis.molisBarReceivers?.front() || null; if (page && editorState.declined !== page) { editorState.declined = page; syncComposer(); heading.drawHead(); } };
-  if (panel) { const observer = new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); }); observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] }); session.signal.addEventListener("abort", () => observer.disconnect(), { once: true }); }
+  if (panel) { const observer = new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); }); observer.observe(panel, { attributes: true, attributeFilter: ["hidden", "data-max"] }); session.signal.addEventListener("abort", () => observer.disconnect(), { once: true }); }
   const asOutcome = (res: Awaited<ReturnType<typeof sender.post>>, id: string): ComposerOutcome => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
   const submit = async (sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce, cleared?: (revision: number) => void): Promise<ComposerOutcome> => {
     const { materials: list, over, positions } = attachments.get(draftHere!)!.take(sent.materials);

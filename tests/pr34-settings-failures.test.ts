@@ -1103,6 +1103,11 @@ const guidanceForm = `<section class="guidance-document" data-route-prefix="/pro
 
 async function guidanceEditor(t: import("node:test").TestContext) {
   const { provide } = mockMatterDom(t);
+  const address = new URL("http://localhost/projects/p1/settings/guidance?extra=1&draft_ref=example#editor");
+  provide(globalThis, {
+    location: address,
+    history: { replaceState: (_state: unknown, _title: string, next: URL) => { address.href = new URL(next, address).href; } },
+  });
   doc.body.innerHTML = guidanceForm;
   const scope = doc.body.firstElementChild!;
   scope.querySelector("[data-project-guidance-json]")!.textContent = JSON.stringify({
@@ -1120,7 +1125,7 @@ async function guidanceEditor(t: import("node:test").TestContext) {
     return { changed: false };
   };
   const { mount } = await import("../apps/workbench/src/browser/settings/project/guidance.js");
-  mount(document.body.firstElementChild as HTMLElement, { search: "?draft_ref=example" });
+  mount(document.body.firstElementChild as HTMLElement);
   await flush();
   assert.equal(reads, 2);
   const finish = async (version = 5) => {
@@ -1128,7 +1133,7 @@ async function guidanceEditor(t: import("node:test").TestContext) {
     await flush();
   };
   return {
-    finish, writes, form, edit: scope.querySelector("[data-guidance-edit]")!, editor: scope.querySelector("[data-guidance-editor]")!,
+    finish, writes, form, address, edit: scope.querySelector("[data-guidance-edit]")!, editor: scope.querySelector("[data-guidance-editor]")!,
     content: form.querySelector("[name=content]")!, reason: form.querySelector("[name=reason]")!,
   };
 }
@@ -1159,6 +1164,7 @@ test("project guidance does not reopen a cancelled edit when the memory page arr
 
 test("project guidance can still start from the selected memory", async t => {
   const draft = await guidanceEditor(t);
+  assert.equal(draft.address.href, "http://localhost/projects/p1/settings/guidance?extra=1#editor");
   await draft.finish();
   assert.equal(draft.editor.hidden, false);
   assert.equal(draft.content.value, "Earlier  memory");
@@ -1199,14 +1205,16 @@ test("project guidance leaves Escape to the input method until composition ends"
   assert.deepEqual(writes, []);
 });
 
-async function guidanceDirectory() {
+async function guidanceDirectory(fromMemory = false) {
   const page = new FakeDocument();
   page.body.innerHTML = `<section data-directory-panel="project-settings"><nav data-settings-directory-nav></nav></section>
     <main data-work-surface="project-settings"><section data-settings-panel="general"><input value="Other"></section></main>`;
   const root = page.querySelector("main")!;
   const storage = new Map<string, string>();
-  const writes: unknown[] = [];
+  const writes: string[] = [];
   const reads: PromiseWithResolvers<string>[] = [];
+  const takes: unknown[] = [];
+  let attempts = 0;
   const save = Promise.withResolvers<void>();
   const realm = {
     document: page, HTMLElement: FakeElement, CustomEvent: FakeEvent, navigator: { platform: "" },
@@ -1225,10 +1233,21 @@ async function guidanceDirectory() {
       }
     },
     molisWorkRequest: Object.assign(async (url: string, init: { body?: { content: string } }) => {
+      if (url === "/projects/p1/settings/guidance?draft_ref=example&embed=1") {
+        if (++attempts === 1) throw new Error("Page unavailable");
+        return "Before";
+      }
+      if (url === "/projects/p1/api/contextual/draft-reference/take") {
+        takes.push({ ...init.body });
+        return { text: JSON.stringify(["memory", 5]) };
+      }
+      if (url.startsWith("/projects/p1/api/memory/page?")) {
+        return { items: [{ memory_id: "memory", version: 5, spaces: ["p1"], text: "Earlier  memory" }], exhausted: true };
+      }
       if (url === "/projects/p1/settings/guidance?embed=1") {
         const read = Promise.withResolvers<string>();
         reads.push(read);
-        if (reads.length === 1) read.resolve("Before");
+        if (reads.length === 1) read.resolve(writes.at(-1) ?? "Before");
         return read.promise;
       }
       if (url !== "/projects/p1/api/project-guidance" || !init.body) throw new Error("Unexpected request " + url);
@@ -1241,13 +1260,39 @@ async function guidanceDirectory() {
   Object.assign(realm, { molisWorkBindProjectGuidance: browserModule("settings/project/guidance", realm).mount });
   const directory = browserModule("shell/settings-directory", realm).createSettingsDirectory({ projectId: "p1" });
   const open = (section: "general" | "guidance") => directory.loadProjectSection(section);
-  await open("guidance");
-  root.querySelector("[data-guidance-new]")!.click();
+  if (fromMemory) {
+    await directory.loadProjectSection("guidance", "/projects/p1/settings/guidance?draft_ref=example");
+    assert.deepEqual(takes, []);
+    root.querySelector("[role=alert] button")!.click();
+    await flush();
+  } else {
+    await open("guidance");
+    root.querySelector("[data-guidance-new]")!.click();
+  }
   const form = root.querySelector("form")!;
   const content = form.querySelector("textarea")!;
-  content.value = "My  draft";
-  return { open, form, content, root, save, writes, reads, submit: () => form.dispatchEvent(new FakeEvent("submit")) };
+  if (!fromMemory) content.value = "My  draft";
+  return { open, form, content, root, save, writes, reads, takes, submit: () => form.dispatchEvent(new FakeEvent("submit")) };
 }
+
+test("project guidance keeps edits to a draft brought from memory after retrying and changing sections", async () => {
+  const { open, form, content, root, writes, takes, save, submit } = await guidanceDirectory(true);
+  assert.equal(content.value, "Earlier  memory");
+  content.value = "Personally revised  追記";
+  form.querySelector("[name=reason]")!.value = "New reason";
+  await open("general");
+  await open("guidance");
+  assert.equal(root.querySelector("[data-guidance-editor]")!.hidden, false);
+  assert.equal(root.querySelector("textarea")!.value, "Personally revised  追記");
+  assert.equal(root.querySelector("[name=reason]")!.value, "New reason");
+  assert.deepEqual(writes, []);
+  submit();
+  save.resolve();
+  await flush();
+  assert.deepEqual(writes, ["Personally revised  追記"]);
+  assert.equal(root.querySelector("[data-current]")!.textContent, "Personally revised  追記");
+  assert.deepEqual(takes, [{ purpose: "project-guidance", reference: "example" }]);
+});
 
 test("project guidance saved while away reopens the saved version and undo after a read-only retry", async () => {
   const { open, root, save, reads, writes, submit } = await guidanceDirectory();

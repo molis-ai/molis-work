@@ -40,7 +40,7 @@ globalThis.molisWorkBindSettingsPage = (root, { page, saved } = {}) => {
   globalThis.molisWorkBindUpdateSettings?.(root);
   globalThis.molisWorkBindProjectIdentity?.(root);
   globalThis.molisWorkBindProjectManager?.(root, { hash });
-  globalThis.molisWorkBindProjectGuidance?.(root, { search });
+  globalThis.molisWorkBindProjectGuidance?.(root, { search, page });
   globalThis.molisWorkMountSettingsFrames?.(root, page);
   globalThis.molisWorkBindPluginEnableSettings?.(root);
   globalThis.molisWorkBindModelSettings?.(root, saved ? { saved } : undefined);

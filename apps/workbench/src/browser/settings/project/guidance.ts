@@ -6,7 +6,7 @@ import type {
   DecideProjectGuidanceProposalResult as Result,
   UpdateProjectGuidanceResult,
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import type { SettingsContainer } from "../elements.js";
+import { ownPage, type SettingsContainer, type SettingsPage } from "../elements.js";
 
 function copyGuidanceReceipt(mode: string | null) {
   if (mode === "edit") return globalThis.t.text("workbench.settings.new-project-guidance-revision-active");
@@ -115,13 +115,17 @@ function bindGuidanceSubmit(ctx: GuidanceCtx) {
   });
 }
 
-function loadGuidanceDraft(ctx: GuidanceCtx, container: HTMLElement | null, search: string) {
+function loadGuidanceDraft(ctx: GuidanceCtx, search: string, page: SettingsPage = ownPage) {
   // D0225: only an opaque, actor/project/purpose-bound one-time reference crosses the URL.
   const reference = new URLSearchParams(search).get("draft_ref");
   if (!reference) return;
   const canPrefill = () => ctx.editor.isConnected && !ctx.editorUsed && !ctx.saving;
-  if (new URLSearchParams(location.search).has("draft_ref")) history.replaceState(null, "", location.pathname);
-  else if (container?.dataset.settingsSearch) delete container.dataset.settingsSearch;
+  // Keep the editor in the settings cache once this one-time address has been used.
+  const address = page.address();
+  if (address.searchParams.get("draft_ref") === reference) {
+    address.searchParams.delete("draft_ref");
+    page.replace(address, { history: "replace" });
+  }
   void molisWorkRequest<{ text: string }>(ctx.routePrefix + "/api/contextual/draft-reference/take", {
     body: { purpose: "project-guidance", reference },
   })
@@ -243,7 +247,7 @@ function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, clos
   form.addEventListener("input", () => { ctx.errorBox.hidden = true; });
 }
 
-export function mount(scope: SettingsContainer, options: { search?: string } = {}) {
+export function mount(scope: SettingsContainer, options: { search?: string; page?: SettingsPage } = {}) {
   const editor = scope.querySelector<HTMLElement>("[data-guidance-editor]")!;
   const form = scope.querySelector<HTMLFormElement>("[data-guidance-form]")!;
   const dataNode = scope.querySelector("[data-project-guidance-json], #project-guidance-data");
@@ -374,5 +378,5 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
   bindGuidanceControls(ctx, state, closeEditor);
   bindGuidanceSubmit(ctx);
   restoreGuidanceReceipt(ctx, receiptKey);
-  loadGuidanceDraft(ctx, container, options.search || location.search);
+  loadGuidanceDraft(ctx, options.search ?? location.search, options.page);
 }

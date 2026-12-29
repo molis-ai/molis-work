@@ -1,4 +1,4 @@
-import { bindPluginEnableSettings, findPage, load, prepare, type SettingsContainer } from "./elements.js";
+import { bindPluginEnableSettings, findPage, load, prepare, type SettingsContainer, type SettingsPage } from "./elements.js";
 
 type Bind = (container?: SettingsContainer) => void;
 declare global {
@@ -9,7 +9,7 @@ declare global {
   var molisWorkBindSubscriptionSettings: Bind & { prepare(): Promise<void> };
   var molisWorkBindPluginTrustSettings: Bind;
   var molisWorkBindPluginEnableSettings: Bind;
-  var molisWorkBindProjectGuidance: (scope?: SettingsContainer, options?: { search?: string }) => void;
+  var molisWorkBindProjectGuidance: (scope?: SettingsContainer, options?: { search?: string; page?: SettingsPage }) => void;
   var molisWorkBindProjectDirectories: Bind | undefined;
   var molisWorkBindProjectIdentity: Bind;
   var molisWorkBindProjectManager: (container?: SettingsContainer, address?: { hash: string }) => void;

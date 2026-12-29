@@ -32,18 +32,44 @@ function poolScope(scope, { byBytes, members, names, edits, valueLiteral }) {
 
   const declarations = [];
   let sequence = 0;
+  const binding = value => {
+    let name;
+    do { name = '_molisTextPool' + sequence++; } while (names.has(name));
+    declarations.push(name + '=' + value);
+    return name;
+  };
+  // Share the namespace of distinct dotted strings. Only value expressions can
+  // become a concatenation. Property names and directives must stay literal.
+  const prefixes = new Map();
+  if (byBytes && members && !ts.isSourceFile(scope)) {
+    for (const [value, uses] of groups) {
+      const end = value.lastIndexOf('.') + 1;
+      if (end < 10 || end === value.length || !uses.every(use => use.value)) continue;
+      const prefix = value.slice(0, end);
+      prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
+    }
+  }
+  const shared = new Map();
   // Adjacent strings with common prefixes also compress together over the wire.
   const ordered = [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   for (const [value, uses] of ordered) {
+    let literal = JSON.stringify(value);
+    const prefix = value.slice(0, value.lastIndexOf('.') + 1);
+    const count = prefixes.get(prefix) ?? 0;
+    if (count * (prefix.length - 5) > prefix.length + 12 && uses.every(use => use.value)) {
+      if (!shared.has(prefix)) shared.set(prefix, binding(JSON.stringify(prefix)));
+      literal = shared.get(prefix) + '+' + JSON.stringify(value.slice(prefix.length));
+      if (uses.length === 1) {
+        edits.push({ start: uses[0].start, end: uses[0].end, text: '(' + literal + ')' });
+        continue;
+      }
+    }
     if (uses.length < (byBytes ? 2 : 3)) continue;
-    const literal = JSON.stringify(value);
     // Two bytes for the minified binding, and brackets when used as a property.
     const saved = uses.reduce((n, use) => n + use.end - use.start - (use.value ? 2 : 4), -Buffer.byteLength(literal) - 5);
     // Marginal wins add names and usually grow the gzip representation.
     if (byBytes && saved <= 6) continue;
-    let name;
-    do { name = '_molisTextPool' + sequence++; } while (names.has(name));
-    declarations.push(name + '=' + literal);
+    const name = binding(literal);
     for (const use of uses) {
       // A quoted string may have touched an adjacent keyword such as return or in.
       edits.push({ start: use.start, end: use.end, text: use.value ? ' ' + name + ' ' : '[' + name + ']' });

@@ -163,6 +163,9 @@ export const ARRIVAL_STYLES = String.raw`
   @media (max-width: 760px) { body.arrival-page { --side-sheet-h: min(52dvh, 420px); --side-top: auto; } body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: 0; } }
   .stage-single { height: 100%; padding: 0 var(--sheet-inset, 14px); }
   .stage-single > .stage-sheet { height: 100%; }
+  @media (max-width: 760px), (pointer: coarse) {
+    .arrival[data-screen="unavailable"] .mw-btn { min-width: 44px; min-height: 44px; }
+  }
   .stage-sheet { position: relative; min-width: 0; min-height: 0; overflow: auto; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow); }
   /* A sheet or pane that scrolls takes the keyboard's focus when it has nothing to focus inside; its ring sits inside, where the stage's edge cannot cut it. */
   body.arrival-page .stage-sheet[tabindex="0"]:focus-visible { outline-offset: -2px; }

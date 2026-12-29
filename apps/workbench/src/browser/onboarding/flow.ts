@@ -8,7 +8,7 @@ import { createSetups } from "./setups.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
 import type { PlanHost } from "./plan.js";
-import { directory, included, invalidateSource, type Sessions } from "./selection.js";
+import { directory, hasMaterials, invalidateSource, type Sessions } from "./selection.js";
 import { api, contextPath, keepFailure, native, sameJourney, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
 import { answersOf, canGoOn, lastRound, packQuestions, questionOf, type Asking, type TalkHost } from "./talk.js";
 import { stageFiles, type Directories, type UploadStore } from "./uploads.js";
@@ -155,8 +155,10 @@ function createFlowConversation(
   async function read() {
     page.at = "talk"; state.pending = null; render();
     if (journeyOf().phase === "selecting") {
-      if (selection.picked().some(source => !sources.previewReady(source))) throw new Error(say("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
-      for (const source of selection.picked()) if (source.metadata && !included(source).length) source.selected = false;
+      const chosen = selection.picked().filter(hasMaterials);
+      if (!chosen.length) { page.at = "materials"; return; }
+      if (chosen.some(source => !sources.previewReady(source))) throw new Error(say("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
+      for (const source of selection.picked()) if (!chosen.includes(source)) source.selected = false;
       await stageFiles(selection, progress, render, requests.endpoint);
       await saves.save();
     }
@@ -167,6 +169,7 @@ function createFlowConversation(
   /** Past the materials: the model if a sentence has to be understood and there is none, then what was brought, then the conversation. */
   async function onward() {
     const journey = journeyOf();
+    if (page.at === "materials" && journey.phase === "selecting" && !selection.picked().some(hasMaterials)) return;
     page.error = ""; page.unticked.clear();
     if (!planAhead() && !selection.config.ai_available) { page.at = "model"; return; }
     if (journey.phase === "selecting" && selection.picked().length) return read();

@@ -1,6 +1,6 @@
 import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { bar, btn, chip, costNote, errorLine, esc, glyph, layer, layerHead, layerRow, opens, pick, picks, primary, say, sideCard, size, spoken, token, type Step } from "./parts.js";
-import { directories, directory, sourceIcons, sourceName, type Sources } from "./selection.js";
+import { directories, directory, included, sourceIcons, sourceName, type Sources } from "./selection.js";
 import { packList } from "./setups.js";
 import { failureText, native, type Page, type Progress, type Selection, type Source, type Space } from "./state.js";
 
@@ -22,11 +22,17 @@ export function folderName(selection: Selection, source: Source): string {
   return path.split("/").filter(Boolean).pop() ?? sourceName(source.kind);
 }
 
+export const selectedLabel = (name: string, n: number, total: number) =>
+  n < total ? say("workbench.arrange.materials.partial", { name, n }) : name;
+
 /** What a source is called where it stands in a sentence, a chip or the list of materials. */
 export function sourceLabel({ selection, sources }: Pick<AskHost, "selection" | "sources">, source: Source): string {
   if (directory(source) || source.kind === "directory") return folderName(selection, source);
   const files = source.metadata?.files ?? [];
-  if (source.kind === "files" || source.kind === "chat") return files.length === 1 ? files[0]!.path : say("workbench.arrange.files-n", { n: files.length || (source.references?.length ?? 0) });
+  if (source.kind === "files" || source.kind === "chat") {
+    const name = files.length === 1 ? files[0]!.path : say("workbench.arrange.files-n", { n: files.length || (source.references?.length ?? 0) });
+    return selectedLabel(name, included(source).length, files.length);
+  }
   if (source.kind === "browser") return (source.url || source.text?.trim().split("\n")[0] || sourceName("browser")).slice(0, 60);
   if (source.kind === "mail") return sources.mailConnections(source).find(one => one.connection_id === source.connection_id)?.account_label || sources.mailTitle(source);
   return sourceName(source.kind);

@@ -19,6 +19,7 @@ export const sourceIcons = {
 export const directory = (s: Source) => directories.includes(s.kind);
 export const included = (s: Source) =>
   (s.metadata?.files || []).filter((f) => !(s.excluded || []).some((p) => f.path === p || f.path.startsWith(p + "/")));
+export const hasMaterials = (s: Source) => !s.metadata || included(s).length > 0;
 export function invalidateSource(s: Source) {
   invalidateSourceForEdit(s);
   delete s.held_secrets;

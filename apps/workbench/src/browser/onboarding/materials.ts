@@ -1,7 +1,7 @@
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { bar, btn, chip, costNote, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
-import { folderInput, folderName, sourceLabel, type AskHost } from "./ask.js";
-import { directory, included, sourceIcons } from "./selection.js";
+import { folderInput, folderName, selectedLabel, sourceLabel, type AskHost } from "./ask.js";
+import { directory, hasMaterials, included, sourceIcons } from "./selection.js";
 import { failureText, type Source, type SourceFile, type SourceKind } from "./state.js";
 
 const EXTENSIONS = {
@@ -23,7 +23,7 @@ const kindWords = (kind: FileKind, n: number): string => ({
   image: say("workbench.arrange.kind.image", { n }), code: say("workbench.arrange.kind.code", { n }), secret: say("workbench.arrange.materials.secret", { n }),
 })[kind];
 
-interface Group { key: string; icon: string; label: string; on: boolean; count: number }
+interface Group { key: string; icon: string; label: string; on: boolean }
 const filed = (source: Source) => source.metadata && source.kind !== "chat" ? source.metadata.files : [];
 const listed = ({ selection, page }: AskHost) => selection.journey!.sources.filter(source => source.selected && (source.kind !== "sessions" || selection.existing()) || page.unticked.has(source.kind));
 
@@ -32,9 +32,10 @@ export function groupsOf(host: AskHost): Group[] {
   const all = listed(host), files = all.flatMap(source => filed(source).map(file => ({ source, file }))), kept = new Set(all.flatMap(source => included(source).map(file => source.kind + "\0" + file.path)));
   const kinds = (["document", "table", "slides", "image", "code", "secret"] as const).flatMap(kind => {
     const mine = files.filter(({ file }) => kindOf(file.path) === kind);
-    return mine.length ? [{ key: "kind:" + kind, icon: icons[kind], label: kindWords(kind, mine.length), count: mine.length, on: mine.some(({ source, file }) => source.selected && kept.has(source.kind + "\0" + file.path)) }] : [];
+    const n = mine.filter(({ source, file }) => source.selected && kept.has(source.kind + "\0" + file.path)).length;
+    return mine.length ? [{ key: "kind:" + kind, icon: icons[kind], label: selectedLabel(kindWords(kind, mine.length), n, mine.length), on: n > 0 }] : [];
   });
-  return [...kinds, ...all.filter(source => !filed(source).length).map(source => ({ key: "source:" + source.kind, icon: sourceIcons[source.kind], on: source.selected, count: 1,
+  return [...kinds, ...all.filter(source => !filed(source).length).map(source => ({ key: "source:" + source.kind, icon: sourceIcons[source.kind], on: source.selected && hasMaterials(source),
     label: source.kind === "mail" ? say("workbench.arrange.kind.mail", { n: source.days === 7 ? 7 : 30 }) : source.kind === "sessions" ? say("workbench.context-onboarding.sessions-n", { n: host.selection.sessions?.readable ?? 0 }) : sourceLabel(host, source) }))];
 }
 
@@ -44,6 +45,10 @@ export function toggleGroup(host: AskHost, key: string) {
   if (!group) return;
   if (scope === "source") {
     const source = host.selection.source(id)!;
+    if (source.kind === "chat" && source.metadata) {
+      setPaths(source, source.metadata.files.map(file => file.path), !group.on);
+      return;
+    }
     source.selected = !group.on;
     if (group.on) host.page.unticked.add(source.kind); else host.page.unticked.delete(source.kind);
     return;
@@ -89,7 +94,7 @@ export function materialsView(host: AskHost, before: string): Step {
   const { page, selection } = host;
   if (page.folder) return folderFailure(host);
   if (heldOf(host).length) return heldView(host);
-  const groups = groupsOf(host), all = listed(host);
+  const groups = groupsOf(host), all = listed(host), selected = groups.some(group => group.on);
   const folders = all.filter(source => directory(source) || source.kind === "directory"), name = folders.length === 1 && all.length === 1 ? folderName(selection, folders[0]!) : "";
   const secrets = all.reduce((sum, source) => sum + (source.metadata?.skipped_reasons?.secret ?? 0), 0), skipped = all.reduce((sum, source) => sum + (source.metadata?.skipped ?? 0), 0) - secrets;
   const range = folders.find(directory), days = range?.days ?? 30;
@@ -98,11 +103,12 @@ export function materialsView(host: AskHost, before: string): Step {
   if (secrets) rows.push(`<li class="is-off">${glyph("shield")}<span>${esc(say("workbench.arrange.materials.secret", { n: secrets }))}</span><small>${esc(say("workbench.arrange.materials.left"))}</small></li>`);
   return { id: "materials", view: "materials", back: true, deco: true,
     left: before + spoken(esc(heading), say("workbench.arrange.materials.sub"), picks(heading, groups.map(group => pick({ label: group.label, icon: group.icon, on: group.on, attrs: { "data-group": group.key } })))
-      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all) + costNote() + errorLine(page.error ? failureText(page.error) : "")),
+      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all)
+      + (selected ? costNote() : `<p class="ob-quiet" role="status">${esc(say("workbench.arrange.materials.choose"))}</p>`) + errorLine(page.error ? failureText(page.error) : "")),
     right: `<section class="ob-folder"><h2>${glyph(folders.length ? "folder" : groups[0]?.icon ?? "file")}<span>${esc(name || say("workbench.arrange.materials.places", { n: all.length }))}</span><small>${
       range ? token(days === 0 ? say("workbench.context-onboarding.any-time") : say("workbench.context-onboarding.last-n-n", { n: days }), { "data-folder-days": true, title: say("workbench.arrange.press-to-change") }) : ""}</small></h2><ul>${rows.join("")}</ul>${
       skipped > 0 ? `<p class="ob-quiet">${esc(say("workbench.context-onboarding.n-n-left-out-time-type-access", { n: skipped }))}</p>` : ""}</section>`,
-    actions: primary(say("workbench.arrange.materials.go"), "read", { disabled: !groups.some(group => group.on) || page.busy }) };
+    actions: primary(say("workbench.arrange.materials.go"), "read", { disabled: !selected || page.busy }) };
 }
 
 /** One by one, for whoever wants it: closed until asked for, and only as many rows as were asked for. */

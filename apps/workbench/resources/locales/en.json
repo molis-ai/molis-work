@@ -7763,6 +7763,8 @@
     "workbench.arrange.materials.brought": "You added the following materials. Only selected items will be read.",
     "workbench.arrange.materials.sub": "Original files remain unchanged. Long files are kept in full and read on demand rather than pre-summarized.",
     "workbench.arrange.materials.go": "Read selected materials",
+    "workbench.arrange.materials.partial": "{name} ({n} selected)",
+    "workbench.arrange.materials.choose": "Select at least one item to read.",
     "workbench.arrange.materials.left": "Excluded",
     "workbench.arrange.materials.places": {
       "plural_arg": "n",

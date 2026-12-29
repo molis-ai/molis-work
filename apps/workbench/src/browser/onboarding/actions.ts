@@ -84,7 +84,18 @@ function createSourceActions(host: ActionHost, change: Changer) {
     }
     if (asProject) { page.opened = true; await saves.save(); await flow.toMaterials(); }
   }
-  return { source, removeSource, bringing, take };
+  // File checkboxes stay editable while earlier ticks are saving. Reading waits for the last snapshot.
+  let choosing = 0;
+  async function saveChoice(edit: () => void, focus?: string) {
+    if (page.at !== "materials" || page.busy && !choosing) return;
+    edit();
+    page.busy = true; page.error = ""; choosing++;
+    host.render();
+    try { await saves.save(); }
+    catch (error) { if (choosing === 1) page.error = keepFailure(error); }
+    finally { if (!--choosing) { page.busy = false; host.render(focus); } }
+  }
+  return { source, removeSource, bringing, take, saveChoice };
 }
 type SourceActions = ReturnType<typeof createSourceActions>;
 
@@ -149,7 +160,7 @@ function handleDatasetPress(
   host: ActionHost,
   run: Runner,
   change: Changer,
-  { source, removeSource, bringing }: SourceActions,
+  { source, removeSource, bringing, saveChoice }: SourceActions,
   setOpening: (on: boolean) => void,
   button: HTMLButtonElement,
 ): boolean {
@@ -175,7 +186,7 @@ function handleDatasetPress(
       return flow.begin();
     });
   }
-  else if (data.group) { toggleGroup(host, data.group); void run(() => saves.save()); }
+  else if (data.group) void saveChoice(() => toggleGroup(host, data.group!));
   else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
   else if ("mailDays" in data) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
   else if ("mailAccount" in data) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
@@ -312,7 +323,10 @@ export function bindActions(host: ActionHost) {
       opening = false;
       if (files.length) void run(async () => { await flow.reopen(); await sourceOps.take(kind, files, asProject); await saves.save(); }, "ob-wish");
     }
-    else if (field.dataset.file) { invalidateSourceForEdit(sourceOps.source(field.dataset.file)); setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
+    else if (field.dataset.file) void sourceOps.saveChoice(() => {
+      const source = sourceOps.source(field.dataset.file!);
+      invalidateSourceForEdit(source); setPaths(source, [field.dataset.path!], field.checked);
+    }, field.id);
   });
   host.frame.addEventListener("toggle", event => {
     const list = event.target as HTMLDetailsElement;

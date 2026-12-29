@@ -7165,6 +7165,8 @@
     "workbench.arrange.materials.brought": "已添加以下资料，仅读取勾选的内容。",
     "workbench.arrange.materials.sub": "原始文件不会被修改。长文件也会完整保留并按需读取，不会预先压缩为摘要。",
     "workbench.arrange.materials.go": "读取所选资料",
+    "workbench.arrange.materials.partial": "{name}（已选 {n}）",
+    "workbench.arrange.materials.choose": "请先勾选要读取的资料。",
     "workbench.arrange.materials.left": "已取消选择",
     "workbench.arrange.materials.places": {
       "plural_arg": "n",

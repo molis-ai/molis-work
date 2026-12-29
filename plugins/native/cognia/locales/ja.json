@@ -229,7 +229,7 @@
     "cognia.ask.all": "すべての分野から答えを探す",
     "cognia.ask.domain": "「{name}」から答えを探す",
     "cognia.ask.unfiled": "「未分類」の資料から答えを探す",
-    "cognia.ask.hint": "質問、読み取りが許可された資料の一覧、選んだ本文をモデルに送信します。取り込み元では絞り込めません。料金がかかる場合があります。",
+    "cognia.ask.hint": "モデルは質問に応じて閲覧を許可された資料の一覧から資料を選び、本文を読みます。取り込み元では絞り込めません。料金がかかる場合があります。",
     "cognia.ask.unavailable": "現在質問できません",
     "cognia.ask.looking": "関連する資料を探しています…",
     "cognia.ask.reading": "選択した資料を読み込んでいます…",
@@ -310,6 +310,7 @@
     "cognia.recheck.see": "変更点を見る",
     "cognia.recheck.see-draft": "新しい下書きを見る",
     "cognia.recheck.again": "AI で再確認",
+    "cognia.recheck.usage": "再確認では、元の質問や整理の指示と、引用した全資料の本文をモデルに送信します。資料は最新版を使い、削除済みの資料は引用時の版を使います。料金がかかる場合があります。",
     "cognia.recheck.running": "再確認しています…",
     "cognia.recheck.settle": "影響なし",
     "cognia.recheck.settled": "「{title}」を影響なしとして記録しました",
@@ -335,6 +336,6 @@
     "cognia.source.manual": "手動で追加",
     "cognia.source.knowledge": "AI のまとめ",
     "cognia.source.local-folder": "ローカルフォルダー",
-    "cognia.ask.model-ready": "テキストモデルの準備ができました。質問を送信できます"
+    "cognia.ask.model-ready": "質問を送信できるようになりました。"
   }
 }

@@ -51,7 +51,9 @@ export function renderAskLine(page: CogniaPage): void {
   const domain = filterValue(page, "domain");
   const title = !state.ai_available ? uiText.text("cognia.ask.unavailable") : !domain ? uiText.text("cognia.ask.all")
     : domain === UNFILED ? uiText.text("cognia.ask.unfiled") : uiText.text("cognia.ask.domain", { name: domainName(page, domain) });
-  const note = state.ai_available ? uiText.text(page.modelReady ? "cognia.ask.model-ready" : "cognia.ask.hint") : state.ai_unavailable_reason || uiText.text("cognia.model.none");
+  const note = state.ai_available
+    ? [page.modelReady && uiText.text("cognia.ask.model-ready"), uiText.text("cognia.ask.hint")].filter(Boolean).join(" ")
+    : state.ai_unavailable_reason || uiText.text("cognia.model.none");
   const markup = `<button type="button" class="cognia-ask" data-cognia-action="${state.ai_available ? "query" : "model-settings"}">${icon("sparkles")}<span><strong>${esc(title)}</strong><small>${esc(note)}</small></span>${
     state.ai_available ? '<kbd class="mw-kbd" aria-hidden="true">' + (MAC ? "⌘↵" : "Ctrl+↵") + "</kbd>" : `<em>${uiText("cognia.model.settings")}</em>`}</button>`;
   // Typing on keeps the same button, so it neither blinks nor loses the press.

@@ -50,6 +50,7 @@ export const COGNIA_STYLES = `
   > small { font-size: 12px; line-height: 18px; color: var(--muted); }
 }
 .cognia-recheck-does { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.cognia-recheck-usage { margin: 0; padding: 4px 12px; color: var(--muted); font-size: 12px; line-height: 18px; }
 .cognia-changes {
   max-height: 320px; margin: 4px 0 8px; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; border-radius: 10px; background: var(--surface-soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere;
   h3 { margin: 0 0 8px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
@@ -64,7 +65,7 @@ export const COGNIA_STYLES = `
 }
 .cognia-change + .cognia-change { margin-top: 12px; }
 [data-cognia-recheck-here] { margin-bottom: 24px; border-radius: 10px; background: var(--surface-soft); .cognia-changes { background: var(--paper); } }
-[data-cognia-recheck-citing] { margin-top: 40px; .cognia-group, .cognia-recheck { padding-inline: 0; } }
+[data-cognia-recheck-citing] { margin-top: 40px; .cognia-group, .cognia-recheck, .cognia-recheck-usage { padding-inline: 0; } }
 
 /* A row: what it is (a check when pointed at), its name, where it came from, its domain and when. A search adds the sentence it found. */
 body.immersive-workbench .plugin-stage-shell .cognia-list .cognia-row {

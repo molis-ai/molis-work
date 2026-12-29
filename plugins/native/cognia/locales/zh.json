@@ -229,7 +229,7 @@
     "cognia.ask.all": "从所有领域查找答案",
     "cognia.ask.domain": "在「{name}」中查找答案",
     "cognia.ask.unfiled": "在「未分类」资料中查找答案",
-    "cognia.ask.hint": "模型会收到问题、允许读取的资料目录和选中的正文。提问不限来源。服务商可能收费。",
+    "cognia.ask.hint": "模型会根据问题从可读资料目录中选取资料，再读取正文。提问不限来源。服务商可能收费。",
     "cognia.ask.unavailable": "当前无法提问",
     "cognia.ask.looking": "正在检索相关资料…",
     "cognia.ask.reading": "正在读取所选资料…",
@@ -310,6 +310,7 @@
     "cognia.recheck.see": "查看变更",
     "cognia.recheck.see-draft": "查看新草稿",
     "cognia.recheck.again": "让 AI 重新核对",
+    "cognia.recheck.usage": "重新核对会把原问题或整理要求和全部引用资料的正文发给模型，可能收费。在库资料用最新版，已移出的用引用时的版本。",
     "cognia.recheck.running": "正在重新核对…",
     "cognia.recheck.settle": "不受影响",
     "cognia.recheck.settled": "已将「{title}」标记为不受影响",
@@ -335,6 +336,6 @@
     "cognia.source.manual": "手动添加",
     "cognia.source.knowledge": "AI 整理",
     "cognia.source.local-folder": "本地文件夹",
-    "cognia.ask.model-ready": "文字模型已配置就绪，现在可以提问"
+    "cognia.ask.model-ready": "可以接着提问了。"
   }
 }

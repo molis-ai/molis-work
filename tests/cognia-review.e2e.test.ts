@@ -40,6 +40,8 @@ test("Cognia keeps a failed ask with the model's whole reply, and marks an unsup
     const before = (await web.get<{ drafts: Draft[] }>(path)).drafts;
     await click(search);
     await frameCommand("Input.insertText", { text: question });
+    await waitFor("document.querySelector('[data-cognia-action=query] small')?.checkVisibility()");
+    assert.ok(await evaluate(`(note => note.innerText.includes(${JSON.stringify(words["cognia.ask.hint"])}) && note.scrollWidth <= note.clientWidth)(document.querySelector('[data-cognia-action=query] small'))`));
     await click("[data-cognia-action=query]");
     assert.equal(await evaluate(`document.querySelector('${search}').value`), "", "the box is free for the next search at once");
     await waitFor(`document.querySelector('${failed} [data-cognia-ask-why]')?.checkVisibility()`, 20_000);
@@ -349,6 +351,12 @@ test("124-6 a conclusion whose cited text changed waits above the list, shows wh
   await change("Venue notes", "The terrace holds 100 people.", renamed.revision);
   await open();
   await waitFor(`document.querySelector('${rows}')?.checkVisibility()`);
+  const usage = (selector: string) => evaluate<boolean>(`(() => {
+    const button = document.querySelector('${selector} [data-cognia-action=recheck]');
+    const text = document.getElementById(button.getAttribute('aria-describedby'));
+    return text?.checkVisibility() && text.innerText === globalThis.t.text('cognia.recheck.usage') && text.scrollWidth <= text.clientWidth;
+  })()`);
+  assert.ok(await usage(rows));
   await click(`${rows} [data-cognia-action=see-change]`);
   await waitFor(`document.querySelector('${rows} [data-cognia-changes] ins')?.checkVisibility()`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${rows} [data-cognia-changes] mark')].map(mark => mark.textContent)`), ["120", "100"]);
@@ -356,9 +364,11 @@ test("124-6 a conclusion whose cited text changed waits above the list, shows wh
   await click(`${rows} [data-cognia-action=link]`);
   const here = "[data-cognia-recheck-here]";
   await waitFor(`document.querySelector('${here} [data-cognia-action=recheck]')?.checkVisibility()`);
+  assert.ok(await usage(here));
   answer = { title: "100 seats", body: "The terrace holds 100 people [S1].", cited: ["S1"] };
   await click(`${here} [data-cognia-action=recheck]`);
   await waitFor(`document.querySelector('${here} [data-cognia-action=draft]')?.checkVisibility()`, 20_000);
+  assert.equal(await evaluate(`document.querySelector('${here}').innerText.includes(globalThis.t.text('cognia.recheck.usage'))`), false);
   assert.ok(await evaluate<boolean>("document.querySelector('[data-cognia-reading]').innerText.includes('holds 120 people')"), "the conclusion is as it was until the person keeps the answer");
   await click(`${here} [data-cognia-action=draft]`);
   await waitFor("document.querySelector('[data-cognia-reading]').innerText.includes('holds 100 people')");

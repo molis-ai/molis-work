@@ -139,6 +139,63 @@ test("Cognia reader URL-encodes revision query values and localizes assistant su
   assert.deepEqual(context, { plugin_id: "cognia-id", surface_title: "Localized Cognia Surface" });
 });
 
+for (const locale of ["zh", "en", "ja"] as const) {
+  test("VUX-56 " + locale + " asking after setup and rechecking explain model use before a choice", () => {
+    const word = pageText(locale, "cognia");
+    const { renderAskLine, paintRechecks } = pageModule<{
+      renderAskLine(page: object): void;
+      paintRechecks(page: object): void;
+    }>('export { renderAskLine } from "./list.ts"; export { paintRechecks } from "./recheck.ts";', {
+      navigator: { platform: "Mac" }, document: { activeElement: null }, HTMLElement: class {}, t: Object.assign(word, { text: word }),
+    });
+    const slot = () => ({ querySelectorAll: () => [], dataset: {}, innerHTML: "" });
+    const question = { value: "First  line\nSecond" }, ask = slot(), list = slot(), here = slot(), citing = slot();
+    const elements: Record<string, unknown> = {
+      "[data-cognia-search]": question, "[data-cognia-ask-slot]": ask, "[data-cognia-domain]": { value: "" },
+      "[data-cognia-rechecks]": list, "[data-cognia-recheck-here]": here, "[data-cognia-recheck-citing]": citing,
+    };
+    const root = { querySelector: (key: string) => elements[key] };
+    elements["[data-cognia-reading]"] = root;
+    const rechecks = ["a", "b"].map(id => ({ id, title: id, sources: [{ material_id: "ref", title: "Ref", revision: 1, current_revision: 2 }] }));
+    const page = {
+      root, loaded: true, modelReady: false, listSettled: (draw: () => void) => draw(), cur: { material: { id: "a" } },
+      state: { ai_available: true, materials: [{}], domains: [], rechecks, drafts: [] as { replaces: string }[] },
+      asks: [] as { control: AbortController; input: { replaces: string } }[],
+    };
+    for (const ready of [false, true]) {
+      page.modelReady = ready;
+      renderAskLine(page);
+      assert.ok(ask.innerHTML.includes(word("cognia.ask.hint")));
+      assert.equal(ask.innerHTML.includes(word("cognia.ask.model-ready")), ready);
+      assert.equal(question.value, "First  line\nSecond");
+    }
+    page.state.ai_available = false;
+    renderAskLine(page);
+    assert.ok(ask.innerHTML.includes(word("cognia.model.none")));
+    assert.ok(!ask.innerHTML.includes(word("cognia.ask.hint")));
+    question.value = "";
+    const count = (place: typeof list) => place.innerHTML.split(word("cognia.recheck.usage")).length - 1;
+    paintRechecks(page);
+    assert.equal(count(list), 0);
+    page.state.ai_available = true;
+    paintRechecks(page);
+    assert.equal(count(list), 1, "one explanation for two recheck buttons");
+    assert.equal(count(here), 1);
+    page.cur.material.id = "ref";
+    paintRechecks(page);
+    assert.equal(count(citing), 1);
+    page.state.drafts.push({ replaces: "a" });
+    paintRechecks(page);
+    assert.equal(count(citing), 1, "the other conclusion can still be rechecked");
+    page.asks.push({ control: new AbortController(), input: { replaces: "b" } });
+    paintRechecks(page);
+    assert.equal(count(citing), 0);
+    assert.equal(count(list), 0);
+    assert.ok(citing.innerHTML.includes(word("cognia.recheck.see-draft")));
+    assert.ok(citing.innerHTML.includes(word("cognia.recheck.running")));
+  });
+}
+
 test("124-6 what changed in a source shows only the changed lines, with the changed words set apart, and nothing it says is run as markup", () => {
   const word = pageText("zh", "cognia");
   const { renderChange } = pageModule<{ renderChange: (before: string, after: string) => string }>('export { renderChange } from "./recheck.ts";', { t: Object.assign((key: string) => word(key), { text: word }) });

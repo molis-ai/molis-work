@@ -25,7 +25,7 @@ import type { CircleRecorder } from "./work-circle-log.js";
 import { createKeptCards } from "./home/kept-card.js";
 import type { createPositionViews } from "./project-position.js";
 import { placesOf, proposedLayout, type Offered } from "./home/proposal.js";
-import { recoverLayout, type TextChoice } from "./project-home-layout.js";
+import { recoverLayout, textAfterDiscard, type TextChoice } from "./project-home-layout.js";
 import { createOwnContent } from "./home/own-content.js";
 import { editLayout, rowOverridesOf, type BlockChange, type LayoutEdit } from "./home/layout.js";
 import { homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord, renderHome, renderHomePeek, subjectKey, type HomeControl } from "./project-home-render.js";
@@ -456,7 +456,7 @@ export function mountHome(host: HomeHost) {
   let shown = false, needsRead = true, receipt: HomeControl | null = null, showAll = false;
   // Customizing the page: which cell has its look and size open, what could be put on it, and an arrangement that is not saved yet.
   let editing = false, openCell: string | null = null, offers: readonly SurfaceBlockOffer[] | null = null, picking: AddView["picking"] = null, unsaved: HomeLayoutSave | null = null;
-  let base: HomeLayoutSave["layout"] | null = null, needsCheck = false, holdingText = false, conflict: string | null = null;
+  let base: HomeLayoutSave["layout"] | null = null, needsCheck = false, holdingText: Map<string, TextChoice> | null = null, conflict: string | null = null;
   const choices = new Map<string, TextChoice>();
   let notice = "";
   const life = new AbortController();
@@ -493,7 +493,7 @@ export function mountHome(host: HomeHost) {
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
   function clearDraft() {
-    holdingText = false; unsaved = null; base = null; needsCheck = false; conflict = null; choices.clear(); notice = "";
+    holdingText = null; unsaved = null; base = null; needsCheck = false; conflict = null; choices.clear(); notice = "";
   }
   function denied() {
     clearDraft(); waiting.length = 0; later.length = 0; drop();
@@ -602,7 +602,7 @@ export function mountHome(host: HomeHost) {
     const original = shared[0]?.layout?.layout ?? null;
     if (change.change === "read" && (unsaved || needsCheck)) return;
     if (change.change === "save") undone = false;
-    holdingText = change.change === "reset" || change.change === "undo";
+    holdingText = change.change === "reset" || change.change === "undo" ? new Map() : null;
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
       sync: () => sync(), repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
       settled(layout) {
@@ -662,7 +662,7 @@ export function mountHome(host: HomeHost) {
     if (!shared[0] || shared[3] || (!unsaved && !needsCheck)) return;
     const request = shared[3] = new AbortController();
     layoutMoved = false;
-    const submitted = unsaved; holdingText = true;
+    const submitted = unsaved, typed = holdingText = new Map<string, TextChoice>();
     let latest: HomeLayoutAnswer;
     try {
       latest = await host.read<HomeLayoutAnswer>("", { layout: { change: "read" } }, request.signal);
@@ -673,12 +673,21 @@ export function mountHome(host: HomeHost) {
       return;
     } finally { if (shared[3] === request) { finishTyping(); shared[3] = null; } }
     if (request.signal.aborted || !shared[0]) return;
-    const edited = submitted !== unsaved;
-    const result = unsaved && (!discard || edited) ? recoverLayout(base, unsaved, latest.layout, plugins(), choices) : null;
-    if (review(result, edited)) return;
-    const { pieces, ...layout } = latest;
+    const edited = submitted !== unsaved, { pieces, ...layout } = latest;
     const changedRows = JSON.stringify(rowOverridesOf(shared[0].layout?.layout)) !== JSON.stringify(rowOverridesOf(layout.layout));
-    shared[0] = { ...shared[0], layout, pieces: pieces ?? {} };
+    const read = { ...shared[0], layout, pieces: pieces ?? {} };
+    if (unsaved && discard && edited) {
+      const kept = textAfterDiscard(base, unsaved.layout, latest.layout, plugins(), typed);
+      base = kept.base; unsaved = { layout: kept.layout }; needsCheck = false;
+      choices.clear(); for (const [id, choice] of typed) choices.set(id, choice);
+      shared[0] = withUnsaved(read);
+    }
+    const result = unsaved && (!discard || edited) ? recoverLayout(base, unsaved, latest.layout, plugins(), choices) : null;
+    if (review(result, edited)) {
+      if (discard && changedRows) await sync();
+      return;
+    }
+    shared[0] = read;
     clearDraft();
     undone = false;
     if (result?.kind === "save") await arrange({ change: "save", ...result.value });
@@ -739,11 +748,13 @@ export function mountHome(host: HomeHost) {
     if (!holdingText) return;
     const field = document.activeElement;
     if (field instanceof HTMLTextAreaElement && (field.dataset.homeCellName || field.dataset.homeCellBody)) commitTyping();
-    holdingText = false;
+    holdingText = null;
   }
   function rememberFields(id: string, change: BlockChange) {
-    const fields = [...new Set([...(choices.get(id)?.fields ?? []), ...Object.keys(change)])];
-    choices.set(id, { fields });
+    for (const edits of holdingText ? [choices, holdingText] : [choices]) {
+      const fields = [...new Set([...(edits.get(id)?.fields ?? []), ...Object.keys(change)])];
+      edits.set(id, { fields });
+    }
   }
   // A late answer can remove this cell or give its id back to another window's text. Record edits against the text still on screen.
   function changeText(id: string, change: BlockChange) {
@@ -934,11 +945,15 @@ export function mountHome(host: HomeHost) {
     if (key === "layout:undo" || key === "layout:reset") {
       own.flush();
       return inTurn(() => {
-        if (unsaved || needsCheck) return key === "layout:undo" ? retry(true) : undefined;
+        if (unsaved || needsCheck) return;
         return arrange({ change: key === "layout:undo" ? "undo" : "reset" });
       });
     }
-    if (key === "layout:save-again" || key === "layout:retry" || key === "layout:abandon") return inTurn(() => retry(key === "layout:abandon"));
+    if (key === "layout:save-again" || key === "layout:retry") return inTurn(() => retry());
+    if (key === "layout:abandon") {
+      const seen = unsaved;
+      return inTurn(() => seen && seen === unsaved ? retry(true) : undefined);
+    }
     if (key === "layout:save-new" || key === "layout:discard") {
       const id = conflict;
       return inTurn(() => {

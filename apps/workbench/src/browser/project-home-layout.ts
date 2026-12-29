@@ -17,6 +17,38 @@ function differences(a: HomeBlock, b: HomeBlock): string[] {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(key => !same(Reflect.get(a, key), Reflect.get(b, key)));
 }
 
+function copyFields(target: HomeBlock, source: HomeBlock, fields: readonly string[]): HomeBlock {
+  const next = { ...target };
+  for (const key of fields) {
+    if (Object.hasOwn(source, key)) Reflect.set(next, key, Reflect.get(source, key));
+    else Reflect.deleteProperty(next, key);
+  }
+  return next;
+}
+
+/** The person discarded what was visible at the click. Overlay only later typing on the freshly read page.
+ * Keep the original values of those fields for the usual conflict check, including blocks removed in the meantime. */
+export function textAfterDiscard(
+  before: HomeLayout | null, draft: HomeLayout, latest: HomeLayout | null, plugins: readonly string[], typed: ReadonlyMap<string, TextChoice>,
+): { base: HomeLayout; layout: HomeLayout } {
+  const original = new Map(homeBlocks(before, plugins).map(block => [block.id, block]));
+  const baseline = new Map(homeBlocks(latest, plugins).map(block => [block.id, block]));
+  const display = new Map(baseline), order = [...baseline.keys()], rows = rowOverridesOf(latest);
+  for (const [index, block] of draft.blocks.entries()) {
+    const id = block.id, fields = typed.get(id)?.fields;
+    if (block.kind !== "text" || !fields) continue;
+    const prior = original.get(id), current = baseline.get(id);
+    const old: HomeBlock = prior?.kind === "text" ? prior : { id, kind: "text", body: "" };
+    if (!current) {
+      order.splice(index, 0, id);
+      baseline.set(id, old);
+    } else if (prior?.kind === "text" && current.kind === "text") baseline.set(id, copyFields(current, prior, fields));
+    else baseline.delete(id);
+    display.set(id, copyFields(current?.kind === "text" ? current : old, block, fields));
+  }
+  return { base: proposedLayout(order.flatMap(id => baseline.get(id) ?? []), rows), layout: proposedLayout(order.map(id => display.get(id)!), rows) };
+}
+
 /** Only after an uncertain write. Reapply just what changed in this window to the arrangement now on disk.
  * A receipt lost after the write must not add a second undo step. Never replace another window's words. */
 export function recoverLayout(
@@ -54,12 +86,7 @@ export function recoverLayout(
       if (block.kind !== "text") return { kind: "check" };
       return { kind: "text", id, position: index + 1, removed: !found };
     }
-    const next = { ...found };
-    for (const key of edits) {
-      if (Object.hasOwn(block, key)) Reflect.set(next, key, Reflect.get(block, key));
-      else Reflect.deleteProperty(next, key);
-    }
-    merged.set(id, next);
+    merged.set(id, copyFields(found, block, edits));
   }
   // Keep unrelated additions, and keep the newer order unless this window moved a block.
   const order = (list: HomeBlock[]) => list.map(block => block.id).filter(id => was.has(id) && here.has(id) && merged.has(id));

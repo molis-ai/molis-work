@@ -79,15 +79,18 @@ function writingPage() {
   };
   const entry = { key: "first", kind: "skill", name: "First",
     skill: { ref: { install_id: "notes", skill_id: "first" }, pack: { scope: "project", authored_here: true } } };
-  const writing = client.skillWriting({
+  const page = {
     root: new EventTarget(), project: "p", view,
     kit: () => ({ catalog: { entries: [entry] }, byKey: new Map([[entry.key, entry]]) }),
     async load() {}, draw() {}, fail(cause: unknown) { throw cause; }, say() {}, show() {},
-  });
+  };
+  const writing = client.skillWriting(page);
+  const turns = client.editorTurns(client.writingContext(page));
   const click = async (name: string, value?: string, origin = { isConnected: true }) => {
     if (await writing.leaving(name)) await writing.run(name, value, origin);
   };
-  return { view, writing, click, requests, confirm: () => { discard = true; }, confirmations: () => confirmations };
+  return { view, writing, click, requests, saveCase: (): Promise<void> => turns.saveCase(view.workshop),
+    confirm: () => { discard = true; }, confirmations: () => confirmations };
 }
 
 test("New Skill asks before replacing the written intent or the edited draft", async () => {
@@ -149,4 +152,92 @@ test("An active Skill read still opens the selected text and reports a real read
   copy.requests[0]!.answer.reject(new Error("Offline"));
   await assert.rejects(opening, { message: "Offline" });
   assert.equal(copy.view.workshop, undefined);
+});
+
+const example = { title: "Notes", task: "Write  everything", material: "First\n\nSecond", expected: "A & B" };
+async function existingSkill() {
+  const ui = writingPage();
+  const opening = ui.writing.run("skill-edit", "first", { isConnected: true });
+  for (const { path, answer } of ui.requests) answer.resolve(path.endsWith("/cases/list")
+    ? { cases: [] } : { name: "Notes", description: "Summarize", body: "Keep all notes", applies_to: "assistant" });
+  await opening;
+  ui.requests.length = 0;
+  await ui.click("sk-case-add");
+  const workshop = ui.view.workshop!;
+  Object.assign(workshop.caseForm!, example);
+  return { ...ui, workshop };
+}
+
+for (const repeat of [false, true]) test("An example save keeps later typing and updates that same example, repeated submit " + repeat, async () => {
+  const ui = await existingSkill();
+  const pending = ui.saveCase();
+  const expected = "A & B\n\nKeep  both";
+  ui.workshop.caseForm!.expected = expected;
+  const repeated = repeat && ui.saveCase();
+  assert.equal(ui.requests.length, 1);
+  const submitted = { scope: "project", skill_id: "first", ...example };
+  assert.deepEqual(ui.requests[0]!.body, submitted);
+  ui.requests[0]!.answer.resolve({ ...example, case_id: "saved" });
+  await Promise.all([pending, repeated]);
+  assert.equal(ui.workshop.caseForm?.expected, expected);
+  assert.equal(ui.workshop.cases[0]?.expected, example.expected);
+  const next = ui.saveCase();
+  assert.deepEqual(ui.requests[1]!.body, { ...submitted, case_id: "saved", expected });
+  ui.requests[1]!.answer.resolve({ ...example, expected, case_id: "saved" });
+  await next;
+  assert.equal(ui.workshop.caseForm, undefined);
+  assert.deepEqual(structuredClone(ui.workshop.cases), [{ ...example, expected, case_id: "saved" }]);
+});
+
+test("An interrupted example save leaves the current wording ready for retry", async () => {
+  const ui = await existingSkill();
+  const pending = ui.saveCase();
+  const task = "Keep the last  two\nlines.";
+  ui.workshop.caseForm!.task = task;
+  ui.requests[0]!.answer.reject(new Error("Offline"));
+  await pending;
+  assert.equal(ui.workshop.caseForm?.task, task);
+  assert.ok(ui.workshop.caseErrors.title);
+  const next = ui.saveCase();
+  assert.deepEqual(ui.requests[1]!.body, { scope: "project", skill_id: "first", ...example, task });
+  ui.requests[1]!.answer.resolve({ ...example, task, case_id: "saved" });
+  await next;
+  assert.equal(ui.workshop.caseForm, undefined);
+  assert.deepEqual(structuredClone(ui.workshop.cases), [{ ...example, task, case_id: "saved" }]);
+});
+
+test("An example saved after a partial Skill save replaces its local row without a second create", async () => {
+  const ui = writingPage();
+  await ui.click("skill-new");
+  await ui.click("au-self");
+  const w = ui.view.workshop!;
+  Object.assign(w.fields, { name: "Notes", description: "Summarize", body: "Summarize notes" });
+  await ui.click("sk-case-add");
+  Object.assign(w.caseForm!, example);
+  await ui.saveCase();
+  const local = w.cases[0]!;
+  assert.equal(local.local, true);
+  const saving = ui.writing.run("sk-save");
+  const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+  await tick();
+  ui.requests[0]!.answer.resolve({ skill_id: "new-skill" });
+  await tick();
+  ui.requests[1]!.answer.reject(new Error("Offline"));
+  await saving;
+  assert.equal(w.skill_id, "new-skill");
+  assert.ok(w.saveFailure);
+  await ui.click("sk-case-edit", local.case_id);
+  const retry = ui.saveCase();
+  assert.deepEqual(ui.requests[2]!.body, { scope: "project", skill_id: "new-skill", ...example });
+  ui.requests[2]!.answer.resolve({ ...example, case_id: "saved" });
+  await retry;
+  assert.deepEqual(structuredClone(w.cases), [{ ...example, case_id: "saved" }]);
+  assert.equal(w.saveFailure, undefined);
+  const saveAgain = ui.writing.run("sk-save");
+  await tick();
+  assert.ok(ui.requests[3]!.path.endsWith("/authored/save"));
+  ui.requests[3]!.answer.resolve({ skill_id: "new-skill" });
+  await tick();
+  assert.equal(ui.requests.length, 4, "no local case left to submit a second time");
+  await saveAgain;
 });

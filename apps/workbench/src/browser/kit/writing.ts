@@ -169,7 +169,7 @@ const caseFieldsOf = (form: SkillCaseFields): SkillCaseFields => ({ title: form.
 
 async function saveWorkshop(c: WritingContext, w: Workshop): Promise<void> {
   const { project, view, draw, say } = c;
-  if (w.saving || w.asking) return;
+  if (w.saving || w.asking || w.savingCase) return;
   w.errors = check(w.fields);
   if (Object.keys(w.errors).length) { w.tab = "edit"; return draw("au-error"); }
   w.saving = true; w.saveFailure = undefined; draw();
@@ -185,7 +185,7 @@ async function saveWorkshop(c: WritingContext, w: Workshop): Promise<void> {
       } catch (cause) { casesFailed = { cause }; break; }
     }
     if (casesFailed) {
-      w.saveFailure = { ...casesFailed, title: readText("workbench.skill-improve.saved-cases-failed", { n: w.fields.name.trim() }) };
+      w.saveFailure = { ...casesFailed, cases: true, title: readText("workbench.skill-improve.saved-cases-failed", { n: w.fields.name.trim() }) };
       w.saving = false;
       if (view.workshop === w) draw("au-failure");
       return;
@@ -252,19 +252,37 @@ export function editorTurns(
 
   async function saveCase(w: Workshop): Promise<void> {
     const form = w.caseForm;
-    if (!form) return;
+    if (!form || w.savingCase || w.saving) return;
     w.caseErrors = {};
     for (const key of ["title", "task", "expected"] as const) if (!form[key]?.trim()) w.caseErrors[key] = readText("workbench.skill-improve.case-error-empty");
     if (Object.keys(w.caseErrors).length) return draw("sk-case");
-    const fields = caseFieldsOf(form);
+    const fields = caseFieldsOf(form), sent = JSON.stringify(form);
+    const previous = w.cases.find(item => item.case_id === form.case_id);
+    if (w.skill_id) { w.savingCase = true; draw(); }
     try {
-      const kept = w.skill_id ? await putCase(project, w.scope, w.skill_id, fields, w.cases.some(item => item.local && item.case_id === form.case_id) ? undefined : form.case_id) : { ...fields, case_id: form.case_id ?? `local-${crypto.randomUUID()}`, local: true as const };
+      const kept = w.skill_id ? await putCase(project, w.scope, w.skill_id, fields, previous?.local ? undefined : form.case_id)
+        : { ...fields, case_id: form.case_id ?? `local-${crypto.randomUUID()}`, local: true as const };
       if (view.workshop !== w || w.caseForm !== form) return;
-      const at = w.cases.findIndex(item => item.case_id === kept.case_id);
+      // A local example can receive its first stored ID after a partial save.
+      const at = previous ? w.cases.indexOf(previous) : -1;
       if (at >= 0) w.cases[at] = kept; else w.cases.push(kept);
-      if (w.trial?.case_id === kept.case_id) w.trial = undefined;
-      w.caseForm = undefined; draw("sk-side");
-    } catch (cause) { w.caseErrors = { title: { cause } }; if (view.workshop === w) draw("sk-case"); }
+      if (w.saveFailure?.cases && !w.cases.some(item => item.local)) w.saveFailure = undefined;
+      if (w.trial && w.trial.case_id === form.case_id) w.trial = undefined;
+      if (JSON.stringify(form) === sent) w.caseForm = undefined;
+      else form.case_id = kept.case_id;
+    } catch (cause) {
+      if (view.workshop !== w || w.caseForm !== form) return;
+      w.caseErrors = { title: { cause } };
+    } finally { w.savingCase = false; }
+    const active = c.root.ownerDocument?.activeElement;
+    if (w.caseForm && active?.matches("[data-sk-case]") && c.root.contains(active)) {
+      const field = active as HTMLInputElement | HTMLTextAreaElement;
+      const { selectionStart, selectionEnd } = field;
+      draw();
+      const current = c.root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-sk-case="${field.dataset.skCase}"]`);
+      current?.focus();
+      current?.setSelectionRange(selectionStart, selectionEnd);
+    } else draw(w.caseForm ? "sk-case" : "sk-side");
   }
 
   async function dropCase(w: Workshop, caseId: string): Promise<void> {
@@ -272,6 +290,7 @@ export function editorTurns(
     if (!known) return;
     if (!known.local && w.skill_id) await removeCase(project, w.scope, w.skill_id, caseId);
     w.cases = w.cases.filter(item => item.case_id !== caseId);
+    if (w.saveFailure?.cases && !w.cases.some(item => item.local)) w.saveFailure = undefined;
     if (w.trial?.case_id === caseId) w.trial = undefined;
     if (view.workshop === w) draw("sk-side");
   }

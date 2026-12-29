@@ -129,9 +129,10 @@ export interface Workshop {
   running?: string;
   runFailure?: KitFailure;
   caseForm?: CaseForm;
+  savingCase?: boolean;
   caseErrors: Partial<Record<keyof SkillCaseFields, string | KitFailure>>;
   saving?: boolean;
-  saveFailure?: KitFailure;
+  saveFailure?: KitFailure & { cases?: true };
   errors: Partial<Record<keyof SkillAuthoredFields, string | KitFailure>>;
   turnOffSource?: boolean;
 }
@@ -533,11 +534,11 @@ function caseFormMarkup(w: Workshop): string {
       : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(form[name] ?? "")}" ${common}>`}${error ? `<p class="mw-field__error" id="${id}-error">${typeof error === "string" ? esc(error) : ""}</p>` : ""}</div>`;
   };
   return `<form class="sk-case-form" data-sk-case-form>${row("title", 0)}${row("task", 3)}${row("material", 3)}${row("expected", 5)}
-    <div class="au-actions">${button(readText("workbench.skill-improve.case-save"), { variant: "primary", type: "submit" })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel") })}</div></form>`;
+    <div class="au-actions">${button(readText("workbench.skill-improve.case-save"), { variant: "primary", type: "submit", disabled: w.savingCase })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel"), disabled: w.savingCase })}</div></form>`;
 }
 
 function tryPanel(w: Workshop): string {
-  const busy = Boolean(w.running || w.saving);
+  const busy = Boolean(w.running || w.saving || w.savingCase);
   const cases = w.cases.map(known => {
     const tried = w.trial?.case_id === known.case_id;
     return `<li class="mw-item sk-case">${icon(tried ? "check" : "file")}<div class="sk-case__text"><strong>${esc(known.title)}</strong>${known.local ? `<small>${esc(readText("workbench.skill-improve.case-local"))}</small>` : ""}<small class="sk-case__task">${esc(known.task)}</small></div>
@@ -583,7 +584,7 @@ export function sideMarkup(w: Workshop): string {
 }
 
 export function workshopMarkup(w: Workshop): string {
-  const disabled = Boolean(w.asking || w.saving), busy = Boolean(w.saving || w.asking || w.running), status = statusOf(w);
+  const disabled = Boolean(w.asking || w.saving), busy = Boolean(w.saving || w.asking || w.running || w.savingCase), status = statusOf(w);
   const warning = w.fieldsTruncated ? renderAlert({ title: readText("workbench.skill-improve.answer-truncated"), tone: "warning" }) : "";
   const editorHtml = `<div class="sk-editor" data-au>${askRow(w)}${warning}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, disabled, w.scope)}</div>`;
   const failed = w.saveFailure ? renderAlert({ title: w.saveFailure.title ?? readText("workbench.skill-improve.save-failed"), tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";

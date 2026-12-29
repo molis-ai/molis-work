@@ -259,12 +259,17 @@ molis-work uninstall --purge-user-data --confirm --confirm-home PATH --confirm-p
 ${cliText("workbench.cli.uninstall-help")}`);
 }
 
-function printUninstallPlan(plan: MolisWorkUninstallPlan): void {
+export function printUninstallPlan(plan: MolisWorkUninstallPlan): void {
   printCliLine(plan.message);
   printCliLine(cliText("workbench.cli.field-status", { status: plan.status }));
+  if (plan.status !== "ready") {
+    // A blocked preview can have an unreadable catalog. Its empty list says nothing about the actual project count.
+    printCliLine(cliText("workbench.cli.install-dir", { path: plan.home_directory }));
+    for (const conflict of plan.conflicts) printCliLine(cliText("workbench.cli.uninst-conflict", { reason: conflict }));
+    return;
+  }
   printCliLine(cliText(plan.purge_user_data ? "workbench.cli.uninst-proj-purge" : "workbench.cli.uninst-proj-keep", { count: plan.user_project_count }));
   for (const change of plan.changes) printCliLine(`- ${change.description}: ${change.target}`);
-  for (const conflict of plan.conflicts) printCliLine(cliText("workbench.cli.uninst-conflict", { reason: conflict }));
   printCliLine(plan.confirmation);
 }
 

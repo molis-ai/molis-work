@@ -144,6 +144,12 @@ export class TerminalPanels {
     return rows.map(record);
   }
 
+  /** Host-owned terminals (including Characters) can outlive a plugin's work. A saved panel alone is idle. */
+  hasLiveProcess(home: string, projectId: string): boolean {
+    const host = hosts.get(home)?.host;
+    return !!host && this.listIds(projectId).some(id => host.alive(id));
+  }
+
   /** Every terminal of a project, whoever opened it: project deletion asks whether one still runs. */
   listIds(projectId: string): string[] {
     return (this.db.prepare("SELECT panel_id FROM terminal_panels WHERE project_id = ? ORDER BY panel_id").all(projectId) as Array<{ panel_id: string }>)

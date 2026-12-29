@@ -212,7 +212,7 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.equal(store.undoBatches().size, 0);
 });
 
-async function memoryViews(request: (path: string, init?: { body: { text: string; passage: string[]; action: string; expires_at: string | null } }) => Promise<unknown>, locale: "zh" | "en" | "ja" = "zh") {
+async function memoryViews(request: (path: string, init?: { body: { text: string; passage: string[]; action: string; expires_at: string | null; spaces?: string[]; character?: { id: string } | null } }) => Promise<unknown>, locale: "zh" | "en" | "ja" = "zh") {
   const document = Object.assign(new EventTarget(), { documentElement: { lang: "en" } });
   const events = new Map<string, (event: unknown) => void>(), notices: string[] = [];
   const root = {
@@ -242,6 +242,33 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
 
 const memoryRow = (text: string) => ({ memory_id: "m", version: 1, spaces: ["*"], state: "active", text, cards: [], character: null });
 const boardOf = (text: string) => ({ rows: [memoryRow(text)], projects: [], characters: [], categories: [], waiting: [] });
+
+test("a late list cannot undo a newer detail or move it back to the previous project when choosing a role", async () => {
+  const delayed = Promise.withResolvers<void>(), saved: unknown[] = [];
+  let reads = 0, offline = false;
+  const board = { ...boardOf("old"), characters: [{ id: "writer", title: "Writer" }], rows: [{ ...memoryRow("old"), spaces: ["p"] }],
+    projects: [{ project_id: "p", display_name: "Before" }, { project_id: "q", display_name: "After" }] };
+  const { root, page, press, refresh } = await memoryViews(async (path, init) => {
+    if (path.endsWith("/board")) {
+      if (++reads === 2) await delayed.promise;
+      if (reads > 2) throw new Error("offline");
+      return board;
+    }
+    if (offline && !init) throw new Error("offline");
+    if (path.endsWith("/items/m")) return { item: reads === 1 ? { ...board.rows[0], evidence: [] }
+      : { ...memoryRow("moved"), evidence: [], version: 2, spaces: ["q"], character_id: "old-role", character_title: "Editor" } };
+    if (path.endsWith("/history")) return { revisions: [] };
+    assert.equal(path, "/api/memory/change");
+    saved.push([init!.body.action, init!.body.spaces, init!.body.character?.id]);
+    return { change: { undoable: false } };
+  });
+  await refresh();
+  assert.ok(root.innerHTML.includes("After") && root.innerHTML.includes("Editor"));
+  offline = true; delayed.resolve(); await setImmediate();
+  assert.ok(page.innerHTML.includes("moved") && root.innerHTML.includes("After"));
+  press("who", "writer"); await setImmediate();
+  assert.deepEqual(saved, [["spaces", ["q"], "writer"]]);
+});
 
 for (const changed of ["board", "detail", null]) test(`erase keeps the chosen words until a different text is received (refreshed: ${changed})`, async () => {
   const writes: string[][] = [];

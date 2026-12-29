@@ -1,3 +1,4 @@
+import { memoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 
 /** The 「记忆」 page and the block beside it look at the same memories, so they share one reading of them (116-3). */
@@ -34,7 +35,20 @@ export const store = {
   },
   /** Reads everything again. What is on screen stays until the answer is here; only the latest answer counts. */
   load(): Promise<void> {
-    const run: Promise<void> = read<MemoryBoard>("/board").then(next => { if (reading === run) { board = next; failure = undefined; } }, error => { if (reading === run) failure = error; })
+    const before = board;
+    const run: Promise<void> = read<MemoryBoard>("/board").then(next => {
+      if (reading !== run) return;
+      // A detail or write receipt arrived during this read. Keep newer rows, but respect removals and the returned order.
+      if (board && before !== board) {
+        const known = new Map(board.rows.map(row => [row.memory_id, row]));
+        next.rows = next.rows.map(row => {
+          const current = known.get(row.memory_id);
+          return current && current.version > row.version ? current : row;
+        });
+      }
+      board = next;
+      failure = undefined;
+    }, error => { if (reading === run) failure = error; })
       .finally(() => { if (reading === run) { reading = undefined; changed(); } });
     reading = run;
     changed();
@@ -43,10 +57,7 @@ export const store = {
   /** The detail can arrive even when the list could not be read. Keep both on the latest known text. */
   receive(item: MemoryItem): void {
     const row = store.row(item.memory_id);
-    if (row && row.version < item.version) {
-      const { version, text, source, basis, state, state_reason, expires_at } = item;
-      store.patch(item.memory_id, { version, text, source, basis, state, state_reason, expires_at });
-    }
+    if (row && row.version < item.version) store.patch(item.memory_id, memoryBoardRow(item));
   },
   /** A change the page knows the outcome of already, shown before the next reading. */
   patch(id: string, next: Partial<MemoryBoardRow>): void {

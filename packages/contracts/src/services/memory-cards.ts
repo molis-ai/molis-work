@@ -107,6 +107,13 @@ export interface MemoryBoardRow {
   /** The person's own sentence it rests on, for finding it by what they said. */
   said: string | null;
 }
+/** A list read and an individual reply show the same fields of the same revision. */
+export function memoryBoardRow(item: import("./memory.js").MemoryItem): MemoryBoardRow {
+  const { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, check_first } = item;
+  return { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, check_first,
+    character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null,
+    said: item.evidence.find(one => one.kind === "said")?.text ?? null };
+}
 /** The 「记忆」 page in one read: every category with its cards, every memory as a row, and what waits for the person. */
 export interface MemoryBoard {
   categories: MemoryCategory[];

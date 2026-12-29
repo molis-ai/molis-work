@@ -296,6 +296,10 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   const dlg = root.querySelector<HTMLDialogElement>("[data-wr-dialog]");
   const projects = parseProjects(root.dataset.wrProjects);
   const S = initialWorkRecordsState();
+  if (root.dataset.wrInitialTab) {
+    S.tab = root.dataset.wrInitialTab as WorkRecordsTab;
+    delete root.dataset.wrInitialTab;
+  }
   const revisions = new Map<string, string>();
   let pending: SettingsWriteInput | undefined;
   let coverageSeq = 0;

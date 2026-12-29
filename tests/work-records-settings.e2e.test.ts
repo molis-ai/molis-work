@@ -4,15 +4,28 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("work records keep exact space reminders and the results of the last selected filter", async t => {
+test("work records keep the first tab choice, exact space reminders and results of the last selected filter", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   t.after(() => browser.close());
   const page = await browser.page();
-  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
-  await page.wait("document.querySelector('[data-wr-use]')");
-  await page.click('[data-wr-tab="space"]');
+  const held = Promise.withResolvers<string>();
+  const off = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session === page.sessionId) held.resolve(String(event.requestId));
+  });
+  await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/assets/molis-work-work-records.js*" }] });
+  try {
+    await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+    await page.wait("document.querySelector('script[data-work-records-client]')");
+    await page.click('[data-wr-tab="clean"]');
+    await page.click('[data-wr-tab="space"]');
+    await page.command("Fetch.continueRequest", { requestId: await held.promise });
+  } finally {
+    off();
+    await page.command("Fetch.disable");
+  }
   const input = "[data-wr-rem-input]";
+  await page.wait("document.querySelector('[data-wr-tab=space]')?.ariaSelected === 'true'");
   await page.wait("document.querySelector('[data-wr-act=remToggle]')");
   await page.click('[data-wr-act="remToggle"]');
   for (const gb of [0.125, 0]) {

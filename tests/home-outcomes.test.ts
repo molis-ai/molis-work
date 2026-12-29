@@ -80,7 +80,7 @@ test("an action set going on a kept card goes on when the page is left, and the 
   await lost.press(one); lost.leave(); await lost.back(); end.reject(unknown()); await turn();
   assert.deepEqual((lost.puts.at(-1)!.items[0] as Action).unsure, true);
   lost.leave(); await lost.back();
-  assert.match(lost.stands(one).note!, /没能确认/u);
+  assert.match(lost.stands(one).note!, /未能确认/u);
   await lost.press(one); end.resolve({ output: null }); await turn();
   assert.deepEqual([Boolean((lost.puts.at(-1)!.items[0] as Action).done_at), (lost.puts.at(-1)!.items[0] as Action).unsure], [true, undefined], "done after all");
 
@@ -101,7 +101,8 @@ function asking(read: (body: Record<string, unknown>) => Promise<unknown>, more:
 test("what a drawn block's action came to is said also when the block closed while it ran, and one card never takes another's place", async () => {
   let fail!: (error: unknown) => void;
   const asks = asking(async body => body.prepare ? { html: "", reference: {}, input: {} } : new Promise((_resolve, reject) => { fail = reject; }));
-  const open = async () => { const life = new AbortController(), told = asks.invoke("b", { provider_id: "p", capability_id: "c" }, {}, life.signal).catch((error: { code: string }) => error.code); while (!asks.card("b")) await turn(); return { life, told }; };
+  const open = async () => { const life = new AbortController(), told = asks.invoke("b", { provider_id: "p", capability_id: "c" }, {}, life.signal, true).catch((error: { code: string }) => error.code); while (!asks.card("b")) await turn(); return { life, told }; };
+  await assert.rejects(asks.invoke("b", { provider_id: "p", capability_id: "c" }, {}, new AbortController().signal, false), { code: "actions.forbidden" }, "asked for with nobody pressing inside it");
   const waiting = await open();
   waiting.life.abort();
   assert.deepEqual([await waiting.told, asks.card("b")], ["actions.cancelled", undefined], "one nobody answered goes with its block");

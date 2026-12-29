@@ -155,9 +155,10 @@ export function createAsking(port: AskingPort) {
     fix(blockId: string) { const reason = crashed.get(blockId)?.reason; const held = port.content(blockId); if (reason && held?.kind === "page") void draw(blockId, held.asked, reason); },
     broke(blockId: string, asset: string, reason: string) { crashed.set(blockId, { asset, reason }); port.redraw(); },
     /** A drawn block asks to change something. One question at a time, and only just after the person pressed something in that block. */
-    async invoke(blockId: string, reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown> {
+    async invoke(blockId: string, reference: ActionReference, input: unknown, signal: AbortSignal, pressed: boolean): Promise<unknown> {
       if (cards.has(blockId)) throw coded("actions.conflict", "Another request is waiting for the person");
-      if (!await pressedIn(blockId, AbortSignal.any([life.signal, signal]))) throw coded("actions.forbidden", "An action is asked for only when the person presses something");
+      // The block can take the focus by itself after a press on the page, so it also has to have been pressed inside.
+      if (!pressed || !await pressedIn(blockId, AbortSignal.any([life.signal, signal]))) throw coded("actions.forbidden", "An action is asked for only when the person presses something");
       const until = AbortSignal.any([life.signal, signal]), card = await port.read<HomeActionCard>({ prepare: { reference, input } }, until);
       if (cards.has(blockId)) throw coded("actions.conflict", "Another request is waiting for the person");
       return new Promise((resolve, reject) => {

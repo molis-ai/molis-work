@@ -62,7 +62,7 @@ test("a suggestion stands on the page before it is saved, one change can be left
   await b.waitFor(`document.activeElement?.dataset.homeControl === "ask:agree" && document.querySelector('${BAR_FIELD}').value === ""`);
   const plugin = `[data-home-cell="plugin:${todo}"]`;
   assert.equal(await b.evaluate(`document.querySelector('${plugin}').dataset.homeWidth`), "3");
-  const chips = await b.evaluate(`[...document.querySelectorAll(".home-ask__change")].map(chip => chip.textContent)`) as string[], shown = chips.findIndex(chip => chip.includes("的样子"));
+  const chips = await b.evaluate(`[...document.querySelectorAll(".home-ask__change")].map(chip => chip.textContent)`) as string[], shown = chips.findIndex(chip => chip.includes("显示方式"));
   assert.ok(shown >= 0, chips.join());
   await b.click(`[data-home-control="ask:leave:${shown}"]`);
   await b.waitFor(`document.querySelector('${plugin}').dataset.homeWidth === "6"`);
@@ -97,8 +97,6 @@ test("a suggestion stands on the page before it is saved, one change can be left
     // A press goes to where the block was last drawn: scrolled and pressed in one go, it would land on the place the block had before.
     await b.evaluate(`(async () => { document.querySelector('.home-custom-block__frame').scrollIntoView({ block: 'center' }); for (let left = 5; left; left--) await new Promise(requestAnimationFrame); })()`);
     const at = await b.evaluate(`(() => { const { left, top } = document.querySelector('.home-custom-block__frame').getBoundingClientRect(); return { x: left + 20, y: top + 12 }; })()`) as { x: number; y: number };
-    // The pointer comes there first, as it does under a hand: that is how the page knows it is over the block.
-    await b.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...at }, b.sessionId);
     for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, b.sessionId);
     await b.waitFor("document.querySelector('[data-home-asked]')", 10_000);
     // The question has to have stood where it is before a press answers it.

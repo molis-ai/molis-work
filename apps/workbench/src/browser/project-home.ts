@@ -36,8 +36,6 @@ import { subscribeShellEvents } from "./shell-event-stream.js";
 });
 
 /** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
-/** How long a browser holds a press to be the person's, at most. */
-const PRESS_LASTS_MS = 5000;
 const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
 interface HomeHost {
@@ -219,9 +217,13 @@ function createHomePeek(
     inspecting?.abort(); inspecting = null; inspected = null;
     if (peek.open) peek.close();
   };
-  const open = (display: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, nextOpener: PeekOpener) => {
-    opener = nextOpener; inspecting?.abort(); inspecting = new AbortController(); inspected = row;
-    peekContent.innerHTML = renderHomePeek(display, row, controls);
+  const open = (display: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, nextOpener: PeekOpener, control: HomeControl) => {
+    if (!peek.open) opener = nextOpener;
+    inspecting?.abort(); inspecting = new AbortController(); inspected = row;
+    controls.clear();
+    const retry = row.read.state === "unreadable" && control.target.kind === "peek";
+    if (retry) controls.set("retry-peek", control);
+    peekContent.innerHTML = renderHomePeek(display, row, controls) + (retry ? homeButton("retry-peek", homeWord("workbench.home.retry")) : "");
     if (!peek.open) peek.showModal();
     peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
     if (row.read.state === "ok") offers.refresh();
@@ -255,7 +257,7 @@ function createHomePeek(
       !== JSON.stringify(next.display.rows.find(r => subjectKey(r.owner, r.subject) === key))) close();
   };
   const refreshOffers = (ifOk = false) => { if (inspected && (!ifOk || inspected.read.state === "ok")) offers.refresh(); };
-  return [controls, close, open, onClose, checkChanged, refreshOffers] as const;
+  return [controls, close, open, onClose, checkChanged, refreshOffers, () => inspecting] as const;
 }
 
 type HomeShared = [SurfaceHomeDisplay | null, AbortController | null, string | undefined, AbortController | null];
@@ -470,17 +472,17 @@ export function mountHome(host: HomeHost) {
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root);
-  const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
+  const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers, peekRequest] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
     { source: () => ({}), expanded: () => false, visible, displayed: () => shared[0] ?? undefined, lookup: key => controls.get(key), navigate: async () => {} });
   const [syncBlocks, refreshBlocks, disposeBlocks] = createCustomBlockController(groups, { display: () => shared[0],
-    invoke: (id, reference, input, signal) => asking.invoke(id, reference, input, signal), crashed: (id, asset, reason) => asking.broke(id, asset, reason) });
+    invoke: (id, reference, input, signal, pressed) => asking.invoke(id, reference, input, signal, pressed), crashed: (id, asset, reason) => asking.broke(id, asset, reason) });
   const caption = (word?: string, button?: string, error?: unknown) => { captionHomeStatus(status, word, button, error); if (!word && !error) tellUnsaved(); };
   /** The line over the page being customized says it there; at any other time the page itself does, for as long as it is so. */
   function tellUnsaved(): void {
     const told = status.querySelector("[data-home-unsaved]");
     if (!unsaved || editing) { if (told) status.replaceChildren(); return; }
-    if (!told) status.innerHTML = `<p role="alert" data-home-unsaved>${escapeHtml(homeWord("workbench.home.unsaved"))}</p>` + homeButton("layout:save-again", homeWord("workbench.home.edit.save-again"));
+    if (!told) status.innerHTML = `<p role="alert" data-home-unsaved>${escapeHtml(homeWord("workbench.home.edit.unsaved"))}</p>` + homeButton("layout:save-again", homeWord("workbench.home.edit.save-again"));
   }
   const cards = createKeptCards({
     mount: (at, port) => host.positions()?.workCard(at, port),
@@ -582,7 +584,7 @@ export function mountHome(host: HomeHost) {
       const first = !unsaved && held;
       unsaved = held; redraw();
       // What was changed may be far from the top of the page, where it is said.
-      if (first && !editing) host.receipt(homeWord("workbench.home.unsaved"));
+      if (first && !editing) host.receipt(homeWord("workbench.home.edit.unsaved"));
     } });
     void readFigures();
     if (layoutMoved && !shared[3]) await rereadLayout();
@@ -756,13 +758,8 @@ export function mountHome(host: HomeHost) {
     proposed() { void readFigures(); showProposal(); },
     returned: (request, blockId) => box.giveBack(blockId ? "draw:" + blockId : "arrange", request),
     asks: id => groups.querySelector(`[data-home-asked="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }),
-    // A press inside the frame puts the page's focus on it. A block can take the focus by itself, so what was pressed on the page just before
-    // counts for the page, unless the pointer is over the block now.
-    pressed(id) {
-      const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`);
-      if (!frame || document.activeElement !== frame || navigator.userActivation?.isActive === false) return false;
-      return performance.now() - pressedOutside > PRESS_LASTS_MS || frame.matches(":hover") || matchMedia("(hover: none)").matches;
-    },
+    // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
+    pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); return frame !== null && document.activeElement === frame && navigator.userActivation?.isActive !== false; },
   });
   function besideDrawn(block: { id: string; piece_id: string }, piece: { kind: string }): string {
     if (piece.kind !== "page") return "";
@@ -781,8 +778,6 @@ export function mountHome(host: HomeHost) {
     if (subject) host.positions()?.open(subject);
   });
   margin.addEventListener("toggle", event => { if (event.target instanceof HTMLDetailsElement) sourcesOpen = event.target.open; }, { capture: true, signal: life.signal });
-  let pressedOutside = -Infinity;
-  document.addEventListener("pointerdown", event => { if (event.isTrusted) pressedOutside = event.timeStamp; }, { capture: true, signal: life.signal });
   // Only the person's own press runs what a drawn block asked for. The block brings the question up and can move it by its own height, so the
   // button must have stood in one place before the press began.
   // Its row is what is watched: the button itself answers the pointer by moving a little.
@@ -847,7 +842,7 @@ export function mountHome(host: HomeHost) {
   }
 
   async function act(key: string, focus: HTMLElement) {
-    if (!visible() || clicking) return;
+    if (!visible() || (clicking && !clicking.signal.aborted)) return;
     if (key === "adjust" || key === "layout:done") return customize(key === "adjust");
     if (key === "layout:undo" || key === "layout:reset") { own.flush(); 
       // What could not be saved is the last change: taking it back is leaving it, and what the Host has stands.
@@ -878,12 +873,17 @@ export function mountHome(host: HomeHost) {
     if (isPlacementControl(control.target.kind)) { placement.open(key, focus); return; }
     const row = focus.matches(peekTitle) ? focus.closest<HTMLElement>("[data-home-row-peek]") : null;
     const opener = { element: focus, row: row?.dataset.homeRowPeek, group: row?.closest<HTMLElement>("[data-home-group]")?.dataset.homeGroup };
-    const navigate = host.navigationFrom(root), request = clicking = new AbortController();
+    // Retrying belongs to this dialog. Dismissing it frees the page even if the reply is still being decoded.
+    const retry = key === "retry-peek", request = retry ? peekRequest() : new AbortController();
+    if (!request) return;
+    clicking = request;
+    const navigate = host.navigationFrom(root);
+    const current = () => !request.signal.aborted && clicking === request && visible() && (!retry || (peek.open && peek.contains(focus)));
     focus.setAttribute("aria-busy", "true");
     try {
       const result = await withAnswerWords(await host.read<ClickResult>("/click", control, request.signal), host.keepWords, request.signal);
-      if (request.signal.aborted || clicking !== request || !visible()) return;
-      if (result.kind === "peek" && shared[0]) openPeek(shared[0], result.row, opener);
+      if (!current()) return;
+      if (result.kind === "peek" && shared[0]) openPeek(shared[0], result.row, opener, control);
       else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
         if (peek.open) closePeek(true);
         if (!navigate(result)) { caption("workbench.home.navigation-failed", "refresh"); return; }
@@ -895,7 +895,7 @@ export function mountHome(host: HomeHost) {
         else { caption(receipt ? "workbench.home.open-failed" : "workbench.home.created", receipt ? "open-result" : undefined); await sync(); }
       }
     } catch (error) {
-      if (!request.signal.aborted && clicking === request && visible()) {
+      if (current()) {
         if (unsafeError(error)) { drop(); closePeek(); }
         caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh", error);
       }

@@ -100,7 +100,7 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     if (definition.action.scheduling !== "concurrent") throw errors.materials_action_not_concurrent("Reading materials requires a concurrent action", { key: "common.error.forbidden" });
     if (!caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "Caller lacks access to materials", { text_key: "common.error.forbidden" });
     const allowedDomains = allowedDomainList(request.allowedDomains);
-    const { signal: requested, startPage, timeoutMs, textFormat, pdfMode } = request;
+    const { signal: requested, startPage, slidePreview, timeoutMs, textFormat, pdfMode } = request;
     const limits = request.limits && { ...request.limits };
     const ocrLanguages = Array.isArray(request.ocrLanguages) ? [...request.ocrLanguages] : request.ocrLanguages;
     // Use `scope.signal` (merged caller + activation/revocation signal, C-09), never raw `caller.signal`.
@@ -117,7 +117,7 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     await beforeEffect();
     let result: T;
     try {
-      result = await invoke({ signal, beforeEffect, limits, startPage, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
+      result = await invoke({ signal, beforeEffect, limits, startPage, slidePreview, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
     } catch (error) {
       if (scope.signal?.aborted && !caller.signal?.aborted && !requested?.aborted) current();
       throw error;

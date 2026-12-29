@@ -13,7 +13,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard input and reattachment without relaunch", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  let workspace: Awaited<ReturnType<typeof setProjectDefaultFolder>> | null = null;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, () => workspace, { chrome, requireChrome: true });
   assert.ok(browser, "Chrome is required for security-invariants plugin-terminals E2E");
   assert.ok(browser.projectId);
   const child = browser; // CHR-1 moved Characters into the trusted Host; only actual plugins are isolated.
@@ -23,7 +24,7 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
   const priorPath = process.env.PATH; process.env.PATH = bin + ":" + priorPath;
   t.after(() => { if (priorPath === undefined) delete process.env.PATH; else process.env.PATH = priorPath; });
   // A Character runs only in the project's output, set in its settings as the person does (SSC-15).
-  const workspace = await setProjectDefaultFolder(browser.web, browser.projectId, config);
+  workspace = await setProjectDefaultFolder(browser.web, browser.projectId, config);
   const characters = openCharacters(browser.homeDirectory, "web-user");
   const { character } = characters.service.import({ runtime_id: "codex", config_root: config, captured_at: new Date().toISOString(),
     rules: [{ path: join(config, "AGENTS.md"), scope: "global", content: "Use only this isolated fixture." }], skills: [] },
@@ -87,6 +88,9 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
     await writeFile(join(evidence, "characters-run-dialog.png"), Buffer.from(runImage.data, "base64"));
   }
   await child.click('[data-character-run-close]'); await child.waitFor("!document.querySelector('[data-character-run-dialog]')?.open");
+  const project = { project_id: browser.projectId, storage_key: browser.databasePath };
+  const host = browser.localHost!;
+  assert.equal(await host.sleepIfIdle(project, 0), false, "the running terminal keeps this project awake");
   await child.evaluate("document.querySelector('[data-character-terminal]').scrollIntoView({block:'center',behavior:'instant'})");
   await child.click('[data-character-terminal] .xterm-screen');
   await browser.command("Input.insertText", { text: "TYPED_THROUGH_RESTRICTED_CHANNEL" }, browser.sessionId);
@@ -96,6 +100,7 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
   await child.waitFor("document.querySelector('[data-character-terminal] .xterm-rows').textContent.includes('TYPED_THROUGH_RESTRICTED_CHANNEL')");
   const replay = await browser.web.post<{ run: { run_id: string } }>(api + "/execution/native", input);
   assert.equal(replay.run.run_id, launched.run.run_id);
+  assert.equal(await host.sleepIfIdle(project, 0), false, "reattaching still holds the project");
   await child.click('[data-character-terminal-stop]');
   await child.waitFor("document.querySelector('[data-character-terminal-status]').textContent.includes('运行已结束')");
   await open(false);
@@ -103,6 +108,13 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
   // SC-2 (D3): the terminal's output is not kept; the run itself stays listed.
   assert.equal(await child.evaluate<boolean>("document.querySelector('[data-character-run-output]') === null"), true);
   assert.equal(await child.evaluate<boolean>("document.querySelector('[data-characters]').textContent.includes('TYPED_THROUGH_RESTRICTED_CHANNEL')"), false);
+  // The project page itself keeps making live reads. Leave it before checking the now idle project.
+  await browser.navigate(() => browser.command("Page.navigate", { url: "about:blank" }, browser.sessionId));
+  for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
+    if (await host.sleepIfIdle(project, 0)) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(host.projectRest(project.storage_key).state, "asleep", "the stopped terminal no longer holds the project");
 });
 
 test("PSD-06 desktop file copy reaches the shell from the workbench side panel", { timeout: 60_000 }, async t => {

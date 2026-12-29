@@ -84,7 +84,7 @@ test("a plugin that declares nothing of its conversation keeps going in the same
   assert.ok(f.summaries.length > 0, "the window filled and was summed up");
   assert.equal(f.requests.length, parts + 1, "the round read on to its answer");
   assert.equal((await f.adapter.readSession(f.session)).runs.length, 1, "in the same round");
-  assert.deepEqual([view.frozen.compaction?.prompt_id, view.frozen.compaction?.above_tokens], ["compaction", 108_000], "the platform's own words, at nine tenths");
+  assert.deepEqual([view.frozen.compaction?.prompt_id, view.frozen.compaction?.above_tokens], ["compaction.page", 108_000], "the platform's own words, at nine tenths");
   assert.deepEqual(await f.host.compactConversation(f.session, owner.plugin_id, f.authority), { status: "compacted" }, "compacting on request works too");
 });
 

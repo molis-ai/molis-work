@@ -1,6 +1,6 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { hostedPlaceOf } from "../apps/local-host/dist/assistant/assistant-hosted.js";
+import { hostedPlaceOf } from "../horizontal/assistant/dist/assistant-hosted.js";
 import test from "node:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";

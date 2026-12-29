@@ -7,6 +7,7 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/te
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { at, conversation, finish, goesOn, holds, list, look, read } from "./fixtures/ai-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { compactionOf } from "./fixtures/compaction.js";
 import { roundOpening, roundSourceTexts } from "./fixtures/round-parts.js";
 
 /** What the conversation keeps of what its rounds opened with (handbook 13.6): `prologue-openings.ts` alone decides what a round tells, what it takes back and what stands. */
@@ -246,15 +247,16 @@ test("a compaction the person asks for between two rounds is sent what stands, a
   await say("Keep to these terms.", { materials: [terms.pick] }); await say("Do you still have them?");
   assert.deepEqual(await compact(), { status: "compacted" });
   const before = summaries.length;
-  assert.ok(before && summaries.every(one => holds(one, "THE_TERMS")), "a document that stands is there to sum up");
+  assert.deepEqual(summaries.map(one => [compactionOf(one), holds(one, "THE_TERMS")]), [["stretch", true], ["page", false]], "a document that stands is there to sum up");
+  assert.ok(holds(summaries[1]!, "THE_SNAPSHOT_1."), "and where things stand is written from what the stretch says");
   await say("Go on.");
-  assert.ok(holds(requests.at(-1)!, "THE_SNAPSHOT"));
+  for (const text of ["THE_SNAPSHOT_1.", "THE_SNAPSHOT_2."]) assert.ok(holds(requests.at(-1)!, text));
   await terms.exclude();
   assert.deepEqual(await compact(), { status: "compacted" });
   assert.ok(summaries.length > before);
-  for (const one of summaries.slice(before)) for (const text of ["THE_TERMS", "THE_SNAPSHOT", "THOUGHT_"]) assert.ok(!holds(one, text), `${text} is gone: the text, the summary made from it and what was thought with it in sight`);
+  for (const one of summaries.slice(before)) for (const text of ["THE_TERMS", "THE_SNAPSHOT_1.", "THE_SNAPSHOT_2.", "THOUGHT_"]) assert.ok(!holds(one, text), `${text} is gone: the text, the summaries made from it and what was thought with it in sight`);
   await say("And now?");
-  assert.ok(!holds(requests.at(-1)!, "THE_TERMS"));
+  for (const text of ["THE_TERMS", "THE_SNAPSHOT_1.", "THE_SNAPSHOT_2."]) assert.ok(!holds(requests.at(-1)!, text), `${text} is gone from the rounds after it too`);
 });
 
 test("a compaction in the middle of a round of Coding leaves it what it works by: its goal, its plan, its board and the document", { timeout: 180_000 }, async t => {
@@ -271,7 +273,7 @@ test("a compaction in the middle of a round of Coding leaves it what it works by
   const saved = await f.call<{ plan: { revision: number } }>(project, `${at}/plan`, { expected_revision: 0, run_id: planned!.run_id });
   const { body: { plan } } = await f.call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project, `${at}/plan/confirm`, { expected_revision: saved.body.plan.revision });
   await say("Carry it out by these terms.", { plan_revision: plan.revision, plan_version_uuid: plan.confirmed.version_uuid, materials: [terms.pick] });
-  assert.equal(summaries.length, 1);
+  assert.deepEqual(summaries.map(compactionOf).sort(), ["page", "stretch", "stretch"], "each of the two matters is written of once, and the page");
   const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
   assert.ok(after.length && after.length < requests.length, "it was compacted on the way");
   await say("Is all done?");
@@ -294,7 +296,7 @@ test("a compaction in the middle of a round of the Assistant leaves it its board
     return ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").conversation!.compact({ runtime_id: "prologue", session_id: work!.session_id }, { prompt: "", window_ratio: 0.8 });
   };
   await say("List the steps."); await say("Go on by these terms.", { materials: [terms.pick] });
-  assert.equal(summaries.length, 1);
+  assert.deepEqual(summaries.map(compactionOf).sort(), ["page", "stretch", "stretch"], "each of the two matters is written of once, and the page");
   const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
   assert.ok(after.length && after.length < requests.length);
   await say("Is all done?");

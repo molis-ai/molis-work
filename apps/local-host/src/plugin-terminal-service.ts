@@ -1,3 +1,4 @@
+import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginOwnerFilesClient, PluginStartContext, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
@@ -7,7 +8,6 @@ import { type StoredServiceAllowsOf, TERMINAL_RUN_PERMISSION, whileStoredService
 import { closeTerminal, folderInside, isTerminalCommand, isTerminalRuntime, isTerminalSessionId, openTerminal, projectTerminalFolder, terminalHost, type TerminalHold, type TerminalOwner,
   type TerminalProgram, withTerminalCatalog } from "./terminal-launch.js";
 
-const WORKSPACE_READ_PERMISSION = "workspace:read";
 const INPUT_KEYS = new Set(["key", "title", "program", "subject", "directory"]);
 const TEXT_LIMIT = 4096, ARGS_LIMIT = 32, SUBJECT_LIMIT = 200;
 /** Each Home's running activations, by plugin: what ends a plugin's terminals in one project when it is taken out of that project (S-103). */

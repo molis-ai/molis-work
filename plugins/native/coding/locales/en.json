@@ -491,7 +491,7 @@
     "coding.facts.actions-limited": "Only actions allowed by the selected role",
     "coding.facts.character": "Selected role this turn",
     "coding.facts.compaction": "Context compaction",
-    "coding.facts.compaction-value": "Automatic · updates the working snapshot above an estimated {tokens} tokens",
+    "coding.facts.compaction-value": "Automatic · sums up the earlier part above an estimated {tokens} tokens",
     "coding.facts.configuration": "settings {version}",
     "coding.facts.empty": "This turn’s results, checks and run record show here.",
     "coding.facts.host-tools": "Built-in tools this turn",
@@ -803,8 +803,8 @@
     "coding.meter.compactions-value": {
       "plural_arg": "calls",
       "forms": {
-        "one": "{calls} call · {tokens} tokens",
-        "other": "{calls} calls · {tokens} tokens"
+        "one": "{calls} request · {tokens} tokens",
+        "other": "{calls} requests · {tokens} tokens"
       }
     },
     "coding.meter.compaction-cost": "No cost was reported for compaction between turns. The total covers turns only.",

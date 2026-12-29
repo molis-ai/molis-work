@@ -6881,7 +6881,7 @@
     "workbench.context-bar.rule-order-shape-selection-not-its-meaning": "選択内容の構成と現在の操作に基づいて並べます。意味の分析は行いません。",
     "workbench.context-bar.rules-judging": "ルール順 · 判定中",
     "workbench.context-bar.unavailable": "利用不可",
-    "workbench.context-bus.action-no-longer-offered-what-have-open": "このアクションは現在開いている内容の候補から外れました",
+    "workbench.context-bus.action-no-longer-offered-what-have-open": "操作の内容が変わったか、利用できなくなりました。もう一度選んでください。",
     "workbench.context-bus.could-not-undo": "元に戻せませんでした",
     "workbench.context-bus.done-verb": "完了：{verb}",
     "workbench.context-bus.fill-field": "「{field}」を入力してください",

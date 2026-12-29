@@ -103,11 +103,12 @@ export const mountScript = (pluginId: string, labels: unknown) => `(() => {
   if (!stage) { stage = document.createElement("main"); stage.id = "composer-stage"; stage.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:grid;align-content:end;justify-items:center;padding:24px 16px;background:var(--page);overflow:auto"; stage.dataset.pluginOwner = "${pluginId}"; document.body.append(stage); }
   const root = document.getElementById("composer-probe") || stage.appendChild(Object.assign(document.createElement("div"), { id: "composer-probe" })); root.style.cssText = "width:min(640px,100%)";
   globalThis.composerCommands = [];
+  globalThis.composerActions = [{ slash: "sum", label: "总结", hint: "把讨论总结一句", run: () => globalThis.composerCommands.push("sum") }];
   globalThis.composerHandle = window.molisComposer(root, {
     kind: "plain", labels: ${JSON.stringify(labels)}, entry: "comment", draft: { conversation: "c1" },
     controls: [{ kind: "select", id: "tone", label: "语气", value: "plain", options: [{ value: "plain", label: "平实" }, { value: "warm", label: "亲切" }] },
       { kind: "toggle", id: "notify", label: "通知作者", on: false }],
-    commands: [{ slash: "sum", label: "总结", hint: "把讨论总结一句", run: () => globalThis.composerCommands.push("sum") }],
+    get commands() { return globalThis.composerActions; },
     sources: true,
     near: () => globalThis.composerNear || null,
     attachments: { upload: async (file) => file.name.endsWith(".exe") ? { state: "failed", reason: "这里不收可执行文件" } : { state: "attached", ref: "upload:" + file.name, title: file.name } },

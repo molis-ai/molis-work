@@ -7506,7 +7506,7 @@
     "workbench.context-bar.rule-order-shape-selection-not-its-meaning": "Order is based on the selection’s structure and your current activity, without analyzing meaning.",
     "workbench.context-bar.rules-judging": "Rule-based order · evaluating",
     "workbench.context-bar.unavailable": "Unavailable",
-    "workbench.context-bus.action-no-longer-offered-what-have-open": "This action is no longer offered for what you have open",
+    "workbench.context-bus.action-no-longer-offered-what-have-open": "This action has changed or is no longer available. Choose again.",
     "workbench.context-bus.could-not-undo": "Couldn’t undo",
     "workbench.context-bus.done-verb": "Done: {verb}",
     "workbench.context-bus.fill-field": "Enter {field}",

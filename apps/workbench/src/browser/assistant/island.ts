@@ -340,7 +340,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   document.addEventListener("molis-work:model-ready", () => { if (session.problem?.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
   const settled = afterPress(target => island.contains(target), lifetime.signal);
   const materials = createMaterials({ getWork, isLive, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
-  const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
+  const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input,
+    unavailable: () => host.showToast?.(readText("workbench.context-bus.action-no-longer-offered-what-have-open"), true) });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
   const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });

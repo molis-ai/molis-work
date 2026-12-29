@@ -351,7 +351,7 @@ export function createHead(options: Options) {
     if (session.curId || session.curEvent) { if (emptyList.dataset.signature !== undefined) { delete emptyList.dataset.signature; emptyList.replaceChildren(); } return; }
     const starters = startersFor();
     const recent = session.works.filter((work) => !work.archived && !work.delegated_by).slice().sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
-    const signature = JSON.stringify([session.project?.id || "", starters.map((one) => [one.label, one.key || "", one.kind || ""]), recent.map((work) => [work.work_id, work.title, work.state, work.pending_control, markOf(work)])]);
+    const signature = JSON.stringify([session.project?.id || "", starters, recent.map((work) => [work.work_id, work.title, work.state, work.pending_control, markOf(work)])]);
     if (emptyList.dataset.signature === signature) return;
     emptyList.dataset.signature = signature;
     const parts: Node[] = [];

@@ -110,7 +110,7 @@ export interface Selection {
   /** 无痕 for the conversation the next message starts: from its first word on. */
   nextRemembering?: MemoryConversation;
 }
-export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
+export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string; metered?: boolean }
 export interface RecordElement extends HTMLElement {
   ix?: InteractionClient; ixBase?: string; ixKey?: string; ixBound?: ChildNode | null;
 }

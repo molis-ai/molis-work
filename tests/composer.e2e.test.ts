@@ -716,8 +716,22 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   await page.click(".mw-composer__input");
   await type("/");
   await page.wait("document.querySelector('[data-composer-command]')");
+  // The list gains a row while the person is reading the menu. The old index now means something else.
+  await page.evaluate(`globalThis.composerActions.unshift({ slash: "other", label: "其他", run: () => globalThis.composerCommands.push("other") })`);
   await page.click("[data-composer-command='0']");
   assert.deepEqual(await page.evaluate("globalThis.composerCommands"), ["sum"]);
+  assert.equal((await state()).text, "");
+  await page.click("[data-composer-add]");
+  await page.wait("document.querySelector('[data-composer-source]') && document.querySelector('[data-composer-command=\"1\"]')");
+  await page.evaluate("globalThis.composerActions.reverse(); true");
+  await page.click("[data-composer-command='0']");
+  assert.deepEqual(await page.evaluate("globalThis.composerCommands"), ["sum", "other"]);
+  await type("/");
+  await type("sum");
+  await page.wait("document.querySelectorAll('[data-composer-command]').length === 1");
+  await page.evaluate("globalThis.composerActions.reverse(); true");
+  await c.key();
+  assert.deepEqual(await page.evaluate("globalThis.composerCommands"), ["sum", "other", "sum"]);
   assert.equal((await state()).text, "");
   // UIC-07 B10-R2: remounting retains the pending send; this adapter aborts on release, so its text stays for retry.
   await type("迟到的结果");

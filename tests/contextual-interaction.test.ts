@@ -522,6 +522,41 @@ test("the Assistant can show the same charge before a starter runs, including fo
   }
 });
 
+test("the Assistant shows charges under a long command and will not act on a changed page or a newly metered offer", () => {
+  for (const language of ["zh", "en", "ja"] as const) {
+    const readText = pageText(language), document = Object.assign(new EventTarget(), { documentElement: { dataset: {} } });
+    const scope = new AbortController();
+    const { createStarters, createCatalog } = browserModule("assistant/catalog", { document, window: { setTimeout }, clearTimeout, crypto, CustomEvent, queueMicrotask });
+    const input = { value: "", focus() {} }, tray = { removed: new Set() };
+    const title = "A".repeat(200), calls: string[] = [], notices: string[] = [];
+    let id = "first", metered = false;
+    const materials = { pageCtx: () => ({ plugin_id: pages.provider_id, object: { id, kind: "doc" } }) };
+    const answer = (request_id: string) => document.dispatchEvent(new CustomEvent("molis:assistant-starters", { detail: {
+      request_id, object_key: id, items: [{ key: "sum", label: title, metered, kind: metered ? readText("common.presentation.cost") : undefined }],
+    } }));
+    let request = "";
+    document.addEventListener("molis:assistant-starters-request", event => { request = (event as CustomEvent).detail.request_id; answer(request); });
+    document.addEventListener("molis:assistant-starter-choose", event => calls.push((event as CustomEvent).detail.object_key));
+    const starters = createStarters({ signal: scope.signal, heading: { paintEmpty() {} }, input, tray, materials, readText, unavailable: () => notices.push(id) });
+    const catalog = createCatalog({ choices: { selectedPartition: () => "p" }, compose: new EventTarget(), session: {}, input, tray, materials, starters, readText });
+    const first = catalog.commands()[0];
+    id = "second";
+    first.run();
+    const free = catalog.commands()[0];
+    metered = true;
+    answer(request);
+    free.run();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(notices, ["second", "second"]);
+    const charged = catalog.commands()[0];
+    assert.equal(charged.label, title);
+    assert.ok(charged.hint.includes(readText("common.presentation.cost")));
+    charged.run();
+    assert.deepEqual(calls, ["second"]);
+    scope.abort();
+  }
+});
+
 test("candidates come only from the directory and fit granularity, role and availability", () => {
   const range = fragmentCandidates(directory(), focus());
   assert.deepEqual(range.map(item => item.offer_id).sort(), ["concise", "counter", "explain", "relate"]);

@@ -10,11 +10,12 @@ export type { Starter };
 interface StarterOptions {
   signal: AbortSignal; readText: ReadText; tray: Tray;
   heading: { paintEmpty(): void };
+  unavailable(): void;
   materials: Pick<ReturnType<typeof createMaterials>, "pageCtx">;
   input: HTMLTextAreaElement;
 }
 
-export function createStarters({ signal, readText, tray, heading, materials, input }: StarterOptions) {
+export function createStarters({ signal, readText, tray, heading, materials, input, unavailable }: StarterOptions) {
   const plainStarters = () => [
     { label: readText("workbench.assistant-composer.summarize-page"), prompt: readText("workbench.assistant-composer.summarize-key-points-page") },
     { label: readText("workbench.assistant-composer.list-page-s-key-points"), prompt: readText("workbench.assistant-composer.list-key-points-page-one-one") },
@@ -55,11 +56,15 @@ export function createStarters({ signal, readText, tray, heading, materials, inp
     if (items === undefined) return [];
     if (!items.length) return plainStarters();
     const objectKey = offered.answer!.object_key;
-    return items.map((item) => ({ label: item.label, hint: item.hint, kind: item.kind, key: item.key, object_key: objectKey }));
+    return items.map((item) => ({ label: item.label, hint: item.hint, kind: item.kind, key: item.key, metered: item.metered, object_key: objectKey }));
   };
   const setWords = (text: string) => { input.value = text; window.molisFit?.(input); input.dispatchEvent(new Event("input", { bubbles: true })); };
   const useStarter = (starter: Starter) => {
     if (starter.key) {
+      if (!startersFor().some(item => item.object_key === starter.object_key && item.key === starter.key && item.metered === starter.metered)) {
+        unavailable();
+        return false;
+      }
       emit(new CustomEvent("molis:assistant-starter-choose", { detail: { object_key: starter.object_key, key: starter.key } }));
       return false;
     }
@@ -112,7 +117,8 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
   const commands = (): ComposerCommand[] => [
     ...(session.project ? Array.from(document.querySelectorAll<HTMLElement>("[data-side-tools] :is([data-side-tool='files'],[data-side-tool][data-side-plugin]:not([data-side-context-owner]):not([data-side-keys]))")).map((tab) => ({ slash: readText("workbench.work-line.at-hand"), icon: "sidebar" as const,
       label: tab.getAttribute("aria-label") || "", hint: readText("workbench.work-line.at-hand-hint"), run: () => document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: tab.dataset.sideTool } })) })) : []),
-    ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label + (starter.kind ? " · " + starter.kind : ""), ...(starter.hint ? { hint: starter.hint } : {}),
+    ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label,
+      hint: [starter.kind, starter.hint].filter(Boolean).join(" · "),
       run: () => { if (starters.useStarter(starter)) input.focus(); } })),
     ...(catalogReady() ? rows : []).filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
       if (row.kind === "skill") {

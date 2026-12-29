@@ -247,7 +247,11 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
       c.requestId = ""; drafts.save(); field.focus(); return c.paint();
     }
     // A command may put its chip on the box (Coding A2): drawn at once.
-    if (data.composerCommand) { const command = options.commands?.[Number(data.composerCommand)]; menus.untype(); c.close(); field.focus(); command?.run(); return c.paint(); }
+    if (data.composerCommand) {
+      const command = menus.command(target);
+      if (!command) return;
+      menus.untype(); c.close(); field.focus(); command.run(); return c.paint();
+    }
     if (data.commandRemove !== undefined && target.closest("[data-composer-chip]")) { options.chip?.()?.remove.run(); c.paint(); return field.focus({ preventScroll: true }); }
     if (data.composerMore !== undefined) return void target.setAttribute("aria-expanded", String(target.getAttribute("aria-expanded") !== "true"));
     if (data.composerControl) {

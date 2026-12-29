@@ -1,5 +1,5 @@
 import type { IssueListResult } from "../store.js";
-import { afterPress, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml as esc, formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { issueNoteText } from "./note.js";
 import type { IssuesPage, IssueSummary, Pending } from "./types.js";
@@ -62,8 +62,8 @@ export function installList(page: IssuesPage): void {
       if (!item.failure) return;
       const detail = document.createElement("small");
       detail.className = "issues-meta";
-      molisWorkRequest.show(detail, item.failure, t.text("issues.error.failed"), {
-        check_result: () => page.run(() => page.refreshList(scope.signal)),
+      molisWorkRequest.show(detail, item.failure, t.text(stepOf(item.failure) === "check_result" ? "issues.error.lost-write" : "issues.error.failed"), {
+        check_result: () => page.run(() => page.checkCapture(item)),
       });
       el.list.children[index]?.append(detail);
     });

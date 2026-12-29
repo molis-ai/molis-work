@@ -156,6 +156,7 @@ export interface IssuesPage {
   stopReview(): Promise<void>;
   reviewIssue(): Promise<void>;
   submit(): Promise<void>;
+  checkCapture(item: Pending): Promise<void>;
   keep(item: Pending, data: EditorData): Promise<void>;
   redo(item: Pending): Promise<void>;
   abandon(item: Pending): Promise<void>;

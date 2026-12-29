@@ -451,4 +451,33 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   await browser.click("[data-toast-action]");
   await main.waitFor(`!document.querySelector('[data-issue-list] [data-issue-saved]') && document.querySelector('[data-issue-composer] textarea').value === ${JSON.stringify(words)}`, 15_000);
   assert.equal((await browser.web.get<{ items: unknown[] }>(ISSUES_API + "/list")).items.length, 0);
+
+  // The second capture reaches storage but loses its reply and immediate check. The visible action only reads the issue.
+  await main.waitFor("document.querySelector('[data-issue-thumbs] figure') && !document.querySelector('[data-issue-submit]').disabled");
+  await main.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.names = 0;
+    window.issueReads = 0;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (String(url).endsWith('/name-draft')) {
+        window.names++;
+        const saved = await request(url, init);
+        window.missingReceipt = saved.issue.id;
+        throw Object.assign(new Error('No response'), { status: 0, recovery: 'check_result' });
+      }
+      if (String(url).endsWith('/read?id=' + window.missingReceipt) && ++window.issueReads === 1) {
+        throw Object.assign(new Error('Read unavailable'), { status: 0, recovery: 'retry' });
+      }
+      return request(url, init);
+    }, request);
+    document.querySelector('[data-issue-composer]').requestSubmit();
+  })()`);
+  await main.waitFor("document.querySelector('[data-issue-list] [data-molis-failure-step=check_result]')?.checkVisibility()", 20_000);
+  await main.click("[data-issue-list] [data-molis-failure-step=check_result]");
+  await main.waitFor("document.querySelector('[data-issue-view]').checkVisibility()");
+  assert.deepEqual(await main.evaluate(`[document.querySelector('[data-issue-text]').textContent,
+    document.querySelector('[data-issue-view-shots] img')?.alt, window.names, window.issueReads]`), [words, "after.png", 1, 2]);
+  await main.click("[data-issue-back]");
+  await main.waitFor("document.querySelector('[data-issue-saved]')?.dataset.issueId === window.missingReceipt");
+  assert.equal(await main.evaluate("document.querySelectorAll('[data-issue-id]').length"), 1);
 });

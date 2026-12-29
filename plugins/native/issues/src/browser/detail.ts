@@ -24,11 +24,15 @@ const fields = ["title", "type", "description", "images"] as const;
 const differs = (left: EditorData, right: EditorData, key: keyof EditorData) =>
   left[key] !== right[key] && (key !== "images" || JSON.stringify(left.images) !== JSON.stringify(right.images));
 
+const draftValues = (item: Pending): EditorData => ({
+  title: item.card?.title ?? "", type: item.card?.type ?? "", description: item.text, images: item.images,
+});
+
 export function retainDraft(page: IssuesPage): void {
   const { current } = page.state;
   if (!isPending(current)) return;
   const data = page.values(), initial = submitted.get(current);
-  const previous = initial ?? { title: current.card?.title ?? "", type: current.card?.type ?? "", description: current.text, images: current.images };
+  const previous = initial ?? draftValues(current);
   current.edited = fields.filter(key => (!initial && current.edited?.includes(key)) || differs(data, previous, key));
   const { title, type, description, images } = data;
   current.text = description;
@@ -338,6 +342,7 @@ function storedPending(): StoredPending[] {
 
 function failureNote(error: unknown): IssueNote {
   const code = codeOf(error);
+  if (stepOf(error) === "check_result") return issueNote("issues.capture.unconfirmed");
   if (stepOf(error) === "open_model_settings") return issueNote("issues.capture.model-down");
   if (code === "actions.timeout") return issueNote("issues.capture.timed-out");
   if (code === "issues.model_reply_invalid") return invalidNamingNote(error);
@@ -417,14 +422,17 @@ async function settleCapture(page: IssuesPage, item: Pending, created: CreatedIs
 }
 
 /** A lost reply confirms only the original submission. Review later edits on the saved record before writing any of them. */
-async function recoverCapture(page: IssuesPage, item: Pending, saved: Issue, data: EditorData): Promise<void> {
+async function recoverCapture(page: IssuesPage, item: Pending, saved: Issue, data: EditorData, inspect = false): Promise<void> {
   const missing = item.edited?.includes("images") && item.missingShots && !data.images.length;
   const edits = fields.filter(key => item.edited?.includes(key) && !(key === "images" && missing) && differs(data, saved, key));
-  if (!edits.length && !missing) return settleCapture(page, item, saved);
+  const changed = edits.length || missing;
+  if (!changed && !inspect) return settleCapture(page, item, saved);
   dropPending(page, item);
-  prependSaved(page, saved);
+  // The record may be older than the first page. Re-read its position when returning to the list.
+  page.state.dirtyRows.add(saved.id);
   page.render();
   page.show(saved);
+  if (!changed) return;
   page.state.editing = true;
   page.fill({ ...saved, ...Object.fromEntries(edits.map(key => [key, data[key]])) });
   page.mode();
@@ -494,6 +502,16 @@ export function installCapture(page: IssuesPage): void {
       return left;
     });
     await organizeCapture(page, item, handedOver);
+  };
+  // A list refresh can miss this record on a later page, and the held row hides its saved counterpart.
+  page.checkCapture = async item => {
+    const id = item.id, epoch = ++state.readEpoch;
+    const active = () => page.scope.alive && epoch === state.readEpoch && !state.saving && !state.importing
+      && (!state.current || state.current === item) && item.id === id && state.pending.includes(item);
+    let saved: Issue;
+    try { saved = await page.read(id); }
+    catch (error) { if (active()) throw error; return; }
+    if (active()) await recoverCapture(page, item, saved, state.current ? page.values() : draftValues(item), true);
   };
   page.keep = async (item, data) => {
     const already = await releaseDraft(page, item);

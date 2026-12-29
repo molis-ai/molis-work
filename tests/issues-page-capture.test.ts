@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { ISSUES_DATABASE, IssueStore, issueActionHandlers, issuesActions, issuesManifest, type IssueImage } from "@molis-ai/molis-work-plugin-issues";
+import type { IssuesPage } from "../plugins/native/issues/src/browser/types.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+
+const script = buildSync({
+  stdin: { resolveDir: join(process.cwd(), "plugins/native/issues/src/browser"), contents:
+    'export { installCapture, installDetail, installReview, retainDraft } from "./detail.ts"; export { installList } from "./list.ts";' },
+  bundle: true, platform: "browser", format: "iife", globalName: "capture", write: false,
+}).outputFiles[0]!.text;
+
+class Element {
+  dataset: Record<string, string> = {};
+  children: Element[] = [];
+  value = "";
+  textContent = "";
+  innerHTML = "";
+  removeAttribute() {} replaceChildren() {} focus() {}
+  querySelector() { return null; }
+  closest() { return null; }
+  contains() { return false; }
+}
+
+function mount(t: TestContext, { lose = false, locale = "zh", title = "Export stalled" } = {}) {
+  const db = memoryPluginDatabase(ISSUES_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new IssueStore(db, LOCAL_PERSON_ACTOR_ID), id = issuesManifest.plugin_uuid;
+  let models = 0, reads = 0;
+  const handlers = issueActionHandlers(store, async () => null, {
+    choices: () => [], availability: () => ({ available: true, runtime_label: "Local stand-in" }),
+    async complete() {
+      models++;
+      return { value: { status: "named", title, type: "bug" }, text: "", validateResult() {} };
+    },
+  });
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: ["issues:read", "issues:write", "model:invoke"] },
+    plugins: [{ id, actions: issuesManifest.actions!.map(action => ({ ...action,
+      provider: { kind: "plugin", title: issuesManifest.name, provider_id: id }, availability: { available: true } })),
+      invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const packs = ["workbench", "issues"].map(owner => shippedPagePack(owner, locale));
+  const word = pageTextForPacks(locale, packs);
+  const notices: { message: string; undo?: () => Promise<void> }[] = [];
+  let check: (() => void) | undefined, work: Promise<unknown> | undefined;
+  const client = runInNewContext(pageTextScriptForPacks(locale, packs) + "\n" + script + "\ncapture", {
+    window: { addEventListener() {} }, document: { documentElement: {}, activeElement: null, createElement: () => new Element() },
+    CSS: { escape: (key: string) => key }, crypto, AbortController,
+    molisWorkRequest: { show(_box: Element, error: { recovery?: string }, _fallback: string, actions: { check_result?: () => void }) {
+      if (error.recovery === "check_result") check = actions.check_result;
+    } },
+  }) as Record<"installCapture" | "installDetail" | "installReview" | "installList" | "retainDraft", (page: IssuesPage) => void>;
+  const nodes = new Map<string, Element>();
+  const $ = (key: string) => {
+    if (!nodes.has(key)) nodes.set(key, new Element());
+    return nodes.get(key)!;
+  };
+  const desc = $("composer"), detailInput = $("description"), titleInput = $("title-input"), editor = $("editor"), list = $("list");
+  const calls: string[] = [];
+  const page = {
+    el: { desc, list, gone: $("gone"), root: $("root"), home: $("home"), detail: $("detail"), editor, titleInput, detailInput }, $,
+    host: {}, scope: { alive: true, signal: new AbortController().signal, frame() {}, assertCurrent() {} },
+    state: { images: [], pending: [], current: null, rows: [], held: new Set(), dirtyRows: new Set(), readEpoch: 0 },
+    run(fn: () => Promise<unknown>) { work = fn(); },
+    async api(path: string, data: never) {
+      calls.push(path);
+      if (path === "prepare") return boundActions.invoke(issuesActions.prepare, data);
+      if (path === "list") return boundActions.invoke(issuesActions.list, {});
+      if (path === "discard") return boundActions.invoke(issuesActions.discard, data);
+      if (path === "update") return boundActions.invoke(issuesActions.update, data);
+      if (path === "name-draft") {
+        const result = await boundActions.invoke(issuesActions.nameDraft, data);
+        if (lose) throw Object.assign(new Error("Lost response"), { status: 0, recovery: "check_result" });
+        return result;
+      }
+      assert.fail("Unexpected request " + path);
+    },
+    async read(itemId: string) {
+      if (++reads === 1 && lose) throw new Error("Read unavailable");
+      return boundActions.invoke(issuesActions.read, { id: itemId });
+    },
+    toast(message: string, undo?: () => Promise<void>) { notices.push({ message, undo }); },
+    composerDraft: { clear() {}, save() {} }, async pictures(change: (items: IssueImage[]) => IssueImage[]) { page.state.images = change(page.state.images); },
+    draft() { return !!page.state.current && !("version" in page.state.current); },
+    paint() {}, fit() {}, primary() {}, shots() { return ""; },
+    flag(note: string) { $("flag").textContent = note; },
+    pick(type: string) { editor.dataset.type = type; },
+    values() { return { type: editor.dataset.type ?? "", title: titleInput.value, description: detailInput.value, images: page.state.edits }; },
+  } as unknown as IssuesPage;
+  client.installList(page);
+  client.installDetail(page);
+  client.installReview(page);
+  client.installCapture(page);
+  desc.value = "  Export stops\n  on the last page  ";
+  return { page, store, word, notices, list, desc, calls, models: () => models, reads: () => reads,
+    async check() { assert.ok(check); check(); await work; },
+    change(description: string) { detailInput.value = description; client.retainDraft(page); },
+  };
+}
+
+test("Issues checks the specific capture after the original response and first read are lost", async t => {
+  const p = mount(t, { lose: true }), original = p.desc.value;
+  await p.page.submit();
+  const [saved] = p.store.list({}).items;
+  assert.equal(saved?.description, original);
+  assert.equal(p.page.state.pending.length, 1);
+  const before = p.calls.slice();
+  await p.check();
+  assert.equal(p.page.state.pending.length, 0);
+  assert.equal(p.page.state.current?.id, saved!.id);
+  assert.equal(p.page.state.editing, false);
+  assert.equal(p.page.$("text").textContent, original);
+  assert.equal(p.reads(), 2);
+  assert.equal(p.models(), 1);
+  assert.deepEqual(p.calls, before);
+  assert.equal(p.store.list({}).items.length, 1);
+  assert.ok(p.notices.every(notice => !notice.undo));
+  await p.page.back();
+  assert.ok(p.list.innerHTML.includes(saved!.title));
+});
+
+test("Issues checks a lost capture without writing the person's later edit over the saved record", async t => {
+  const p = mount(t, { lose: true });
+  await p.page.submit();
+  const [saved] = p.store.list({}).items;
+  await p.page.open(saved!.id);
+  const edit = "  Later\n  with detail  ";
+  p.change(edit);
+  await p.page.back();
+  const title = "Renamed elsewhere";
+  await p.store.update({ id: saved!.id, title, type: "experience" });
+  await p.check();
+  assert.equal(p.page.state.editing, true);
+  assert.equal(p.page.values().description, edit);
+  assert.equal(p.page.values().title, title);
+  assert.equal(p.page.values().type, "experience");
+  assert.equal(p.store.read(saved!.id).description, saved!.description);
+  assert.equal(p.models(), 1);
+});
+
+test("Issues leaves an interrupted capture alone when the person opens its editor during a check", async t => {
+  const p = mount(t, { lose: true });
+  await p.page.submit();
+  const saved = p.store.list({}).items[0]!;
+  const gate = Promise.withResolvers<void>(), read = p.page.read;
+  p.page.read = async id => { const issue = await read(id); await gate.promise; return issue; };
+  const checking = p.check();
+  await p.page.open(saved.id);
+  p.change("I changed the description while waiting");
+  gate.resolve();
+  await checking;
+  assert.equal(p.page.state.current, p.page.state.pending[0]);
+  assert.equal(p.page.state.editing, true);
+  assert.equal(p.page.values().description, "I changed the description while waiting");
+  assert.equal(p.store.read(saved.id).description, saved.description);
+  assert.equal(p.models(), 1);
+});
+
+test("Issues keeps the held draft and the check action when another read fails", async t => {
+  const p = mount(t, { lose: true });
+  await p.page.submit();
+  const draft = p.page.state.pending[0]!;
+  const read = p.page.read;
+  p.page.read = async () => { throw new Error("Read still unavailable"); };
+  await assert.rejects(p.check(), { message: "Read still unavailable" });
+  assert.equal(p.page.state.pending[0], draft);
+  assert.equal(p.store.read(draft.id).description, draft.text);
+  p.page.read = read;
+  await p.check();
+  assert.equal(p.page.state.current?.id, draft.id);
+  assert.equal(p.models(), 1);
+});

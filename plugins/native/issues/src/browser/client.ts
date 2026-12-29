@@ -110,7 +110,9 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
       box.hidden = !text && !failure;
       if (ask) box.dataset.tone = "ask"; else delete box.dataset.tone;
       if (failure) {
+        const waiting = state.current;
         molisWorkRequest.show(box, failure, text, {
+          check_result: isPending(waiting) ? () => page.run(() => page.checkCapture(waiting)) : undefined,
           retry: () => page.run(async () => {
             const item = state.current;
             if (isPending(item)) await page.redo(item); else await page.reviewIssue();

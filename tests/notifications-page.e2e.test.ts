@@ -298,4 +298,17 @@ test("the system notification lookup uses the person's earlier list even past it
   await page.evaluate(`molisWorkRequest("/api/notifications", { body: { state: "removed", notification_id: ${JSON.stringify(older.notification_id)} } })`);
   assert.deepEqual((await lookup()).items, []);
   assert.deepEqual((await read()).items, first.items);
+
+  // Two presses while the list module still has to load must reach the same dialog.
+  await page.click("[data-bar-you]");
+  await page.wait("document.querySelector('[data-bar-notices]')?.checkVisibility()");
+  await page.evaluate("(() => { const show = document.querySelector('[data-bar-notices]'); show.click(); show.click(); })()");
+  const listing = "document.querySelector('[data-notifications]')";
+  await page.wait(`${listing}?.checkVisibility() && ${listing}.querySelector('[data-notice-group=earlier] .notice-row__text')`);
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-notifications]').length"), 1);
+  await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
+  await page.wait(`${listing}.hidden`);
+  await page.click("[data-bar-you]"); await page.click("[data-bar-notices]");
+  await page.wait(`${listing}.checkVisibility()`);
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-notifications]').length"), 1);
 });

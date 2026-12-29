@@ -67,7 +67,13 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   let ui: ReturnType<Awaited<ReturnType<typeof loadNotifications>>["createNotificationsView"]> | undefined;
   const here = () => session.project?.id ?? PERSONAL_SPACE_PROJECT_ID;
   const refresh = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
-  const view = async () => ui ??= (await loadNotifications()).createNotificationsView(page);
+  let opening = 0;
+  const view = async (choice?: number) => {
+    const program = await loadNotifications();
+    if (signal.aborted || choice !== undefined && choice !== opening) return;
+    // The banner and the list may have awaited the same download.
+    return ui ??= program.createNotificationsView(page);
+  };
 
   /** The approval's own card is on the page: a task's, a plugin's, a conversation's or the side browser's. */
   const cardShown = (asks: readonly string[]) => [...document.querySelectorAll<HTMLElement>("[data-agent-review-item], [data-task-decision], [data-review]")]
@@ -209,7 +215,7 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
       }
       // Whatever they answer, it is offered again while it is news: the system may not show it after all.
       else if (delivery === "unasked" && behind()) for (const one of away) offered.delete(arrival(one));
-      else if (away.length) await (await view()).banners(away);
+      else if (away.length) await (await view())?.banners(away);
     } catch { for (const one of [...due, ...held]) offered.delete(arrival(one)); }
   };
   /** Goes to the one the person pressed outside the app, once it is known here. One already seen elsewhere is among the earlier ones. */
@@ -240,8 +246,13 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
 
   document.addEventListener("click", event => {
     if (!(event.target instanceof Element) || !event.target.closest("[data-bar-notices]") || !you) return;
-    void view().then(shown => { shown.open(you); paint(); }, failure => { if (!signal.aborted) host.showToast?.(failure, true); });
+    const choice = ++opening;
+    const current = () => choice === opening && !signal.aborted;
+    void view(choice).then(shown => {
+      if (shown && current()) { shown.open(you); paint(); }
+    }, failure => { if (current()) host.showToast?.(failure, true); });
   }, { signal });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") opening++; }, { signal });
   document.addEventListener("molis-work:attention", event => {
     const next = (event as CustomEvent<AttentionDetail>).detail ?? {}, { notifications } = next;
     // Reading the work line again hands on the same answer; one asked for before a change of the person's tells how it was before it.
@@ -250,7 +261,7 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     if (fresh) { lost = notifications === null; if (notifications) read = notifications; }
     seeInFront(); paint(); if (fresh) { void offerBanners(); if (notifications) void goToPressed(); }
   }, { signal });
-  document.addEventListener("molis-work:place-changed", () => queueMicrotask(look), { signal });
+  document.addEventListener("molis-work:place-changed", () => { opening++; queueMicrotask(look); }, { signal });
   document.addEventListener("molis-work:attention-unreachable", () => { lost = true; ui?.update(); }, { signal });
   if (system) {
     const active = new MutationObserver(() => { look(); void offerBanners(); });

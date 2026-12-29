@@ -866,6 +866,39 @@ test("VUX-19: a clip's copy is said on its button, a refused clipboard included,
   assert.equal((await shelf.snapshot()).current_clip_id, next.clip_id);
 });
 
+test("a late clipboard copy updates the current marker and leaves the newer file editor attached to its file", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor, command, sessionId } = browser;
+  const file = (await shelf.snapshot()).materials[0]!;
+  const clip = await shelf.addClipboard("Copied from the second row"); assert.ok(clip);
+  await shelf.addClipboard("Previously current");
+  await command("Page.reload", {}, sessionId);
+  const row = `document.querySelector('[data-shelf-clip=${JSON.stringify(clip.clip_id)}]')`;
+  const press = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await waitFor(`${row} && ${moreReady}`);
+  await press("[data-shelf-tab=clipboard]");
+  await evaluate("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } })");
+  const held = browser.delayFile("/clipboard", "POST");
+  t.after(held.release);
+  await evaluate(`${row}.querySelector('[data-shelf-row-action=copy]').click()`);
+  await held.started;
+  assert.equal(await evaluate("window.copied"), clip.body);
+  await press("[data-shelf-tab=materials]");
+  await press(`[data-shelf-item="${file.item_id}"]`);
+  await waitFor("document.querySelector('[data-shelf-edit]').checkVisibility()");
+  await press("[data-shelf-edit]");
+  await waitFor("document.querySelector('[data-shelf-editor]')");
+  await evaluate("window.draft = document.querySelector('[data-shelf-editor]'); draft.focus(); draft.value = 'New draft'; draft.dispatchEvent(new Event('input', { bubbles: true }))");
+  held.release();
+  await waitFor(`${row}?.querySelector('[data-shelf-current]')`);
+  assert.equal(await evaluate("draft.isConnected && document.activeElement === draft && draft.value"), "New draft");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-tab=materials]').getAttribute('aria-pressed')"), "true");
+  await press("[data-shelf-edit]");
+  await waitFor("!document.querySelector('[data-shelf-editor]') && document.querySelector('[data-shelf-preview]').textContent.includes('New draft')");
+  assert.equal(shelf.readFile(file.item_id).bytes.toString("utf8"), "New draft");
+  assert.equal((await shelf.snapshot()).current_clip_id, clip.clip_id);
+});
+
 test("a run says where it is, then which materials went in: the one left out says why on its own row", { timeout: 60_000 }, async t => {
   const reading = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
   let extracted = 0, answer: () => string = () => "# 要点\n\n东门进，18:30 开门。";

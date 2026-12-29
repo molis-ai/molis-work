@@ -73,6 +73,7 @@ const idOf = (row: HTMLElement) => row.dataset.shelfItem ?? row.dataset.shelfCli
 const optionRows = (list: Element) => [...list.querySelectorAll<HTMLElement>("[role=option]:not([data-shelf-child])")];
 
 export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" | "all" | "clear", start = row): void {
+  page.clipCopy = undefined;
   const list = row.parentElement!;
   const rows = optionRows(list);
   const id = idOf(row);

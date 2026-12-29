@@ -6,7 +6,7 @@ import type { ShelfDeviceSettings } from "../../contract.js";
 import { applyDeviceValues, batchFailure, bufferToBase64, deviceChange, post } from "./dom.js";
 import { batch, clipById, hasFile, itemById, renderBar, type Item, type SettingsPatch, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, saveCopies, showProblem } from "./preview.js";
-import { applySnapshot } from "./rows.js";
+import { applySnapshot, followElsewhere } from "./rows.js";
 
 const uiText = globalThis.t;
 
@@ -135,13 +135,18 @@ export async function makeClipCurrent(page: ShelfPage, clipId: string, button: H
   const menu = button.dataset.shelfFileAction === "copy";
   const row = menu ? clipButton(page, clipId) : button;
   if (!row) return;
+  const request = page.clipCopy = Symbol();
+  const current = () => page.clipCopy === request && row.isConnected && (!menu || page.selClip?.clip_id === clipId);
   const copied = await copyClip(row, clip.body);
-  if (menu && page.selClip?.clip_id === clipId) {
+  if (!page.lifetime.alive) return;
+  if (menu && current()) {
     sayHint(page, copied ? uiText.text("shelf.clips.copied") : uiText.text("shelf.clips.could-not-copy"), 2500);
   }
-  if (!copied) return;
+  if (!copied || !clipById(page, clipId)) return;
   const payload = await post<SnapshotAnswer>(page, "/clipboard", { text: clip.body });
-  if (menu && page.selClip?.clip_id !== clipId) return;
+  if (!page.lifetime.alive) return;
+  // A different preview, selection or copy owns the page now. Refresh the clipboard marker without taking that selection.
+  if (!current()) return followElsewhere(page);
   page.selected = null;
   page.selection.clear();
   page.selClip = payload.clip || (payload.snapshot.clipboard || []).find((item) => item.clip_id === clipId) || clip;

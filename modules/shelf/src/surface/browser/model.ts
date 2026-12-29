@@ -99,6 +99,7 @@ export interface ShelfPage {
   runWatch: (() => void) | null;
   selClip: Clip | null;
   clipSelection: Set<string>;
+  clipCopy?: symbol;
   clipExpanded: boolean;
   compare: boolean;
   compareSourceId: string | null;

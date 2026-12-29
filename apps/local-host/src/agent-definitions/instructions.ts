@@ -125,11 +125,14 @@ export function platformPrompt(homeDirectory: string, prompt: OwnedPrompt, data:
 /** The instruction travels with its use. A retry checks authority again, but the prepared prompt counts only once. */
 export function promptRequest(prompt: PreparedPrompt, options: HostTextRequestOptions = {}) {
   if (!prompt.settled) throw new TypeError("This prompt goes by a memory card: ask for it first (goingByHabits).");
-  return { ...options, system: prompt.system, prepared: prompt, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
-    options.signal?.throwIfAborted();
-    if (!prompt.habitsStand()) throw new ActionError("memory.forbidden", "The person took back a memory this call goes by", { text_key: "common.error.forbidden" });
-    prompt.recordUse();
-  }, clause => {
+  return { ...options, system: prompt.system, prepared: prompt,
+    // Whatever may still refuse the request does so here, with nothing gone out yet. The notice below comes once it has: nobody hears what it throws.
+    assertDispatchCurrent: () => {
+      options.signal?.throwIfAborted();
+      options.assertDispatchCurrent?.();
+      if (!prompt.habitsStand()) throw new ActionError("memory.forbidden", "The person took back a memory this call goes by", { text_key: "common.error.forbidden" });
+    },
+    beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => { prompt.recordUse(); }, clause => {
     if (!("body" in clause)) throw new TypeError("A one-shot request cannot select a session supplement.");
     prompt.selectInternal(clause);
     return undefined;

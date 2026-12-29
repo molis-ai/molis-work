@@ -130,7 +130,7 @@ export interface PreparedPrompt extends ResolvedPrompt {
   withHabits(lines: readonly string[], stand?: () => boolean): void;
   /** Asked right before a request: whether what `withHabits` put in may still be sent. */
   habitsStand(): boolean;
-  /** A request was held back because it no longer might. */
+  /** A request was held back because it no longer might, with none sent before it: the call can be made again without them. */
   readonly habits_gone: boolean;
   /** False while `goes_by` names cards and nobody has asked for them: such a call is not sent. */
   readonly settled: boolean;
@@ -448,7 +448,7 @@ export class PromptRegister {
       firstDispatch ??= call_id ?? randomUUID();
       uses.sent(use => { if (held) held.push(use); else record(use); });
     };
-    return { get system() { return systemText(); }, get user() { return data; }, withInternal, selectInternal, instructionParts, deferPages, ...(goes_by ? { goes_by } : {}), withHabits, habitsStand: () => { const still = stands(); habits_gone ||= !still; return still; }, get habits_gone() { return habits_gone; }, get settled() { return settled; }, use: own.text.use, holdForRecipient, recordUse };
+    return { get system() { return systemText(); }, get user() { return data; }, withInternal, selectInternal, instructionParts, deferPages, ...(goes_by ? { goes_by } : {}), withHabits, habitsStand: () => { const still = stands(); habits_gone ||= !still && firstDispatch === undefined; return still; }, get habits_gone() { return habits_gone; }, get settled() { return settled; }, use: own.text.use, holdForRecipient, recordUse };
   }
 
   recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {

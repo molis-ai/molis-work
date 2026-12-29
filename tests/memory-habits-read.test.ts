@@ -100,7 +100,7 @@ test("taken back while the call was on its way, they are not sent: the name is f
   const sent: string[] = [];
   const name = (before: () => void) => goingByHabits(home, { project_id: null }, async settle => {
     const prompt = prepare(); await settle(prompt);
-    const request = promptRequest(prompt, {}); before(); await request.beforeDispatch!(); sent.push(prompt.user); return prompt.system;
+    const request = promptRequest(prompt, {}); before(); request.assertDispatchCurrent(); sent.push(prompt.user); return prompt.system;
   });
   assert.ok((await name(() => {})).includes(MEMORY_HABITS.body));
   assert.equal(await name(() => { stands = false; }), plain.system);

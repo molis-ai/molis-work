@@ -44,7 +44,8 @@ async function habitsFor(home: string, asked: Omit<Asked, "signal">, signal: Abo
 
 /**
  * Makes a call that may go by those words. `call` prepares its prompt, has it settled, and sends it. What cannot be told or read in time gives
- * nothing. Should the person take one back before the request goes out, it is not sent, and the call is made once more without any.
+ * nothing. Should the person take one back before the request goes out, it is not sent, and the call is made once more without any. One that had
+ * already sent a request ends there: it is not paid for twice, nor its text said twice.
  */
 export async function goingByHabits<Result>(home: string, asker: HabitsAsker, call: (settle: (prompt: PreparedPrompt) => Promise<void>) => Promise<Result>, signal?: AbortSignal): Promise<Result> {
   let sent: PreparedPrompt | undefined;

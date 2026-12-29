@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryCardReader, MemoryReaderCards, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { HABITS_FIELD, MEMORY_HABITS } from "@molis-ai/molis-work-service-prompts";
 import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
+import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
+import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { goingByHabits } from "../apps/local-host/dist/memory/memory-habits.js";
 import { bodiesOf, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -41,7 +44,7 @@ const readersOf = (web: { get<T>(path: string): Promise<T> }, card: string) =>
 test("an issue is named by the one card its prompt declares, until the person closes it to Issues", { timeout: 60_000 }, async t => {
   const asked: { data: string; system: string }[] = [];
   let before = async () => {};
-  const f = await serveHomeRuntime(t, { completeText: async (data, options) => { await before(); await options?.beforeDispatch?.(); asked.push({ data, system: String(options?.system ?? "") }); return JSON.stringify({ status: "named", title: "保存没有反应", type: "bug" }); } });
+  const f = await serveHomeRuntime(t, { completeText: async (data, options) => { await before(); options?.assertDispatchCurrent?.(); asked.push({ data, system: String(options?.system ?? "") }); return JSON.stringify({ status: "named", title: "保存没有反应", type: "bug" }); } });
   const space = await f.personal([ISSUES]);
   const post = async <T>(path: string, body: unknown) => {
     const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES}/${path}`, { method: "POST", body });
@@ -122,6 +125,32 @@ test("the Assistant's and Coding's conversations are named by it too, and one th
   assert.deepEqual(await given(here), []);
   const { session_id: asking } = started.body.run.ref;
   assert.deepEqual([await given({ kind: "note", id: "n-1" }, project, asking), await given({ kind: "note", id: "n-1" })], [[], ["对话名写成动词开头"]], "what its AI has named from there goes by its choice as well");
+});
+
+test("over the network, one taken back before the request leaves is not in it, and one taken back after costs no second request", { timeout: 120_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id;
+  await f.web.post("/api/memory/items", { text: "对话名写成动词开头", kind: "preference", card_id: NAMING, spaces: ["*"] });
+  const { body: { work } } = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "核对放映时长" });
+  const titles = () => f.providerRequests.filter(isWorkTitle), opens = (on: boolean) => f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: "assistant", opens: on });
+  await untilSetup(async () => titles()[0], "its own title");
+  const uncaught: unknown[] = [], hear = (error: unknown) => { uncaught.push(error); };
+  process.on("uncaughtException", hear); t.after(() => process.off("uncaughtException", hear));
+  const generate = hostTextGeneration({ homeDirectory: f.home })!;
+  /** Named again, with the card closed the first time `when` holds, as the Host asks before each request and once more on the answer. */
+  const name = async (when: (sent: number) => boolean) => {
+    const from = titles().length;
+    let closed = false;
+    const answer = await goingByHabits(f.home, { project_id: project }, async settle => {
+      const prompt = materialPrompt(f.home, ASSISTANT_WORK_TITLE, fencedMaterials({ request: "核对放映时长" }, "OWN"), undefined, undefined, { kind: "assistant_work", id: work.work_id });
+      await settle(prompt);
+      return generate(prompt.user, promptRequest(prompt, { maxOutputTokens: "model-window", beforeDispatch: async () => { if (!closed && when(titles().length - from)) { closed = true; await opens(false); } } }));
+    });
+    assert.ok(closed && answer.value); await opens(true);
+    return titles().slice(from).map(raw => habitsIn(raw));
+  };
+  assert.deepEqual(await name(sent => sent === 0), [undefined], "one request, without them");
+  assert.deepEqual(await name(sent => sent === 1), [["对话名写成动词开头"]], "the answer that was paid for is kept");
+  assert.deepEqual(uncaught, []);
 });
 
 test("a package the platform never saw only declares it, and its install says so before anything is agreed", { timeout: 90_000 }, async t => {

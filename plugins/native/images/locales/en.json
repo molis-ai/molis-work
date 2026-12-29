@@ -53,6 +53,7 @@
     "images.error.file-missing": "The image file is missing. Generating it again may incur another charge.",
     "images.error.fixed-version-required": "Choose a saved fixed version of the image.",
     "images.error.generation-conflict": "This submission differs from the original request. Check generation history before starting a new job.",
+    "images.error.generation-unavailable": "The original job is no longer available. No new request was sent. Check your provider’s usage before generating again, as you may be charged.",
     "images.error.image-not-found": "This image couldn’t be found.",
     "images.error.job-changed": "This record changed and wasn’t deleted. Refresh the list to review it.",
     "images.error.job-not-found": "This image record couldn’t be found.",

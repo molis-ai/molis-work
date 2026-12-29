@@ -179,6 +179,59 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.equal(calls, 1);
 });
 
+test("Images: retry after a lost receipt and deletion preserves the draft without a second charge", { timeout: 90_000 }, async t => {
+  const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
+  t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
+  let calls = 0;
+  const provider = await httpsImageProvider(t, async (req, res) => {
+    for await (const _ of req) { /* drain */ }
+    calls++;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
+  });
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["images"], requireChrome: true });
+  assert.ok(browser?.projectId);
+  const { web, homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
+  await saveImageService(homeDirectory, { name: "Studio", base_url: provider.origin + "/v1", key: "fixture-only-key" });
+  const plugin = imagesManifest.plugin_uuid, page = `/projects/${projectId}/?openPlugin=${plugin}`;
+  const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, plugin);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(page)}` }, sessionId));
+  await browser.surfaceReady(plugin);
+  await click("[data-images-new]");
+  const prompt = "海边的竹林\n  细雨";
+  await frameCommand("Input.insertText", { text: prompt });
+  const ready = "!document.querySelector('[data-images-generate]').disabled";
+  await waitFor(ready);
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const result = await request(url, init);
+      if (init?.method === "POST" && new URL(url, "http://plugin.invalid").pathname.endsWith("/jobs")) {
+        window.molisWorkRequest = request;
+        window.lostJobId = result.job.id;
+        throw Object.assign(new Error("Lost reply"), { code: "ui_host.outcome_unknown", recovery: "check_result" });
+      }
+      return result;
+    }, request);
+  })()`);
+  await click("[data-images-generate]");
+  await waitFor(`window.lostJobId && ${ready} && document.querySelector('[data-images-job] img')`);
+  const id = await evaluate<string>("window.lostJobId");
+  const jobs = `/projects/${projectId}/api/plugins/${plugin}/jobs`;
+  await web.delete(`${jobs}/${id}`);
+  await click("[data-images-generate]");
+  const warning = pageText("zh", "images")("images.error.generation-unavailable");
+  await waitFor(`${ready} && document.querySelector('[data-images-note]').innerText.includes(${JSON.stringify(warning)})`);
+  assert.equal(calls, 1);
+  assert.deepEqual((await web.get<{ items: unknown[] }>(jobs)).items, []);
+  assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), prompt);
+  // Only another explicit click after the warning starts a fresh request.
+  await click("[data-images-generate]");
+  await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+  assert.equal(calls, 2);
+});
+
 test("Images reuses the original prompt and a slow receipt leaves the next draft and selection alone", { timeout: 90_000 }, async t => {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();

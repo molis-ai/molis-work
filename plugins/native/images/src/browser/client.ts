@@ -1,5 +1,5 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, mountPluginStage, renderButton, renderPageHead, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_DIRECTORY_TOPIC } from "../constants.js";
 import { listFailure, paintList, paintResult, showCompose } from "./history.js";
@@ -88,7 +88,8 @@ async function submit(page: ImagesPage): Promise<void> {
   page.syncGenerate();
   page.say("");
   try {
-    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body, undefined, pending.request_id);
+    // The HTTP submission is new. Only the request ID in the body is reused to look up a prior generation.
+    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
     if (!current()) return;
     if (s.pending === pending) s.pending = null;
     if (version === s.draftVersion) {
@@ -101,6 +102,11 @@ async function submit(page: ImagesPage): Promise<void> {
     void loadJobs(page).catch(() => undefined);
   } catch (error) {
     if (!current()) return;
+    // A definite refusal retires only this submission. Uncertain replies keep the key and never start a second generation.
+    if (s.pending === pending && codeOf(error) === "images.request_unavailable") {
+      s.pending = null;
+      page.saveDraft();
+    }
     const check = () => {
       if (currentContext === page.projectId()) void loadJobs(page).catch(() => undefined);
     };

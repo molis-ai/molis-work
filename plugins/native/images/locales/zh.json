@@ -52,6 +52,7 @@
     "images.error.file-missing": "找不到图片文件。重新生成可能会再次收费。",
     "images.error.fixed-version-required": "请选择已保存的固定版本图片。",
     "images.error.generation-conflict": "本次提交的内容与原请求不一致。请先查看生成记录，再决定是否新建任务。",
+    "images.error.generation-unavailable": "原生成记录已不可用，本次未重新生成。再次生成可能收费，请先核对服务商的用量记录。",
     "images.error.image-not-found": "找不到这张图片。",
     "images.error.job-changed": "这条记录已更新，未删除。请刷新后核对。",
     "images.error.job-not-found": "找不到这条图片记录。",

@@ -1,6 +1,6 @@
 import { OVERVIEW_TABLE, type OverviewBackgroundTaskRow, type PluginDatabaseTransaction, type PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, defineBackgroundTasksAction, finishMappedPage, madeOnce, overviewRows, parseJsonTupleCursor, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineBackgroundTasksAction, finishMappedPage, madeOnce, overviewRows, parseJsonTupleCursor, sha256Json, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_PAGE_SIZE } from "./constants.js";
 import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure, type ImageJobStatus } from "./contract.js";
@@ -13,6 +13,7 @@ export { IMAGES_DATABASE };
 export const INTERRUPTED: ImageJobFailure = "interrupted";
 
 export const copyConflict = () => new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+const generationConflict = () => imagesErrors.request_conflict("Image generation request ID reused with different input", { key: "images.error.generation-conflict" });
 type Row = Record<string, unknown>;
 
 const FAILURE_KEYS = {
@@ -176,16 +177,23 @@ export class ImagesStore {
   findRequest(requestId: string, inputHash: string): ImageJob | null {
     const row = this.db.get("SELECT * FROM jobs WHERE request_id = ?", [requestId]) as Row | undefined;
     if (!row) return null;
-    if (row.input_hash !== inputHash) throw imagesErrors.request_conflict("Image generation request ID reused with different input", { key: "images.error.generation-conflict" });
+    if (row.input_hash !== inputHash) throw generationConflict();
     return this.jobFromRow(row);
   }
 
   insertJob(job: ImageJob, inputHash: string, live: readonly string[]): ImageJob | null {
     const existing = this.findRequest(job.request_id, inputHash);
     if (existing) return existing;
-    const count = Number(this.db.get("SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(live)])?.count);
-    if (count >= 2) throw imagesErrors.busy("Image job concurrency limit reached", { key: "images.error.busy", args: { count } });
-    this.insert(job, inputHash);
+    // A deleted job still represents a request the provider may have charged for. Keep only digests and the ID in the local receipt.
+    const receipt = this.db.requests.once({
+      operation: "images.jobs.start", key: sha256Json(job.request_id), input: inputHash, reused: generationConflict,
+    }, () => {
+      const count = Number(this.db.get("SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(live)])?.count);
+      if (count >= 2) throw imagesErrors.busy("Image job concurrency limit reached", { key: "images.error.busy", args: { count } });
+      this.insert(job, inputHash);
+      return job.id;
+    });
+    if (receipt.again) throw imagesErrors.request_unavailable("The original generation record is no longer available", { key: "images.error.generation-unavailable" });
     return null;
   }
 

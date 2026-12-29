@@ -52,6 +52,7 @@
     "images.error.file-missing": "画像ファイルが見つかりません。再生成すると、もう一度料金がかかる場合があります。",
     "images.error.fixed-version-required": "保存済みの画像の固定版を選んでください。",
     "images.error.generation-conflict": "前回と内容が異なります。新しく生成する前に生成履歴を確認してください。",
+    "images.error.generation-unavailable": "元の生成履歴を参照できないため、再生成しませんでした。再度生成すると料金がかかる場合があります。先にサービスの利用状況をご確認ください。",
     "images.error.image-not-found": "この画像が見つかりません。",
     "images.error.job-changed": "記録が更新されたため削除しませんでした。一覧を更新して内容を確認してください。",
     "images.error.job-not-found": "画像の記録が見つかりません。",

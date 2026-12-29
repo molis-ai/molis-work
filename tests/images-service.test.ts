@@ -33,6 +33,30 @@ test("Images Runtime persists bytes, isolates projects and deduplicates concurre
   assert.deepEqual(f.assets(), []);
 });
 
+test("Images: a lost receipt after deletion cannot send the original request again, even after restart", async t => {
+  const f = await imageRuntimeFixture(t), client = f.client(), { model } = await f.service();
+  const input = { request_id: "lost-response", model, prompt: "雨后\r\n  纸雕狐狸" };
+  await client.invoke(actions.start, input);
+  const otherWindow = f.client(), { items: [accepted] } = await otherWindow.invoke(actions.list, {});
+  assert.ok(accepted);
+  assert.equal((await imageTerminal(otherWindow, accepted.id)).status, "succeeded");
+  await otherWindow.invoke(actions.delete, { id: accepted.id });
+  assert.deepEqual(f.assets(), []);
+  await f.platform.runtime.stop(f.supervisor.installation(imagesManifest.plugin_uuid)!.install_id);
+  await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
+  const retry = { ...input, request_id: "  " + input.request_id + "  " };
+  await assert.rejects(client.invoke(actions.start, retry), { code: "images.request_unavailable", text_key: "images.error.generation-unavailable" });
+  await assert.rejects(client.invoke(actions.start, { ...retry, prompt: "changed" }), { code: "images.request_conflict" });
+  assert.deepEqual((await client.invoke(actions.list, {})).items, []);
+  assert.deepEqual(f.assets(), []);
+  assert.equal(f.calls.length, 1);
+  const fresh = await client.invoke(actions.start, { ...input, request_id: "new-generation" });
+  assert.equal((await imageTerminal(client, fresh.job.id)).status, "succeeded");
+  const other = f.client("project-b"), independent = await other.invoke(actions.start, input);
+  assert.equal((await imageTerminal(other, independent.job.id)).status, "succeeded");
+  assert.deepEqual(f.calls.map(call => call.prompt), [input.prompt, input.prompt, input.prompt]);
+});
+
 test("Images rejects corrupt stored files on read without another provider call", async t => {
   const f = await imageRuntimeFixture(t), client = f.client(), { model } = await f.service();
   const { job } = await client.invoke(actions.start, { request_id: "check-file", model, prompt: "Blue leaves" });

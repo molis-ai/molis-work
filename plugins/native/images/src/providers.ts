@@ -25,6 +25,7 @@ export const imagesErrors = defineErrorCodes("images", {
   no_image: "upstream",
   not_found: "not_found",
   request_conflict: "conflict",
+  request_unavailable: "conflict",
   running: "conflict",
   sync_busy: "unavailable",
 }, { model_unavailable: "open_model_settings" });

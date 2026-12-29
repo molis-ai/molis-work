@@ -519,14 +519,14 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
 
 test("121-3: a suggested arrangement is listed once however often it is drawn, and only what stood in it when the person agreed was taken", async () => {
   const blocks: HomeBlock[] = [{ id: "a", kind: "text", body: "" }, { id: "b", kind: "text", body: "" }, { id: "c", kind: "text", body: "" }];
-  const said: string[] = [], saves: HomeBlock[][] = [], ids = (items: readonly { id: string }[]) => items.map(item => item.id).join(" ");
+  const said: string[] = [], back: string[] = [], saves: HomeBlock[][] = [], ids = (items: readonly { id: string }[]) => items.map(item => item.id).join(" ");
   const answer = { blocks: [{ ref: "b1", width: 3 }, { ref: "b2", width: 3 }], in_order: false, away: ["b3"], why: "" };
   let next = (): unknown => answer;
   const asking = createAsking({
     records: () => ({ subject: (kind, id) => ({ kind, id }), interaction: list => ({ presented: items => said.push(`${list}: ${ids(items)}`), viewed: () => said.push("viewed"),
       chosen: (item, index) => said.push(`took ${index} ${item.id}`), dismissed: () => said.push("dismissed") }) }),
     read: async <Output>() => next() as Output, blocks: () => blocks, places: () => placesOf(blocks.map(block => ({ block, title: block.id, holds: "", empty: false })), []),
-    content: () => undefined, data: () => ({ items: [], project: "" }) as never, put: () => {}, save: next => { saves.push(next); }, reason: String, redraw: () => { asking?.proposal(); }, pressed: () => false, proposed: () => {}, fault: () => "1", asks: () => {},
+    content: () => undefined, data: () => ({ items: [], project: "" }) as never, put: () => {}, save: next => { saves.push(next); }, reason: String, redraw: () => { asking?.proposal(); }, pressed: () => false, proposed: () => {}, returned: request => { back.push(request); }, fault: () => "1", asks: () => {},
   });
   await asking.arrange("排一下");
   asking.proposal(); asking.proposal();
@@ -544,6 +544,13 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
   assert.deepEqual([asking.proposal()!.why, asking.proposal()!.blocks.map(block => block.width)], ["二", [3, 4, undefined]]);
   asking.drop(); said.length = 0; next = () => answer;
   await asking.arrange("排一下"); for (let left = 0; left < 3; left++) asking.leaveOut(0);
+  // Words nothing came of go back to where they were written; ones that were followed by others do not.
+  assert.deepEqual(back, []);
+  next = () => { throw new Error("refused"); };
+  await asking.arrange("排不出来");
+  next = () => new Promise(() => {});
+  void asking.arrange("先说的"); void asking.arrange("后说的"); asking.stop();
+  assert.deepEqual(back, ["排不出来", "后说的"]);
   asking.dispose();
   assert.deepEqual([said.at(-1), said.filter(line => line === "dismissed").length, saves.length], ["dismissed", 1, 1], "every change left out is a suggestion not taken");
 });

@@ -952,10 +952,12 @@ test("cross-space keeps master locked and hides empty state on load failure, unl
 
   let failLoad = true;
   let postCount = 0;
+  let authorizationsChanged = 0;
+  window.addEventListener("molis:authorization-changed", () => { authorizationsChanged++; });
   requestHandler = async (_url, init) => {
     if (init?.method === "POST") { postCount++; throw makeError("save failed"); }
     if (failLoad) throw makeError("cross space unavailable", { callId: "call-cs-1" });
-    return { enabled: false, all_projects: false, project_ids: [], projects: [] };
+    return { enabled: postCount > 0, all_projects: false, project_ids: [], projects: [] };
   };
 
   mountCrossSpace(root as unknown as HTMLElement);
@@ -993,6 +995,24 @@ test("cross-space keeps master locked and hides empty state on load failure, unl
   assert.equal(master.disabled, false);
   assert.equal(emptyEl.hidden, false);
   assert.equal(errorEl.hidden, true);
+  assert.equal(authorizationsChanged, 0, "a retry of the initial GET does not report a change");
+
+  // The write committed but its response and the first read-back both failed.
+  failLoad = true;
+  master.checked = true;
+  master.dispatchEvent(new FakeEvent("change"));
+  await flush();
+  assert.equal(master.disabled, true);
+  assert.equal(errorEl.hidden, false);
+  assert.equal(authorizationsChanged, 0);
+  failLoad = false;
+  errorEl.querySelector("button")!.click();
+  await flush();
+  assert.equal(master.disabled, false);
+  assert.equal(master.checked, true);
+  assert.equal(postCount, 1, "retry only reads");
+  assert.equal(authorizationsChanged, 1, "consumers refresh when the actual scope is known");
+  assert.equal(errorEl.hidden, false, "the request to check the current scope remains visible");
 });
 
 test("knowledge picker does not fake 'nothing found' on load failure and preserves last good rows on same-query refresh error", async () => {

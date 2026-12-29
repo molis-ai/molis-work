@@ -227,7 +227,7 @@ export function mount(root: HTMLElement) {
       }
     } catch (failure) {
       ctx.phase = "error";
-      showCrossSpaceError(ctx.errorEl, failure, () => void load());
+      showCrossSpaceError(ctx.errorEl, failure, () => void load(saveFailure));
     } finally {
       ctx.busy = false;
       paintCrossSpace(ctx);

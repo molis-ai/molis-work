@@ -82,6 +82,8 @@ test("122-3 an author is told of just the commands from which the platform reads
     [{ input_schema: about }, { subject }, { saved: true }],
     [{ subject_kinds: ["note", "folder"], input_schema: object({ id }) }, { id: "n1" }, { saved: true }],
     [{ subject_kinds: ["note", "folder"], output_schema: about }, {}, { subject }],
+    [{ subject_kinds: ["folder", "note"], result_subject: { kind: "note", id: "subject.id" }, output_schema: about }, {}, { subject }],
+    [{ subject_kinds: ["folder", "note"], result_subject: { kind: "other", id: "subject.id" }, output_schema: about }, {}, { subject }],
     [{ result_subject: { id: "note_id" }, output_schema: object({ note_id: id }) }, {}, { note_id: "n1" }],
     [{ input_subject: { id: "text" } }, { text: "n1" }, { saved: true }],
     [{ input_subject: { id: "subject.id" }, input_schema: about }, { subject }, { saved: true }],

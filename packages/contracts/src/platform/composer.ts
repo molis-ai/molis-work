@@ -16,7 +16,7 @@ import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
  * kinds a `near` may be, are the action's own `subject_kinds`, each read back by an object reader of the same provider.
  */
 export interface ComposerSourceDeclaration {
-  /** The group's name in the menu, translated as `SearchSourceKind.title` is. */
+  /** The group's name in the menu. */
   readonly title: string;
   /** The same name as a line in this plugin's language files (`{ key }`), shown in the page's language; `title` stays the original. */
   readonly title_text?: { readonly key: string };

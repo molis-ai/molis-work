@@ -224,8 +224,8 @@ function applyUpdate(w: StoreWriter, id: string, patch: TodoFields, access: Todo
   let next: TodoItem = { ...current, ...normalizeFields(merged, current, access, day) };
   next = { ...next, waiting: waitingFrom(next.status, next.waiting, day) };
   if (patch.repeat === null) next = { ...next, repeat: null };
-  else if (patch.repeat && !sameJson(patch.repeat, current.repeat?.rule)) next = startRepeat(next, patch.repeat, Boolean(patch.due_date || patch.planned_date), day);
   else if (next.repeat && next.remind_at !== current.remind_at) next = { ...next, repeat: repeatWithReminder(next.repeat, current.remind_at, next.remind_at, now) };
+  if (patch.repeat && !sameJson(patch.repeat, current.repeat?.rule)) next = startRepeat(next, patch.repeat, Boolean(patch.due_date || patch.planned_date), day);
   if (!showsText(next.title)) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
   if (next.due_time && !next.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
   next = { ...next, other_title: title.other, notes_marks: liveMarks(next.notes, [...current.notes_marks, ...(notes?.marks ?? [])]) };

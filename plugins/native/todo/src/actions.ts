@@ -37,7 +37,7 @@ const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "To-dos", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
-const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "To-do", surface: TODO_PLUGIN_ID, glyph: "check", watchable: true }], "tasks", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "To-do", title_text: { key: "todo.item.artifact" }, surface: TODO_PLUGIN_ID, glyph: "check", watchable: true }], "tasks", ["todo:read"]);
 
 export const todoSearchActions = {
   entries: { ...searchEntries, action: { ...searchEntries.action, description: "Lists the to-dos here in batches for search indexing. Read-only and doesn’t modify data.", search_source: { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } } } },
@@ -152,16 +152,16 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date, 
       summary: item.status !== "waiting" ? uiText.text("todo.flag.due-today")
         : item.waiting?.who ? uiText.text("todo.work-event.due-today-waiting-on", { who: item.waiting.who }) : uiText.text("todo.work-event.due-today-waiting"), needs_attention: false });
     else if (item.status === "waiting" && item.waiting?.follow_up_on && item.waiting.follow_up_on <= today) push(item, { event_id: "todo-follow:" + item.id,
-      occurred_at: item.created_at, scheduled_at: at(item.waiting.follow_up_on), placement: "today", needs_attention: false,
+      occurred_at: item.created_at, scheduled_at: at(item.waiting.follow_up_on), planned: true, placement: "today", needs_attention: false,
       summary: item.waiting.who ? uiText.text("todo.work-event.follow-up-with", { who: item.waiting.who }) : uiText.text("todo.work-event.follow-up") });
-    else if (flags.includes("planned_today")) push(item, { event_id: "todo-planned:" + item.id, occurred_at: item.created_at, scheduled_at: at(today), placement: "today",
+    else if (flags.includes("planned_today")) push(item, { event_id: "todo-planned:" + item.id, occurred_at: item.created_at, scheduled_at: at(today), planned: true, placement: "today",
       summary: uiText.text("todo.work-event.planned-today"), needs_attention: false });
     else {
       // The nearest of its days still ahead; `push` leaves out what is there for today already.
       const days = [[item.status === "waiting" ? item.waiting?.follow_up_on : null, "follow"], [item.planned_date, "planned"], [item.due_date, "due"]] as const;
       const next = days.flatMap(([day, what]) => day && day > today && day <= last ? [{ day, what }] : []).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0)[0];
       if (next) push(item, { event_id: "todo-ahead:" + item.id, occurred_at: item.created_at, placement: "today", needs_attention: false,
-        scheduled_at: at(next.day, next.day === item.due_date ? item.due_time : null), summary: uiText.text(AHEAD_WORDS[next.what], { date: { kind: "date", at: next.day, style: "date" } }) });
+        scheduled_at: at(next.day, next.day === item.due_date ? item.due_time : null), ...(next.day === item.due_date ? {} : { planned: true as const }), summary: uiText.text(AHEAD_WORDS[next.what], { date: { kind: "date", at: next.day, style: "date" } }) });
     }
   }
   return events;

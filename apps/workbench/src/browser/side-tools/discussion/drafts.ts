@@ -17,11 +17,14 @@ export const isExcerpt = (value: unknown): value is DraftExcerpt => {
 };
 
 /** What the person is writing in one conversation. The quote is kept by identity and read again; its words are not stored. */
-export interface Draft {
+export interface MessageDraft {
   text: string;
   subjects: DiscussionState["subjects"];
   excerpts: DraftExcerpt[];
   quote: { id: string; sequence: number } | null;
+}
+
+export interface Draft extends MessageDraft {
   range: Range | null;
   /** The send these very contents were refused under. Any change drops it; sending them unchanged goes under it again. */
   sent: string;
@@ -158,7 +161,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   };
   const showKept = (key: string) => void fieldFor(key)?.toggleAttribute("data-draft-kept", !store.onlyHere(key));
   /** What a draft says and brings along, whoever holds it. */
-  const content = (draft: Pick<Draft, "text" | "subjects" | "excerpts"> & { quote: { id: string } | null }) =>
+  const content = (draft: MessageDraft) =>
     JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id]), draft.excerpts.map((e) => e.id)]);
   const save = (key: string, change: Partial<Draft>) => {
     const before = readDraft(key),
@@ -195,10 +198,11 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   };
   /** Takes up what was attached to the open conversation's draft. */
   const load = () => {
-    const { subjects, excerpts, quote } = readDraft();
-    state.subjects = subjects.slice();
-    state.excerpts = excerpts;
-    state.quote = quote;
+    const draft = readDraft();
+    state.subjects = draft.subjects.slice();
+    state.excerpts = draft.excerpts;
+    state.quote = draft.quote;
+    return draft;
   };
   const saveAttached = () => {
     const quote = state.quote && { id: state.quote.id, sequence: state.quote.sequence };
@@ -211,13 +215,24 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     state.subjects = subjects.slice();
     state.excerpts = excerpts;
   };
-  /** The draft has gone out under its own receipt: the box is free for the next one, unless it already holds other words. */
-  const clear = (key: string, text: string) => {
-    const kept = readDraft(key).text;
-    save(key, kept.trim() === text.trim() ? EMPTY : { quote: null, subjects: [], excerpts: [] });
-    if (key === draftKey()) load();
-    const field = fieldFor(key);
-    if (field?.value === text) show(field, EMPTY);
+  // A different window can have kept the same words with another quote or attachment.
+  const matching = (key: string, sent: MessageDraft) => {
+    const draft = readDraft(key);
+    return content(draft) === content(sent) ? draft : undefined;
+  };
+  /** Release only what this send took. Keep later typing and the rest of a changed draft together. */
+  const clear = (key: string, sent: MessageDraft) => {
+    if (matching(key, sent)) {
+      // Local-only words may be covering a different draft kept by another window.
+      if (store.onlyHere(key) && content(parse(store.shared(key))) !== content(sent)) {
+        store.forget(key);
+        showKept(key);
+        changed();
+      } else save(key, EMPTY);
+    }
+    if (key !== draftKey()) return;
+    const draft = load(), field = fieldFor(key);
+    if (field?.value === sent.text) show(field, draft);
   };
   /** Gives a refused message back to be changed or sent again. False when the person has begun another one. */
   const giveBack = (key: string, draft: Draft): boolean => {
@@ -293,6 +308,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     load,
     saveAttached,
     attach,
+    matching,
     clear,
     giveBack,
     /** The open conversation's words will not outlive this window. */

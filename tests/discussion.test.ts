@@ -233,6 +233,30 @@ async function withOwners(bridge: Partial<DiscussionObjectBridge> = {}) {
   return { ...f, posted, draft, given };
 }
 
+for (const added of ["quote", "subjects", "excerpts", "local-only text"]) test("a second window adds to the shared discussion draft before sending: " + added, async () => {
+  const { storage, api, page, box, say, posted } = await withOwners();
+  const key = api.intake.drafts.draftKey(), local = added === "local-only text";
+  if (local) {
+    const write = page.localStorage.setItem;
+    page.localStorage.setItem = (name, value) => {
+      if (name === key) throw new Error("storage full");
+      return write(name, value);
+    };
+  }
+  box.value = "Plan";
+  box.dispatch("input");
+  const next = { text: box.value, sent: "refused-in-the-other-window", [local ? "excerpts" : added]: added === "quote"
+    ? { id: "m-1", sequence: 1 } : added === "subjects" ? [{ ...SHELF, label: "Guests" }] : [{ ...excerpt(), id: "new" }] };
+  storage.set(key, JSON.stringify(next));
+  await say(box.value);
+  await settle();
+  const { client_id, ...message } = posted[0]!;
+  assert.deepEqual(message, { body: "Plan" });
+  assert.ok(client_id && client_id !== next.sent);
+  assert.deepEqual(posted[1], posted[0], "retry only this window's message");
+  assert.deepEqual(JSON.parse(storage.get(key) ?? "null"), next);
+});
+
 test("IM-05 words let go on the discussion wait in its draft, once and exactly as taken, until the person sends them", async () => {
   const { say, posted, draft, given } = await withOwners(), place = given(quoted());
   assert.equal(await place.refuses(), null);

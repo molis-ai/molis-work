@@ -130,18 +130,23 @@ export type TrialRenewalResult =
   | { readonly status: "replaced"; readonly package_digest: string }
   /** It asks for more than the person agreed to: nothing was replaced, and the install sheet is theirs to answer. */
   | { readonly status: "asks_more"; readonly added: readonly TrialAddition[] }
-  /** It did not start, or something it needs is missing. What the person was trying is back as it was, with its data. */
+  /** It is no package that can be installed, it did not start, or something it needs is missing. What the person was trying is back as it was, with its data. */
   | { readonly status: "kept"; readonly error: ActionError };
+
+interface Previewed { readonly view: PluginInstallPreviewResult; readonly digest: string; readonly pkg: { readonly manifest: PluginManifest } }
 
 export interface TrialRenewalPorts<Held> {
   readonly consent: TrialConsent;
   readonly packages: Pick<PluginPackageStore, "withInstallation" | "record" | "installed" | "discard">;
   /** Its row as the personal space has it now: one switched off there is not running, whatever other spaces do. */
   installedHere(pluginId: string): Promise<PluginInstanceRecord | undefined>;
-  preview(bundle: unknown, source: PluginTrialSource): Promise<Held & { readonly view: PluginInstallPreviewResult; readonly digest: string; readonly pkg: { readonly manifest: PluginManifest } }>;
+  preview(bundle: unknown, source: PluginTrialSource): Promise<Held & Previewed>;
   install(held: Held, assertOpen: () => void): Promise<unknown>;
   installRelease(release: InstalledRelease): Promise<void>;
 }
+
+const failedVersion = (failure: unknown): ActionError => failure instanceof ActionError ? failure
+  : new ActionError("actions.execution_failed", "The new version did not start", { text_key: "workbench.installed.error.upgrade-failed" });
 
 const WORKING: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["running", "crashed"]);
 
@@ -161,7 +166,10 @@ export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: Tr
     const prior = await ports.installedHere(plugin_id);
     if (!prior?.package_digest || prior.package_digest !== expected.package_digest) throw changed();
     if (!WORKING.has(prior.state)) throw pluginErrors.state_invalid("A plugin that is switched off is not renewed", { key: "workbench.home-plugin-page.plugin-disabled" });
-    const before = packages.installed(prior), held = await ports.preview(input.bundle, source);
+    const before = packages.installed(prior);
+    let held: Held & Previewed;
+    try { held = await ports.preview(input.bundle, source); }
+    catch (failure) { return { status: "kept", error: failedVersion(failure) }; }
     if (held.pkg.manifest.plugin_uuid !== plugin_id) throw pluginErrors.definition_conflict("Another plugin's package cannot renew this trial", { key: "common.error.invalid" });
     if (held.digest === prior.package_digest) return { status: "replaced", package_digest: held.digest };
     const added = trialAdditions(before.packaged.manifest, held.pkg.manifest, held.view);
@@ -174,8 +182,7 @@ export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: Tr
       await putBack(ports, plugin_id, prior, before, held.digest, failure);
       // Taken back or stopped is not a version that failed: the caller hears which.
       stands();
-      return { status: "kept", error: failure instanceof ActionError ? failure
-        : new ActionError("actions.execution_failed", "The new version did not start", { text_key: "workbench.installed.error.upgrade-failed" }) };
+      return { status: "kept", error: failedVersion(failure) };
     }
   });
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { StudioRoundFile } from "./attachments.js";
 import { type EffectiveStudioSettings, renderStudioStandardsPrompt } from "./settings.js";
 import { PLUGIN_STUDIO_BASE_PROMPT_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID, STUDIO_MEMBERS } from "./team.js";
 
@@ -93,6 +94,8 @@ export interface StudioRound extends StudioCall {
   readonly task: string;
   /** The message is the person's own, not one a workflow or an outside tool sends for them. */
   readonly person: boolean;
+  /** What the person handed over with it. */
+  readonly files: readonly StudioRoundFile[];
 }
 
 /** A round of a draft, as the Host started it. */

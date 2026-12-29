@@ -15,6 +15,7 @@ import {
 } from "@molis-ai/molis-work-plugin-studio";
 import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, mayGoOnAlone, PluginDispatches, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { systemSkillPacks } from "../agent-definitions/host-methods.js";
 import { homePrompts } from "../agent-definitions/instructions.js";
 import { type AgentContinuationStarts, roundRoleSkills } from "../agent-continuation-starts.js";
@@ -22,6 +23,7 @@ import type { HostActionClient } from "../local-host-project-line.js";
 import { tellPart } from "../notifications/person-notices.js";
 import { modelRoundLocale, replyLanguage } from "../product-home.js";
 import { platformSurfaceText } from "../ui-text-provider.js";
+import { studioAttachmentOwner } from "./attachments.js";
 import { isWebLocale } from "../web-locale.js";
 
 /** What the Studio's rounds need of the Host they run in. */
@@ -109,7 +111,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, call: round });
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
-    const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...(said ? { original_input: said } : {}) }, authority);
+    const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...filesOf(round.files), ...(said ? { original_input: said } : {}) }, authority);
     return { session_id: session.session_id, run_id: ref.run_id };
   }
 
@@ -359,6 +361,8 @@ export class PluginStudioRounds implements StudioAgentPort {
       // The draft's folder is its team's to write in: what they write there is not asked about one file at a time.
       directories: { revision: draft.build_uuid, default: { workspace_id: draft.build_uuid, canonical_path: draft.directory },
         folders: [{ workspace_id: draft.build_uuid, canonical_path: draft.directory, access: "read_write" }], instructions_trusted: false },
+      // The pictures a round brings are the draft's own attachments, read by the platform.
+      attachmentImage: async ref => (await readConversationAttachment(homeDirectory, studioAttachmentOwner(draft.build_uuid), ref, { as: "image" })).image!,
       startedBy: opened.person ? "person" : "job", revocationSignal: revoked.signal,
       ...(opened.person && opened.words !== undefined ? { original_input: { input_id: call_id, text: opened.words, written_by: "person", occurred_at: new Date().toISOString(), install_id: owner.install_id } } : {}),
       sessionInstallation: { generation: "platform", childSlot: async (session, subject, grant) => {
@@ -441,6 +445,13 @@ export class PluginStudioRounds implements StudioAgentPort {
     };
   }
 }
+
+/** A document goes along as its words, a picture as itself: a model that takes none is refused where the round starts. */
+const filesOf = (files: StudioRound["files"]) => {
+  const words = files.flatMap(({ attachment: { ref, title }, text }) => text === undefined ? [] : [{ material_id: ref.subject.id, title, text, read_by_range: true as const }]);
+  const pictures = files.filter(({ attachment }) => attachment.kind === "image").map(({ attachment: { ref, title, media_type } }) => ({ material_id: ref.subject.id, title, attachment: ref, media_type }));
+  return { ...(words.length ? { text_materials: words } : {}), ...(pictures.length ? { image_materials: pictures } : {}) };
+};
 
 /** The model, effort and turns the person chose for a role in Advanced Settings; what they left open is as the round that hands out works. */
 function preferencesOf(draft: StudioDraftWork, role_id: string) {

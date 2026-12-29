@@ -2,7 +2,9 @@ import { realpathSync } from "node:fs";
 import { requireSynchronous, type ActionAudience, type ActionDefinition, type ActionExecutionContext, type ActionMetadata, type ActionProviderRegistration, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
+import { MATERIAL_REF_SCHEMA, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { ConversationAttachment } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { defineGoalCheckAction, defineRoundMaterialsAction } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -13,6 +15,7 @@ import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
+import type { StudioAttachmentPort } from "./attachments.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
 import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
@@ -205,8 +208,12 @@ export const pluginStudioActions = {
     "Reset the person's advanced studio settings to the built-in development standards.", { type: "object", properties: {} }, settingsView),
   sessionSend: define<{ session_id: string; run_id: string }>(STARTERS, STUDIO_RUN, { scheduling: "concurrent", execution: { cost: "metered" } })("plugin_builder.session.send", "local_write", "Send to the creation assistant",
     "Start a turn with the person's message for this draft. The first turn creates the conversation. The creation assistant writes code only in this draft's folder and checks it in an isolated sandbox.",
-    { type: "object", properties: { build_uuid: idString, text: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["build_uuid", "text"] },
+    { type: "object", properties: { build_uuid: idString, text: { type: "string", minLength: 1, pattern: "\\S" }, attachments: { type: "array", maxItems: 20, items: MATERIAL_REF_SCHEMA } }, required: ["build_uuid", "text"] },
     { type: "object", properties: { session_id: { type: "string" }, run_id: { type: "string" } }, required: ["session_id", "run_id"] }),
+  attach: define<{ attachment: ConversationAttachment; sheets?: { name: string; rows: number }[] }>(PERSON_ONLY, STUDIO_WRITE, { scheduling: "concurrent" })("plugin_builder.files.attach", "local_write", "Hand over a file",
+    "Keep a file, a picture or a drawing of the person's with this draft, to go with a message. For a table, also return its sheets and how many rows each has. It is kept for this draft alone and goes with it.",
+    { type: "object", properties: { build_uuid: idString, file_name: idString, data_base64: idString }, required: ["build_uuid", "file_name", "data_base64"] },
+    { type: "object", required: ["attachment"], properties: { attachment: { type: "object" }, sheets: { type: "array", items: { type: "object", required: ["name", "rows"], properties: { name: { type: "string" }, rows: { type: "integer" } } } } } }),
   sessionContinue: define<{ session_id: string; run_id: string | null }>(STARTERS, STUDIO_RUN, { scheduling: "concurrent", execution: { cost: "metered" } })("plugin_builder.session.continue", "local_write", "Go on with a draft",
     "Take up this draft's work again after Molis Work was closed or interrupted: cleanly interrupted turns are closed, what its team had waiting goes on, and a turn that was cut off starts from where it stopped. Until this or a message, nothing of a draft runs by itself.",
     buildUuid, { type: "object", properties: { session_id: { type: "string" }, run_id: { type: ["string", "null"] } }, required: ["session_id", "run_id"] }),
@@ -226,9 +233,9 @@ export const pluginStudioActions = {
       statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected"] } } }, required: ["build_uuid", "requirements"] }, qaState),
   requirementsGet: define<StudioQaState>(EVERY_CALLER, STUDIO_READ)("plugin_builder.requirements.get", "query", "Read the requirement list",
     "Read what the draft must do and what QA recorded for each requirement on the latest build. A null result means nobody has checked it on that build.", buildUuid, qaState),
-  planSave: define<StudioPlanState>(TEAM, STUDIO_WRITE)("plugin_builder.plan.save", "local_write", "Save the plan",
-    "Replace the draft's plan: what the person does by hand now and whose each step is afterwards, up to four ways to have it done, its pages, its rules and what it would use of the platform and of other plugins, each with a reason in the person's words. In a rule, put the part that can be another way in braces and list what it can be, your own pick first. An entry kept word for word keeps its id and what the person picked; a reworded one is another entry. Never write what the person chose. Only the creation assistant can save it, in a turn that began with a message.",
-    { type: "object", properties: { build_uuid: idString, ...planContent }, required: ["build_uuid", "steps", "options", "pages", "rules", "uses"] }, planState),
+  planSave: define<StudioPlanState & { not_offered?: string[] }>(TEAM, STUDIO_WRITE)("plugin_builder.plan.save", "local_write", "Save the plan",
+    "Replace the draft's plan: what the person does by hand now and whose each step is afterwards, up to four ways to have it done, its pages, its rules and what it would use of the platform and of other plugins, each with a reason in the person's words. In a rule, put the part that can be another way in braces and list what it can be, your own pick first. An entry kept word for word keeps its id and what the person picked; a reworded one is another entry. Never write what the person chose. If uses names something nobody offers, nothing is saved and not_offered lists it: look it up with plugin_builder.capabilities.find or leave it out. Only the creation assistant can save it, in a turn that began with a message.",
+    { type: "object", properties: { build_uuid: idString, ...planContent }, required: ["build_uuid", "steps", "options", "pages", "rules", "uses"] }, { ...planState, properties: { ...planState.properties, not_offered: { type: "array", items: { type: "string" } } } }),
   planGet: define<StudioPlanState>(EVERY_CALLER, STUDIO_READ)("plugin_builder.plan.get", "query", "Read the plan",
     "Read what the creation assistant proposed for the draft and what the person picked of it. choose_again: the way they had picked now says something else, so nothing is picked until they pick again.", buildUuid, planState),
   planChoose: define<StudioPlanState>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.plan.choose", "local_write", "Pick from the plan",
@@ -306,6 +313,7 @@ export interface PluginStudioPorts {
   sandbox?(): StudioSandboxPort | undefined;
   browser?(): StudioQaBrowserPort | undefined;
   catalog?(): StudioCatalogPort | undefined;
+  attachments?(): StudioAttachmentPort | undefined;
 }
 
 /** What each round of a draft opens with, as things are now. */
@@ -399,6 +407,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const sandbox = () => requirePort(ports.sandbox, () => studioErrors.sandbox_unavailable("Studio sandbox service unavailable", { key: "common.error.unavailable" }));
   const browser = () => requirePort(ports.browser, () => studioErrors.sandbox_unavailable("Studio QA browser unavailable", { key: "common.error.unavailable" }));
   const agent = () => requirePort(ports.agent, () => studioErrors.agent_unavailable("Studio agent service unavailable", { key: "common.error.unavailable" }));
+  const attachments = () => requirePort(ports.attachments, () => studioErrors.attachments_unavailable("Studio attachments unavailable", { key: "common.error.unavailable" }));
   const catalog = () => requirePort(ports.catalog, () => studioErrors.catalog_unavailable("Studio catalog unavailable", { key: "common.error.unavailable" }));
   /** The round of this draft the call is made in, if it is made in one. */
   const speakerIn = (buildId: string) => {
@@ -460,6 +469,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       guard.assertCurrent();
       await guard.beforeEffect();
       const removed = await drafts.remove(input.build_uuid, guard);
+      await ports.attachments?.()?.forget(input.build_uuid);
       // The person's own preview may have started meanwhile. No other can from here on: the draft is gone.
       await ports.sandbox?.()?.clear(input.build_uuid).catch(() => undefined);
       return removed;
@@ -477,7 +487,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (offered && uses.length) {
         const known = new Set((await offered.actions({ locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) })).map(one => one.capability_id));
         const unknown = uses.flatMap(use => "permission" in use ? offered.permission(use.permission) ? [] : [use.permission] : known.has(use.capability_id) ? [] : [use.capability_id]);
-        if (unknown.length) throw studioErrors.uses_unknown(`Neither the platform nor an installed plugin offers: ${unknown.join(", ")}. Look it up with plugin_builder.capabilities.find or leave it out.`, { key: "workbench.plugin-studio.error.uses-unknown" }, { unknown });
+        // Said in the answer, by name: a refusal reaches the model as its code alone, and it would not know what to leave out.
+        if (unknown.length) return { ...plans.state(build_uuid), not_offered: unknown };
       }
       await caller.beforeEffect();
       return plans.save(build_uuid, content as StudioPlanContent, callGuard(caller).assertCurrent);
@@ -534,8 +545,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sessionSend, (caller, input) => inLine(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
       const item = drafts.get(input.build_uuid), port = agent();
+      // Read under the draft before anything is sent: one it does not have, or that cannot be read, sends nothing.
+      const files = await Promise.all((input.attachments ?? []).map(ref => attachments().read(item.build_uuid, ref as MaterialRef, caller.signal)));
       await caller.beforeEffect();
-      const started = await port.send({ draft: workOn(item), session_id: drafts.session(item.build_uuid), task: input.text, person: isDirectPerson(caller), ...callOf(caller) });
+      const started = await port.send({ draft: workOn(item), session_id: drafts.session(item.build_uuid), task: input.text, files, person: isDirectPerson(caller), ...callOf(caller) });
       try { await caller.beforeEffect(); }
       catch (error) {
         await port.control(started, { kind: "cancel" }).catch(() => undefined);
@@ -544,6 +557,15 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       drafts.rememberSession(item.build_uuid, started.session_id);
       return started;
     })),
+    defineAction(pluginStudioActions.attach, async (caller, input) => {
+      const { build_uuid } = drafts.get(input.build_uuid), port = attachments();
+      await caller.beforeEffect();
+      const attachment = await port.attach(build_uuid, { file_name: input.file_name, data_base64: input.data_base64 }, caller.signal);
+      const sheets = attachment.kind === "document" ? await port.tables(build_uuid, attachment.ref, caller.signal) : null;
+      // Deleted while it was being kept: nothing of a draft that is gone stays.
+      try { drafts.get(build_uuid); } catch (error) { await port.forget(build_uuid); throw error; }
+      return { attachment, ...(sheets ? { sheets: sheets.map(({ name, rows }) => ({ name, rows: rows.length })) } : {}) };
+    }),
     defineAction(pluginStudioActions.sessionContinue, (caller, input) => inLine(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
       const item = drafts.get(input.build_uuid), sessionId = drafts.session(item.build_uuid);

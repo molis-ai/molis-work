@@ -409,6 +409,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-builds-list.description" } },
   "system.plugin-studio/plugin_builder.builds.restore": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-builds-restore.title" },
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-builds-restore.description" } },
+  "system.plugin-studio/plugin_builder.files.attach": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-files-attach.title" },
+    description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-files-attach.description" } },
   "system.plugin-studio/plugin_builder.files.read": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-files-read.title" },
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-files-read.description" } },
   "system.plugin-studio/plugin_builder.qa.person": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-qa-person.title" },

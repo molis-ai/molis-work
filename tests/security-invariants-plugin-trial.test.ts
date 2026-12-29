@@ -60,17 +60,19 @@ async function trialHome(t: TestContext) {
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json() as { plugins: PluginInstalledView[] }).plugins.find(row => row.plugin_id === ID);
   };
+  /** As the personal space has it: the Home's own row does not say what runs where. */
+  const state = async () => (await view())?.state;
   /** The person takes back, in Settings, that later versions come by themselves. */
   const takeBack = async () => {
     const [grant] = agreement();
-    const answer = await f.request("/api/settings/authorizations/change", { method: "POST", body: { owner: "trial-renewal", id: grant!.grantId, kind: "revoke", expected: grant!.grantId } });
-    assert.equal(answer.status, 200, await answer.clone().text());
+    await f.web.post("/api/settings/authorizations", { owner: "trial-renewal", id: grant!.grantId, kind: "revoke", expected: grant!.grantId });
   };
-  return { f, maker, other, personal, project, home, at, open, sheet, version, agree, record, service, agreement, renew, notes, view, takeBack };
+  return { f, maker, other, personal, project, home, at, open, sheet, version, agree, record, service, agreement, renew, notes, view, state, takeBack };
 }
 
 const asksFor = (permission: string): Change => (_files, manifest) => ({ ...manifest, permissions: [...manifest.permissions, { permission, reason: "One more thing" }] });
-const doesNotStart: Change = files => { files["plugin.mjs"] = `export default { start() { throw new Error("broken"); } };\n`; };
+const doesNotStart: Change = files => { files["index.mjs"] = files["index.mjs"]!.replace("const storage =", "throw new Error('broken'); const storage ="); };
+const isNoPackage: Change = files => { files["index.mjs"] = "export default {};\n"; };
 
 test("S-plugin-trial the sheet that starts a trial marks the installation, names the plugin whose page handed it over, and records the agreement", slow, async t => {
   const h = await trialHome(t), bundle = h.version("1");
@@ -95,7 +97,7 @@ test("S-plugin-trial a better version from the same source takes its place and t
   assert.equal((await h.renew(h.version("2"))).status, "replaced");
   const second = h.record();
   assert.notEqual(second.package_digest, first.package_digest);
-  assert.equal(second.state, "running");
+  assert.equal(await h.state(), "running");
   assert.deepEqual(second.trial, first.trial, "still the same trial");
   assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
   // Each of these is something the person has not agreed to.
@@ -120,10 +122,13 @@ test("S-plugin-trial a version that does not start costs nothing: the one before
   const h = await trialHome(t);
   await h.agree(h.version("1"));
   await h.notes("notes.add", { text: "kept" });
-  const before = h.record(), answer = await h.renew(h.version("2", doesNotStart));
-  assert.equal(answer.status, "kept", JSON.stringify(answer));
-  const after = h.record();
-  assert.deepEqual([after.package_digest, after.state, after.trial], [before.package_digest, "running", before.trial]);
+  const before = h.record();
+  for (const change of [doesNotStart, isNoPackage]) {
+    const answer = await h.renew(h.version("2", change));
+    assert.equal(answer.status, "kept", JSON.stringify(answer));
+    const after = h.record();
+    assert.deepEqual([after.package_digest, await h.state(), after.trial], [before.package_digest, "running", before.trial]);
+  }
   assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
   assert.equal(await h.notes("notes.add", { text: "and on" }), true);
   assert.equal((await h.renew(h.version("3"))).status, "replaced", "the next version is not held back by the failed one");
@@ -147,7 +152,7 @@ test("S-plugin-trial taken back is taken back: no agreement, or one taken back a
     const outcome = await h.renew(h.version("2"), { assertCurrent: again }).then(({ status }) => status, (error: ActionError) => error.code);
     // Past its last look the change is made, and nothing was taken back by then.
     if (asked < step) { assert.equal(outcome, "replaced"); break; }
-    assert.deepEqual([outcome, h.record().package_digest, h.record().state], ["plugin.trial_renewal_denied", before, "running"], `taken back at look ${step}`);
+    assert.deepEqual([outcome, h.record().package_digest, await h.state()], ["plugin.trial_renewal_denied", before, "running"], `taken back at look ${step}`);
     assert.equal(await h.notes("notes.add", { text: `after look ${step}` }), true, "it still works");
     reached = step;
   }
@@ -155,7 +160,7 @@ test("S-plugin-trial taken back is taken back: no agreement, or one taken back a
   const now = h.record().package_digest;
   await h.takeBack();
   await assert.rejects(h.renew(h.version("3")), refused("plugin.trial_renewal_denied"));
-  assert.deepEqual([h.record().package_digest, h.record().state], [now, "running"]);
+  assert.deepEqual([h.record().package_digest, await h.state()], [now, "running"]);
   // The person can still put it in place themselves, and that does not turn the agreement on again.
   assert.deepEqual((await h.agree(h.version("3"))).trial, { state: "goes_on", renews: false });
   assert.equal(h.agreement().length, 0);
@@ -184,7 +189,7 @@ test("S-plugin-trial a plugin on trial joins no project; kept, it does, and late
   await h.notes("notes.add", { text: "kept" });
   const catalog = h.f.host.ensureWebCatalog(h.f.home, openMolisWorkProjectCatalog);
   const members = () => catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.enabledPartitionPlugins(h.project.project_id));
-  await assert.rejects(addProjectPlugin(h.f.web, h.project.project_id, ID), /trial_only/);
+  await assert.rejects(addProjectPlugin(h.f.web, h.project.project_id, ID), { code: "plugin.trial_only" });
   assert.ok(!(await members()).includes(ID));
   const { installation_generation, manifest_digest, install_id } = h.record(), goal = { install_id, installation_generation, manifest_digest };
   // The bytes it runs, offered to another project's page, are still the plugin on trial.
@@ -195,7 +200,7 @@ test("S-plugin-trial a plugin on trial joins no project; kept, it does, and late
   assert.ok(h.record().trial);
   const digest = h.record().package_digest, kept = await h.sheet({ operation: "keep", plugin_id: ID, target: goal });
   assert.equal(kept.status, 200, await kept.clone().text());
-  assert.deepEqual([h.record().trial, h.record().package_digest, h.record().state], [undefined, digest, "running"]);
+  assert.deepEqual([h.record().trial, h.record().package_digest, await h.state()], [undefined, digest, "running"]);
   assert.equal(h.agreement().length, 0);
   assert.equal((await h.view())?.trial, undefined);
   assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);

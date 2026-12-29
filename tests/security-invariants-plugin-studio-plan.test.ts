@@ -25,7 +25,7 @@ test("S-studio-sandbox-contained: the plan is saved by the creation assistant in
   draft = (await world.draft("Expenses")).build_uuid;
   await world.send(draft, "Sort out my expenses");
   await world.until(() => told["goes on by itself"] !== undefined && told.member !== undefined, 60_000);
-  for (const [what, code] of [["unknown", "weather.read"], ["lead picks", "actions.missing"], ["member", "actions.missing"], ["goes on by itself", "requirements_locked"]] as const) assert.ok(told[what]!.includes(code), `${what}: ${told[what]}`);
+  for (const [what, code] of [["unknown", 'not_offered'], ["lead picks", "actions.missing"], ["member", "actions.missing"], ["goes on by itself", "requirements_locked"]] as const) assert.ok(told[what]!.includes(code), `${what}: ${told[what]}`);
   const state = await world.call<StudioPlanState>("plan.get", { build_uuid: draft });
   assert.deepEqual([state.plan!.options.map(({ title }) => title), state.chosen], [["By trip", "By month"], {}]);
   // Nobody picks for the person, whatever they say they are.

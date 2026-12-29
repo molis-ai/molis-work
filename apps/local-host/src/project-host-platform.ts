@@ -65,6 +65,7 @@ import { pluginInstallProviderFor } from "./plugin-install-composition.js";
 import { ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { settledPluginRefresh } from "./plugin-route-operations.js";
+import { pluginStudioAttachments } from "./plugin-studio/attachments.js";
 import { pluginStudioCatalog } from "./plugin-studio/catalog.js";
 import { pluginStudioQaBrowserFor } from "./plugin-studio/qa-browser.js";
 import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
@@ -213,7 +214,7 @@ export function buildHostPlatformProviders(parts: {
     stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
   ];
   if (home) {
-    const studioCatalog = pluginStudioCatalog({ home, host: localHost, permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
+    const studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
       lettersProvider(home, localHost, callerClient, resolveProject),
@@ -222,7 +223,7 @@ export function buildHostPlatformProviders(parts: {
       modelSettingsProvider(home),
       syncStatusActionsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home),
-        catalog: () => studioCatalog }),
+        catalog: () => studioCatalog, attachments: () => studioAttachments }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(homeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),

@@ -6,6 +6,7 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-segmented-compaction | 已实现 | 2026-12-28，旧对话按事情分段压缩随换包 [#4577](https://github.com/molis-ai/molis-work/pull/4577) 换上（[决定 131](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-131)）；对比脚本和三次成绩在 [long-conversations](../scripts/evaluation/long-conversations/README.md)。 |
 | BL-1057 | 委托验收通过 | 2026-12-26，[创作台样例安装后使用原处连接卡，取消保留草稿，失败重试后重复点击只保存一次](qa/2026-12-26/sixth-pass.md)。用本地测试账号验证。 |
 | BL-005 | 委托验收通过 | 2026-12-26，[项目记忆的更正、跨项目隔离和停用、恢复、删除后的重启回读](qa/2026-12-26/sixth-pass.md)。正式安装版的本人试用仍由 [BL-memory-own-app-walkthrough](../specs/backlog/BL-memory-own-app-walkthrough.md) 跟踪。 |
 | BL-999 | 旧限制已撤销 | 2026-12-26，[五处输入的旧上限已移除，长中文和补充字符完整保存](qa/2026-12-26/sixth-pass.md)。真机组词和读屏留在 [BL-016](../specs/backlog/BL-016.md)。 |

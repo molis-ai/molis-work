@@ -1,5 +1,5 @@
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { externalTool, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   EXTERNAL_SESSION_FILE_MAX_BYTES,
@@ -53,6 +53,9 @@ export { formatActivityTime };
 /* ───────── API & formatting ───────── */
 
 export const SESSIONS_SURFACE = "sessions";
+
+/** A tool can list and search sessions without exposing their transcripts. */
+export const supportsHistory = (row: ExternalSessionRow) => externalTool(row.tool.entry_id)?.sessions.read.via !== "gap";
 
 export function sessionSelection(
   session_keys: readonly string[],
@@ -485,15 +488,17 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     surface: SESSIONS_SURFACE,
     object: { kind: "external_session", id: row.session_key, title },
   }));
-  const ret = renderReturnAction(row);
+  const ret = renderReturnAction(row), readable = supportsHistory(row);
   const stoppedBanner = state.history?.read_state === "partial" && state.history.stopped
     ? `<div class="mw-alert" data-tone="warning"><span>${state.history.stopped.code === "sessions.file_too_large"
       ? uiText("workbench.sessions.partial-file-too-large", { limit: EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024) }) : uiText("workbench.sessions.partial-read")}</span>${
       state.history.stopped.retryable ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-retry>${uiText("common.control.retry")}</button>` : ""
     }</div>`
     : "";
+  const retry = readable && !stepOf(state.error)
+    ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-retry>${uiText("common.control.retry")}</button>` : "";
   const body = state.error
-    ? `<div class="mw-alert" data-tone="danger"><span data-session-failure></span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-retry>${uiText("common.control.retry")}</button></div>`
+    ? `<div class="mw-alert" data-tone="danger"><span data-session-failure></span>${retry}</div>`
     : renderTranscript({
       label: title,
       you: { name: uiText.text("workbench.sessions.who-you"), mark: uiText.text("workbench.sessions.who-you-mark"), label: uiText.text("workbench.sessions.who-you") },
@@ -504,7 +509,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
         : undefined,
     });
   const attr = row.attribution;
-  const canOrganize = attr.state !== "unfiled" && attr.project.project_id === currentProjectId();
+  const canOrganize = readable && attr.state !== "unfiled" && attr.project.project_id === currentProjectId();
   const iconButton = (action: string, glyph: Parameters<typeof icon>[0], name: string, disabled = false) =>
     `<button type="button" data-detail-${action} aria-label="${name}" title="${name}"${disabled ? " disabled" : ""}>${icon(glyph)}</button>`;
   const previous = uiText("workbench.sessions.prev-session"), next = uiText("workbench.sessions.next-session");
@@ -514,7 +519,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     <div class="sessions-detail-bar"><div class="sessions-detail-top"><button type="button" data-sessions-back aria-label="${uiText("workbench.sessions.back-to-list")}">${icon("chevron-left")}<span>${uiText("workbench.sessions.navigation-name")}</span></button>
       ${index < 0 ? "" : `${iconButton("prev", "chevron-left", previous, !index)}<span>${index + 1} / ${count}</span>${iconButton("next", "chevron-right", next, index + 1 >= count)}`}
       <div class="sessions-control" data-session-bar></div>
-      ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
+      ${readable ? iconButton("find", "search", uiText("workbench.sessions.search-in-session")) : ""}
       <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
         <button type="button" data-session-follow disabled>${icon("board")}<span><span data-follow-label>${uiText("workbench.sessions.follow.start")}</span><small></small></span></button>
         ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}
@@ -523,14 +528,14 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
         <button type="button" data-sessions-open-scope="tools">${icon("settings")}${uiText("workbench.sessions.read-scope")}</button>
       </div></details>
     </div>
-    <div class="sessions-detail-search"${state.query ? "" : " hidden"}>
+    ${!readable ? "" : `<div class="sessions-detail-search"${state.query ? "" : " hidden"}>
       <input class="mw-input" type="search" data-detail-query value="${escapeHtml(state.query)}" placeholder="${uiText("workbench.sessions.search-in-session")}" aria-label="${uiText("workbench.sessions.search-in-session")}" autocomplete="off">
       <output>${state.query ? `${total ? (state.hit ?? 0) + 1 : 0}/${total}${incomplete ? "+" : ""}` : ""}</output>
       ${iconButton("search-run", "search", uiText("workbench.sessions.search-btn"))}
       ${iconButton("hit-prev", "chevron-up", uiText("workbench.sessions.prev-hit"), !total)}
       ${iconButton("hit-next", "chevron-down", uiText("workbench.sessions.next-hit"), !total)}
       ${iconButton("dismiss", "x", uiText("common.control.close"))}
-    </div></div>
+    </div>`}</div>
     <h2 class="sessions-detail-title">${escapeHtml(title)}</h2>
     <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool)}${escapeHtml(row.tool.display_name)}</button> ·
       <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button> ·
@@ -546,8 +551,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
   if (!state.error) prepareTranscript(container, state);
   if (state.error) {
     const note = container.querySelector<HTMLElement>("[data-session-failure]")!;
-    note.parentElement!.querySelector<HTMLButtonElement>("[data-detail-retry]")!.hidden = Boolean(stepOf(state.error));
-    molisWorkRequest.show(note, state.error, uiText.text("workbench.sessions.read-failed"), { retry: state.retry });
+    molisWorkRequest.show(note, state.error, uiText.text("workbench.sessions.read-failed"), readable ? { retry: state.retry } : undefined);
   }
 }
 

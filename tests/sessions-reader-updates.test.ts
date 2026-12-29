@@ -3,7 +3,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
-import { EXTERNAL_SESSION_HISTORY_DEFAULT as pageSize } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_HISTORY_DEFAULT as pageSize, sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const packs = chinesePagePacks(), text = pageTextForPacks("zh", packs);
@@ -18,7 +18,14 @@ class Slot extends EventTarget {
   value = "";
   textContent = "";
   onclick?: () => void;
+  onchange?: (event: { target: Slot }) => void;
   hidden = true;
+  open = false;
+  disabled = false;
+  checked = false;
+  isConnected = false;
+  showModal() { this.open = true; }
+  get firstElementChild() { return this.children[0]; }
   scrollTop = 0;
   scrollHeight = 500;
   clientHeight = 500;
@@ -28,7 +35,7 @@ class Slot extends EventTarget {
   querySelector(selector: string) { return this.slots.get(selector) ?? null; }
   querySelectorAll() { return []; }
   add(selector: string) { const child = new Slot(); this.slots.set(selector, child); return child; }
-  replaceChildren() { this.children.length = 0; }
+  replaceChildren(...items: Slot[]) { this.children.length = 0; this.append(...items); }
   append(...items: Array<string | Slot>) { for (const item of items) if (item instanceof Slot) this.children.push(item); }
   contains() { return false; }
   closest() { return null; }
@@ -63,9 +70,17 @@ const scope = {
 };
 const sources = [{ state: "complete", entry_id: "droid", location_key: "here", display_name: "Droid", session_count: 5 }];
 
-async function mount(projectId = "", locale = "zh") {
+async function mount(projectId = "", locale = "zh", resume = false) {
   const root = new Slot(), document = new Slot(), detail = root.add("[data-sessions-detail]");
   const bar = detail.add("[data-session-bar]");
+  const organize = root.add(".sessions-head [data-session-organize]");
+  const body = Object.assign(new Slot(), { dataset: { projectId } });
+  const createElement = () => {
+    const slot = new Slot();
+    slot.isConnected = true;
+    slot.add("h2");
+    return slot;
+  };
   detail.add(".mw-transcript__log");
   for (const part of ["handoff", "body", "search", "intro-help", "attention", "undo", "tool-filter", "unfiled-count", "droid-bar", "droid-hint"]) root.add("[data-sessions-" + part + "]");
   root.add("[data-sessions-sources]").add("[data-sources-list]");
@@ -83,10 +98,13 @@ async function mount(projectId = "", locale = "zh") {
   const language = locale === "zh" ? packs : [...packs, shippedPagePack("workbench", locale)];
   const words = pageTextScriptForPacks(locale, language);
   const start = runInNewContext(words + "\n" + page + "\nmolisWorkbenchPluginFactories.sessions", {
-    document: Object.assign(document, { documentElement: {}, createElement: () => new Slot(), body: { dataset: { projectId } } }), window: Object.assign(new EventTarget(), { setTimeout: () => 0 }),
+    document: Object.assign(document, { documentElement: {}, createElement, body }), window: Object.assign(new EventTarget(), { setTimeout: () => 0 }),
     crypto, URLSearchParams, CSS: { escape: (id: string) => id }, location: { assign: (address: string) => visits.push(address) },
-    CustomEvent, Event, HTMLButtonElement: Slot, AbortController, AbortSignal, setTimeout, clearTimeout,
-    molisWorkRequest: Object.assign(request, { toast: (_: unknown, error: unknown) => failures.push(error) }),
+    CustomEvent, Event, HTMLButtonElement: Slot, HTMLInputElement: Slot, AbortController, AbortSignal, setTimeout, clearTimeout,
+    molisWorkRequest: Object.assign(request, {
+      show: (target: Slot, error: Error) => { target.textContent = error.message; },
+      text: (error: Error) => error.message,
+      toast: (_: unknown, error: unknown) => failures.push(error) }),
   }) as (host: { root: Slot }) => void;
   const next = async (name: string) => {
     await setImmediate();
@@ -94,13 +112,15 @@ async function mount(projectId = "", locale = "zh") {
     assert.equal(call?.name, name);
     return call!;
   };
+  root.isConnected = resume;
   start({ root });
+  if (resume) (await next("/api/onboarding/context?project=alpha&sessions=1")).resolve({ resume: { id: "held" } });
   (await next("scope?counts=0")).resolve(scope);
   (await next("list")).resolve({
     sessions: [row], total: 1, sources: [...sources, { state: "complete", entry_id: "claude-code", display_name: "Claude Code", session_count: 1 }],
   });
   await setImmediate();
-  return { root, detail, bar, next, failures, calls, visits, words: pageTextForPacks(locale, language) };
+  return { root, detail, bar, next, failures, calls, visits, organize, documentBody: body, words: pageTextForPacks(locale, language) };
 }
 
 async function running(first = 0, last = 0) {
@@ -390,7 +410,7 @@ test("SRB-18: skipping preparation survives closing the column and a late model 
   assert.deepEqual(calls, []);
 });
 
-const one = { ...row, tool: { display_name: "Droid", surface: "cli" } }, two = { ...one, session_key: "two" };
+const one = { ...row, tool: { entry_id: "droid", display_name: "Droid", surface: "cli" } }, two = { ...one, session_key: "two" };
 const toolHits = [
   one, two,
   { ...one, session_key: "three", attribution: { state: "manual", project: beta } },
@@ -551,3 +571,117 @@ for (const locale of ["en", "ja"]) {
     assert.ok(detail.innerHTML.includes("2 / 2"));
   });
 }
+
+const supported = { ...toolHits[3]!, session_key: "local", tool: { ...row.tool, entry_id: "claude-code" } };
+const droid = { ...toolHits[3]!, return_target: { kind: "command", label: "droid resume source-id" } };
+const qwen = { ...toolHits[4]!, tool: { entry_id: "qwen-code", display_name: "Qwen Code", surface: "cli" } };
+
+async function mixedSources(locale: string, resume = false) {
+  const app = await mount("alpha", locale, resume);
+  const sessions = [droid, qwen, supported].map(item => ({ ...item, identity: { entry_id: item.tool.entry_id, location_key: "here" } }));
+  const allowed = { project_ai_reads: [{ current: true, project: alpha, allowed: true, revision: 1 }],
+    sources: sessions.map(item => ({ ...item.identity, allowed: true })) };
+  app.root.clickOn("[data-sessions-view]", { sessionsView: "project" });
+  (await app.next("list")).resolve({ sessions, total: 3, sources });
+  await setImmediate();
+  return { ...app, allowed };
+}
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("SRB-07: an unsupported history keeps navigation and original tool access, readable sources still retry — " + locale, async () => {
+    const { root, detail, next, words, organize } = await mixedSources(locale);
+    assert.equal(organize.disabled, false);
+    const note = detail.add("[data-session-failure]");
+    const retry = detail.add("[data-detail-retry]");
+    retry.hidden = false;
+    Object.assign(note.parentElement, { querySelector: detail.querySelector.bind(detail) });
+    const message = words("workbench.sessions.error.history-unsupported");
+    for (const [index, item] of [droid, qwen, supported].entries()) {
+      if (!index) root.clickOn("[data-session-key]", { sessionKey: item.session_key });
+      else root.clickOn("[data-detail-prev], [data-detail-next]");
+      const read = await next("history");
+      assert.equal(read.body.session_key, item.session_key);
+      read.reject(index < 2 ? sessionsErrors.source_unsupported(message, { key: "workbench.sessions.error.history-unsupported" }) : new Error("interrupted"));
+      await setImmediate();
+      assert.ok(detail.innerHTML.includes((index + 1) + " / 3"));
+      assert.ok(detail.innerHTML.includes("data-detail-change-attr") && detail.innerHTML.includes("data-detail-origin"));
+      if (!index) assert.ok(detail.innerHTML.includes(droid.return_target.label));
+      if (index < 2) assert.equal(note.textContent, message);
+      assert.equal(detail.innerHTML.includes("data-detail-retry") && !retry.hidden, index === 2);
+      assert.equal(detail.innerHTML.includes("data-detail-find"), index === 2);
+      assert.equal(detail.innerHTML.includes("data-session-organize"), index === 2);
+      (await next("handoff")).resolve({ tools: [], handoff: null });
+      (await next("control")).resolve({ ...view("idle", 1), session_key: item.session_key });
+      await setImmediate();
+    }
+    root.clickOn("[data-detail-retry]");
+    const again = await next("history");
+    assert.equal(again.body.session_key, supported.session_key);
+    again.resolve({ ...history(0, 1), session: supported });
+    await setImmediate();
+    assert.ok(detail.innerHTML.includes("Reply 1."));
+  });
+}
+
+test("SRB-19: a mixed organizer lets the person select the readable session and leaves unavailable tools out", async () => {
+  const { root, documentBody, allowed, next, words, calls } = await mixedSources("zh");
+  root.isConnected = true;
+  root.clickOn("[data-session-organize]");
+  (await next("scope?counts=0")).resolve(allowed);
+  (await next("/api/onboarding/context?project=alpha&sessions=1")).resolve({ ai_available: true });
+  await setImmediate();
+  const shell = documentBody.firstElementChild!.firstElementChild!;
+  const label = words("workbench.sessions.error.history-unsupported");
+  for (const key of [droid.session_key, qwen.session_key, supported.session_key]) {
+    const choice = shell.innerHTML.split('data-org="' + key + '"')[1]!.split("</label>")[0]!;
+    assert.equal(choice.includes(label), key !== supported.session_key);
+    assert.equal(choice.split(">")[0]!.includes("disabled"), key !== supported.session_key);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("SRB-19: the person explicitly clears the unsupported session in a failed selection, keeping the other choice", async () => {
+  const { root, documentBody, allowed, next, calls } = await mixedSources("en", true);
+  const config = "/api/onboarding/context?project=alpha&sessions=1";
+  root.clickOn("[data-sessions-notes] [data-organize]", { organize: "resume" });
+  (await next(config)).resolve({ ai_available: true });
+  (await next("/api/onboarding/context/held?project=alpha")).resolve({
+    id: "held", project_id: "alpha", phase: "failed", session_keys: [droid.session_key, supported.session_key],
+  });
+  (await next("scope?counts=0")).resolve(allowed);
+  (await next(config)).resolve({ ai_available: true });
+  await setImmediate();
+  const shell = documentBody.firstElementChild!.firstElementChild!;
+  for (const key of [droid.session_key, supported.session_key]) {
+    const choice = shell.innerHTML.split('data-org="' + key + '"')[1]!.split(">")[0]!;
+    assert.ok(choice.includes("checked") && !choice.includes("disabled"));
+  }
+  assert.ok(shell.innerHTML.split("<button").some(tag => tag.includes('data-organize="run"') && tag.includes("disabled")));
+  const run = shell.add('[data-organize="run"]');
+  run.dataset.organize = "run";
+  run.add('[data-slot="button-label"]');
+  const box = new Slot();
+  box.dataset.org = droid.session_key;
+  box.checked = false;
+  shell.onchange!({ target: box });
+  assert.ok(box.disabled && !run.disabled);
+  assert.deepEqual(calls, []);
+  void Reflect.apply(shell.onclick!, shell, [{ target: { closest: () => run } }]);
+  (await next("scope?counts=0")).resolve(allowed);
+  const open = await next("/api/onboarding/context");
+  open.resolve({});
+  const submit = await next("/api/onboarding/context/" + open.body.id + "/selection");
+  assert.deepEqual(submit.body.session_keys, [supported.session_key]);
+  assert.deepEqual(calls, []);
+});
+
+test("SRB-19: a page with no readable sessions still lets the person load later ones", async () => {
+  const { root, next, organize } = await mixedSources("ja");
+  for (const total of [2, 4]) {
+    root.clickOn("[data-sessions-view]", { sessionsView: "project" });
+    (await next("list")).resolve({ sessions: [droid, qwen], total, sources, next_cursor: total > 2 ? "more" : null });
+    await setImmediate();
+    assert.equal(organize.hidden, total === 2);
+    if (total > 2) assert.equal(organize.disabled, false);
+  }
+});

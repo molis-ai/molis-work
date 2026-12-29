@@ -2,7 +2,7 @@ import type { ExternalSessionEntry, ExternalSessionRow } from "@molis-ai/molis-w
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Config, Journey, Reference, Taker } from "../onboarding/state.js";
-import { formatActivityTime, type PersonSessionHistoryOutput } from "./detail-view.js";
+import { formatActivityTime, supportsHistory, type PersonSessionHistoryOutput } from "./detail-view.js";
 import { sessionMark, sessionName } from "./list-view.js";
 
 const t = globalThis.t;
@@ -36,10 +36,13 @@ export function eligible(row: ExternalSessionRow, project: string) {
 
 export const pickLabel = (count: number) => t.text("workbench.sessions.organize-start", { count });
 export function pickChoices(rows: ExternalSessionRow[], selected: Set<string>) {
-  return rows.map(row => `<label class="mw-check-row so-pick">
-    <input class="mw-check" type="checkbox" data-org="${esc(row.session_key)}"${selected.has(row.session_key) ? " checked" : ""}>
-    ${sessionMark(row.tool)}<span>${esc(sessionName(row))}<small>${esc(row.tool.display_name)}</small></span>
-    <time>${esc(formatActivityTime(row.last_activity_at))}</time></label>`).join("");
+  return rows.map(row => {
+    const readable = supportsHistory(row);
+    return `<label class="mw-check-row so-pick">
+      <input class="mw-check" type="checkbox" data-org="${esc(row.session_key)}"${selected.has(row.session_key) ? " checked" : readable ? "" : " disabled"}>
+      ${sessionMark(row.tool)}<span>${esc(sessionName(row))}<small>${esc(row.tool.display_name)}${readable ? "" : " · " + t("workbench.sessions.error.history-unsupported")}</small></span>
+      <time>${esc(formatActivityTime(row.last_activity_at))}</time></label>`;
+  }).join("");
 }
 
 export function pickRows(rows: ExternalSessionRow[], selected: Set<string>, project: string, allowed: boolean, model: boolean) {

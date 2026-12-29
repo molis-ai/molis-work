@@ -24,6 +24,7 @@ import {
   renderUnfiledList,
   SESSIONS_SURFACE,
   sessionsApi,
+  supportsHistory,
   type DiscoveryPoller,
   type SessionScopeWithMeta,
   type SessionToolMeta,
@@ -87,7 +88,8 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
   ctx.root.querySelector<HTMLElement>("[data-sessions-intro-help]")!.hidden = allowed;
   const organize = ctx.root.querySelector<HTMLButtonElement>(".sessions-head [data-session-organize]");
   if (organize) {
-    organize.hidden = ctx.view !== "project";
+    const more = !ctx.droid && ctx.total > ctx.rows.length;
+    organize.hidden = ctx.view !== "project" || (!more && shown.length > 0 && !shown.some(supportsHistory));
     organize.disabled = ctx.listRead?.state !== "ready" || !shown.length;
   }
   ctx.root.querySelectorAll<HTMLButtonElement>("[data-sessions-view]").forEach((btn) => {

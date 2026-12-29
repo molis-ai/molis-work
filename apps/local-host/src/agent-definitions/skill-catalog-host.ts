@@ -389,6 +389,7 @@ export function skillCatalogProvider(ports: SkillCatalogPorts, workshop?: SkillW
       bindActionHandler(skillCatalogActions.list, (input, caller) => catalog.list(caller, input)),
       bindActionHandler(skillCatalogActions.readBodies, (input, caller) => catalog.readBodies(caller, input.refs)),
       bindActionHandler(skillCatalogActions.readResource, (input, caller) => catalog.readResource(caller, input.ref, input.path)),
+      bindActionHandler(skillCatalogActions.setScene, (input, caller) => catalog.setScene(caller, input)),
       bindActionHandler(skillCatalogActions.setState, (input, caller) => catalog.setState(caller, input)),
       ...workshop ? workshopHandlers(workshop) : [],
     ] };

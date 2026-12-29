@@ -249,6 +249,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
       assistantWorkConnections(ports.homeDirectory, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files },
       (card, find, signal) => service.offers.recordWorkCard(work, card, find, () => signal?.throwIfAborted())),
+      sceneSkills: autoSkills !== false ? definitions().skills.scene(workPartition(work) ?? "home", "assistant").skills : [],
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
       openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),

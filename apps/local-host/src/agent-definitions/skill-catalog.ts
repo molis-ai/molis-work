@@ -6,7 +6,7 @@ import type { KitReport } from "@molis-ai/molis-work-contracts/platform/kit-repo
 import { skillEntriesOf, type PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ObservationSkillStage } from "@molis-ai/molis-work-contracts/services/observation";
-import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
+import { parseSkillRefs, type SkillSceneSetRequest, SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillConnectionBinding, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest, type SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { stripSkillFrontmatter, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -394,7 +394,8 @@ export class SkillCatalog {
     const active = scenes ?? skillSceneChoicesOf(builtinActiveSkillScenes());
     const sceneNames = new Map(active.map(row => [row.scene, row.name]));
     const forWhom = (item: string) => item === "assistant" ? assistantLabel : sceneNames.get(item) ?? item;
-    return { entries: skills.map(skill => {
+    const bindings = ["assistant", ...sceneNames.keys()].map(scene => this.ports.definitions.skills.scene(scopeOf(caller), scene)).filter(row => row.revision);
+    return { ...(bindings.length ? { bindings } : {}), entries: skills.map(skill => {
       const used = counts.get(settingKey(skill.ref.install_id, skill.ref.skill_id));
       return { kind: "skill" as const, entry_id: settingKey(skill.ref.install_id, skill.ref.skill_id).replace("\0", "/"), name: skill.name, description: skill.description,
         version: { label: "" },
@@ -430,6 +431,34 @@ export class SkillCatalog {
       store.recordUse({ ref, name: skill!.declaration.name, scope_ref: scope, caller: round.consumer,
         ...(receipt.run_ref ? { run_ref: receipt.run_ref } : {}), at: new Date().toISOString() });
     }
+  }
+
+  async setScene(caller: ActionExecutionContext, input: SkillSceneSetRequest) {
+    const scope = scopeOf(caller);
+    if (input.skills === "inherit" && scope === "home")
+      throw skillErrors.scope_mismatch("Only projects inherit scene selections", { key: "workbench.skill-catalog.error.project-required" });
+    const refs = input.skills === "inherit" ? "inherit" : parseSkillRefs(input.skills);
+    await caller.beforeEffect();
+    return this.withSnapshot(caller, (skills, settings, scenes) => {
+      caller.assert_authority_current?.();
+      caller.signal?.throwIfAborted();
+      if (input.scene !== "assistant" && (!scenes.has(input.scene) || scope === "home" && scenes.get(input.scene)?.scope === "project"))
+        throw skillErrors.scope_mismatch("Scene is not active in this scope", { key: "workbench.scene.scope_mismatch" });
+      const store = this.ports.definitions.skills;
+      if (refs !== "inherit") {
+        const kept = store.scene(scope, input.scene).skills;
+        for (const ref of refs) {
+          // Keep an unavailable choice until the person removes it, just as in a character.
+          if (kept.some(item => isDeepStrictEqual(item, ref))) continue;
+          const skill = skills.find(item => item.ref.source.plugin_id === ref.source.plugin_id && item.ref.skill_id === ref.skill_id
+            && (scope !== "home" || item.pack.scope === "home") && item.availability.available
+            && settings.get(skillUseKey(item.ref))?.state !== "off");
+          if (!skill) throw skillErrors.not_found("No available skill for this scene", { key: "workbench.skill-catalog.error.not-found" });
+          skill.assertCurrent();
+        }
+      }
+      return store.setScene(scope, { ...input, skills: refs });
+    }, catalogView(caller));
   }
 
   async setState(caller: ActionExecutionContext, input: SkillSettingsSetRequest): Promise<SkillCatalogEntry> {

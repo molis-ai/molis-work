@@ -268,7 +268,7 @@ async function freezeStartCapabilities(
   if (request.action_gateway && actionRefs.length) throw agentErrors.capability_unavailable("Action gateway and individual actions are mutually exclusive", { key: "common.error.invalid" });
   // The Skills the round's role works with (its declaration's, then its Character's): listed for the round to read when its task
   // needs one, under the same catalog rules as its own picks. A round the person asked to run without automatic Skills lists none.
-  const assembled = assembledSkills(role.skills, character?.skills);
+  const assembled = assembledSkills(role.skills, character?.skills, request.auto_skills === false ? undefined : authority.sceneSkills);
   const roleSkills = assembled.length && request.auto_skills !== false && authority.roleSkills
     ? (await authority.roleSkills(skillConsumer, assembled)).filter(entry => entry.assembled && entry.availability.available) : [];
   // The catalog reads the Host adds for them are not a Character's tool picks, so its tool list does not refuse them; the catalog decides each read.

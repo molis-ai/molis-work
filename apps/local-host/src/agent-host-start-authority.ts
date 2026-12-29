@@ -42,6 +42,7 @@ import { readCurrentRole, resolveRoleCharacter, spaceRoles } from "./characters-
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertMemories, memoryForAgentRun, openedMemories } from "./memory/memory-host.js";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { declaredAndHeld, servicePermission } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect, WORKSPACE_READ_PERMISSION } from "./plugin-callers.js";
@@ -238,7 +239,7 @@ export async function startAuthority(
     ...(caller && record && asPlugin ? roundSkills({ client: localHost.actionClient(reference), plugin: asPlugin,
       ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
-      named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) : {}),
+      named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }, homeDirectory) : {}),
     // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants, marked `for_model` so pieces kept from AI are refused.
     ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
       sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
@@ -404,6 +405,8 @@ function pluginSourceStands(actions: BoundActionClient): NonNullable<AgentStartA
 }
 
 /** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */
-function roundSkills(readers: RoundSkillReaders) {
-  return { skillCatalog: roundSkillCatalog(readers), roleSkills: roundRoleSkills(readers) };
+function roundSkills(readers: RoundSkillReaders, home: string | undefined) {
+  const sceneSkills = readers.consumer === "agent" || !readers.plugin.permissions.includes(SKILLS_READ_PERMISSION) ? [] :
+    homeAgentDefinitions(home ?? resolveConfiguredHome()).skills.scene(readers.plugin.project_id ?? "home", readers.consumer).skills;
+  return { skillCatalog: roundSkillCatalog(readers), roleSkills: roundRoleSkills(readers), sceneSkills };
 }

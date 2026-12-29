@@ -77,6 +77,7 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     await page.command("Network.setBlockedURLs", { urls: [] });
     await page.click(retryKit);
     await page.wait("document.querySelector('[data-kit-body] .kit-row')");
+    await page.click("[popovertarget=kit-import-menu]");
     await page.click("[data-kit-act=import-local]");
     await page.wait(
       "document.querySelector('[data-kit-local-import]:not([hidden]) select option[value=project_directory]')",

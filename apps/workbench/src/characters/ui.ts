@@ -226,8 +226,9 @@ function renderDrawer(scope: "personal" | "project"): string {
           <section class="roles-dsec" aria-labelledby="roles-skills-title" data-character-skills-section>
             <div class="roles-dsec__head"><h3 id="roles-skills-title">${uiText("workbench.roles.skills")}</h3></div>
             <p class="mw-field__hint">${uiText("workbench.characters.skills-hint")}</p>
+            <div class="skill-strip" data-character-skill-chips></div>
             <input type="search" class="mw-input" data-character-skill-search aria-label="${uiText("workbench.roles.find-skill")}" placeholder="${uiText("workbench.roles.find-skill")}">
-            <div class="mw-scroll" data-character-skills-list></div>
+            <div class="mw-scroll skill-grid" data-character-skills-list></div>
             <p class="mw-field__hint" data-character-skills-status role="status"></p>
           </section>
           <div class="roles-source">${renderCharacterSource()}</div>
@@ -242,7 +243,7 @@ function renderDrawer(scope: "personal" | "project"): string {
 /** The role page. Its sections are read once and drawn by the program; system and plugin roles are listed only in Settings. */
 export function renderCharacters(model: CharactersUiModel): string {
   const p = model.primitives, personal = model.scope === "personal";
-  const data = `data-characters data-character-scope="${personal ? "personal" : "project"}" data-character-api="${p.escape(model.route_prefix)}/api/platform/characters" data-character-runtime-names="${p.escape(RUNTIME_NAMES)}"`;
+  const data = `data-characters data-character-scope="${personal ? "personal" : "project"}" data-character-prefix="${personal ? "" : p.escape(model.route_prefix)}" data-character-api="${p.escape(model.route_prefix)}/api/platform/characters" data-character-runtime-names="${p.escape(RUNTIME_NAMES)}"`;
   const heading = `<header class="settings-heading"><div class="settings-heading-title"><h1 id="${personal ? "settings-title" : "roles-title"}">${uiText("workbench.characters.title")}</h1></div>
       <p>${uiText(personal ? "workbench.roles.about-personal" : "workbench.roles.about-project")}</p></header>`;
   const builtin = personal ? `<details class="roles-library" data-character-builtin data-character-builtin-api="/api/agent-definitions/roles" data-character-builtin-settings="/settings/prompts">

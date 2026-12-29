@@ -6,6 +6,16 @@ import { SETTINGS_DOCUMENT_STYLES, SKILL_PACK_STYLES } from "@molis-ai/molis-wor
  * `SETTINGS_DOCUMENT_STYLES`. Pages not yet rewritten in those rows keep their grouped cards (`.settings-section`) until they are.
  */
 const PROJECT_SETTINGS_PAGE_BODY = `
+  .settings-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; color: var(--ink-soft); user-select: text; }
+  .settings-markdown :is(h1,h2,h3,h4,h5,h6) { margin: 1.4em 0 .45em; font-size: 1.12em; line-height: 1.55; color: var(--ink); }
+  .settings-markdown :first-child { margin-top: 0; }
+  .settings-markdown :is(ul,ol) { list-style-position: outside; padding-inline-start: 1.65em; }
+  .settings-markdown li { padding-inline-start: .25em; margin-block: .35em; }
+  .settings-markdown blockquote { color: var(--muted); border-inline-start: 2px solid var(--line-strong); margin: 1em 0; padding-inline-start: 1em; }
+  .settings-markdown pre { overflow: auto; white-space: pre-wrap; padding: 12px; border-radius: 8px; background: var(--surface-soft); }
+  .settings-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+  .settings-markdown :is(td,th) { padding: 6px 10px; border: 1px solid var(--line); }
+  [data-markdown-toggle] { justify-self: start; align-self: start; }
   body.settings-page:is(.project-preferences-page, .settings-stage) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); background: var(--page); }
   .project-preferences-chrome { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 24px; border-bottom: 1px solid var(--line); color: var(--muted); background: var(--paper); font-size: 12px; }
   .project-preferences-chrome > a { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); border-radius: 8px; }

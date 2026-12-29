@@ -13,7 +13,7 @@ import type { AgentManifest, PluginDefinition, PluginManifest, PluginMethodDefin
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentFrozenCharacter, AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -34,6 +34,8 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { bodiesOf, declarationsOf, declaredPrompts, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
+import { contentBundle, CONTENT_PLUGIN_ID } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -208,6 +210,17 @@ test("P1-04: AssistantService.send({ auto_skills: false }) omits role-skills fro
   const normalRoleSkills = wireMaterials(requests.at(-1)!).find(item => item.material_id === "role-skills");
   assert.ok(normalRoleSkills && normalRoleSkills.text.includes(ROLE_SKILLS_PROMPT.body), "default round carries role-skills in model context");
 
+  const extra = { id: "review-notes", body: "Read the original meeting notes first." };
+  await h.install(contentBundle(packageAuthor(), { skills: [extra] }));
+  await h.client.invoke({ ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] },
+    { capability_id: skillCatalogActions.setScene.capability_id }, { scene: "assistant", expected_revision: 0,
+      skills: [{ source: { kind: "plugin", plugin_id: CONTENT_PLUGIN_ID }, skill_id: extra.id }] });
+  const selected = await service.send({ text: "查看会议记录", request_id: "scene-skills" }, { project_ref: h.reference });
+  await until(async () => (await service.read(selected.work.work_id)).work.state === "completed", "scene skills round");
+  const selectedSkills = wireMaterials(requests.at(-1)!).find(item => item.material_id === "role-skills");
+  assert.ok(!normalRoleSkills.text.includes(extra.id) && selectedSkills?.text.includes(extra.id), "the next round sees the selected method");
+  assert.ok(!selectedSkills.text.includes(extra.body), "the method body stays on demand");
+
   // Round with auto_skills: false in a fresh work: role-skills is omitted from frozen materials and model context.
   const beforeOff = requests.length;
   const off = await service.send({ text: "这次不用自动技能", request_id: "role-skills-off", auto_skills: false }, { project_ref: h.reference });
@@ -360,8 +373,17 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
   assert.equal(captured.at(-1)?.prompts.includes(SKILL_BINDINGS.prompt_id), false);
   assert.ok(captured.at(-1)?.materials.includes("role-skills"));
 
+  // SDIR-07: the host's scene extends this role with a connector. A duplicate stays a single choice.
+  let effective: readonly SkillRef[] = [];
+  await host.start("gateway-probe", baseRequest("role-plain"), {
+    ...authority, sceneSkills: [plainRef, connectorRef],
+    roleSkills: (consumer, refs) => { effective = refs; return authority.roleSkills!(consumer, refs); },
+  });
+  assert.deepEqual(effective, [plainRef, connectorRef]);
+  assert.ok(captured.at(-1)?.prompts.includes(SKILL_BINDINGS.prompt_id));
+
   // 4) auto_skills: false omits roleSkills, so SKILL_BINDINGS is not injected either.
-  await host.start("gateway-probe", baseRequest("role-connector", { auto_skills: false }), authority);
+  await host.start("gateway-probe", baseRequest("role-connector", { auto_skills: false }), { ...authority, sceneSkills: [connectorRef] });
   assert.equal(captured.at(-1)?.prompts.includes(SKILL_BINDINGS.prompt_id), false);
   assert.equal(captured.at(-1)?.materials.includes("role-skills"), false);
 

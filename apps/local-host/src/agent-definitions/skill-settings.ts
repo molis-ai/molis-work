@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { parseSkillRefs, skillErrors, type SkillSceneBinding, type SkillSceneSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillCase, SkillCaseFields, SkillLineage, SkillSettingsSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import {
   applySqliteBaseline, openHomeBlockDatabase, homeTransaction, type HomeTables, type openHomeSqliteDatabase, type SqliteBaseline, type
@@ -10,6 +11,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 
 // The Agent definitions SQLite tables in `home/home.db`:
 // - `agent_declarations`: each installation's last registered Agent declaration (PG-051 Q1 b, SLIM-05).
+// - `skill_scene_bindings`: ordered references chosen for an active scene, scoped by the person.
 // - `skill_settings` & `skill_uses`: a Skill's state in a scope and the record of its accepted uses (specs/skill-packs §7–8).
 // - `skill_cases` & `skill_lineage`: known answers of the person's own Skills and sources of their copies (authoring-path-design §3).
 
@@ -83,6 +85,10 @@ export function notRunning(registration: AgentDefinitionRegistration): AgentDefi
 
 /** The two tables, as the store's baseline creates them and as the 1 → 2 step adds them (the step only creates them, empty). */
 export const SKILL_TABLES_SQL = `
+CREATE TABLE skill_scene_bindings (
+  scope_ref TEXT NOT NULL, scene TEXT NOT NULL, skills TEXT NOT NULL, revision INTEGER PRIMARY KEY AUTOINCREMENT,
+  UNIQUE (scope_ref, scene)
+);
 CREATE TABLE skill_settings (
   scope_ref TEXT NOT NULL, install_id TEXT NOT NULL, skill_id TEXT NOT NULL, state TEXT NOT NULL, enabled_at TEXT NOT NULL, enabled_by TEXT NOT NULL,
   revision INTEGER PRIMARY KEY AUTOINCREMENT, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL,
@@ -129,6 +135,28 @@ export function skillUseKey({ install_id, skill_id }: Pick<SkillSelection, "inst
 
 export class SkillSettingsStore {
   constructor(private readonly db: DatabaseSync, private readonly now: () => Date) {}
+
+  /** A missing row inherits. An empty list is a deliberate selection of no skills. */
+  scene(scopeRef: string, scene: string): SkillSceneBinding {
+    const row = this.db.prepare(`SELECT scope_ref, skills, revision FROM skill_scene_bindings
+      WHERE scene = ? AND scope_ref IN ('home', ?) ORDER BY scope_ref = 'home' LIMIT 1`).get(scene, scopeRef);
+    return { scene, scope: !row || row.scope_ref === "home" ? "home" : "project",
+      revision: Number(row?.revision ?? 0), skills: row ? parseSkillRefs(JSON.parse(String(row.skills))) : [] };
+  }
+
+  setScene(scopeRef: string, input: SkillSceneSetRequest): SkillSceneBinding {
+    return homeTransaction(this.db, () => {
+      if (this.scene(scopeRef, input.scene).revision !== input.expected_revision)
+        throw skillErrors.settings_locked("Scene selection changed", { key: "workbench.kit.scene-conflict" });
+      if (input.skills === "inherit") {
+        this.db.prepare("DELETE FROM skill_scene_bindings WHERE scope_ref = ? AND scene = ?").run(scopeRef, input.scene);
+      } else {
+        this.db.prepare("INSERT OR REPLACE INTO skill_scene_bindings(scope_ref, scene, skills) VALUES (?, ?, ?)")
+          .run(scopeRef, input.scene, JSON.stringify(input.skills));
+      }
+      return this.scene(scopeRef, input.scene);
+    }, "Skill scene settings");
+  }
 
   setting(scopeRef: string, installId: string, skillId: string): SkillSetting | undefined {
     return this.db.prepare("SELECT * FROM skill_settings WHERE scope_ref = ? AND install_id = ? AND skill_id = ?").get(scopeRef, installId, skillId) as SkillSetting | undefined;

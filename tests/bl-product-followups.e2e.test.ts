@@ -117,6 +117,7 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   for (const locale of ["zh", "en"]) {
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
     await b.waitFor("!!document.querySelector('[data-kit-act=import-local]')");
+    await b.click("[popovertarget=kit-import-menu]");
     await b.click("[data-kit-act=import-local]");
     await b.evaluate("document.querySelector('[data-kit-local-import] select').value='project_directory'");
     await b.click("[data-kit-local-import] > button");

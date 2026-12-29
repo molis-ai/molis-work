@@ -1,6 +1,7 @@
 import type { AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { AgentDisplayModel } from "../../settings-view.js";
+import { markdownToggle } from "./markdown.js";
 import { element as el } from "./elements.js";
 
 type PromptDefinition = PromptView | AgentRoleView;
@@ -135,6 +136,7 @@ function buildPromptEditor(ctx: PromptCtx, prompt: PromptView) {
   });
   actions.append(reset, cancel, save);
   box.append(area, editNote);
+  markdownToggle(area);
   if (prompt.sync_blocked) {
     const note = promptFromTemplate(ctx.root, "template[data-prompt-sync-note]");
     note.dataset.promptSyncBlocked = prompt.sync_blocked;

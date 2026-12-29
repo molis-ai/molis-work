@@ -276,6 +276,8 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-skills--skills-cases-put.description" } },
   "system.skills/skills.cases.remove": { title: { key: "workbench.capability-library.system-skills--skills-cases-remove.title" },
     description: { key: "workbench.capability-library.system-skills--skills-cases-remove.description" } },
+  "system.skills/skills.scenes.set": { title: { key: "workbench.skill-catalog.set-scene.title" },
+    description: { key: "workbench.skill-catalog.set-scene.description" } },
   "system.skills/skills.settings.set": { title: { key: "workbench.capability-library.system-skills--skills-settings-set.title" },
     description: { key: "workbench.capability-library.system-skills--skills-settings-set.description" } },
   "system.skills/skills.sources.read": { title: { key: "workbench.capability-library.system-skills--skills-sources-read.title" },

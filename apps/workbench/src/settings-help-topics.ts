@@ -24,6 +24,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.authorizations.title", what: "workbench.settings-help.authorizations.what",
     how: "workbench.settings-help.authorizations.how", scope: "workbench.settings-help.authorizations.scope",
   },
+  scenes: {
+    title: "workbench.kit.scenes", what: "workbench.kit.scenes-note",
+    how: "workbench.settings-help.scenes.how", scope: "workbench.settings-help.kit.scope",
+  },
   kit: {
     title: "workbench.settings-help.kit.title", what: "workbench.settings-help.kit.what",
     how: "workbench.settings-help.kit.how", scope: "workbench.settings-help.kit.scope",

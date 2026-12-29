@@ -461,8 +461,8 @@ export class CharacterRoles {
   }
 }
 
-const toolsOf = (content: CharacterRoleContent): Pick<CharacterOriginalEntry, "host_tools" | "action_tools" | "imported_skills"> =>
-  ({ host_tools: content.host_tools, ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }),
+const toolsOf = (content: CharacterRoleContent): Pick<CharacterOriginalEntry, "host_tools" | "action_tools" | "skills" | "imported_skills"> =>
+  ({ host_tools: content.host_tools, ...optionalCapabilities(content),
     ...(content.import_snapshot ? { imported_skills: content.import_snapshot.skills.map(skill => ({ id: skill.id, name: skill.name, compatibility: skill.compatibility,
       ...(skill.reason ? { reason: skill.reason } : {}) })) } : {}) });
 

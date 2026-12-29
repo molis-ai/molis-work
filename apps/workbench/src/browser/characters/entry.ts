@@ -250,7 +250,7 @@ class TaskRolePicker {
     status.className = "roles-hint"; status.dataset.taskRoleNotice = ""; status.setAttribute("role", "status");
     q("drawer-foot").before(status);
     const actions = characterActionClient({ q: find, request, changed: () => drawer.changed() });
-    const skills = characterSkillClient({ q: find, changed: () => drawer.changed() });
+    const skills = characterSkillClient({ q: find, prefix, changed: () => drawer.changed() });
     const drawer = new RoleDrawer({
       q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, api: roleRoute(projectId),
       reload: async () => { await this.load(); this.emit(); },

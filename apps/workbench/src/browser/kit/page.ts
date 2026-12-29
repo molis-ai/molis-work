@@ -1,3 +1,8 @@
+import type { SkillSceneSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
+import { markdownToggle } from "../settings/markdown.js";
+import { directoryEntries, sceneDirectory, stateFilters } from "./directory.js";
+import { directoryKeys, selectionAction } from "./selection.js";
+import { changeReading, rememberScroll } from "./reading.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
@@ -70,7 +75,7 @@ export function mountKitPromptEditor(
     form.dataset.kitPromptKey = prompt.key;
     const text = el("textarea", "mw-textarea");
     text.rows = Math.min(18, Math.max(5, prompt.body.split("\n").length + 1));
-    text.value = prompt.body;
+    text.defaultValue = text.value = prompt.body;
     text.setAttribute("aria-label", readText("workbench.settings-prompts.edit-prompt-title", { title: prompt.title }));
     const errorEl = el("p", "settings-form-error");
     errorEl.setAttribute("role", "alert");
@@ -113,6 +118,7 @@ export function mountKitPromptEditor(
       actions.append(undoBtn);
     }
     form.append(text);
+    markdownToggle(text, saveBtn);
     if (prompt.sync_blocked) {
       const holder = el("div");
       holder.innerHTML = renderNote({ text: readText(SYNC_NOTE[prompt.sync_blocked]), tone: "warning", attrs: { "data-prompt-sync-blocked": prompt.sync_blocked } });
@@ -151,18 +157,18 @@ export function mountKitPromptEditor(
 
 type KitFocus = "detail" | "from" | "import" | WritingFocus;
 
-interface KitRuntime {
+export interface KitRuntime {
+  undo?: SkillSceneSetRequest;
+  scroll?: () => void;
   root: HTMLElement;
   body: HTMLElement;
   notice: HTMLElement;
   search: HTMLInputElement;
-  groupSelect: HTMLSelectElement | null;
   project: string;
   pluginsHref: string;
   view: View;
   kit: Kit | undefined;
   failure: unknown;
-  entering: boolean;
   disposed: boolean;
   savedPrompt: { data: PromptRecordResponse; undo?: PromptUndoState } | undefined;
   writing: ReturnType<typeof skillWriting>;
@@ -175,7 +181,7 @@ interface KitRuntime {
 }
 
 function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
-  const { root, body, notice, project, pluginsHref, view, writing } = rt;
+  const { root, body, notice, project, view, writing } = rt;
   if (rt.disposed) return;
   if (rt.failure) {
     body.innerHTML = renderEmpty({ icon: "alert", title: readText("workbench.kit.read-failed"), body: readText("workbench.kit.host-did-not-respond"), className: "mw-empty--error",
@@ -194,19 +200,38 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const editing = Boolean(view.workshop || view.asking || view.importing);
   root.classList.toggle("kit-reading", editing || Boolean(entry && pack));
   root.closest(".capability-index")?.classList.toggle("kit-only", Boolean(entry || editing) || view.kind !== "all" && view.kind !== "action");
-  if (view.workshop) { body.innerHTML = writing.workshop() ?? ""; writing.focus(body, focus); return; }
+  if (view.workshop) {
+    body.innerHTML = writing.workshop() ?? "";
+    const area = body.querySelector<HTMLTextAreaElement>("textarea.au-body");
+    if (area) markdownToggle(area);
+    writing.focus(body, focus); return;
+  }
   if (view.importing && !view.asking) {
     body.innerHTML = importPanel(rt.kit, project, view.importing);
     if (focus === "import") root.querySelector<HTMLElement>("#kit-import-title")?.focus();
     return;
   }
   const asking = writing.asking();
-  if (asking || entry && pack) {
-    body.innerHTML = `<section class="kit-detail${rt.entering ? " is-entering" : ""}"${!asking && entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText("workbench.kit.entry-detail"))}">${asking ?? itemMarkup(rt.kit, entry!, pack!, project)}</section>`;
+  const scenes = root.dataset.kitSection === "scenes";
+  const tools = root.querySelector<HTMLElement>(".kit-tools");
+  if (tools) tools.hidden = Boolean(entry || view.batch || scenes && !view.assignment);
+  const states = tools?.querySelector<HTMLElement>("[data-kit-group]");
+  if (states && !tools?.hidden) states.innerHTML = stateFilters(view);
+  const count = root.querySelector<HTMLElement>("[data-kit-count]");
+  if (count) count.textContent = scenes && !view.assignment ? "" : String(directoryEntries(rt.kit, view).length);
+  root.classList.toggle("kit-batching", Boolean(view.batch));
+  const detail = asking || entry && pack ? `<section class="kit-detail"${!asking && entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText("workbench.kit.entry-detail"))}">${asking ?? itemMarkup(rt.kit, entry!, pack!, project)}</section>` : "";
+  const oldRail = body.querySelector<HTMLElement>(".kit-rail");
+  const retained = oldRail?.scrollTop ?? 0;
+  if (oldRail && detail && !asking && view.item && oldRail.querySelector(`[data-kit-v="${CSS.escape(view.item)}"]`) && focus === "detail") {
+    oldRail.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    oldRail.querySelector(`[data-kit-v="${CSS.escape(view.item)}"]`)!.setAttribute("aria-current", "true");
+    body.querySelector(".kit-detail")!.outerHTML = detail;
   } else {
-    body.innerHTML = directoryMarkup(rt.kit, view, library, pluginsHref);
+    body.innerHTML = asking ? detail : scenes && !view.assignment ? sceneDirectory(rt.kit, view) : directoryMarkup(rt.kit, view, library, detail);
+    const rail = body.querySelector<HTMLElement>(".kit-rail");
+    if (rail) rail.scrollTop = retained;
   }
-  rt.entering = false;
   const skillBox = body.querySelector<HTMLElement>("[data-kit-skill]");
   if (skillBox && entry?.kind === "skill") {
     drawSkill(skillBox, entry, project, notice, () => {
@@ -231,25 +256,53 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     }, cached?.data, cached?.undo);
   }
   writing.focus(body, focus);
-  if (focus === "detail") body.querySelector<HTMLElement>(".kit-detail h3")?.focus();
+  if (focus === "detail") {
+    const heading = body.querySelector<HTMLElement>(".kit-detail h3");
+    heading?.focus({ preventScroll: true });
+    body.querySelector(".kit-detail")?.scrollIntoView({ block: "start" });
+  }
   if (focus === "from") (body.querySelector<HTMLElement>(`[data-kit-act="item"][data-kit-v="${CSS.escape(view.from ?? "")}"]`) ?? rt.search)?.focus();
 }
 
 async function runKitAction(rt: KitRuntime, name: string, value: string | undefined, origin: HTMLElement) {
-  const { root, search, groupSelect, project, pluginsHref, view } = rt;
-  if (name === "expand") { view.expanded = !view.expanded; return rt.draw(); }
+  const { root, search, project, pluginsHref, view } = rt;
+  if (name === "state-filter" || name === "clear-g") {
+    view.group = name === "clear-g" ? "all" : value as View["group"];
+    view.page = 0;
+    rt.draw();
+    root.querySelector<HTMLElement>(".kit-states [aria-pressed=true]")?.focus({ preventScroll: true });
+    return;
+  }
+  if (name === "page") {
+    view.page = Number(value);
+    rt.draw();
+    rt.body.querySelector<HTMLElement>(".kit-row")?.focus();
+    return;
+  }
   if (name === "item") {
     const entry = value && rt.kit?.byKey.get(value);
-    if (!entry) return;
-    rt.open(entry.pack, entry.key, view.from ?? entry.key);
-    return rt.draw("detail");
+    if (!entry || entry.key === view.item) return;
+    const from = origin.closest(".kit-rail") || !view.item ? entry.key : view.from ?? view.item;
+    if (!view.item) rt.scroll = rememberScroll(rt.body);
+    rt.open(entry.pack, entry.key, from);
+    return changeReading(rt.body, () => rt.draw("detail"), true);
   }
   if (name === "up") {
+    if (view.from && view.from !== view.item) {
+      const previous = rt.kit?.byKey.get(view.from);
+      if (previous) {
+        rt.open(previous.pack, previous.key, previous.key);
+        return changeReading(rt.body, () => rt.draw("detail"), true);
+      }
+    }
     view.from ??= view.item; view.item = view.pack = undefined; view.detail = false; rt.savedPrompt = undefined;
-    rt.draw("from"); view.from = undefined; return;
+    changeReading(rt.body, () => { rt.draw("from"); rt.scroll?.(); }, false);
+    view.from = undefined; rt.scroll = undefined;
+    return;
   }
+  if (["scene", "scene-save", "scene-cancel", "scene-undo", "inherit", "batch", "batch-export", "batch-state", "pick", "unpick"].includes(name))
+    return selectionAction(rt, name, value);
   if (name === "clear-q") { view.query = ""; search.value = ""; search.focus(); return rt.draw(); }
-  if (name === "clear-g") { view.group = "all"; if (groupSelect) groupSelect.value = "all"; return rt.draw(); }
   if (name === "retry") return rt.reload();
   if (name === "import") return root.querySelector<HTMLInputElement>("[data-kit-file]")!.click();
   if (name === "import-local") return skillUi()?.importPanel(root.querySelector<HTMLElement>("[data-kit-local-import]")!, project, rt.load);
@@ -285,12 +338,11 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
 export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const project = root.dataset.project ?? "";
   const $ = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-kit-${name}]`)!;
-  const body = $("body"), notice = $("notice"), search = $<HTMLInputElement>("search"), kindSelect = root.querySelector<HTMLSelectElement>("[data-kit-kind]"), groupSelect = root.querySelector<HTMLSelectElement>("[data-kit-group]");
-  const sceneSelect = root.querySelector<HTMLSelectElement>("[data-kit-scene]");
+  const body = $("body"), notice = $("notice"), search = $<HTMLInputElement>("search"), kindSelect = root.querySelector<HTMLSelectElement>("[data-kit-kind]");
   const section = root.dataset.kitSection;
   const pluginsHref = `/projects/${encodeURIComponent(project || "personal")}/settings/plugins`;
   const view: View = { query: search.value, kind: section === "library" ? "all" : section === "tools" ? "tool" : section === "mcp" ? "mcp" : "skill",
-    group: "all", detail: false, scene: sceneSelect ? "assistant" : undefined };
+    group: "all", detail: false };
   const link = (page ?? { address: () => new URL(location.href) }).address().searchParams;
   let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
   let turn = 0;
@@ -306,13 +358,13 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   };
 
   const rt: KitRuntime = {
-    root, body, notice, search, groupSelect, project, pluginsHref, view,
-    kit: undefined, failure: undefined, entering: false, disposed: false, savedPrompt: undefined,
+    root, body, notice, search, project, pluginsHref, view,
+    kit: undefined, failure: undefined, disposed: false, savedPrompt: undefined,
     writing: null!, say, fail,
     open(pack?: string, item?: string, from?: string) {
       const nextPack = pack ?? view.pack;
       if (nextPack !== view.pack || item !== view.item) rt.savedPrompt = undefined;
-      view.pack = nextPack; view.item = item; view.from = from; view.detail = true; rt.entering = true;
+      view.pack = nextPack; view.item = item; view.from = from; view.detail = true;
     },
     async load() {
       const mine = ++turn;
@@ -322,12 +374,6 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
         if (mine !== turn || rt.disposed) return;
         setSkillScenes(catalog.scenes ?? []);
         rt.kit = kitOf(catalog);
-        if (sceneSelect) {
-          sceneSelect.replaceChildren(new Option(readText("workbench.common.assistant"), "assistant"),
-            ...(catalog.scenes ?? []).map(scene => new Option(scene.name, scene.scene)));
-          if (!Array.from(sceneSelect.options).some(option => option.value === view.scene)) view.scene = "assistant";
-          sceneSelect.value = view.scene ?? "assistant";
-        }
         if (followLink) {
           followLink = false;
           const selected = linkedKitEntry(catalog, link);
@@ -349,32 +395,45 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
       if (section === "kit") {
         view.query = search.value = ""; view.kind = "skill"; view.group = "all";
         if (kindSelect) kindSelect.value = "skill";
-        if (groupSelect) groupSelect.value = "all";
       }
       rt.open(entry.pack, entry.key);
     },
   });
-  page?.retain({ dispose() { rt.disposed = true; setSkillScenes([]); } });
+  const release = directoryKeys(root, search, view);
+  page?.retain({ dispose() { rt.disposed = true; release(); setSkillScenes([]); } });
 
   let leaveInFlight = false;
   root.addEventListener("click", event => {
-    const origin = (event.target as Element).closest<HTMLElement>("[data-kit-act]");
+    const target = event.target as Element;
+    if (view.busy) return;
+    const remove = target.closest<HTMLElement>("[data-unpick]");
+    if (remove) { void selectionAction(rt, "unpick", remove.dataset.unpick); return; }
+    const origin = target.closest<HTMLElement>("[data-kit-act]");
     if (!origin || !root.contains(origin) || (origin as HTMLButtonElement).disabled || leaveInFlight) return;
     const name = origin.dataset.kitAct!;
+    origin.closest<HTMLElement>("[popover]")?.hidePopover();
     const go = () => {
       const keepRestore = name !== "au-undelete" && Boolean(notice.querySelector('[data-kit-act="au-undelete"]'));
       if (!keepRestore) notice.hidden = true;
       runKitAction(rt, name, origin.dataset.kitV, origin).catch(cause => fail(cause));
     };
-    const proceed = rt.writing.leaving(name);
+    const prompt = body.querySelector<HTMLTextAreaElement>(".kit-prompt-editor textarea");
+    const proceed = prompt && prompt.defaultValue !== prompt.value && (name === "up" || name === "item" && origin.dataset.kitV !== view.item)
+      ? globalThis.molisWorkPageConfirm({ title: readText("workbench.skill-improve.discard-title"), body: readText("workbench.kit.discard-prompt"),
+        confirmLabel: readText("workbench.skill-improve.discard-confirm"), tone: "danger" })
+      : rt.writing.leaving(name);
     if (proceed === true) { go(); return; }
     leaveInFlight = true;
     void proceed.then(ok => { leaveInFlight = false; if (ok && !rt.disposed && root.isConnected) go(); }, cause => { leaveInFlight = false; fail(cause); });
   });
-  search.addEventListener("input", () => { view.query = search.value; rt.draw(); });
-  sceneSelect?.addEventListener("change", () => { view.scene = sceneSelect.value; rt.draw(); });
-  kindSelect?.addEventListener("change", () => { view.kind = kindSelect.value as View["kind"]; view.item = undefined; rt.draw(); });
-  groupSelect?.addEventListener("change", () => { view.group = groupSelect.value as View["group"]; rt.draw(); });
+  const filter = () => {
+    view.item = view.from = view.pack = undefined;
+    view.detail = false;
+    view.page = 0;
+    rt.draw();
+  };
+  search.addEventListener("input", () => { view.query = search.value; filter(); });
+  kindSelect?.addEventListener("change", () => { view.kind = kindSelect.value as View["kind"]; view.group = "all"; filter(); });
   listenForImports(root, project, view, () => !rt.disposed, focus => rt.draw(focus), fail);
   rt.draw();
   void rt.load();
@@ -408,8 +467,9 @@ function notify(notice: HTMLElement, text: string, tone: "success" | "danger", n
 
 function drawSkill(box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>, project: string, notice: HTMLElement, redraw: () => void,
   decorate: (box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>) => void): void {
-  const outer = box.querySelector(".kit-outer");
+  const outer = box.querySelector(".kit-outer"), associated = box.querySelector(".kit-associated");
   skillUi()?.detail(box, entry.skill, project, { notice, redraw });
-  if (outer) box.append(outer);
+  if (outer) box.append(box.querySelector(".kit-related")!, outer);
   decorate(box, entry);
+  if (associated) box.querySelector(":scope > header")?.after(associated);
 }

@@ -731,6 +731,9 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
     say() {},
   }, initial);
   const textarea = container.querySelector("textarea")!;
+  assert.ok(textarea.hidden, "open the prompt in reading mode");
+  container.querySelector("[data-markdown-toggle]")!.click();
+  assert.equal(textarea.hidden, false);
   textarea.value = "Edited prompt";
   container.querySelector(".mw-btn--primary")!.click();
   await new Promise(resolve => setImmediate(resolve));

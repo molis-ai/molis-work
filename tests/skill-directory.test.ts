@@ -29,6 +29,8 @@ test("SDIR-04 directory searches by source, use and tool ID without leaking unre
     assert.deepEqual(show("all", "  Notes  "), ["report", "decide", "outline", "lost", "read", "prompt"]);
     assert.deepEqual(show("skill", "", "on", "planning"), ["decide"]);
     assert.deepEqual(show("skill", "", "na"), ["lost"]);
+    assert.deepEqual(show("skill", "", "auto"), ["report"]);
+    assert.deepEqual(show("skill", "", "manual"), ["decide"]);
     assert.deepEqual(show("skill", "", "off", "assistant"), ["outline"]);
     assert.deepEqual(show("skill", "", "all", "planning"), ["decide", "outline", "lost"]);
     const markup = directory.directoryMarkup(kit, { kind: "skill", query: "report", group: "all" }, false, "/settings");

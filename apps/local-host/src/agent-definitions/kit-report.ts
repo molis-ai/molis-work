@@ -190,7 +190,8 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
       version: { label: "", ...(view.default_updated ? { change: { kind: "default_updated" as const } } : {}) },
       where: view.used_by, usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
       export: view.effective === "user" ? "user_data" : "none", ref: { owner_id: owner.owner_id, prompt_id: prompt.prompt_id },
-      prompt: { use: prompt.kind, edited: view.effective === "user", roles: owner.owner_id === ASSISTANT_PLUGIN_ID ? [] : rolesOf(prompt) } };
+      prompt: { use: prompt.kind, edited: view.effective === "user", roles: owner.owner_id === ASSISTANT_PLUGIN_ID ? [] : rolesOf(prompt),
+        ...(prompt.skills?.length ? { skills: [...prompt.skills] } : {}) } };
   });
   // The assistant's own roles are one: the personal assistant every role-less prompt hangs under (§4.2).
   const roles = owner.owner_id === ASSISTANT_PLUGIN_ID ? [assistantEntry(owner, common, usage, say)] : owner.roles.map((role): KitReportedEntry => {
@@ -199,17 +200,18 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
     return { ...common, ...(placed.available && placed.off?.(role) ? { availability: { available: false as const, reason: "disabled" } } : {}), kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name), description: (copy?.purpose ?? role.purpose),
       declares: { ...common.declares, tools }, where: [], usage: usage(role.prompt_ids.map(id => `${owner.owner_id}/${id}`)),
       manage: charactersManageLink(locale), export: "reference", ref: roleRef(role),
-      role: { subagent: Boolean(role.subagent), execution: role.execution, host_tools: tools } };
+      role: { subagent: Boolean(role.subagent), execution: role.execution, host_tools: tools, ...(role.brings?.skills?.length ? { skills: role.brings.skills } : {}) } };
   });
   return [...roles, ...prompts];
 }
 
 function assistantEntry(owner: AgentDefinitionRegistration, common: Common, usage: (keys: string[]) => KitUsage, say: ReturnType<typeof words>): KitReportedEntry {
+  const assistant = ASSISTANT_AGENT.roles.find(role => role.role_id === ASSISTANT_ROLE_ID);
   const tools = [...new Set(ASSISTANT_AGENT.roles.flatMap(role => role.host_tools ?? []))];
   return { ...common, kind: "role", entry_id: "assistant", name: say.assistant, description: say.assistantAbout,
     declares: { ...common.declares, tools }, where: [], usage: usage(owner.prompts.map(prompt => `${owner.owner_id}/${prompt.prompt_id}`)),
     manage: { href: "/settings/assistant", label: say.assistant }, export: "reference", ref: ASSISTANT,
-    role: { subagent: false, execution: ASSISTANT_AGENT.roles.find(role => role.role_id === ASSISTANT_ROLE_ID)?.execution ?? "read-only", host_tools: tools } };
+    role: { subagent: false, execution: assistant?.execution ?? "read-only", host_tools: tools, ...(assistant?.skills?.length ? { skills: [...assistant.skills] } : {}) } };
 }
 
 /** The register's prompts and roles in the call's scope: each installation's in its pack, the Host's own in Molis Work's. */

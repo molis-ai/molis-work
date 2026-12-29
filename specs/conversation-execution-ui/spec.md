@@ -126,6 +126,8 @@
 
 先实现公共显示，再接入实时更新，最后用组件板、各入口的定向测试和 `pnpm build` 核对。验单字、突发、停顿、组合字素、减动效、选区、Markdown 闭合、前后台和停止。真实页面按项目指定测试浏览器验证，和模拟时钟与模型实测分别记录。
 
+正式页面与设计工具包共用显现逻辑和稳定换行样式。渐显和减弱动态效果由 `stream-flow.ts` 负责，移除原有 2px 模糊关键帧及其覆盖规则。构建后用 `node docs/design/kit/build.mjs --check` 核对原型使用的生成文件。
+
 1. **`molisStreamText` v2（`packages/design-system/src/browser/stream-text.ts`）**：
    - **保持同步返回签名兼容**：保留 `molisStreamText(container, html, options): StreamTextResult` 同步契约不变，在此基础上提供基于 `requestAnimationFrame` 的自适应释放缓冲（实时回复显式传 `reveal: true`，`pace` 可额外合并同帧绘制，最终帧省略 `reveal` 或传 `false` 同步收尾）。短队列逐词细腻释放，长队列自动加速追赶（开始显现的额外等待 `≤ 120ms`，流结束当帧收尾）。
    - **在途波浪动画不断裂**：保留正在播放的 `.mw-fresh` 在途片段，正常单片 `320ms`，最多 `LIVE = 6` 个片段连续落定。追加新字时不一并结束前一批动画。

@@ -31,6 +31,8 @@ The two held out have another shape. A round takes from nothing to half the wind
 HOME=$(mktemp -d) MOLIS_EVAL_API_KEY=<key> node --import tsx scripts/evaluation/long-conversations/run.mts --conversation coding --out /tmp/coding-1.json
 ```
 
+The product now compacts matter by matter only, so a new run measures that; the numbers of one summary below stand as they were taken. `--titles` needs summaries to come down to a line, which at the real limit takes some fifty rounds: for such a run, lower the share all summaries may take (`segments.limits.total` in `createPrologueCompactor`) to 0.03 in a scratch checkout. The product has no switch for it.
+
 `--stand-in` runs it with a scripted model, which costs nothing and shows whether the plumbing works. One conversation takes 2 to 6 minutes. The product's own Home is a scratch one in any case; the scratch `HOME`, with which the baseline was run, is so that `~` does not lead the model's commands to the person's files. The key stays in the running process: the scratch Home gets a loopback address and a token that means nothing.
 
 ## The window
@@ -39,7 +41,7 @@ Everything is measured in a window of 120,000 tokens. In a smaller one the runti
 
 ## Matter by matter, the third time
 
-2026-12-28, `deepseek-flash`, thinking off, Prologue `a5b9cb3be` (local branch `feat/segmented-compaction`), Host `389adb0c85` (`lane/segmented-compaction-trial`). Two things changed since the second time. An earlier round opens under one short name, `r5` for the fifth, and the reader says so when it is given anything else. And over the limit the earliest summaries first shrink to their title and the few lines their writer put in front, and only where these take half the room to one line. The reader also starts at the beginning when no offset is given. Nothing was changed once the runs had begun. One summary is from the two comparisons below: ten runs of each of the four, five of each held out.
+2026-12-28, `deepseek-flash`, thinking off, Prologue `a5b9cb3be` (merged as [molis-prologue#313](https://github.com/molis-ai/molis-prologue/pull/313)), Host `389adb0c85` (`lane/segmented-compaction-trial`). Two things changed since the second time. An earlier round opens under one short name, `r5` for the fifth, and the reader says so when it is given anything else. And over the limit the earliest summaries first shrink to their title and the few lines their writer put in front, and only where these take half the room to one line. The reader also starts at the beginning when no offset is given. Nothing was changed once the runs had begun. One summary is from the two comparisons below: ten runs of each of the four, five of each held out.
 
 | | One summary | Matter by matter | Line | |
 | --- | --- | --- | --- | --- |
@@ -70,7 +72,7 @@ Everything is measured in a window of 120,000 tokens. In a smaller one the runti
 
 ## Matter by matter, the second time
 
-2026-12-28, `deepseek-flash`, thinking off, Prologue `fa76852de` (local branch `feat/segmented-compaction`), wired as below. Three things changed since the first comparison: a matter's summary is asked behind the last request, at the cached price; over the limit the earliest summaries shrink to a line, their title and one point, and are no longer written together from the records; and where the summaries cannot be asked that way, the page on where things stand reads them instead of the records. Nothing was changed once the runs had begun. One summary is the ten runs of the first comparison.
+2026-12-28, `deepseek-flash`, thinking off, Prologue `fa76852de` (an earlier state of the same branch), wired as below. Three things changed since the first comparison: a matter's summary is asked behind the last request, at the cached price; over the limit the earliest summaries shrink to a line, their title and one point, and are no longer written together from the records; and where the summaries cannot be asked that way, the page on where things stand reads them instead of the records. Nothing was changed once the runs had begun. One summary is the ten runs of the first comparison.
 
 | | One summary | Matter by matter | Line | |
 | --- | --- | --- | --- | --- |

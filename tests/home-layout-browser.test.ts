@@ -551,6 +551,16 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
   next = () => new Promise(() => {});
   void asking.arrange("先说的"); void asking.arrange("后说的"); asking.stop();
   assert.deepEqual(back, ["排不出来", "后说的"]);
+  const held = Promise.withResolvers<typeof answer>();
+  next = () => held.promise;
+  const arranging = asking.arrange("A  首页\nB");
+  asking.drop();
+  asking.drop();
+  held.resolve(answer);
+  await arranging;
+  assert.deepEqual(back, ["排不出来", "后说的", "A  首页\nB"]);
+  assert.equal(asking.arranging(), null);
+  assert.equal(asking.proposal(), null);
   asking.dispose();
   assert.deepEqual([said.at(-1), said.filter(line => line === "dismissed").length, saves.length], ["dismissed", 1, 1], "every change left out is a suggestion not taken");
 });

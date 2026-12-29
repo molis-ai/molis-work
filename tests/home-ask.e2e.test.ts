@@ -25,12 +25,26 @@ test("a suggestion stands on the page before it is saved, one change can be left
     const said = document.getElementById("said"), api = window.molisCustomBlock, ask = () => api.invokeAction({ provider_id: ${JSON.stringify(provider)}, capability_id: ${JSON.stringify(todoActions.create.capability_id)} }, { title: "从块里加的" }).then(() => "done", error => error.code);
     ask().then(result => { said.dataset.unasked = result; });
     document.getElementById("go").addEventListener("click", () => ask().then(result => { said.textContent = result; }));` };
+  const waiting = "A  首页\nB";
   await b.evaluate(`(() => { const send = globalThis.fetch, piece = ${JSON.stringify(piece)};
     globalThis.fetch = async (address, init) => { const body = typeof init?.body === "string" && String(address).includes("surface-home") ? JSON.parse(init.body) : {};
       if (body.arrange?.request === "排不出来") return new Response(JSON.stringify({ error: "x", code: "models.unavailable" }), { status: 503, headers: { "content-type": "application/json" } });
+      if (body.arrange?.request === ${JSON.stringify(waiting)}) await new Promise(resolve => { globalThis.finishArrangement = resolve; });
       const answer = body.arrange ? (() => { const at = name => body.arrange.places.find(place => place.kind === name).ref; globalThis.asked = body.arrange; return { blocks: [{ ref: at("plugin"), width: 3, look: "card" }], in_order: true, away: [at("since")], why: "待办放最前。" }; })() : body.draw ? piece : null;
       return answer ? new Response(JSON.stringify(answer), { headers: { "content-type": "application/json" } }) : send(address, init); }; })()`);
   await b.click('[data-home-control="adjust"]');
+  const before = await saved();
+  await sayBelow(b, "自定义首页", waiting);
+  await sendBelow(b);
+  await b.waitFor(`globalThis.finishArrangement && document.querySelector('${BAR_FIELD}').value === ""`);
+  await b.click('[data-home-control="layout:done"]');
+  await b.evaluate("globalThis.finishArrangement()");
+  await b.click('[data-home-control="adjust"]');
+  await b.waitFor(`document.querySelector('${BAR_FIELD}')?.value === ${JSON.stringify(waiting)}`);
+  assert.deepEqual(await saved(), before);
+  await b.evaluate(`document.querySelector('${BAR_FIELD}').select()`);
+  await b.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, b.sessionId);
+  await b.waitFor(`document.querySelector('${BAR_FIELD}').value === ""`);
   // Nothing comes of it: the page says so, and the words are back where they were written.
   await sayBelow(b, "自定义首页", "排不出来");
   const plugin = `[data-home-cell="plugin:${todo}"]`;

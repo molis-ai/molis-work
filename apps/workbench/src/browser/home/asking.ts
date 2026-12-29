@@ -57,6 +57,13 @@ export function createAsking(port: AskingPort) {
     if (log && changes) { suggested!.log = log; log.presented(changes.map(changeSubject)); }
   }
   function forget(): void { suggested?.log?.dismissed(); suggested = null; }
+  function stopArranging(): void {
+    if (!arranging) return;
+    const { request, abort } = arranging;
+    arranging = null;
+    abort.abort();
+    port.returned(request);
+  }
   function proposal(): Proposal | null {
     if (!suggested) return null;
     const before = port.blocks(), { answers, left } = suggested, arranged = answers.reduce<HomeBlock[]>((blocks, { answer, places }) => arrangedBlocks(blocks, answer, places), [...before]);
@@ -115,7 +122,7 @@ export function createAsking(port: AskingPort) {
     card: (blockId: string) => cards.get(blockId),
     unsure: (blockId: string) => unsure.get(blockId),
     arrange, draw,
-    stop(blockId?: string) { if (blockId) { drawings.get(blockId)?.abort.abort(); } else if (arranging) { const { request, abort } = arranging; abort.abort(); arranging = null; port.returned(request); } port.redraw(); },
+    stop(blockId?: string) { if (blockId) drawings.get(blockId)?.abort.abort(); else stopArranging(); port.redraw(); },
     /** Leaves one change out of the suggestion; the last one leaves nothing to agree to. */
     leaveOut(index: number) {
       const change = proposal()?.changes[index];
@@ -129,7 +136,7 @@ export function createAsking(port: AskingPort) {
       if (log) taken.changes.forEach((change, index) => log.chosen(changeSubject(change), index));
       port.save(taken.blocks);
     },
-    drop() { forget(); trouble = null; arranging?.abort.abort(); arranging = null; port.redraw(); },
+    drop() { forget(); trouble = null; stopArranging(); port.redraw(); },
     fix(blockId: string) { const reason = crashed.get(blockId)?.reason; const held = port.content(blockId); if (reason && held?.kind === "page") void draw(blockId, held.asked, reason); },
     broke(blockId: string, asset: string, reason: string) { crashed.set(blockId, { asset, reason }); port.redraw(); },
     /** A drawn block asks to change something. One question at a time, and only just after the person pressed something in that block. */

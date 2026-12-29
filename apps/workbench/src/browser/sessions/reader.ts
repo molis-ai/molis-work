@@ -5,11 +5,13 @@ import {
   type ExternalSessionHistoryOutput,
   type ExternalSessionRow,
   type ExternalSessionSource,
+  type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { toastFailure } from "../browser-utils.js";
 import type { SessionControlPane } from "./control.js";
 import type { SessionHandoffPane } from "./handoff.js";
 import {
+  currentProjectId,
   nextRovingTab,
   populateAttributionDialog,
   renderDetailPane,
@@ -19,24 +21,31 @@ import {
 
 const uiText = globalThis.t;
 
-interface Reader {
+interface Reader extends Pick<SessionsSurfaceMutable, "view" | "rows" | "droid"> {
   readonly detailEl: HTMLElement;
   detail: DetailViewState | null;
   detailSeq: number;
-  rows: ExternalSessionRow[];
   pageCursors: Array<string | null>;
   total: number;
-  droidRows: ExternalSessionRow[] | null;
   control?: SessionControlPane;
   handoff?: SessionHandoffPane;
 }
 
+/** A tool searches the whole source. The same visible subset drives the list, reader, organizer and actions. */
+export function visibleSessions({ view, rows, droid }: Pick<SessionsSurfaceMutable, "view" | "rows" | "droid">) {
+  if (!droid) return rows;
+  if (view === "all") return droid.sessions;
+  const project = currentProjectId();
+  return droid.sessions.filter(({ attribution }) => attribution.state === "unfiled"
+    ? view === "unfiled" : view === "project" && attribution.project.project_id === project);
+}
+
 export function paintReader(ctx: Reader, loading = false) {
-  const rows = ctx.droidRows ?? ctx.rows;
+  const rows = visibleSessions(ctx);
   const index = rows.findIndex((row) => row.session_key === ctx.detail?.row.session_key);
-  const offset = ctx.droidRows ? 0 : (ctx.pageCursors.length - 1) * EXTERNAL_SESSION_LIST_DEFAULT;
+  const offset = ctx.droid ? 0 : (ctx.pageCursors.length - 1) * EXTERNAL_SESSION_LIST_DEFAULT;
   const answering = ctx.detailEl.querySelector<HTMLElement>("[data-session-asks] :focus");
-  renderDetailPane(ctx.detailEl, ctx.detail, index < 0 ? -1 : offset + index, ctx.droidRows?.length ?? ctx.total, loading);
+  renderDetailPane(ctx.detailEl, ctx.detail, index < 0 ? -1 : offset + index, ctx.droid ? rows.length : ctx.total, loading);
   ctx.handoff?.drawn(ctx.detail?.row ?? null);
   ctx.control?.drawn(ctx.detail?.row ?? null);
   // Reattaching the same questions after a history refresh drops focus. Never pass it to a replacement card.
@@ -165,7 +174,7 @@ export interface SessionsSurfaceMutable {
   toolFilter: string;
   searchQuery: string;
   rows: ExternalSessionRow[];
-  droidRows: ExternalSessionRow[] | null;
+  droid: ExternalSessionToolSearchOutput | null;
   sources: ExternalSessionSource[];
   projects: ProjectSelection[];
   detail: DetailViewState | null;
@@ -219,7 +228,7 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
   if (target.closest("[data-session-organize]")) { act.organize(); return; }
   if (target.closest("[data-sessions-clear]")) {
     ctx.toolFilter = ctx.toolSelect.value = ctx.searchQuery = ctx.searchInput.value = "";
-    ctx.droidRows = null;
+    ctx.droid = null;
     void act.loadList();
     ctx.searchInput.focus();
     return;
@@ -229,7 +238,7 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
   const viewBtn = target.closest<HTMLElement>("[data-sessions-view]");
   if (viewBtn?.dataset.sessionsView) {
     ctx.view = viewBtn.dataset.sessionsView as SessionsViewMode;
-    ctx.droidRows = null;
+    ctx.droid = null;
     void act.loadList();
     return;
   }
@@ -254,20 +263,20 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
   const fileBtn = target.closest<HTMLElement>("[data-unfiled-file]");
   if (fileBtn?.dataset.unfiledFile) {
     const key = fileBtn.dataset.unfiledFile;
-    const row = ctx.rows.find((r) => r.session_key === key);
+    const row = visibleSessions(ctx).find((r) => r.session_key === key);
     const chosen = ctx.root.querySelector<HTMLSelectElement>(`[data-unfiled-select="${CSS.escape(key)}"]`)?.value;
-    if (row && chosen) runAttributionAction(act, guards, row, { kind: "project", project_id: chosen }, fileBtn);
+    if (ctx.view === "unfiled" && row?.attribution.state === "unfiled" && chosen) runAttributionAction(act, guards, row, { kind: "project", project_id: chosen }, fileBtn);
     return;
   }
   const keepBtn = target.closest<HTMLElement>("[data-unfiled-keep]");
   if (keepBtn?.dataset.unfiledKeep) {
-    const row = ctx.rows.find((r) => r.session_key === keepBtn.dataset.unfiledKeep);
-    if (row) runAttributionAction(act, guards, row, { kind: "leave_unfiled" }, keepBtn);
+    const row = visibleSessions(ctx).find((r) => r.session_key === keepBtn.dataset.unfiledKeep);
+    if (ctx.view === "unfiled" && row?.attribution.state === "unfiled") runAttributionAction(act, guards, row, { kind: "leave_unfiled" }, keepBtn);
     return;
   }
   const rowBtn = target.closest<HTMLElement>("[data-session-key]");
   if (rowBtn?.dataset.sessionKey) {
-    const row = (ctx.droidRows ?? ctx.rows).find((r) => r.session_key === rowBtn.dataset.sessionKey);
+    const row = visibleSessions(ctx).find((r) => r.session_key === rowBtn.dataset.sessionKey);
     if (row) act.select(row);
     return;
   }
@@ -283,11 +292,11 @@ function handleDetailClick(ctx: SessionsSurfaceMutable, act: SessionsClientActio
     return;
   }
   if (target.closest("[data-detail-prev], [data-detail-next]") && ctx.detail) {
-    const rows = ctx.droidRows ?? ctx.rows;
+    const rows = visibleSessions(ctx);
     const i = rows.findIndex((r) => r.session_key === ctx.detail!.row.session_key);
     const row = rows[i + (target.closest("[data-detail-prev]") ? -1 : 1)];
     if (i >= 0 && row) act.select(row);
-    else if (i >= 0 && !ctx.droidRows) void act.loadPage(target.closest("[data-detail-prev]") ? "previous" : "next", true);
+    else if (i >= 0 && !ctx.droid) void act.loadPage(target.closest("[data-detail-prev]") ? "previous" : "next", true);
     return;
   }
   if (target.closest("[data-detail-origin]")) {
@@ -340,8 +349,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     const el = event.target as HTMLElement | null;
     if (el === ctx.toolSelect) {
       ctx.toolFilter = ctx.toolSelect.value;
-      ctx.droidRows = null;
-      ctx.droidHint.textContent = uiText.text("workbench.sessions.droid-search-hint");
+      ctx.droid = null;
       void act.loadList();
       return;
     }
@@ -378,14 +386,14 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     if (next?.dataset.sessionsView) {
       event.preventDefault();
       ctx.view = next.dataset.sessionsView as SessionsViewMode;
-      ctx.droidRows = null;
+      ctx.droid = null;
       void act.loadList();
       next.focus();
     }
   });
   ctx.searchInput.addEventListener("input", () => {
     ctx.searchQuery = ctx.searchInput.value;
-    ctx.droidRows = null;
+    ctx.droid = null;
     void act.loadList();
   });
   ctx.attrDialog.querySelector("[data-sessions-attr-cancel]")?.addEventListener("click", () => ctx.attrDialog.close(), { signal });

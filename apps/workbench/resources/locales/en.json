@@ -12715,11 +12715,11 @@
     "workbench.sessions.droid-matched": {
       "plural_arg": "count",
       "forms": {
-        "one": "Droid search matched {count} session",
-        "other": "Droid search matched {count} sessions"
+        "one": "Droid found {count} session in this list",
+        "other": "Droid found {count} sessions in this list"
       }
     },
-    "workbench.sessions.droid-search-hint": "The list searches only titles, folders, and tool names. Use local Droid search to search inside Droid session text.",
+    "workbench.sessions.droid-search-hint": "The list searches only titles, folders, and tool names. Choose “Search in Droid” to search the conversation text on this device.",
     "workbench.sessions.droid-search-run": "Search in Droid",
     "workbench.sessions.droid-skipped": {
       "plural_arg": "count",

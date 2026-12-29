@@ -15,6 +15,9 @@ const page = buildSync({
 class Slot extends EventTarget {
   dataset: Record<string, string> = {};
   innerHTML = "";
+  value = "";
+  textContent = "";
+  onclick?: () => void;
   hidden = true;
   scrollTop = 0;
   scrollHeight = 500;
@@ -25,6 +28,8 @@ class Slot extends EventTarget {
   querySelector(selector: string) { return this.slots.get(selector) ?? null; }
   querySelectorAll() { return []; }
   add(selector: string) { const child = new Slot(); this.slots.set(selector, child); return child; }
+  replaceChildren() { this.children.length = 0; }
+  append(...items: Array<string | Slot>) { for (const item of items) if (item instanceof Slot) this.children.push(item); }
   contains() { return false; }
   closest() { return null; }
   setAttribute() {}
@@ -51,6 +56,13 @@ const history = (first: number, last: number) => ({
 const view = (state: "running" | "idle" | "stuck", revision: number, delivered: string | null = null) =>
   ({ state, revision, delivered, session_key: row.session_key, messages: [], controllable: true });
 
+const alpha = { project_id: "alpha", display_name: "Project A" }, beta = { project_id: "beta", display_name: "Project B" };
+const scope = {
+  tool_meta: [{ id: "droid", group: "connected", display_name: "Droid", can_tool_search: true }],
+  project_ai_reads: [alpha, beta].map(project => ({ project })),
+};
+const sources = [{ state: "complete", entry_id: "droid", location_key: "here", display_name: "Droid", session_count: 5 }];
+
 async function mount(projectId = "", locale = "zh") {
   const root = new Slot(), document = new Slot(), detail = root.add("[data-sessions-detail]");
   const bar = detail.add("[data-session-bar]");
@@ -71,9 +83,9 @@ async function mount(projectId = "", locale = "zh") {
   const language = locale === "zh" ? packs : [...packs, shippedPagePack("workbench", locale)];
   const words = pageTextScriptForPacks(locale, language);
   const start = runInNewContext(words + "\n" + page + "\nmolisWorkbenchPluginFactories.sessions", {
-    document: Object.assign(document, { documentElement: {}, body: { dataset: { projectId } } }), window: Object.assign(new EventTarget(), { setTimeout: () => 0 }),
+    document: Object.assign(document, { documentElement: {}, createElement: () => new Slot(), body: { dataset: { projectId } } }), window: Object.assign(new EventTarget(), { setTimeout: () => 0 }),
     crypto, URLSearchParams, CSS: { escape: (id: string) => id }, location: { assign: (address: string) => visits.push(address) },
-    CustomEvent, Event, AbortController, AbortSignal, setTimeout, clearTimeout,
+    CustomEvent, Event, HTMLButtonElement: Slot, AbortController, AbortSignal, setTimeout, clearTimeout,
     molisWorkRequest: Object.assign(request, { toast: (_: unknown, error: unknown) => failures.push(error) }),
   }) as (host: { root: Slot }) => void;
   const next = async (name: string) => {
@@ -83,9 +95,9 @@ async function mount(projectId = "", locale = "zh") {
     return call!;
   };
   start({ root });
-  (await next("scope?counts=0")).resolve({ tool_meta: [], project_ai_reads: [] });
+  (await next("scope?counts=0")).resolve(scope);
   (await next("list")).resolve({
-    sessions: [row], total: 1, sources: [{ state: "complete", entry_id: "claude-code", display_name: "Claude Code", session_count: 1 }],
+    sessions: [row], total: 1, sources: [...sources, { state: "complete", entry_id: "claude-code", display_name: "Claude Code", session_count: 1 }],
   });
   await setImmediate();
   return { root, detail, bar, next, failures, calls, visits, words: pageTextForPacks(locale, language) };
@@ -377,3 +389,165 @@ test("SRB-18: skipping preparation survives closing the column and a late model 
   assert.ok(!items.innerHTML.includes("Unused"));
   assert.deepEqual(calls, []);
 });
+
+const one = { ...row, tool: { display_name: "Droid", surface: "cli" } }, two = { ...one, session_key: "two" };
+const toolHits = [
+  one, two,
+  { ...one, session_key: "three", attribution: { state: "manual", project: beta } },
+  { ...one, session_key: "four", attribution: { state: "auto", project: alpha } },
+  { ...one, session_key: "five", attribution: { state: "manual", project: alpha } },
+];
+const noTitles = { sessions: [], total: 0, sources };
+async function searchIn(view: string, locale = "zh") {
+  const app = await mount("alpha", locale);
+  const { root, next } = app;
+  const input = root.querySelector("[data-sessions-search]")!, tool = root.querySelector("[data-sessions-tool-filter]")!;
+  root.clickOn("[data-sessions-view]", { sessionsView: view });
+  (await next("list")).resolve(noTitles);
+  tool.value = "droid";
+  root.fire("change", tool);
+  (await next("list")).resolve(noTitles);
+  input.value = "a phrase in the body";
+  input.dispatchEvent(new Event("input"));
+  const titles = await next("list");
+  assert.equal(titles.body.view, view);
+  titles.resolve(noTitles);
+  await setImmediate();
+  root.clickOn("[data-sessions-droid-run]");
+  const result = await next("tool-search");
+  assert.equal(result.body.query, input.value);
+  const body = root.querySelector("[data-sessions-body]")!, hint = root.querySelector("[data-sessions-droid-hint]")!;
+  const choose = (id: string, value: string) => {
+    const select = root.add('[data-unfiled-select="' + id + '"]');
+    select.value = value;
+    select.dataset.unfiledSelect = id;
+    root.fire("change", Object.assign(select, { closest: () => select }));
+  };
+  const refresh = async () => {
+    (await next("scope?counts=0")).resolve(scope);
+    (await next("list")).resolve(noTitles);
+    await setImmediate();
+  };
+  return { ...app, input, body, hint, result, choose, refresh };
+}
+
+for (const [viewName, expected] of [["unfiled", ["one", "two"]], ["project", ["four", "five"]], ["all", ["one", "two", "three", "four", "five"]]] as const) {
+  test("SRB-19: Droid search keeps the selected view, matching count and original skip count — " + viewName, async () => {
+    const { body, hint, result, input, next } = await searchIn(viewName);
+    result.resolve({ sessions: structuredClone(toolHits), skipped_count: 3 });
+    await setImmediate();
+    for (const hit of toolHits) {
+      assert.equal(body.innerHTML.includes('data-session-key="' + hit.session_key + '"'), expected.some(key => key === hit.session_key));
+    }
+    assert.ok(hint.textContent.includes(text("workbench.sessions.droid-matched", { count: expected.length })));
+    assert.ok(hint.textContent.includes(text("workbench.sessions.droid-skipped", { count: 3 })));
+    input.value = "different phrase";
+    input.dispatchEvent(new Event("input"));
+    (await next("list")).resolve(noTitles);
+    await setImmediate();
+    assert.equal(hint.textContent, text("workbench.sessions.droid-search-hint"));
+  });
+}
+
+test("SRB-15: assigning a body-only match and undoing it updates those results without another search", async () => {
+  const { body, hint, result, choose, root, next, calls, refresh } = await searchIn("unfiled");
+  result.resolve({ sessions: structuredClone(toolHits), skipped_count: 0 });
+  await setImmediate();
+  assert.ok(body.innerHTML.includes('data-unfiled-file="two"'));
+  choose("one", "beta");
+  choose("two", "beta");
+  root.clickOn("[data-unfiled-file]", { unfiledFile: "two" });
+  root.clickOn("[data-unfiled-file]", { unfiledFile: "two" });
+  const assignment = await next("attribution");
+  assert.deepEqual(assignment.body, { session_key: "two", decision: { kind: "project", project_id: "beta" } });
+  assignment.resolve({ ...two, attribution: { state: "manual", project: beta } });
+  await refresh();
+  assert.ok(!body.innerHTML.includes('data-session-key="two"'));
+  assert.ok(body.innerHTML.includes('value="beta" selected'));
+  assert.equal(hint.textContent, text("workbench.sessions.droid-matched", { count: 1 }));
+  root.querySelector("[data-sessions-undo]")!.children[0]!.onclick!();
+  const undo = await next("attribution");
+  assert.deepEqual(undo.body, { session_key: "two", decision: { kind: "undo" } });
+  undo.resolve(two);
+  await refresh();
+  assert.ok(body.innerHTML.indexOf('data-session-key="two"') > body.innerHTML.indexOf('data-session-key="one"'));
+  assert.equal(hint.textContent, text("workbench.sessions.droid-matched", { count: 2 }));
+  assert.deepEqual(calls, []);
+});
+
+test("SRB-15: a body-only match can be left unfiled from the result the person sees", async () => {
+  const { body, result, root, next, calls, refresh } = await searchIn("unfiled");
+  result.resolve({ sessions: structuredClone(toolHits), skipped_count: 0 });
+  await setImmediate();
+  assert.ok(body.innerHTML.includes('data-unfiled-keep="one"'));
+  root.clickOn("[data-unfiled-keep]", { unfiledKeep: "one" });
+  const keep = await next("attribution");
+  assert.deepEqual(keep.body, { session_key: "one", decision: { kind: "leave_unfiled" } });
+  keep.resolve({ ...one, attribution: { ...one.attribution, left: true } });
+  await refresh();
+  assert.ok(body.innerHTML.includes(text("workbench.sessions.unfiled-left-unfiled")));
+  assert.deepEqual(calls, []);
+});
+
+test("SRB-19: a late tool result cannot undo a manual view change", async () => {
+  const { body, hint, result, root, next, calls } = await searchIn("unfiled");
+  root.clickOn("[data-sessions-view]", { sessionsView: "project" });
+  (await next("list")).resolve(noTitles);
+  result.resolve({ sessions: structuredClone(toolHits), skipped_count: 3 });
+  await setImmediate();
+  assert.equal(root.dataset.sessionsActive, "project");
+  assert.ok(!body.innerHTML.includes("data-session-key"));
+  assert.equal(hint.textContent, text("workbench.sessions.droid-search-hint"));
+  assert.deepEqual(calls, []);
+});
+
+test("SRB-15: the previous assignment cannot interrupt a new body search", async () => {
+  const { root, next, body, input, result, choose, calls } = await searchIn("unfiled");
+  result.resolve({ sessions: structuredClone(toolHits), skipped_count: 0 });
+  await setImmediate();
+  choose("one", "beta");
+  root.clickOn("[data-unfiled-file]", { unfiledFile: "one" });
+  const assignment = await next("attribution");
+  input.value = "new search";
+  input.dispatchEvent(new Event("input"));
+  (await next("list")).resolve(noTitles);
+  root.clickOn("[data-sessions-droid-run]");
+  const later = await next("tool-search");
+  assignment.resolve({ ...one, attribution: { state: "manual", project: beta } });
+  (await next("scope?counts=0")).resolve(scope);
+  await setImmediate();
+  later.resolve({ sessions: [one, two], skipped_count: 0 });
+  const refresh = await next("list");
+  assert.equal(refresh.body.query, input.value);
+  assert.equal(refresh.body.view, "unfiled");
+  refresh.resolve({ ...noTitles, unfiled_count: 1 });
+  await setImmediate();
+  assert.equal(root.querySelector("[data-sessions-unfiled-count]")!.textContent, "1");
+  assert.ok(body.innerHTML.includes('data-session-key="two"'));
+  assert.ok(!body.innerHTML.includes('data-session-key="one"'));
+  assert.equal(calls.some(call => call.name === "tool-search"), false);
+});
+
+for (const locale of ["en", "ja"]) {
+  test("SRB-19: reader order and counts follow only this project's Droid results, " + locale, async () => {
+    const { root, detail, result, hint, next, words } = await searchIn("project", locale);
+    result.resolve({ sessions: structuredClone(toolHits), skipped_count: 1 });
+    await setImmediate();
+    assert.ok(hint.textContent.includes(words("workbench.sessions.droid-matched", { count: 2 })));
+    assert.ok(hint.textContent.includes(words("workbench.sessions.droid-skipped", { count: 1 })));
+    root.clickOn("[data-session-key]", { sessionKey: "four" });
+    const first = await next("history");
+    assert.equal(first.body.session_key, "four");
+    first.resolve({ ...history(0, 1), session: toolHits[3] });
+    (await next("handoff")).resolve({ tools: [], handoff: null });
+    (await next("control")).resolve({ ...view("idle", 1), session_key: "four" });
+    await setImmediate();
+    assert.ok(detail.innerHTML.includes("1 / 2"));
+    root.clickOn("[data-detail-prev], [data-detail-next]");
+    const following = await next("history");
+    assert.equal(following.body.session_key, "five");
+    following.resolve({ ...history(0, 1), session: toolHits[4] });
+    await setImmediate();
+    assert.ok(detail.innerHTML.includes("2 / 2"));
+  });
+}

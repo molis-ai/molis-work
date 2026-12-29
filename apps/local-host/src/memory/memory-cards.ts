@@ -1,6 +1,6 @@
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { MemoryCategoryRead, PluginManifest, PluginMemoryDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { MemoryCardRead, MemoryCategoryRead, PluginManifest, PluginMemoryDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -50,7 +50,18 @@ const categoriesOf = (declared: PluginMemoryDeclaration | undefined, say: (origi
 const anyWork = (categories: BroughtCategories["categories"]): BroughtCategories["categories"] =>
   categories.map(category => ({ ...category, cards: category.cards.map(card => ANY_WORK.has(card.card_id) ? { ...card, any_work: true } : card) }));
 
-interface PluginMemory extends BroughtCategories { reads: ReadonlyArray<MemoryCategoryRead & { shown: string }>; agent: boolean }
+/** `goes_by`: the cards its prompts go by (`PromptDeclaration.memory_cards`), each once, by the card's whole id. */
+interface PluginMemory extends BroughtCategories { reads: ReadonlyArray<MemoryCategoryRead & { shown: string }>; goes_by: ReadonlyMap<string, { shown: string }>; agent: boolean }
+type Say = (original: string, ref: TextRef | undefined) => string;
+/** Every card the prompts go by, once: where several do, with the first one's reason. */
+function cardsGoneBy(prompts: PluginManifest["prompts"], say: Say) {
+  const found = new Map<string, MemoryCardRead & { shown: string }>();
+  for (const read of (prompts ?? []).flatMap(prompt => prompt.memory_cards ?? [])) {
+    const id = `${read.provider_id}/${read.category_id}/${read.card_id}`;
+    if (!found.has(id)) found.set(id, { ...read, shown: say(read.reason, read.reason_text) });
+  }
+  return found;
+}
 
 /** The categories and reads declared now. Read once for everything one synchronous step asks, and anew for the next. */
 function declaredMemory(home: string | undefined): () => { assistant: BroughtCategories; plugins: readonly PluginMemory[] } {
@@ -67,7 +78,7 @@ function declaredMemory(home: string | undefined): () => { assistant: BroughtCat
         if (!manifest || !record || record.state === "uninstalled" || !isAvailableInstallState(record)) return [];
         const word = directoryWordResolver(declarationText(entry, home)), owner = pluginTextOwner(manifest), say = (original: string, ref: TextRef | undefined) => uiTextOrFallback(original, () => resolveManifestText(owner, original, ref, word));
         return [{ provider_id: manifest.plugin_uuid, name: uiTextOrFallback(manifest.name, () => pluginNameWords(manifest, word).name), categories: categoriesOf(manifest.memory, say), agent: !!manifest.agent,
-          reads: (manifest.memory?.reads ?? []).map(read => ({ ...read, shown: say(read.reason, read.reason_text) })) }];
+          reads: (manifest.memory?.reads ?? []).map(read => ({ ...read, shown: say(read.reason, read.reason_text) })), goes_by: cardsGoneBy(manifest.prompts, say) }];
       }),
     }));
     queueMicrotask(() => { held = undefined; });
@@ -75,17 +86,28 @@ function declaredMemory(home: string | undefined): () => { assistant: BroughtCat
   };
 }
 
-/** What an install says of the person's memories: the categories it brings, and those of others its AI asks to read, with its reason. */
-export interface PluginMemoryPreview { brings: { name: string; cards: string[] }[]; reads: { from: string; category: string; reason: string }[] }
-export function pluginMemoryPreview(manifest: Pick<PluginManifest, "plugin_uuid" | "memory"> & Parameters<typeof pluginTextOwner>[0], resolve: ManifestTextResolver | undefined, home = scopedMolisWorkHome()): PluginMemoryPreview | undefined {
-  if (!manifest.memory) return undefined;
-  const owner = pluginTextOwner(manifest), say = (original: string, ref: TextRef | undefined) => resolveManifestText(owner, original, ref, resolve), { assistant, plugins } = declaredMemory(home)();
-  return { brings: categoriesOf(manifest.memory, say).map(one => ({ name: one.shown.name, cards: one.cards.map(card => card.shown.name) })),
-    reads: (manifest.memory.reads ?? []).map(read => {
-      const by = [assistant, ...plugins].find(one => one.provider_id === read.provider_id);
-      // One of a plugin that is not here is named as its Manifest spells it.
-      return { from: by?.name ?? read.provider_id, category: by?.categories.find(one => one.category_id === read.category_id)?.shown.name ?? read.category_id, reason: say(read.reason, read.reason_text) };
-    }) };
+/**
+ * What an install says of the person's memories: the categories it brings, those of others its AI asks to read, and the cards its prompts go
+ * by, each with its reason.
+ */
+export interface PluginMemoryPreview {
+  brings: { name: string; cards: string[] }[];
+  reads: { from: string; category: string; reason: string }[];
+  goes_by: { card: string; reason: string }[];
+}
+export function pluginMemoryPreview(manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "memory" | "prompts"> & Parameters<typeof pluginTextOwner>[0], resolve: ManifestTextResolver | undefined, home = scopedMolisWorkHome()): PluginMemoryPreview | undefined {
+  const owner = pluginTextOwner(manifest), say: Say = (original, ref) => resolveManifestText(owner, original, ref, resolve), cards = cardsGoneBy(manifest.prompts, say);
+  if (!manifest.memory && !cards.size) return undefined;
+  const brings = categoriesOf(manifest.memory, say), { assistant, plugins } = declaredMemory(home)();
+  const providers = [{ provider_id: manifest.plugin_uuid, name: manifest.name, categories: brings }, assistant, ...plugins];
+  // What is not here is named as this Manifest spells it.
+  const at = (read: { provider_id: string; category_id: string }) => {
+    const by = providers.find(one => one.provider_id === read.provider_id);
+    return { from: by?.name ?? read.provider_id, category: by?.categories.find(one => one.category_id === read.category_id) };
+  };
+  return { brings: brings.map(one => ({ name: one.shown.name, cards: one.cards.map(card => card.shown.name) })),
+    reads: (manifest.memory?.reads ?? []).map(read => { const { from, category } = at(read); return { from, category: category?.shown.name ?? read.category_id, reason: say(read.reason, read.reason_text) }; }),
+    goes_by: [...cards.values()].map(read => ({ card: at(read).category?.cards.find(card => card.card_id === read.card_id)?.shown.name ?? read.card_id, reason: read.shown })) };
 }
 
 const ASSISTANT_KEY = subjectKeyOf({ kind: "assistant" });
@@ -116,17 +138,21 @@ const cardAt = (categories: readonly MemoryCategory[], cardId: string): { card_i
   return found;
 };
 
-/** Everyone who opens cards: the Assistant, and every installed plugin with an AI of its own. */
+/**
+ * Everyone who opens cards: the Assistant, every installed plugin with an AI of its own, and one without whose prompts go by a card of the
+ * person's, which is given that card for such a call and no other (`only`).
+ */
 function cardReaders(home: string) {
-  const { assistant, plugins } = declaredMemory(home)();
-  return [{ reader: "assistant", name: assistant.name, provider_id: assistant.provider_id, reads: [] as PluginMemory["reads"], key: ASSISTANT_KEY },
-    ...plugins.filter(one => one.agent).map(one => ({ reader: one.provider_id, name: one.name, provider_id: one.provider_id, reads: one.reads, key: pluginSubjectKey(one.provider_id as Parameters<typeof pluginSubjectKey>[0]) }))];
+  const { assistant, plugins } = declaredMemory(home)(), none: PluginMemory["goes_by"] = new Map();
+  return [{ reader: "assistant", name: assistant.name, provider_id: assistant.provider_id, reads: [] as PluginMemory["reads"], goes_by: none, only: undefined as PluginMemory["goes_by"] | undefined, key: ASSISTANT_KEY },
+    ...plugins.filter(one => one.agent || one.goes_by.size).map(one => ({ reader: one.provider_id, name: one.name, provider_id: one.provider_id, reads: one.reads, goes_by: one.goes_by, only: one.agent ? undefined : one.goes_by,
+      key: pluginSubjectKey(one.provider_id as Parameters<typeof pluginSubjectKey>[0]) }))];
 }
 
 export function readCardReaders(home: string, permissions: Pick<UnifiedPermissionService, "memoryCard">, categories: readonly MemoryCategory[], cardId: string): MemoryCardReader[] {
   const at = cardAt(categories, cardId);
-  return cardReaders(home).map(({ reader, name, provider_id, reads, key }): MemoryCardReader => {
-    const own = permissions.memoryCard(at.card_id, [key]) !== undefined, asked = reads.find(read => `${read.provider_id}/${read.category_id}` === at.category_id);
+  return cardReaders(home).filter(({ only }) => !only || only.has(at.card_id)).map(({ reader, name, provider_id, reads, goes_by, key }): MemoryCardReader => {
+    const own = permissions.memoryCard(at.card_id, [key]) !== undefined, asked = reads.find(read => `${read.provider_id}/${read.category_id}` === at.category_id) ?? goes_by.get(at.card_id);
     return { reader, name, opens: accessOf(permissions, at, key) !== "deny", reason: asked?.shown ?? null,
       because: own ? "person" : at.category_id.startsWith(`${provider_id}/`) ? "own" : asked ? "asked" : "usual" };
   });
@@ -134,9 +160,10 @@ export function readCardReaders(home: string, permissions: Pick<UnifiedPermissio
 
 /** Each of them with the categories it opens anything of, and the cards it does not. */
 export function readReaderCards(home: string, permissions: Pick<UnifiedPermissionService, "memoryCard">, categories: readonly MemoryCategory[]): MemoryReaderCards[] {
-  return cardReaders(home).map(({ reader, name, key }) => {
+  return cardReaders(home).map(({ reader, name, only, key }) => {
+    const there = categories.map(one => ({ name: one.name, cards: one.cards.filter(card => !only || only.has(card.card_id)) }));
     const shut = (card: MemoryCategory["cards"][number]) => accessOf(permissions, card, key) === "deny";
-    return { reader, name, opens: categories.filter(one => one.cards.some(card => !shut(card))).map(one => one.name), closed: categories.flatMap(one => one.cards.filter(shut).map(card => card.card_id)) };
+    return { reader, name, opens: there.filter(one => one.cards.some(card => !shut(card))).map(one => one.name), closed: there.flatMap(one => one.cards.filter(shut).map(card => card.card_id)) };
   });
 }
 

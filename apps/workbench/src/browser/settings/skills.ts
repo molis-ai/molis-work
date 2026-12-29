@@ -481,13 +481,13 @@ export const detail = (
   const title = el("h3", "", skill.name, { tabIndex: -1 });
   header.append(
     title,
-    el("p", "", skill.description),
-    el("p", "settings-muted", [skill.pack.title, skill.pack.publisher_label,
+    el("p", "kit-description", skill.description),
+    el("p", "kit-source", [skill.pack.title, skill.pack.publisher_label,
       readText(skill.pack.scope === "home" ? "workbench.index.personal-space" : "workbench.settings-skills.current-project")].filter(Boolean).join(" · ")),
   );
   const failure = el("div", "", null, { hidden: true });
-  box.append(
-    header,
+  const controls = el("div", "kit-reading-controls");
+  controls.append(
     stateControls(
       skill,
       project,
@@ -499,8 +499,8 @@ export const detail = (
       (cause, retry) => showError(failure, cause, retry),
       true,
     ),
-    failure,
   );
+  box.append(header, controls, failure);
   if (!skill.availability.available) {
     const reason = el("div", "mw-alert");
     reason.setAttribute("role", "status");
@@ -519,17 +519,17 @@ export const detail = (
   }
   if (skill.state !== "off" && skill.availability.available) {
     const full = el("article", "skill-full-text", skill.excerpt);
-    const title = el("div", "kit-text-heading");
+    full.setAttribute("aria-label", readText("workbench.kit.skill-text"));
     const open = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.kit.source"), { type: "button" });
     open.dataset.skBody = "";
-    title.append(el("h4", "", readText("workbench.kit.skill-text")), open);
-    box.append(title, full);
+    controls.append(open);
+    box.append(full);
     let raw = false, source: string | undefined;
     const show = () => {
       open.textContent = readText(raw ? "workbench.kit.preview" : "workbench.kit.source");
       if (source === undefined) return;
       if (raw) full.replaceChildren(el("pre", "skill-full-text", source));
-      else void readMarkdown(full, skill.pack.authored_here ? source : stripSkillFrontmatter(source));
+      else void readMarkdown(full, skill.pack.authored_here ? source : stripSkillFrontmatter(source), skill.name);
     };
     const read = async () => {
       full.ariaBusy = "true";
@@ -549,8 +549,9 @@ export const detail = (
   const info = el("details", "kit-facts");
   info.append(el("summary", "", readText("workbench.kit.requirements")), facts(skill));
   box.append(info);
+  const activity = box.querySelector(".kit-outer") ?? info;
   if (skill.enabled) {
-    box.append(
+    activity.append(
       el(
         "p",
         "settings-muted",
@@ -571,7 +572,7 @@ export const detail = (
     );
   }
   if (skill.last_used) {
-    box.append(
+    activity.append(
       el(
         "p",
         "mw-list-detail__used",

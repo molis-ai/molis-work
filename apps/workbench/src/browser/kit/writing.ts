@@ -365,7 +365,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
   }
 
   function decorate(box: HTMLElement, entry: SkillEntry): void {
-    box.querySelector(":scope > header")?.insertAdjacentHTML("afterend", ownership(entry.key, c.isMine(entry.skill)));
+    box.querySelector(".kit-reading-controls")?.insertAdjacentHTML("beforeend", ownership(entry.key, c.isMine(entry.skill)));
   }
 
   return { start, decorate };

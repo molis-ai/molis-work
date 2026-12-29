@@ -16,15 +16,40 @@ function parser(): Promise<void> {
   });
 }
 
-export async function readMarkdown(target: HTMLElement, source: string) {
+export async function readMarkdown(target: HTMLElement, source: string, pageTitle?: string) {
   target.className = "mw-prose settings-markdown";
   target.textContent = source;
   try { await parser(); } catch { return; }
-  if (target.isConnected && !target.firstElementChild && target.textContent === source) target.innerHTML = renderRichText(source);
+  if (!target.isConnected || target.childElementCount || target.textContent !== source) return;
+  target.innerHTML = renderRichText(source);
+  // Keep linked, formatted and standalone headings. The raw source is always complete.
+  const first = target.firstElementChild;
+  if (first?.matches("h1") && first.nextElementSibling && !first.childElementCount && first.textContent === pageTitle) first.remove();
+}
+
+/** Give a single long paragraph room to breathe. Only the spacing changes, never the text or structured Markdown. */
+function spacePrompt(preview: HTMLElement) {
+  const paragraph = preview.querySelector(":scope > p:only-child");
+  if (!paragraph || paragraph.childElementCount || paragraph.textContent.length < 480) return;
+  const text = paragraph.textContent;
+  const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+  const parts: HTMLSpanElement[] = [];
+  let start = 0;
+  for (const { index } of sentences.segment(text)) {
+    // About three lines between breaks, without leaving a short tail by itself.
+    if (index - start < 200 || text.length - index < 120) continue;
+    const part = document.createElement("span");
+    part.textContent = text.slice(start, index);
+    parts.push(part);
+    start = index;
+  }
+  if (!parts.length) return;
+  paragraph.classList.add("prompt-passage");
+  paragraph.replaceChildren(...parts, text.slice(start));
 }
 
 /** Switching modes leaves the actual textarea, its cursor, and any unsaved draft intact. */
-export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButtonElement) {
+export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButtonElement, pageTitle?: string) {
   const preview = document.createElement("article");
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -37,7 +62,10 @@ export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButto
     if (editButton) editButton.hidden = reading;
     area.hidden = reading;
     preview.hidden = !reading;
-    if (reading) void readMarkdown(preview, area.value);
+    if (reading) {
+      const rendered = readMarkdown(preview, area.value, pageTitle);
+      if (editButton) void rendered.then(() => spacePrompt(preview));
+    }
   };
   change(Boolean(editButton));
   toggle.addEventListener("click", () => { change(!area.hidden); if (!area.hidden) area.focus(); });

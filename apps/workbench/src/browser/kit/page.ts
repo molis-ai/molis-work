@@ -52,7 +52,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 };
 
 /**
- * The prompt editor inside a Capability Pack entry: one textarea edits the whole prompt, as on 设置 › 提示词. Saving takes
+ * The prompt editor in All capabilities edits the whole prompt, as on 设置 › 提示词. Saving takes
  * effect from the next turn; 恢复默认 brings the default back. Only an empty text is held back, with the way to the default.
  */
 export function mountKitPromptEditor(
@@ -119,7 +119,13 @@ export function mountKitPromptEditor(
       actions.append(undoBtn);
     }
     form.append(text);
-    markdownToggle(text, saveBtn);
+    const heading = container.parentElement?.querySelector(".kit-heading");
+    const toggle = markdownToggle(text, saveBtn, heading?.querySelector("h3")?.textContent ?? undefined);
+    heading?.querySelector(".kit-edit")?.replaceChildren(toggle);
+    const note = el("p", "kit-note", readText("workbench.settings-prompts.permission-unchanged-note"));
+    note.hidden = true;
+    text.addEventListener("input", () => { note.hidden = false; });
+    form.append(note);
     if (prompt.sync_blocked) {
       const holder = el("div");
       holder.innerHTML = renderNote({ text: readText(SYNC_NOTE[prompt.sync_blocked]), tone: "warning", attrs: { "data-prompt-sync-blocked": prompt.sync_blocked } });
@@ -222,7 +228,7 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const count = root.querySelector<HTMLElement>("[data-kit-count]");
   if (count) count.textContent = scenes && !view.assignment ? "" : String(directoryEntries(rt.kit, view).length);
   root.classList.toggle("kit-batching", Boolean(view.batch));
-  const detail = action ? actionReader(action) : asking || entry && pack ? `<section class="kit-detail"${!asking && entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText("workbench.kit.entry-detail"))}">${asking ?? itemMarkup(rt.kit, entry!, pack!, project)}</section>` : "";
+  const detail = action ? actionReader(action) : asking || entry && pack ? `<section class="kit-detail"${!asking && entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText("workbench.kit.entry-detail"))}">${asking ?? itemMarkup(rt.kit, entry!, pack!, project, view.from)}</section>` : "";
   const oldRail = body.querySelector<HTMLElement>(".kit-rail");
   const retained = oldRail?.scrollTop ?? 0;
   if (oldRail && detail && !asking && view.item && oldRail.querySelector(`[data-kit-v="${CSS.escape(view.item)}"]`) && focus === "detail") {
@@ -506,9 +512,12 @@ function notify(notice: HTMLElement, text: string, tone: "success" | "danger", n
 
 function drawSkill(box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>, project: string, notice: HTMLElement, redraw: () => void,
   decorate: (box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>) => void): void {
-  const outer = box.querySelector(".kit-outer"), associated = box.querySelector(".kit-associated");
+  const outer = box.querySelector(".kit-outer");
   skillUi()?.detail(box, entry.skill, project, { notice, redraw });
-  if (outer) box.append(box.querySelector(".kit-related")!, outer);
+  if (outer) {
+    const facts = box.querySelector(".kit-facts")!;
+    facts.before(box.querySelector(".kit-related")!);
+    facts.after(outer);
+  }
   decorate(box, entry);
-  if (associated) box.querySelector(":scope > header")?.after(associated);
 }

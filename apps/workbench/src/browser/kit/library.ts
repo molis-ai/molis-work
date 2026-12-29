@@ -59,7 +59,7 @@ export function actionReader(action: LibraryAction) {
   const trail = renderDetailTrail({ up: readText("workbench.ui.back"), path: [readText("workbench.kit.actions")],
     label: readText("workbench.kit.location"), attrs: act("up") });
   return `<section class="kit-detail">${trail}<article class="capability-detail">
-    <header><div class="capability-detail-meta">${esc(action.provider)} ${action.status}</div><h3 tabindex="-1">${esc(action.name)}</h3></header>
+    <header><h3 tabindex="-1">${esc(action.name)}</h3><div class="capability-detail-meta kit-source">${action.status}<span>${esc(action.provider)}</span></div></header>
     <div data-action-content><p class="mw-loading" role="status">${esc(readText("workbench.kit.reading"))}</p></div></article></section>`;
 }
 

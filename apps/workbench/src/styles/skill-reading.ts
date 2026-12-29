@@ -7,7 +7,7 @@ body.immersive-workbench .settings-stage .settings-document:is(.kit-settings,.pr
 .kit-detail .mw-list-detail__trail .mw-list-detail__up { box-shadow: none; border-color: transparent; }
 .kit-detail .mw-list-detail__trail .mw-list-detail__up:not(:hover) { background: none; }
 .prompt-settings,.kit-settings { container: kit / inline-size; }
-.kit-toolbar, .kit-tools, .kit-io, .kit-toolbar > .settings-page-heading, .kit-text-heading, .kit-pager, .kit-pager > div, .kit-loadout { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.kit-toolbar, .kit-tools, .kit-io, .kit-toolbar > .settings-page-heading, .kit-reading-controls, .kit-pager, .kit-pager > div, .kit-loadout { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
 .kit-toolbar { margin: 8px 0 20px; }
 .kit-toolbar > .settings-page-heading { margin: 0 auto 0 0; padding: 0; }
 .kit-toolbar > .settings-page-heading h1 { margin: 0; }
@@ -45,14 +45,31 @@ body.immersive-workbench .settings-stage .settings-document:is(.kit-settings,.pr
 .prompt-settings .prompt-settings-foot { max-width: 72ch; line-height: 1.65; }
 @media (pointer:coarse) { .kit-states > button, .prompt-settings .kit-pager button { min-height: 44px; min-width: 44px; } }
 .prompt-settings.prompt-reading > :is(.kit-toolbar,.kit-tools,.prompt-settings-foot), .prompt-settings .prompt-editor [hidden] { display: none; }
-.prompt-settings .kit-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; min-width: 0; align-content: start; overflow-wrap: anywhere; }
-.prompt-settings .prompt-editor > .mw-btn { justify-self: start; }
-.prompt-settings .kit-detail h3 { margin: 16px 0 0; font-size: clamp(22px,2.5cqi,28px); font-weight: 500; line-height: 1.4; }
-.prompt-settings .prompt-editor { min-width: 0; margin-block-start: 16px; grid-template-columns: minmax(0,1fr); }
+.kit-reader .kit-detail, .kit-prompt-editor { display: grid; grid-template-columns: minmax(0,1fr); gap: 22px; min-width: 0; align-content: start; overflow-wrap: anywhere; scroll-margin-block-start: 12px; }
+.kit-detail :is(.kit-heading, .capability-detail > header), .kit-detail > header { display: grid; gap: 8px; min-width: 0; }
+.kit-detail .kit-heading { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+.kit-detail .kit-heading > :is(.kit-source,p) { grid-column: 1 / -1; }
+.kit-detail :is(.kit-heading,header) > h3 { width: fit-content; max-width: 100%; min-width: 0; margin: 0; font-size: clamp(23px,2.5cqi,28px); font-weight: 500; line-height: 1.4; text-wrap: pretty; }
+.kit-detail header > h3:focus-visible { outline-offset: 3px; border-radius: var(--r-row); }
+.kit-detail .kit-source { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.kit-heading .kit-source > * + span::before, .capability-detail-meta > span + span::before { content: "·"; margin-inline-end: 10px; color: var(--faint); }
+.kit-detail header .kit-description { font-size: 14px; line-height: 1.75; color: var(--ink-soft); margin: 0; max-width: 68ch; }
+.kit-detail :is(.settings-markdown, .skill-full-text) { font-size: 15px; line-height: 1.8; color: var(--ink); max-width: 69ch; }
+.kit-detail .settings-markdown :is(p, li) { font-size: inherit; line-height: inherit; color: inherit; }
+.kit-detail .settings-markdown > :last-child { margin-bottom: 0; }
+.kit-detail .settings-markdown > :first-child { margin-top: 0; }
+.kit-detail .settings-markdown p { text-wrap: pretty; }
+.kit-detail .prompt-passage > span::after { content: ""; display: block; height: 1em; }
+.kit-detail pre.skill-full-text { font: 13px/1.75 var(--font-mono); max-width: 100%; margin: 0; }
+.kit-detail .kit-heading .mw-btn, .kit-reading-controls .mw-btn { background: none; box-shadow: none; border-color: transparent; }
+.kit-detail .kit-heading .mw-btn:hover, .kit-reading-controls .mw-btn:hover { background: var(--nav-hover); }
+.kit-detail :is(.prompt-editor,.kit-prompt-form) { min-width: 0; grid-template-columns: minmax(0,1fr); }
+.kit-detail :is(.prompt-editor,.kit-prompt-form) textarea { width: 100%; min-height: 16em; font-size: 14px; line-height: 1.8; }
+@media (pointer:coarse) { .kit-detail .mw-btn { min-height: 44px; min-width: 44px; } }
 .kit-rows.skill-grid { margin-block: clamp(20px,3.6cqi,46px) 24px; }
 .kit-motion { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow-x: clip; }
 .kit-motion > span { position: absolute; transform-origin: left top; overflow-wrap: anywhere; }
-.kit-reader { display: grid; grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); align-items: start; gap: clamp(28px,5cqi,64px); overflow-x: clip; }
+.kit-reader { display: grid; grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); align-items: start; gap: clamp(28px,5cqi,64px); }
 .kit-rail { display: flex; flex-direction: column; position: sticky; top: 6px; height: max(184px,calc(var(--settings-view-h, 100dvh) - 200px)); max-height: 100%; overflow: auto; overscroll-behavior: contain; min-width: 0; padding: 4px; scroll-padding-block: 28px; }
 .kit-rail[data-overflow-fade][data-more] { --mw-fd: to bottom; }
 @media not (forced-colors: active) { .kit-rail { scrollbar-width: none; } }
@@ -63,7 +80,9 @@ body.immersive-workbench .settings-stage .settings-document:is(.kit-settings,.pr
 .kit-rail > :is(:has(+ * + [aria-current]),[aria-current] + * + *) { --depth: 54%; }
 .kit-rail > :is(:has(+ [aria-current]),[aria-current] + *) { --depth: 60%; }
 .kit-rail small { color: var(--muted); text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(12px,1.22cqi,13px); line-height: 1.5; letter-spacing: .025em; }
-.kit-rail strong { font-size: clamp(18px,2.12cqi,24px); font-weight: 460; line-height: 1.35; overflow-wrap: anywhere; }
+.kit-rail strong { font-size: clamp(15px,1.62cqi,18px); font-weight: 400; line-height: 1.45; overflow-wrap: anywhere; }
+.kit-rail > [aria-current] strong { font-weight: 500; font-size: clamp(17px,1.9cqi,21px); }
+.kit-rail > :not([aria-current],:hover,:focus-visible) small:not([data-group-start]) { opacity: 0; }
 .kit-rail > :is(button,a):is([aria-current],:focus-visible) { color: var(--ink); }
 .kit-rail > [aria-current] small { color: var(--ink-soft); }
 .kit-rail > :is(button,a):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; border-radius: var(--r-row); }
@@ -82,6 +101,7 @@ body.immersive-workbench .settings-stage .settings-document:is(.kit-settings,.pr
 @container kit (max-width: 820px) {
   .kit-rail > :is(button,a) { grid-template-columns: minmax(0,1fr); padding-block: 8px; gap: 3px; }
   .kit-rail small { text-align: start; order: 1; }
+  .kit-rail > :not([aria-current]) small:not([data-group-start]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container kit (max-width: 620px) { .kit-reader { grid-template-columns: minmax(0,1fr); gap: 0; } .kit-rail { display: none; } }
 `;

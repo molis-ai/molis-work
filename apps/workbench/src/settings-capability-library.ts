@@ -96,18 +96,40 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
       ...(model.reported_usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong>${usage.detail ? `<span>${e(usage.detail)}</span>` : ""}<span>${e(usage.reporter)} · ${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}</span></li>`),
     ];
     const noPlaces = action.action.kind === "judgment" && !model.places?.length ? `<p>${uiText("workbench.capabilities.no-consumer-scenes-registered-scope-choose-project-check")}</p>` : "";
-    return `<section><h3>${uiText("workbench.capabilities.compatible-uses")}</h3>${available.length ? `<ul class="capability-uses">${available.join("")}</ul>` : `<p>${uiText("workbench.capabilities.only-its-own-plugin-uses-capability")}</p>`}${noPlaces}`
-      + `<h3>${uiText("workbench.capabilities.current-uses")}</h3>${used.length ? `<ul class="capability-uses">${used.join("")}</ul>` : `<p>${uiText("workbench.capabilities.nothing-scope-uses-yet")}</p>`}`
-      + (model.usage_issues ?? []).map(issue => `<p class="capability-unavailable" role="status">${e(issue)}</p>`).join("") + `</section>`;
+    const permissions = action.action.permissions.length
+      ? uiText("common.generated.formatted", { value: listArg(action.action.permissions) })
+      : uiText("workbench.capabilities.no-additional-permissions");
+    return `<section aria-label="${uiText("workbench.capabilities.call-requirements")}"><dl class="capability-facts">
+      <dt>${uiText("workbench.capabilities.compatible-uses")}</dt>
+      <dd>${available.length ? `<ul class="capability-uses">${available.join("")}</ul>` : uiText("workbench.capabilities.only-its-own-plugin-uses-capability")}${noPlaces}</dd>
+      <dt>${uiText("workbench.capabilities.capability-scope")}</dt>
+      <dd>${uiText(action.action.scope === "home" ? "workbench.capabilities.everywhere" : "workbench.capabilities.project")}</dd>
+      <dt>${uiText("workbench.capabilities.required-permissions")}</dt><dd>${permissions}</dd>
+      <dt>${uiText("workbench.capabilities.current-uses")}</dt>
+      <dd>${used.length ? `<ul class="capability-uses">${used.join("")}</ul>` : uiText("workbench.capabilities.nothing-scope-uses-yet")}
+      ${(model.usage_issues ?? []).map(issue => `<p class="capability-unavailable" role="status">${e(issue)}</p>`).join("")}</dd>
+      </dl></section>`;
   }
   function detail(action: ActionView): string {
     const properties = action.action.input_schema.properties as Record<string, Record<string, unknown>> | undefined;
     const required = action.action.input_schema.required as readonly string[] | undefined;
-    const schema = (label: string, value: unknown) => `<details class="capability-contract"><summary>${uiText(label)}</summary><pre>${e(JSON.stringify(value, null, 2))}</pre></details>`;
-    return `<article class="capability-detail"><a class="capability-back" href="${href("library", filters)}">${icon("back")}${uiText("workbench.capabilities.back-capabilities")}</a><header><div class="capability-detail-meta">${e(libraryProviderText(action))} · ${uiText(kinds[action.action.kind]!)} ${status(action)}</div><h2${titleId(action, "detail")}>${libraryTitle(action)}</h2>${libraryDescriptionText(action) === libraryTitleText(action) ? "" : `<p>${e(libraryDescriptionText(action))}</p>`}</header>${!action.availability.available ? `<p class="capability-unavailable" role="status">${e(actionRefusalText(action.availability, uiText.text))}</p>` : ""}
-      <section><h3>${uiText("workbench.capabilities.required-input")}</h3>${properties && Object.keys(properties).length ? `<dl class="capability-fields">${Object.entries(properties).map(([name, field]) => `<div><dt><code>${e(name)}</code><small>${uiText(required?.includes(name) ? "workbench.capabilities.required" : "workbench.capabilities.optional")}</small></dt><dd>${e(typeof (field.description ?? field.title) === "string" ? String(field.description ?? field.title) : field.type ?? uiText.text("workbench.capabilities.structured-input"))}</dd></div>`).join("")}</dl>` : `<p>${uiText("workbench.capabilities.review-input-contract-supply-required-parameters")}</p>`}${schema("workbench.capabilities.view-input-contract", action.action.input_schema)}${action.action.output_schema ? schema("workbench.capabilities.view-result-contract", action.action.output_schema) : `<p>${uiText("workbench.capabilities.capability-does-not-declare-fixed-result-structure")}</p>`}</section>
+    const schema = (label: string, value: unknown) => `<details class="capability-contract"><summary>${icon("chevron-right")}${uiText(label)}</summary><pre>${e(JSON.stringify(value, null, 2))}</pre></details>`;
+    const fields = properties && Object.keys(properties).length
+      ? `<dl class="capability-fields">${Object.entries(properties).map(([name, field]) => `<div><dt><code>${e(name)}</code><small>${uiText(required?.includes(name) ? "workbench.capabilities.required" : "workbench.capabilities.optional")}</small></dt><dd>${e(typeof (field.description ?? field.title) === "string" ? String(field.description ?? field.title) : field.type ?? uiText.text("workbench.capabilities.structured-input"))}</dd></div>`).join("")}</dl>`
+      : `<p>${uiText("workbench.capabilities.review-input-contract-supply-required-parameters")}</p>`;
+    return `<article class="capability-detail"><a class="capability-back" href="${href("library", filters)}">${icon("back")}${uiText("workbench.capabilities.back-capabilities")}</a>
+      <header><h2${titleId(action, "detail")}>${libraryTitle(action)}</h2>
+        <div class="capability-detail-meta kit-source">${status(action)}<span>${uiText(kinds[action.action.kind]!)}</span><span>${e(libraryProviderText(action))}</span></div>
+        ${libraryDescriptionText(action) === libraryTitleText(action) ? "" : `<p class="kit-description">${e(libraryDescriptionText(action))}</p>`}</header>
+      ${!action.availability.available ? `<p class="capability-unavailable" role="status">${e(actionRefusalText(action.availability, uiText.text))}</p>` : ""}
       ${uses(action)}
-      <section><h3>${uiText("workbench.capabilities.call-requirements")}</h3><p>${uiText("workbench.capabilities.scope-2", { scope: uiText.text(action.action.scope === "home" ? "workbench.capabilities.everywhere" : "workbench.capabilities.project") })}</p><p>${uiText("workbench.capabilities.required-permissions", { permissions: action.action.permissions.length ? listArg(action.action.permissions) : uiText.text("workbench.capabilities.no-additional-permissions") })}</p><details class="capability-contract"><summary>${uiText("workbench.capabilities.capability-identity")}</summary><p><code>${e(action.capability_id)}</code></p></details></section></article>`;
+      <section><details class="capability-contract">
+        <summary>${icon("chevron-right")}${uiText("workbench.capabilities.technical-details")}</summary>
+        <p>${uiText("workbench.capabilities.capability-identity")} <code>${e(action.capability_id)}</code></p>
+        <h3>${uiText("workbench.capabilities.required-input")}</h3>${fields}
+        ${schema("workbench.capabilities.view-input-contract", action.action.input_schema)}
+        ${action.action.output_schema ? schema("workbench.capabilities.view-result-contract", action.action.output_schema) : `<p>${uiText("workbench.capabilities.capability-does-not-declare-fixed-result-structure")}</p>`}
+      </details></section></article>`;
   }
   function library(): string {
     const needle = model.query.trim().toLocaleLowerCase();

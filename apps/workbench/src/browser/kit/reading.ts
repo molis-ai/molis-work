@@ -86,6 +86,13 @@ export function prepareReading(body: HTMLElement) {
   }
   if (rail.dataset.ready) return;
   rail.dataset.ready = "true";
+  // The source stays in every accessible name. Visually, mark a change of source once.
+  let previous: string | undefined;
+  for (const label of rail.querySelectorAll("small")) {
+    if (label.textContent !== previous && previous !== undefined) label.dataset.groupStart = "";
+    previous = label.textContent;
+  }
+  if (rail.querySelector("[data-group-start]")) rail.querySelector("small")!.dataset.groupStart = "";
   const fade = () => {
     const above = rail.scrollTop > 1, below = rail.scrollHeight - rail.clientHeight - rail.scrollTop > 1;
     if (above || below) rail.dataset.more = above && below ? "both" : above ? "start" : "end";

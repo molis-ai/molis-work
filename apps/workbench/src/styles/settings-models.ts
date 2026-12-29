@@ -376,7 +376,6 @@ export const CAPABILITIES_STYLES = `
   .capability-index .capability-row small, .capability-count { font-size: 12px; color: var(--muted); }
   .capability-index .capability-row strong { font-size: 20px; font-weight: 460; }
   .capability-library.kit-reading > :is(.kit-toolbar,.kit-tools,.library-note), .capability-library .library-types[hidden] { display: none; }
-  .capability-library .kit-detail > article > header > h3 { font-size: clamp(22px,2.5cqi,28px); margin: 8px 0; font-weight: 500; line-height: 1.4; }
   .capability-library .library-note { margin-block: 24px; }
   .capability-library .library-types:not([hidden]) { display: flex; min-width: 0; }
   .capability-library[data-kit-settings]:not(:has([role=alert],.mw-empty--error)) .capability-index > :is(.capability-count, nav, .settings-empty) { display: none; }
@@ -385,21 +384,30 @@ export const CAPABILITIES_STYLES = `
   .capability-detail { min-width: 0; overflow-wrap: anywhere; }
   .capability-detail header h2 { margin: 12px 0; font-size: 24px; letter-spacing: -.02em; }
   .capability-detail p { color: var(--muted); line-height: 1.65; max-width: 70ch; overflow-wrap: anywhere; }
-  .capability-detail-meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 16px; }
-  .capability-detail section { margin-top: 36px; }
-  .capability-detail section h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
-  .capability-detail section h3:not(:first-child) { margin-top: 24px; }
+  .capability-detail-meta { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .capability-detail section { margin-top: 28px; }
+  .capability-detail section h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 500; }
+  .capability-facts { display: grid; grid-template-columns: fit-content(30%) minmax(0,1fr); align-items: baseline; margin: 0; gap: 16px 32px; line-height: 1.65; }
+  .capability-facts dt { font-size: 13px; color: var(--muted); }
+  .capability-facts dd { margin: 0; color: var(--ink); font-size: 14px; }
   .capability-fields { margin: 0; }
-  .capability-fields > div { padding: 12px 0; }
+  .capability-fields > div { padding: 6px 0; }
+  @container kit (max-width: 420px) {
+    .capability-facts { grid-template-columns: minmax(0,1fr); gap: 4px; }
+    .capability-facts dd { margin-bottom: 12px; }
+    .capability-detail section { margin-top: 20px; }
+  }
   .capability-fields dt { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
   .capability-fields :is(small, dd) { color: var(--muted); font-size: 12px; }
   .capability-fields dd { margin: 4px 0 0; }
-  .capability-contract { margin-top: 12px; }
-  .capability-contract summary { cursor: pointer; padding: 12px 0; font-size: 12px; color: var(--ink-soft); }
+  .capability-contract summary { cursor: pointer; padding: 10px 0; font-size: 13px; color: var(--ink-soft); }
+  .capability-contract summary svg { width: 14px; height: 14px; }
+  .capability-contract .capability-contract { margin-inline-start: 14px; }
   .capability-contract pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; padding: 12px; background: var(--rail); }
   .capability-detail code { overflow-wrap: anywhere; }
-  .capability-uses { list-style: none; margin: 0; padding: 0; }
-  .capability-uses li { display: grid; gap: 4px; margin: 16px 0; font-size: 12px; }
+  .capability-uses { display: grid; gap: 14px; list-style: none; margin: 0; padding: 0; }
+  .capability-uses li { display: grid; gap: 3px; }
+  .capability-uses strong { font-weight: 400; }
   .capability-uses span { color: var(--muted); }
   .capability-empty { align-self: center; padding: 32px; text-align: center; color: var(--muted); }
   .capability-empty h2 { font-size: 15px; color: var(--ink); font-weight: 500; }

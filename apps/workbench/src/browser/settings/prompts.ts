@@ -137,7 +137,7 @@ function buildPromptEditor(ctx: PromptCtx, prompt: PromptView) {
   });
   actions.append(reset, cancel, save);
   box.append(area, editNote);
-  const toggle = markdownToggle(area, save);
+  const toggle = markdownToggle(area, save, ctx.display(prompt, "title"));
   toggle.dataset.promptEdit = "";
   cancel.hidden = area.hidden;
   toggle.addEventListener("click", () => { cancel.hidden = area.hidden; });
@@ -235,8 +235,12 @@ function promptReading(ctx: PromptCtx, shown: PromptView[], prompt: PromptView, 
   back.querySelector("button")!.addEventListener("click", () => selectPrompt(ctx, null));
   const title = promptDisplayField(ctx, "h3", "", prompt, "title");
   title.tabIndex = -1;
-  detail.append(back, title, promptDisplayField(ctx, "span", "settings-muted", prompt, "purpose"),
-    el("span", "settings-muted", promptState(prompt)), buildPromptEditor(ctx, prompt));
+  const editor = buildPromptEditor(ctx, prompt);
+  const heading = el("header", "kit-heading");
+  const source = el("div", "kit-source");
+  source.append(promptDisplayField(ctx, "span", "", prompt, "purpose"), el("span", "", promptState(prompt)));
+  heading.append(title, editor.querySelector("[data-prompt-edit]")!, source);
+  detail.append(back, heading, editor);
   reader.append(detail);
   prepareReading(ctx.body);
   title.focus({ preventScroll: true });

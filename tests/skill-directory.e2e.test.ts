@@ -11,7 +11,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
+test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
   const site = await serveHomeRuntime(t);
   const profile = await mkdtemp(join(tmpdir(), "skill-wall-"));
   let browser: ChromeHarness | undefined;
@@ -125,9 +125,16 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   assert.equal(await page.evaluate("document.querySelector('.kit-detail .mw-prose strong').textContent"), "Check");
   assert.ok(await page.evaluate("document.querySelector('.kit-rail').getBoundingClientRect().right < document.querySelector('.kit-detail').getBoundingClientRect().left"));
   assert.equal(await page.evaluate("document.querySelector('.kit-detail .mw-prose').innerText.includes('description: Check quotations.')"), false);
+  assert.equal(await page.evaluate("document.querySelector('.kit-detail .mw-prose').innerText.includes('Iris review notes')"), false, "the document title only appears in the heading");
+  assert.ok(await page.evaluate("document.querySelector('.kit-detail .mw-prose strong').getBoundingClientRect().bottom < innerHeight / 2"), "a short skill starts in the first half of the window");
+  assert.ok(await page.evaluate("!document.querySelector('.kit-detail').innerText.includes(t.text('workbench.kit.no-assignments'))"));
   await capture("reading");
+  await page.click(".kit-outer summary");
+  assert.ok(await page.evaluate("document.querySelector('.kit-outer').innerText.includes(t.text('workbench.kit.no-assignments'))"));
+  await page.click(".kit-outer summary");
   await page.click("[data-sk-body]");
   assert.equal(await page.evaluate("document.querySelector('.skill-full-text').textContent"), skills[0]!.body);
+  await capture("reading-source");
   await page.click(".kit-rail button:nth-child(2)");
   await page.wait("document.querySelector('.kit-detail .mw-prose h2')?.textContent === 'Outline'");
   assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current] strong').textContent"), "Iris review outline");
@@ -183,6 +190,7 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await page.click('[data-kit-category="prompt"]');
   await page.click(".kit-library .kit-row");
   await page.wait("!!document.querySelector('.kit-prompt-editor .mw-prose')?.innerText");
+  await capture("library-prompt");
   const raw = ".kit-prompt-editor textarea", change = ".kit-prompt-editor [data-markdown-toggle]";
   assert.equal(await page.evaluate(`document.querySelector('${raw}').checkVisibility()`), false);
   await page.click(change);
@@ -198,7 +206,16 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await step("1");
   await page.wait("!!document.querySelector('.prompt-editor .mw-prose')?.innerText");
   assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current]').dataset.kitV"), prompt);
+  assert.ok(await page.evaluate(`(() => {
+    const preview = document.querySelector('.prompt-editor .mw-prose');
+    const source = document.querySelector('.prompt-editor textarea').value.trim();
+    return preview.textContent.trim() === source && preview.querySelector('.prompt-passage span')?.checkVisibility();
+  })()`), "a long default prompt has reading breaks without losing or rewriting any words");
   await capture("prompt-reading");
+  await resize(390);
+  await visibleWidth();
+  await capture("prompt-reading-390");
+  await resize(1440);
   await page.click("[data-prompt-edit]");
   await page.fill(".prompt-editor textarea", "## Draft\n\n**Keep these words**");
   await page.click(".kit-rail button:nth-child(2)");
@@ -231,6 +248,30 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await capture("tools");
   await page.click(".kit-row");
   await capture("tool-reading");
+  const roles = ".kit-detail .kit-chips [data-kit-act=item]";
+  assert.ok(await page.evaluate(`document.querySelector('${roles}').checkVisibility()
+    && document.querySelector('.kit-detail').innerText.includes(t.text('workbench.characters.execution-read-only'))
+    && !document.querySelector('#kit-export-menu-button').checkVisibility()`));
+  await page.click(".kit-supplement summary");
+  assert.ok(await page.evaluate("document.querySelector('#kit-export-menu-button').checkVisibility()"));
+  await capture("tool-expanded");
+  await page.click(".kit-supplement summary");
+  const role = await page.evaluate(`document.querySelector('${roles}').innerText`);
+  const tool = await page.evaluate<string>("document.querySelector('.kit-rail [aria-current] strong').textContent");
+  await page.click(roles);
+  assert.equal(await page.evaluate("document.querySelector('.kit-detail h3').innerText"), role);
+  assert.ok((await page.evaluate<string>("document.querySelector('.kit-detail [data-list-up]').innerText")).includes(tool));
+  await capture("tool-role");
+  const group = ".kit-role-links";
+  await page.click(group + " summary");
+  assert.ok(await page.evaluate(`document.querySelector('${group} [data-kit-act=item]').checkVisibility()`));
+  await capture("tool-role-prompts");
+  await page.click("[data-kit-act=up]");
+  assert.ok(await page.evaluate("!!document.querySelector('.kit-detail h3 code') && !document.querySelector('.kit-supplement').open"));
+  await resize(390);
+  await visibleWidth();
+  await capture("tool-reading-390");
+  await resize(1440);
   await step("Escape");
   assert.ok(await page.evaluate("document.activeElement.matches('.kit-row')"));
   const updated = new Map<string, string>();
@@ -303,6 +344,15 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   assert.ok(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`));
   assert.ok(await page.evaluate("location.search.endsWith('&version=1') && !!document.querySelector('.capability-detail .capability-contract')"));
   await capture("action");
+  const technical = ".capability-detail section > .capability-contract";
+  assert.ok(await page.evaluate(`document.querySelector('.capability-detail').innerText.includes(t.text('workbench.capabilities.required-permissions'))
+    && !document.querySelector('${technical} code').checkVisibility()`));
+  await page.click(technical + " > summary");
+  assert.ok(await page.evaluate(`document.querySelector('${technical} code').checkVisibility()`));
+  await page.click(technical + " .capability-contract summary");
+  assert.ok(await page.evaluate(`!!JSON.parse(document.querySelector('${technical} pre').innerText)`));
+  await capture("action-expanded");
+  await page.click(technical + " > summary");
   for (const width of [600, 390]) {
     await resize(width);
     assert.equal(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`), false);

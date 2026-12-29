@@ -78,6 +78,10 @@ function upsRefusesAssistantAction(
   return decision.verdict === "deny" || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }
 
+/** Whether the person refused their Assistant this one action where the caller is: in its settings, or by a permission. */
+export const assistantRefused = (disabled: ReadonlySet<string> | undefined, permissions: Pick<UnifiedPermissionService, "check" | "holdsService"> | undefined, view: Omit<ActionView, "availability">, caller: ActionCallContext): boolean =>
+  disabled?.has(actionKey(actionReferenceOf(view))) === true || !permissions || upsRefusesAssistantAction(permissions, view, caller);
+
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(
   catalog: readonly View[],
   caller: ActionCallContext,

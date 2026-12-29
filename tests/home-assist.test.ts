@@ -7,6 +7,7 @@ import test from "node:test";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomePlace } from "@molis-ai/molis-work-design-system";
 import { createHomeAssist, homePageActions, inputShape } from "../apps/local-host/dist/surface-home-assist.js";
+import { AssistantOffers } from "../horizontal/assistant/dist/assistant-offers.js";
 
 // Asking the assistant about the home (decision 132): it picks from what the page lists and draws one block. The answer is a proposal: an
 // unknown ref, a look a place does not have or an answer of the wrong shape changes nothing (what the page makes of it: home-layout-browser).
@@ -53,9 +54,11 @@ test("what the person keeps from AI is named to no model: not among the objects 
 });
 
 test("a drawn block may ask only for a plugin's own change on this machine", () => {
-  const view = (capability_id: string, more: { kind?: string; operation?: string; effect?: string; audiences?: string[]; available?: boolean; input_type?: string } = {}) => ({ capability_id, operation: more.operation ?? "command",
-    provider: { kind: more.kind ?? "plugin", provider_id: "p", title: "p" }, availability: { available: more.available ?? true }, action: { effect: more.effect ?? "local_write", audiences: more.audiences ?? ["user", "agent"], ...(more.input_type ? { input_type: more.input_type } : {}) } }) as unknown as ActionView;
-  const all = [view("ok"), view("kept-from-agents", { audiences: ["user"] }), view("protocol", { input_type: "molis.presentation.values.request.v1" }), view("system", { kind: "system" }), view("read", { operation: "query", effect: "read" }), view("send", { effect: "external_write" }), view("wipe", { effect: "destructive" }), view("agent", { audiences: ["agent"] }), view("off", { available: false })];
+  const view = (capability_id: string, more: { kind?: string; operation?: string; effect?: string; audiences?: string[]; available?: boolean; input_type?: string; permissions?: string[]; external?: boolean; account?: object } = {}) => ({ capability_id, operation: more.operation ?? "command",
+    provider: { kind: more.kind ?? "plugin", provider_id: "p", title: "p" }, availability: { available: more.available ?? true }, action: { effect: more.effect ?? "local_write", audiences: more.audiences ?? ["user", "agent"], permissions: more.permissions ?? [], ...(more.external ? { external: true } : {}), ...(more.account ? { account: more.account } : {}), ...(more.input_type ? { input_type: more.input_type } : {}) } }) as unknown as ActionView;
+  const all = [view("ok"), view("kept-from-agents", { audiences: ["user"] }), view("protocol", { input_type: "molis.presentation.values.request.v1" }), view("system", { kind: "system" }), view("read", { operation: "query", effect: "read" }), view("send", { effect: "external_write" }), view("wipe", { effect: "destructive" }), view("agent", { audiences: ["agent"] }), view("off", { available: false }),
+    // Changing something here on the way does not make it a change on this machine: what is on the page would go out with it.
+    view("fetches", { permissions: ["materials:fetch"] }), view("outside", { external: true }), view("account", { account: { service: "x" } })];
   assert.deepEqual(homePageActions(all, "project-1").map(found => found.capability_id), ["ok"]);
 });
 
@@ -68,4 +71,12 @@ test("a drawn block is told what an action takes in short, and only of plugins t
   assert.deepEqual(drawn, { name: "看板", html: "<p>1</p>", css: "", js: "" });
   assert.match(model.asked[0]!, /todo\.set/u);
   assert.doesNotMatch(model.asked[0]!, /shelf\.set/u);
+});
+
+test("a card kept from a conversation brings along what may have been done, and nothing the person put away", () => {
+  const states = ["ready", "running", "unknown", "stale", "dismissed", "done"], at = "2026-12-29T00:00:00.000Z";
+  const store = { get: () => ({ work_id: "w" }), workCards: () => [{ card_id: "k", revision: 1, title: "周六", items: states.map(card_id => ({ kind: "action", card_id })) }],
+    card: (_work: string, status: string) => ({ title: status, summary: "", reference: { capability_id: "c", provider_id: "p" }, input: {}, status, updated_at: at }) };
+  const { content } = new AssistantOffers({ actorId: "me", store } as never).homeCard("w", "k");
+  assert.deepEqual(content.items.map(item => { const { title, unsure, done_at } = item as Extract<typeof item, { kind: "action" }>; return [title, unsure ?? done_at]; }), [["ready", undefined], ["running", true], ["unknown", true], ["done", at]]);
 });

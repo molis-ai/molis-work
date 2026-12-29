@@ -1,5 +1,5 @@
 import type { PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { HomeBlock, HomeLayout, HomeRowOverride, SurfaceBlockOffer } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlock, SurfaceBlockOffer } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeArrangement, HomePlace } from "@molis-ai/molis-work-design-system";
 import { widthOf } from "./layout.js";
 
@@ -14,11 +14,11 @@ export interface Places { places: HomePlace[]; block(ref: string): HomeBlock | u
 const formLook = { row: "list", card: "card" } as const;
 
 /** What the page tells the assistant: every block on it or put away, then what the plugins offer and is not there. */
-export function placesOf(standing: readonly Standing[], offered: readonly Offered[]): Places {
+export function placesOf(standing: readonly Standing[], offered: readonly Offered[], looksOf: (blockId: string) => readonly PresentationBlockLook[] | undefined = () => undefined): Places {
   const blocks = new Map<string, HomeBlock>(), places: HomePlace[] = [];
   standing.forEach(({ block, title, holds, empty }, index) => {
     if (block.kind === "kept") return;
-    const ref = `b${index + 1}`, looks = block.kind === "plugin" ? ["list", "card"] : block.kind === "figure" ? offered.find(({ offer }) => offer.plugin_id === block.plugin_id && offer.block_id === block.block_id)?.looks : undefined;
+    const ref = `b${index + 1}`, looks = block.kind === "plugin" ? ["list", "card"] : block.kind === "figure" ? looksOf(block.id) ?? offered.find(({ offer }) => offer.plugin_id === block.plugin_id && offer.block_id === block.block_id)?.looks : undefined;
     const look = block.kind === "plugin" ? block.form && formLook[block.form] : block.kind === "figure" ? block.look : undefined, count = block.kind === "plugin" || block.kind === "platform" ? block.count : undefined;
     blocks.set(ref, block);
     places.push({ ref, name: title, kind: block.kind === "platform" ? block.block : block.kind, stands: !block.hidden && !empty, width: widthOf(block), ...(looks ? { looks: [...looks] } : {}), ...(look ? { look } : {}), ...(count ? { count } : {}), ...(holds ? { holds } : {}), ...(block.kind === "figure" && block.subject ? { about: block.subject } : {}) });
@@ -77,4 +77,3 @@ export function withoutChange(before: readonly HomeBlock[], after: readonly Home
   return [...stayed, ...after.filter(block => !before.some(held => held.id === block.id))];
 }
 
-export const proposedLayout = (blocks: HomeBlock[], rows: readonly HomeRowOverride[]): HomeLayout => rows.length ? { blocks, row_overrides: [...rows] } : { blocks };

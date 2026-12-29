@@ -341,10 +341,9 @@ export class ProjectDeletionService {
       const space = readStorageSpace(catalog.homeDirectory);
       const ability = input.recycled === false ? "restoreProject" : "deleteProject";
       let access = await readCatalogAccess(catalog.homeDirectory);
-      access.require(ability);
-      const options = ability === "restoreProject" && space?.kind === "team"
-        ? { plugins: catalog.recycle.hasPortablePlugins(input.project_id) }
-        : undefined;
+      access.require(ability, { projectId: input.project_id });
+      const options = { projectId: input.project_id,
+        plugins: ability === "restoreProject" && space?.kind === "team" && catalog.recycle.hasPortablePlugins(input.project_id) };
       access.require(ability, options);
       beforeEffect();
       if (
@@ -432,6 +431,37 @@ export class ProjectDeletionService {
         assertReady();
         return catalog.deleteProject(input, { beforeCommit: assertReady });
       });
+    });
+  }
+
+  /** Release one revoked replica after preserving the member's own pending contributions. */
+  async evictRevokedProjects(homeDirectory: string, visible: ReadonlySet<string>, check: () => void, recover: (projectId: string, readable: boolean) => Promise<void>,
+    epochs?: ReadonlyMap<string, string>) {
+    return this.withCatalog({ homeDirectory }, async catalog => {
+      check();
+      for (const id of catalog.remoteTeamProjects()) {
+        const epoch = epochs?.get(id);
+        if (visible.has(id) && (!epoch || !catalog.teamGrantChanged(id, epoch))) continue;
+        check();
+        const project = catalog.recycle.inspect(id);
+        await withPassiveProjectChange(homeDirectory, id, async () => {
+          check();
+          if (visible.has(id)) {
+            await recover(id, true);
+            check();
+            catalog.retireTeamUploads(id, project.database_path, check);
+            return;
+          }
+          this.refuseLiveTerminals(catalog.terminalPanels, id);
+          await this.ports.releaseProject(project.database_path);
+          check();
+          await recover(id, false);
+          check();
+          await catalog.evictTeamProject(id, LOCAL_PERSON_ACTOR_ID, randomUUID(), check);
+        });
+      }
+      check();
+      if (epochs) for (const [id, epoch] of epochs) catalog.rememberTeamGrant(id, epoch);
     });
   }
 

@@ -256,8 +256,10 @@ test("a team member who may make a project but not choose its plugins does not s
   await withCatalog({ homeDirectory: dir }, async () => {});
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   const abilities = { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false };
-  t.after(bindTeamCatalogAuthority(dir, { assertCurrent() {}, readStatus: async () => ({ teamId: "team", role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
-    limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null, abilities: { ...abilities } }) }));
+  const projectAccess: import("@molis-ai/molis-work-contracts/platform/storage").TeamProjectAccess[] = [];
+  const currentStatus = () => ({ teamId: "team", role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+    limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null, membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess, abilities: { invokeAI: true, manageAI: false, ...abilities } } as const);
+  t.after(bindTeamCatalogAuthority(dir, {assertCurrent() {}, currentStatus, readStatus: async () => currentStatus()}));
   const id = randomUUID(); withContextJourneys(dir, s => s.create(id));
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: [await staged(dir, id, "brief.md", "# Brief\nLaunch")] }] });
   const agreed: string[] = [], ports = { ...pagesPorts(dir), consent: async (_home: string, projectId: string) => { agreed.push(projectId); } };
@@ -267,6 +269,11 @@ test("a team member who may make a project but not choose its plugins does not s
   const plugins = () => ports.withCatalog({ homeDirectory: dir }, catalog => catalog.listProjects().map(project => catalog.projectPluginMembership(project.project_id).plugins.includes(builtinPluginUuid("pages"))));
   assert.deepEqual([refused.phase, (await plugins()).includes(true), agreed], ["failed", false, []]);
   abilities.manageProjectPlugins = true;
+  await ports.withCatalog({ homeDirectory: dir }, catalog => {
+    for (const project of catalog.listProjects()) {
+      if (project.display_name === "团队项目") projectAccess.push({ projectId: project.project_id, role: "manager", explicitRole: "manager", responsible: 1, deleted: 0, epoch: 0, revision: 1 });
+    }
+  });
   assert.equal((await adoptContextJourney(dir, id, { adoption_id }, ports)).phase, "complete");
   assert.ok((await plugins()).includes(true));
 });

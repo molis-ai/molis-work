@@ -9,6 +9,7 @@ import test, { type TestContext } from "node:test";
 import { type AcceptanceReadResult, type AcceptanceSubject, type AcceptanceView, ACCEPTANCE_PROVIDER_ID, acceptanceActions, acceptanceRequestId } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions } from "@molis-ai/molis-work-plugin-workflows";
 import { shellCardRequest, shellPageRead, WebSessions } from "@molis-ai/molis-work-host-base";
@@ -44,6 +45,7 @@ async function teamSpace(t: TestContext, plugins: string[] = [], desk: ActionDef
     assertCurrent() { if (!account.current) throw new Error("another account"); }, accessToken: async () => { await account.onToken?.(); return "token"; } };
   // Her own space and the team's in one installation, as signing in leaves them; the team's rights and her models are read from there.
   const installation = await realpath(await mkdtemp(join(tmpdir(), "team-vote-")));
+  const projectAccess: TeamSpaceStatus["projectAccess"][number][] = [];
   let runtime: Awaited<ReturnType<typeof serveHomeRuntime>> | undefined;
   try {
     const [, home] = [undefined, TEAM].map(teamId => {
@@ -53,8 +55,8 @@ async function teamSpace(t: TestContext, plugins: string[] = [], desk: ActionDef
       return directory;
     }) as [string, string];
     const status: TeamSpaceStatus = { teamId: TEAM, role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false, limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
-      abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
-    t.after(bindTeamCatalogAuthority(home, { assertCurrent() {}, readStatus: async () => status }));
+      membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess, abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+    t.after(bindTeamCatalogAuthority(home, { assertCurrent() {}, currentStatus: () => status, readStatus: async () => status }));
     t.after(bindTeamAi(home, installation, { lease: lease as never, teamId: TEAM, assertCurrent() {} }));
     runtime = await serveHomeRuntime(t, { homeDirectory: home }, { cloudImLease: lease as never });
   } finally {
@@ -65,7 +67,9 @@ async function teamSpace(t: TestContext, plugins: string[] = [], desk: ActionDef
     });
   }
   const f = runtime;
-  const project = await f.project("团队项目", plugins.map(builtinPluginUuid));
+  const project = await f.project("团队项目");
+  projectAccess.push({ projectId: project.project_id, role: "manager", responsible: 1, explicitRole: "manager", deleted: 0, epoch: 0, revision: 1 });
+  for (const id of plugins.map(builtinPluginUuid)) await addProjectPlugin(f.web, project.project_id, id);
   const reached: string[] = [];
   if (desk.length) {
     const off = f.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: desk,

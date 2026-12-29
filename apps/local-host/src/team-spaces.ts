@@ -1,6 +1,7 @@
 import fs, { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import path, { basename, dirname, join, resolve } from "node:path";
-import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isolateDesk } from "./team-workbench-files.js";
 import { TEAM_ID_HEADER, TEAM_POLICY_DENIED, type StorageSpace, type TeamCatalogAbilities, type TeamRevocationCode, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { TenantView } from "@molis-ai/molis-work-contracts/services/account";
 import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
@@ -15,7 +16,8 @@ import {
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "@molis-ai/molis-work-service-assistant";
 import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
-import { homeBinding, insertedText } from "@molis-ai/molis-work-host-base";
+import { insertedText } from "@molis-ai/molis-work-host-base";
+import { catalogAuthorities } from "./team-project-scope.js";
 import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";
 import { personalDocumentOptions } from "./personal-space.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
@@ -83,15 +85,8 @@ export async function castTeamApproval(lease: PersonalAccountLease, teamId: stri
   return receipt.votes;
 }
 
-interface TeamCatalogAuthority {
-  assertCurrent(): void;
-  readStatus(): Promise<TeamSpaceStatus>;
-}
-
-const catalogAuthorities = homeBinding<TeamCatalogAuthority>("team-catalog-access");
-
 /** Only the resident Home's selected account can bind a team replica to live Auth policy. */
-export const bindTeamCatalogAuthority = (home: string, authority: TeamCatalogAuthority): (() => void) => catalogAuthorities.bind(home, authority);
+export const bindTeamCatalogAuthority = (home: string, authority: Parameters<typeof catalogAuthorities.bind>[1]): (() => void) => catalogAuthorities.bind(home, authority);
 
 export function teamReadOnlyError(): ActionError {
   return new ActionError("host.team_sync_read_only", "Team space is read-only", { kind: "conflict", text_key: "common.error.sync-read-only" });
@@ -107,9 +102,10 @@ type TeamCatalogAbility = keyof TeamCatalogAbilities;
 
 export interface CatalogAccess {
   readonly spaceKind: "local" | "personal" | "team";
-  allows(ability: TeamCatalogAbility, options?: { plugins?: boolean }): boolean;
-  require(ability: TeamCatalogAbility, options?: { plugins?: boolean }): void;
-  requireWritable(): void;
+  readonly status?: TeamSpaceStatus;
+  allows(ability: TeamCatalogAbility, options?: { plugins?: boolean; projectId?: string }): boolean;
+  require(ability: TeamCatalogAbility, options?: { plugins?: boolean; projectId?: string }): void;
+  requireWritable(projectId?: string): void;
 }
 
 /** Read policy through the exact signed-in Home lease. Bind each decision to that lease until commit. */
@@ -132,19 +128,23 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
 
   const allows: CatalogAccess["allows"] = (ability, options) =>
     status !== undefined && status.teamId === space.teamId && status.abilities[ability]
+      && (!options?.projectId || status.projectAccess.some(p => p.projectId === options.projectId && p.role === "manager"))
       && (ability === "purgeProject" || !status.readOnly)
       && (!options?.plugins || status.abilities.manageProjectPlugins);
 
   return {
-    spaceKind: space.kind, allows,
+    spaceKind: space.kind,
+    ...(status && { status }),
+    allows,
     require(ability, options) {
       if (!allows(ability, options)) throw teamPolicyDenied();
       try { current(); } catch { throw teamPolicyDenied(); }
     },
-    requireWritable() {
+    requireWritable(projectId) {
       if (!status || status.teamId !== space.teamId) throw teamPolicyDenied();
       try { current(); } catch { throw teamPolicyDenied(); }
       if (status.readOnly) throw teamReadOnlyError();
+      if (projectId && !status.projectAccess.some(p => p.projectId === projectId && !p.deleted && p.role === "manager")) throw teamPolicyDenied();
     },
   };
 }
@@ -152,7 +152,7 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
 /** Keep the initiating lease and check fresh policy on every attempt to acquire the catalog transaction. */
 export async function authorizeProjectCreation(home: string, beforeEffect: () => void = () => {}) {
   beforeEffect();
-  if (readStorageSpace(home)?.kind !== "team") return { check: beforeEffect };
+  if (readStorageSpace(home)?.kind !== "team") return { check: beforeEffect, plugins: () => [] as readonly string[] };
   const original = await readCatalogAccess(home);
   let current = original;
   const check = () => {
@@ -167,6 +167,7 @@ export async function authorizeProjectCreation(home: string, beforeEffect: () =>
   check();
   return {
     check,
+    plugins: () => current.status!.projectTemplate.plugins,
     async beforeAcquire() {
       check();
       current = await readCatalogAccess(home);
@@ -269,7 +270,14 @@ export async function readTeamStatus(lease: PersonalAccountLease, teamId: string
   if (response.status === 503 && data?.error === "TEAM_SEAT_UNCONFIRMED") throw new TeamSeatUnconfirmed();
   if (!response.ok || !data || data.teamId !== teamId || data.seatAssigned !== true || !["OWNER", "ADMIN", "MEMBER"].includes(data.role)
     || typeof data.readOnly !== "boolean" || typeof data.active !== "boolean" || typeof data.syncEnabled !== "boolean"
-    || !data.abilities || typeof data.abilities.createProject !== "boolean" || typeof data.abilities.deleteProject !== "boolean" || typeof data.abilities.restoreProject !== "boolean"
+    || typeof data.projectEpoch !== "string" || !/^[a-f0-9]{64}$/.test(data.projectEpoch)
+    || !data.projectTemplate || !Number.isSafeInteger(data.projectTemplate.revision) || !Array.isArray(data.projectTemplate.plugins)
+    || !data.projectTemplate.plugins.every(id => typeof id === "string")
+    || !Number.isSafeInteger(data.workbenchEpoch) || data.workbenchEpoch < 0
+    || typeof data.membershipId !== "string" || !data.membershipId || !Array.isArray(data.projectAccess)
+    || !data.projectAccess.every(p => p && typeof p.projectId === "string" && p.projectId && ["manager", "editor", "viewer"].includes(p.role)
+      && Number.isSafeInteger(p.epoch) && p.epoch >= 0 && (p.deleted === 0 || p.deleted === 1) && Number.isSafeInteger(p.revision) && p.revision > 0)
+    || !data.abilities || typeof data.abilities.invokeAI !== "boolean" || typeof data.abilities.manageAI !== "boolean" || typeof data.abilities.createProject !== "boolean" || typeof data.abilities.deleteProject !== "boolean" || typeof data.abilities.restoreProject !== "boolean"
     || typeof data.abilities.purgeProject !== "boolean" || typeof data.abilities.manageProjectPlugins !== "boolean"
     || !Number.isSafeInteger(data.usedBytes) || !Number.isSafeInteger(data.limitBytes) || data.usedBytes < 0 || data.limitBytes < 0) throw new Error("SYNC_TEAM_UNAVAILABLE");
   return data;
@@ -396,6 +404,49 @@ function personalShelf(home: string, authorize: () => void) {
 }
 
 /** Called only after the Host fenced requests, stopped sync, disconnected pages and released the team and personal Homes. */
+async function recoverSelectedDrafts(input: TeamRecovery, ctx: ReturnType<typeof recoveryPaths>, team: ReturnType<typeof teamDescriptor>, projectId?: string) {
+  let shelf: ReturnType<typeof personalShelf> | undefined;
+  const drafts: Iterable<TeamDraft & { confirm?: () => void }>[] = [
+    pendingImDrafts(ctx.team, team.teamId, true), ...(projectId ? [] : [pendingImDrafts(ctx.personalHome, team.teamId, false)]),
+    pendingTeamDrafts(ctx.team, team.spaceId), ...(projectId ? [] : [pendingPublications(ctx.team, team.teamId, input.userId)]),
+  ];
+  for (const group of drafts) for (const { text, confirm, ...source } of group) {
+    if (source.projectId === PERSONAL_SPACE_PROJECT_ID || (projectId && source.projectId !== projectId)) continue;
+    input.assertCurrent();
+    shelf ??= personalShelf(ctx.personalHome, input.assertCurrent);
+    const saved = await shelf.recoverDraft({ source: { ...source, teamId: team.teamId, spaceId: team.spaceId, userId: input.userId }, text });
+    input.assertCurrent();
+    const file = resolve(shelf.root, saved.relative_path);
+    if (!file.startsWith(shelf.root + "/") || realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");
+    syncPath(file);
+    for (let dir = dirname(file); dir !== ctx.personalHome; dir = dirname(dir)) syncPath(dir);
+    if (confirm) {
+      syncPath(join(shelf.root, SHELF_DOCUMENT_PATH));
+      syncPath(shelf.root);
+      input.assertCurrent();
+      confirm();
+    }
+  }
+  if (shelf) { syncPath(join(shelf.root, SHELF_DOCUMENT_PATH)); syncPath(shelf.root); syncPath(ctx.personalHome); }
+}
+
+export async function recoverRevokedProject(input: TeamRecovery, projectId: string, readable = false) {
+  const ctx = recoveryPaths(input);
+  const team = teamDescriptor(ctx);
+  const lock = agentRuntimeDirectory(ctx.personalHome);
+  const owner = input.personalOwner ? retainStorageOwner(lock, input.personalOwner) : acquireStorageOwner(lock);
+  try {
+    withExistingImCache(ctx.team, undefined, cache => {
+      const link = cache.link(projectId);
+      if (link?.tenant === team.teamId && link.remote === projectId) {
+        if (readable) cache.holdProjectWrites(link.room);
+        else cache.revoke(link.room);
+      }
+    });
+    await recoverSelectedDrafts(input, ctx, team, projectId);
+  } finally { owner.release(); }
+}
+
 export async function evictTeamReplica(input: TeamRecovery): Promise<void> {
   const ctx = recoveryPaths(input);
   if (!statEntry(ctx.pending)) {
@@ -412,29 +463,9 @@ export async function evictTeamReplica(input: TeamRecovery): Promise<void> {
         if (statEntry(ctx.purging)) throw new Error("TEAM_RECOVERY_PATH_CONFLICT");
         revokeCachedTeamIm(ctx.team, team.teamId);
         revokeCachedTeamIm(ctx.personalHome, team.teamId);
-        let shelf: ReturnType<typeof personalShelf> | undefined;
-        const drafts: Iterable<TeamDraft & { confirm?: () => void }>[] = [
-          pendingImDrafts(ctx.team, team.teamId, true), pendingImDrafts(ctx.personalHome, team.teamId, false),
-          pendingTeamDrafts(ctx.team, team.spaceId), pendingPublications(ctx.team, team.teamId, input.userId),
-        ];
-        for (const group of drafts) for (const { text, confirm, ...source } of group) {
-          input.assertCurrent();
-          shelf ??= personalShelf(ctx.personalHome, input.assertCurrent);
-          const saved = await shelf.recoverDraft({ source: { ...source, teamId: team.teamId, spaceId: team.spaceId, userId: input.userId }, text });
-          input.assertCurrent();
-          const file = resolve(shelf.root, saved.relative_path);
-          if (!file.startsWith(shelf.root + "/") || realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");
-          syncPath(file);
-          for (let dir = dirname(file); dir !== ctx.personalHome; dir = dirname(dir)) syncPath(dir);
-          if (confirm) {
-            syncPath(join(shelf.root, SHELF_DOCUMENT_PATH));
-            syncPath(shelf.root);
-            input.assertCurrent();
-            confirm();
-          }
-        }
-        if (shelf) { syncPath(join(shelf.root, SHELF_DOCUMENT_PATH)); syncPath(shelf.root); syncPath(ctx.personalHome); }
+        await recoverSelectedDrafts(input,ctx,team);
         input.assertCurrent();
+        isolateDesk(ctx.team, ctx.id);
         renameSync(ctx.team, ctx.purging);
         syncPath(ctx.teams);
       } finally { teamOwner.release(); }

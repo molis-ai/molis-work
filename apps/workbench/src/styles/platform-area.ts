@@ -437,6 +437,16 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
+  .desk-panel { margin-block: .75rem; min-width: 0; overflow-wrap: anywhere; }
+  .desk-panel summary { cursor: pointer; padding-block: .55rem; }
+  .desk-panel > div, .desk-panel > div > div:not(.desk-actions) { display: grid; gap: .65rem; min-width: 0; }
+  .desk-panel :is(input, textarea) { width: 100%; min-width: 0; }
+  .desk-panel .mw-btn { white-space: normal; height: auto; justify-self: start; text-align: start; max-width: 100%; }
+  .desk-panel .desk-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .desk-panel img { max-width: 100%; height: auto; }
+  .desk-panel .desk-body { white-space: pre-wrap; user-select: text; }
+  .desk-panel .desk-entry { padding-block: .25rem; }
+  .desk-panel .mw-muted { margin-block: .35rem; font-size: var(--type-note-size, 12px); line-height: 1.6; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
   /* One question and its ways on (decision 110 ⑦): no frame, one full button, and the other two as words beside it, for this is the only
      thing on the page to answer. Narrow, the ways take a line each. */

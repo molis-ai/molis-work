@@ -1,3 +1,4 @@
+import { visibleProjects } from "./team-project-scope.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { partitionPluginActions, type ProjectPluginMembership, type SetPartitionPluginsInput, type VersionedPartitionPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -299,11 +300,11 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   const handleProjectDeletion = createProjectDeletionHttp(withMolisWorkProjectCatalog);
   /** Every partition, the personal space first: what a settings or 能力 page resolves a `?project=` it was given against. */
   async function settingsProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listPartitions().map(settingsProject));
+    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => visibleProjects(catalog.homeDirectory, catalog.listPartitions()).map(settingsProject));
   }
   /** The person's projects, the list settings shows: the personal space cannot be renamed or deleted and is not among them. */
   async function personProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listProjects().map(settingsProject));
+    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => visibleProjects(catalog.homeDirectory, catalog.listProjects()).map(settingsProject));
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
@@ -415,10 +416,10 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
   if (request.method === "GET" && url.pathname === "/api/settings/project-plugins") {
     const projects = await withMolisWorkProjectCatalog({ homeDirectory }, async catalog => {
       const access = await readCatalogAccess(catalog.homeDirectory);
-      return catalog.listPartitions().map(project => ({
+      return visibleProjects(catalog.homeDirectory, catalog.listPartitions()).map(project => ({
         project_id: project.project_id, display_name: projectNavigation(project).display_name,
         ...projectPluginMembershipForPage(catalog, project.project_id),
-        canManagePlugins: access.allows("manageProjectPlugins"),
+        canManagePlugins: access.allows("manageProjectPlugins", { projectId: project.project_id }),
       }));
     });
     const unavailable = projects.find(project => "unavailable" in project)?.unavailable;

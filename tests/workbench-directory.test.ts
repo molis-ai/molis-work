@@ -751,6 +751,7 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
   const rootEl = { querySelector: (selector: string) => selector === "[data-jot]" ? formEl : null };
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
+    body: { dataset: { workbenchSpace: "personal" } },
     createElement: (tag: string) => tag === "optgroup"
       ? { label: "", children: [] as FakeOption[], append(...items: FakeOption[]) { this.children.push(...items); } }
       : { textContent: "" },

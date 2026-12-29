@@ -310,7 +310,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
           value={...trash,items:trash.items.map(item=>{
             const project=item.namespace===PROJECT_CATALOG_NAMESPACE;
             return {...item,project,...(project&&access?{
-              canRestore:access.allows("restoreProject"),canPurge:access.allows("purgeProject"),
+              canRestore:access.allows("restoreProject",{projectId:item.key}),canPurge:access.allows("purgeProject",{projectId:item.key}),
             }:{})};
           })};
           break;
@@ -330,8 +330,8 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       const ns=String(body.namespace),asset=String(body.key),revision=Number(body.revision);
       requestedNamespace = ns;
       if(input.teamHome&&ns===PROJECT_CATALOG_NAMESPACE){
-        if(url.pathname==='/api/sync/restore-trash')(await readCatalogAccess(input.teamHome)).require("restoreProject");
-        if(url.pathname==='/api/sync/purge-trash')(await readCatalogAccess(input.teamHome)).require("purgeProject");
+        if(url.pathname==='/api/sync/restore-trash')(await readCatalogAccess(input.teamHome)).require("restoreProject", { projectId: asset });
+        if(url.pathname==='/api/sync/purge-trash')(await readCatalogAccess(input.teamHome)).require("purgeProject", { projectId: asset });
       }
       switch(url.pathname){
         case '/api/sync/run':await service.run();break;

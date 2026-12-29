@@ -256,10 +256,15 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
     if (serverOptions.homeDirectory) {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
-      if (access.spaceKind === "team") view = { ...view, discussion: false, can_manage_project_plugins: access.allows("manageProjectPlugins") };
-      if (access.spaceKind !== "local" && view.project) view = {
-        ...view, project: { ...view.project, can_delete: access.allows("deleteProject"), recycle_only: true },
-      };
+      if (access.spaceKind === "team") {
+        const team = access.status;
+        const grant = team?.projectAccess.find(row => row.projectId === options.projectId && !row.deleted);
+        view = { ...view, discussion: false, can_manage_project_plugins: access.allows("manageProjectPlugins", { projectId: options.projectId }),
+          project: view.project && { ...view.project, recycle_only: true, can_delete: access.allows("deleteProject", { projectId: options.projectId }),
+            ...(team && grant && { sharing: { teamId: team.teamId, role: grant.role, readOnly: team.readOnly } }) } };
+      } else if (access.spaceKind === "personal" && view.project) {
+        view = { ...view, project: { ...view.project, recycle_only: true } };
+      }
     }
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).
     // A stage is given only the request parameters it names in `stage_data.input`, from its own plugin's declared page route (T-116).

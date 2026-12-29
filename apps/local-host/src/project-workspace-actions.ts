@@ -212,7 +212,7 @@ export function projectPluginMembershipActionProvider(
     await caller.beforeEffect();
     let access: CatalogAccess;
     const { before, removed, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
       const before = catalog.enabledPartitionPlugins(projectId), members = catalog.partitionPluginMembership(projectId).plugins;
       requireSynchronous(caller.assert_authority_current?.());
       caller.signal?.throwIfAborted();
@@ -223,7 +223,7 @@ export function projectPluginMembershipActionProvider(
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
     }));
     // What is on, before and after; a member taken out while it was off moves too, so that what it left running ends.
     const on = saved.plugins.filter(id => !saved.switched_off?.includes(id)), from = [...new Set([...before, ...removed])];

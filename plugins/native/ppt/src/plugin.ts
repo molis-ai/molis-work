@@ -17,7 +17,15 @@ import { promptBodies } from "./native-markdown.js";
  */
 export function createPptPlugin(): PluginDefinition {
   return { manifest: pptManifest,
-    syncProjection: (_id, scope) => ({ aggregates: pptAggregates, content: createPptSyncContent(scope) }),
+    syncProjection: (_id, scope) => ({
+      aggregates: pptAggregates, content: createPptSyncContent(scope),
+      workProduct(value) {
+        const {record} = value as {record:{title:string;slides_json:string}};
+        const slides = JSON.parse(record.slides_json) as import("./contract.js").PptSlide[];
+        // Keep the saved text, without image sources or referenced datasets.
+        return {kind:"slides",title:record.title,content:slides.map(s=>[s.title,...s.bullets,s.notes].join("\n")).join("\n\n")};
+      },
+    }),
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;

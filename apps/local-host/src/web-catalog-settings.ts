@@ -135,8 +135,9 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     const access = await readCatalogAccess(homeDirectory);
     return {
       can_create_project: access.allows("createProject"),
-      projects: projects.map(project => ({ ...project, can_delete: access.allows("deleteProject"), recycle_only: access.spaceKind !== "local" })),
-    };
+      projects: projects.map(project => ({ ...project, recycle_only: access.spaceKind !== "local",
+        can_delete: access.allows("deleteProject", { projectId: project.project_id }) })),
+      ...(access.status && { team_projects: { pluginCount: access.status.projectTemplate.plugins.length, teamId: access.status.teamId, role: access.status.role, grants: access.status.projectAccess, readOnly: access.status.readOnly } }) };
   },
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory, localWorkbench }, url }, contextProject }) => ({
     local_connections: localWorkbench === true,

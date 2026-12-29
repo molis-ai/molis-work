@@ -101,6 +101,7 @@ export function groupedGlobalSettingsSections(
 }
 
 export interface WebProjectNavigation {
+  sharing?: ProjectSettingsFoldProject["sharing"];
   project_id: string;
   display_name: string;
   database_path?: string;

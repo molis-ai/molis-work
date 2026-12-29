@@ -1,10 +1,11 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import type { StorageSpace, TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
+import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindSpaceMenu, SPACE_MENU_STYLES, type SpaceTarget } from "./space-menu.js";
 import { syncDetailsHref } from "./account-desktop-nav.js";
 import type { AccountIdentity } from "../account-cache-key.js";
 import { toastFailure } from "./browser-utils.js";
+import { teamDestination, teamSaveNotice } from "./team-workbench.js";
 import { openPageDialog } from "./page-dialog.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
@@ -43,6 +44,7 @@ function createAccountToast(): (text: string, failure?: unknown) => void {
 function createAccountMenu() {
   const style = document.createElement("style");
   style.textContent = ".mw-account-popover{position:fixed;z-index:10000;width:264px;max-width:calc(100vw - 20px);box-sizing:border-box;padding:6px;border:0;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);font:13px/1.5 var(--font)}.mw-account-popover[hidden],.mw-account-popover [hidden]{display:none!important}.mw-account-popover :is(.mw-menu__item,.mw-account-sync){display:flex;align-items:center;gap:10px;width:100%;min-height:38px;box-sizing:border-box;padding:6px 10px;border:0;border-radius:10px;background:none;color:inherit;font-size:13.5px;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}.mw-account-popover .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}.mw-account-popover .mw-account-sync{gap:6px;font-size:12px;font-weight:400;color:var(--muted)}.mw-account-popover .mw-account-sync:is([data-sync-phase=conflict],[data-sync-phase=failed]){color:var(--red)}.mw-account-popover :is(.mw-menu__item,.mw-account-sync):is(:hover,:focus-visible){background:var(--nav-hover)}.mw-account-popover :is(.mw-menu__item,.mw-account-sync):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}@media (pointer:coarse),(max-width:760px){.mw-account-popover :is(.mw-menu__item,.mw-account-sync),.mw-account-popover .mw-account-renew .mw-btn{min-height:44px}}.mw-account-popover button:disabled{opacity:.5;cursor:wait}.mw-account-popover hr{margin:6px 4px;border:0;border-top:1px solid var(--line)}.mw-account-summary{padding:8px 10px 10px}.mw-account-summary strong,.mw-account-summary small{display:block;overflow-wrap:anywhere}.mw-account-summary small{color:var(--muted);font-size:12px}.mw-account-note{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.mw-account-renew[data-expired]{display:grid;gap:10px;padding:0 10px 10px}.mw-account-renew .mw-btn{width:100%;justify-content:center}.mw-account-popover[data-expired] .mw-account-sync{display:none}.mw-account-feedback{margin:6px 10px;font-size:12px;overflow-wrap:anywhere}.mw-account-feedback:empty{display:none}.mw-account-feedback[role=alert]{color:var(--red)}";
+  style.textContent += SPACE_MENU_STYLES;
   document.head.append(style);
   const announce = createAccountToast();
   const menu = document.createElement("div");
@@ -85,7 +87,7 @@ interface AccountMenuState {
 }
 
 /** Account presentation and keyboard/focus behavior; the account owner supplies its current state on every use. */
-export function createAccountMenuController(state: () => AccountMenuState, refresh: () => void) {
+export function createAccountMenuController(state: () => AccountMenuState, refresh: () => void, select: (target: SpaceTarget) => Promise<void>) {
   const links = [...document.querySelectorAll<HTMLElement>("[data-account-link]")];
   const { menu, notice, announce } = createAccountMenu();
   let trigger: HTMLElement | null = null, showingLoading = false;
@@ -99,12 +101,15 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     if (state().preparing && error && text) write(requiredElement(notice, "[data-account-transition-message]"));
   };
   const close = (focus = false) => {
+    spaces.close();
     menu.hidden = true; links.forEach(a => a.setAttribute("aria-expanded", "false"));
     // Choosing the account row closes its parent details; that hidden row cannot receive focus on Escape.
     if (focus) (trigger?.closest("details:not([open])")?.querySelector<HTMLElement>(":scope > summary") || trigger)?.focus();
   };
+  const spaces = bindSpaceMenu(menu, () => close(true), select);
   const paint = () => {
     const { identity, space, busy, configured, expired } = state();
+    if (state().loaded) spaces.paint(identity?.userId, space);
     const name = identity?.displayName || identity?.email || uiText.text("workbench.account-menu.not-signed");
     document.querySelectorAll("[data-personal-name]").forEach(el => { el.textContent = name; el.setAttribute("translate", identity ? "no" : "yes"); });
     // Expired, the bar's small line is a short word that fits; the whole sentence is its hover text and the menu's note.
@@ -115,7 +120,9 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     document.querySelectorAll("[data-account-compact-label]").forEach(el => { el.textContent = uiText.text(identity ? "workbench.account-menu.account" : "workbench.account-menu.sign"); });
     links.forEach(a => { if (a.hasAttribute("data-bar-you")) return; a.title = identity ? uiText.text("workbench.account-menu.manage-identity", { name }) : uiText.text("workbench.account-menu.sign-sign-up-molis-ai"); a.setAttribute("aria-label", a.title); });
     const menuName = requiredElement(menu, "[data-menu-name]"); menuName.textContent = name; menuName.translate = !identity;
-    requiredElement(menu, "[data-menu-email]").textContent = identity?.email || uiText.text("workbench.account-menu.sign-manage-molis-account");
+    const email = requiredElement(menu, "[data-menu-email]");
+    email.textContent = identity ? identity.email || "" : uiText.text("workbench.account-menu.sign-manage-molis-account");
+    email.hidden = !email.textContent;
     const note = requiredElement(menu, "[data-account-expired-note]");
     note.hidden = !expired;
     note.textContent = expired ? uiText.text("workbench.account-menu.login-expired-note") : "";
@@ -158,8 +165,8 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
   requiredElement(menu, "[data-unified-account-link]").addEventListener("click", () => close(true));
   // Sync details open in the SPA settings cover without reloading: close the menu so it does not float over the cover.
   requiredElement(menu, ".mw-account-sync").addEventListener("click", () => close());
-  menu.addEventListener("click", event => { if ((event.target as Element).closest(".mw-menu__item")) close(); });
-  document.addEventListener("pointerdown", e => { const target = e.target; if (target instanceof Node && !menu.contains(target) && !links.some(a => a.contains(target))) close(); });
+  menu.addEventListener("click", event => { if ((event.target as Element).closest(".mw-menu__item:not([data-personal-action=spaces])")) close(); });
+  document.addEventListener("pointerdown", e => { const target = e.target; if (target instanceof Node && !menu.contains(target) && !spaces.menu.contains(target) && !links.some(a => a.contains(target))) close(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); close(true); } });
   document.addEventListener("molis-work:place-changed", () => close());
   addEventListener("molis:surface-interaction", () => close());
@@ -171,10 +178,10 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
   };
 }
 
-export function teamAiPanel(signal: AbortSignal) {
+export function teamAiPanel(signal: AbortSignal, initial: TeamSpaceStatus) {
   const t = globalThis.t.text;
-  const panel = document.createElement("fieldset");
-  const title = document.createElement("legend");
+  const panel = element("details", "team-ai-settings");
+  const title = document.createElement("summary");
   title.textContent = t("workbench.team-ai.title");
   const track = document.createElement("select");
   track.className = "mw-input";
@@ -191,6 +198,41 @@ export function teamAiPanel(signal: AbortSignal) {
   run.textContent = t("workbench.team-ai.invoke");
   const output = document.createElement("p");
   output.setAttribute("role", "status");
+  const save = document.createElement("button"), reply = document.createElement("textarea");
+  const receipt = document.createElement("p");
+  receipt.setAttribute("role","status");
+  save.type="button";
+  save.className="mw-btn mw-btn--secondary";
+  save.textContent=t("workbench.desk.save-selection");
+  reply.className="mw-input";
+  reply.readOnly=true;
+  reply.rows=5;
+  reply.setAttribute("aria-label",t("workbench.team-ai.title"));
+  reply.hidden=save.hidden=true;
+  // This panel accepts only the person's direct prompt. Project summaries and
+  // referenced materials have their own source rights and no save control here.
+  save.onclick=async()=>{
+    const selected=reply.value.slice(reply.selectionStart,reply.selectionEnd);
+    if(!selected.trim()){receipt.textContent=t("workbench.desk.select");return;}
+    save.disabled=run.disabled=true;
+    try{
+      const {id,name,status}=await teamDestination(signal);
+      if (status.membershipId!==initial.membershipId || id!==initial.teamId || status.readOnly ||
+          !status.abilities.invokeAI || status.workbenchEpoch!==initial.workbenchEpoch) throw new Error("Team changed");
+      const title=await openPageDialog({title:t("workbench.desk.title"),body:[
+        t("workbench.desk.destination",{name}),teamSaveNotice(status),selected,
+      ].filter(Boolean).join("\n\n"),confirmLabel:t("workbench.desk.save")},{signal,initial:"",maxLength:256});
+      if(typeof title!=="string" || !title.trim() || signal.aborted || !panel.isConnected)return;
+      const result=await molisWorkRequest<{accepted?:boolean}>("/api/team-workbench",{
+        method:"POST",key:crypto.randomUUID(),signal,body:{
+          teamId:id,member:initial.membershipId,workbenchEpoch:initial.workbenchEpoch,action:"save",
+          operationId:crypto.randomUUID(),item:crypto.randomUUID(),kind:"document",revision:0,title,content:selected,
+        },
+      });
+      receipt.textContent=result.accepted?t("workbench.desk.saved"):t("workbench.desk.pending");
+    }catch(error){if(!signal.aborted)molisWorkRequest.show(receipt,error,t("workbench.desk.failed"));}
+    finally{save.disabled=run.disabled=false;}
+  };
   let attempt: { requestId: string; prompt: string; track: string } | undefined;
   const unchanged = () => attempt?.prompt === prompt.value && attempt.track === track.value;
   const submit = async () => {
@@ -199,10 +241,15 @@ export function teamAiPanel(signal: AbortSignal) {
       attempt = { requestId: crypto.randomUUID(), prompt: prompt.value, track: track.value };
     }
     run.disabled = true;
+    reply.value=receipt.textContent="";
+    reply.hidden=save.hidden=true;
     output.textContent = t("workbench.team-ai.running");
     try {
       const result = await molisWorkRequest<{ label: string; text: string; truncated?: boolean }>("/api/team-ai", { method: "POST", body: attempt, key: attempt.requestId, signal });
-      output.textContent = [result.label, result.text, ...(result.truncated ? [t("common.model.answer-truncated")] : [])].join("\n");
+      if(signal.aborted||!panel.isConnected)return;
+      reply.value=result.text;
+      reply.hidden=save.hidden=false;
+      output.textContent = [result.label, ...(result.truncated ? [t("common.model.answer-truncated")] : [])].join("\n");
       attempt = undefined;
     } catch (error) {
       if (!signal.aborted) molisWorkRequest.show(output, error, t("workbench.spaces.unavailable"),
@@ -217,7 +264,9 @@ export function teamAiPanel(signal: AbortSignal) {
   prompt.addEventListener("input", edited);
   track.addEventListener("change", edited);
   run.addEventListener("click", submit);
-  panel.append(title, track, prompt, run, output);
+  const fields = element("div", "team-ai-fields");
+  fields.append(track, prompt, run, output, reply, save, receipt);
+  panel.append(title, fields);
   return panel;
 }
 
@@ -362,106 +411,9 @@ export function teamMemoryPanel(teamId: string, name: string, readOnly: boolean,
   return panel;
 }
 
-const ROLE_LABEL = { OWNER: "workbench.spaces.owner", ADMIN: "workbench.spaces.admin", MEMBER: "workbench.spaces.member" } as const;
-
-interface SpaceView {
-  current: StorageSpace;
-  teams: { space: StorageSpace; name: string }[];
-  status: TeamSpaceStatus | null;
-  unavailable: boolean;
-  seatUnconfirmed: boolean;
-}
-
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
   node.className = cls;
   if (text) node.textContent = text;
   return node;
-}
-
-export type SpaceTarget = { kind: "local" | "personal" } | { kind: "team"; teamId: string };
-
-export async function openTeamSpaceSwitcher(select: (target: SpaceTarget) => Promise<void>) {
-  const t = globalThis.t.text;
-  const dialog = element("dialog", "mw-dialog mw-dialog--form");
-  const title = element("h2", "", t("workbench.spaces.switch"));
-  title.id = "space-switcher-title";
-  dialog.setAttribute("aria-labelledby", title.id);
-  const header = element("header", "mw-form__header");
-  header.append(title);
-  const body = element("div", "mw-form__body");
-  const feedback = element("p", "mw-muted", t("workbench.account-menu.reading-account-status"));
-  feedback.setAttribute("role", "status");
-  const footer = element("footer", "mw-form__footer");
-  const close = element("button", "mw-btn mw-btn--secondary", t("common.control.close"));
-  close.addEventListener("click", () => dialog.close());
-  footer.append(close);
-  const content = element("div", "mw-form mw-dialog__shell");
-  content.append(header, body, footer);
-  body.append(feedback);
-  dialog.append(content);
-  document.body.append(dialog);
-  const controller = new AbortController();
-  dialog.addEventListener("close", () => { controller.abort(); dialog.remove(); }, { once: true });
-  dialog.showModal();
-  try {
-    const view = await molisWorkRequest<SpaceView>("/api/spaces?view=teams", { signal: controller.signal });
-    if (!dialog.open) return;
-    feedback.textContent = view.unavailable ? t("workbench.spaces.unavailable") : "";
-    const label = element("label", "", t("workbench.spaces.space"));
-    const choices = element("select", "mw-input");
-    label.append(choices);
-    choices.add(new Option(t("workbench.account-menu.local-space"), "local"));
-    choices.add(new Option(t("workbench.account-menu.personal-space"), "personal"));
-    for (const { space, name } of view.teams) choices.add(new Option(name, "team:" + space.teamId!));
-    const currentTeam = view.current.teamId ?? "";
-    const current = currentTeam ? "team:" + currentTeam : view.current.kind === "local" ? "local" : "personal";
-    if (currentTeam && !view.teams.some(team => team.space.teamId === currentTeam)) choices.add(new Option(currentTeam, current));
-    choices.value = current;
-    const scope = element("p", "mw-muted");
-    scope.id = "space-switcher-scope";
-    scope.setAttribute("aria-live", "polite");
-    choices.setAttribute("aria-describedby", scope.id);
-    const showScope = () => {
-      scope.textContent = choices.value === "local" ? t("workbench.spaces.local-scope")
-        : choices.value === "personal" ? t("workbench.spaces.personal-scope") : t("workbench.spaces.team-scope");
-    };
-    showScope();
-    body.prepend(label, scope);
-    if (view.seatUnconfirmed) body.append(element("p", "mw-muted", t("workbench.spaces.read-only")));
-    if (view.status) {
-      const status = view.status;
-      const fallback = t("workbench.spaces.unknown");
-      const facts = [
-        [t("workbench.spaces.role"), t(ROLE_LABEL[status.role])],
-        [t("workbench.spaces.plan"), status.planCode ?? (status.active ? t("workbench.spaces.active") : t("workbench.spaces.expired"))],
-        [t("workbench.spaces.storage"), t("workbench.spaces.bytes", { used: globalThis.format.number(status.usedBytes), limit: globalThis.format.number(status.limitBytes) })],
-        [t("workbench.spaces.credits"), status.creditBalance != null ? globalThis.format.number(status.creditBalance) : fallback],
-      ];
-      const list = element("dl", "");
-      for (const [label, value] of facts) list.append(element("dt", "mw-muted", label!), element("dd", "", value));
-      body.append(list);
-      if (status.active && status.seatAssigned) body.append(teamAiPanel(controller.signal));
-      body.append(teamMemoryPanel(currentTeam, view.teams.find(team => team.space.teamId === currentTeam)?.name ?? currentTeam, status.readOnly, controller.signal));
-      if (status.readOnly) body.append(element("p", "mw-muted", t("workbench.spaces.read-only")));
-      for (const [label, url] of [[t("workbench.spaces.auth-console"), status.authConsoleUrl], [t("workbench.spaces.billing-console"), status.billingConsoleUrl]] as const) {
-        if (!url) continue;
-        let destination: URL;
-        try { destination = new URL(url); } catch { continue; }
-        if (destination.protocol !== "https:" && !isLoopbackHttpUrl(destination)) continue;
-        const link = element("a", "mw-btn mw-btn--secondary", label);
-        link.href = destination.href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        body.append(link);
-      }
-    }
-    const apply = element("button", "mw-btn mw-btn--primary", t("workbench.spaces.switch"));
-    apply.disabled = true;
-    choices.addEventListener("change", () => { showScope(); apply.disabled = choices.value === current; });
-    apply.addEventListener("click", () => { dialog.close(); void select(choices.value === "local" || choices.value === "personal" ? { kind: choices.value } : { kind: "team", teamId: choices.value.slice(5) }); });
-    footer.append(apply);
-  } catch (error) {
-    if (dialog.open) molisWorkRequest.show(feedback, error, t("workbench.spaces.unavailable"));
-  }
 }

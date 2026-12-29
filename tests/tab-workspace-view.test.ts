@@ -307,7 +307,7 @@ test("the search palette groups the same plugin's results by the labels on the h
   debounce();
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(requested, "/api/search/query");
-  for (const place of ["Editorial", "Personal Space", "Home"]) {
+  for (const place of ["Editorial", "My Workbench", "Home"]) {
     assert.ok(results.innerHTML.includes("<h3>Notes · " + place + "</h3>"), results.innerHTML);
   }
 });

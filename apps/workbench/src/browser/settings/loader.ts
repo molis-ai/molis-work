@@ -66,7 +66,7 @@ globalThis.molisWorkBindProjectIdentity = (container = document) => {
   if (personal) load("crossSpace", personal, (client) => client.mount(personal));
 };
 globalThis.molisWorkBindProjectManager = (container = document, address) => {
-  const root = findPage(container, "[data-project-manager], [data-project-create], [data-settings-embed]");
+  const root = findPage(container, "[data-project-manager], [data-project-create], [data-settings-embed], [data-project-sharing]");
   if (root) load("project", root, (client) => client.bindManager(container, address));
 };
 

@@ -5,6 +5,10 @@
   "messages": {
     "notes.action.list.title": "サンプルメモの一覧",
     "notes.action.list.description": "このプロジェクトのサンプルメモの番号とタイトルを読み取ります。",
+    "notes.action.presentation-daily.title": "日ごとの新規ノート",
+    "notes.action.presentation-daily.description": "日ごとに作成したノートの数を集計し、ほかの画面に表示します。",
+    "notes.presentation.daily": "日ごとの新規ノート",
+    "notes.presentation.daily-unit": "件",
     "notes.action.health.title": "サンプルの接続を確認",
     "notes.action.health.description": "個人の成果物を読み取らずに、ローカルのサンプルサービスの接続状態を確認します。",
     "notes.action.results-read.title": "サンプル結果を読み取る",

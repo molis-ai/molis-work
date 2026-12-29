@@ -69,8 +69,12 @@ test("Form actions share original data, six question types and snapshot-backed s
   // A project named in the input is dropped before the handler: the form is made in the caller's own project.
   const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).form;
   assert.equal((await invoke("get", { id: claimed.id })).form.id, claimed.id);
-  await invoke("delete", { id: claimed.id });
+  await f.bound.invoke(actions.delete, { id: claimed.id, discard_version: claimed.version });
+  await assert.rejects(f.bound.invoke(actions.get, { id: claimed.id }), { code: "form.not_found" });
+  const createdVersion = form.version;
   form = (await invoke("update", { id, questions })).form;
+  await assert.rejects(f.bound.invoke(actions.delete, { id, discard_version: createdVersion }), { code: "form.conflict" });
+  assert.equal((await f.bound.invoke(actions.get, { id })).form.version, form.version);
   for (const [invalid, words] of [
     [{ ...answers, text: "" }, { text_key: "form.fill.missing-required-title", text_args: { title: "原问题" } }],
     [{ ...answers, singleChoice: "不在选项中" }, { text_key: "form.error.choice-invalid", text_args: { title: "singleChoice" } }],
@@ -86,6 +90,8 @@ test("Form actions share original data, six question types and snapshot-backed s
   const first = (await invoke("submit", input)).submission;
   assert.deepEqual(first.answers, answers); assert.equal(first.form_version, form.version);
   assert.equal(first.questions[0].title, "原问题");
+  await assert.rejects(f.bound.invoke(actions.delete, { id, discard_version: form.version }), { code: "form.conflict" });
+  assert.equal((await invoke("results", { id })).analysis.submission_count, 1);
   assert.deepEqual((await invoke("submit", input)).submission, first);
   await assert.rejects(f.bound.invoke(actions.submit, { ...input, answers: { ...answers, text: "不能换内容" } }), { code: "form.request_conflict", text_key: "form.error.submission-conflict" });
   form = (await invoke("update", { id, questions: [{ id: "replacement", title: "新问题" }] })).form;

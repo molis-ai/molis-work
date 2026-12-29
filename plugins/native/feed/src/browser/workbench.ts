@@ -1,7 +1,8 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { FeedAttachmentView } from "../attachments.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t as uiText, renderSettingRow, renderSettingsSection, renderStateRing, renderStatusMark, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderDirectoryPage, renderSettingRow, renderSettingsSection, renderStateRing, renderStatusMark, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_DISPOSITION_IDS, FEED_PLUGIN_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, feedRunFailure, INBOX_ADMIT_OPTION_ID, visibleFeedDispositionIds, type FeedRunFailure } from "../constants.js";
 import { feedDisplayTitle, feedSourceKindName, pullFrequencyChoices, pullFrequencyText } from "../helpers.js";
 import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, FeedUiProvider, FeedUiConnectorStatus, PersistedFeedDetailModel } from "../ui.js";
@@ -12,7 +13,7 @@ function entrySourceId(entry: FeedUiEntry): string {
 
 export function renderFeedWorkbench(model: FeedUiModel): string {
   const p = model.primitives;
-  return `<section class="desktop-work-surface feed-workbench plugin-stage-shell" data-work-surface="${FEED_PLUGIN_ID}" data-work-surface-label="Feed" data-feed-workbench data-feed-directory data-feed-preset="feed" data-feed-stage-shell data-stage-custom-layout data-feed-stage-directory="true" data-expanded="false" data-loaded="true" data-loaded-preset="feed"${model.active ? "" : " hidden"}>
+  return `<section class="desktop-work-surface feed-workbench plugin-stage-shell" data-work-surface="${FEED_PLUGIN_ID}" data-work-surface-label="Feed" data-feed-workbench data-feed-directory data-feed-preset="feed" data-feed-stage-shell data-feed-stage-directory="true" data-expanded="false" data-loaded="true" data-loaded-preset="feed"${model.active ? "" : " hidden"}>
     ${model.error ? `<div class="feed-error-state" role="alert"><strong>${uiText("feed.ui.feed-could-not-be-loaded")}</strong><p translate="no">${p.escape(model.error)}</p><button class="mw-btn mw-btn--secondary" type="button" data-retry-feed-detail>${uiText("feed.ui.retry")}</button></div>` : ""}
     ${renderFeedStageDirectory(model)}
     ${renderFeedSetupPanel(model)}
@@ -26,26 +27,20 @@ function renderFeedSourceRail(model: FeedUiModel): string {
     <header><span>${uiText("feed.ui.source")}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></header>
     <button class="feed-source-nav is-selected" type="button" data-feed-task="all" data-feed-task-toggle="all" aria-current="page"><span class="feed-source-nav-icon">${p.icon("rss")}</span><span><strong>${uiText("feed.ui.all-messages")}</strong><small>${uiText("feed.ui.latest-updates-all-sources")}</small></span><em>${model.facets?.reduce((sum, row) => sum + row.count, 0) ?? model.entries.length}</em></button>
     ${groups.length ? `<div class="feed-rail-label">${uiText("feed.ui.my-sources")}</div>` : ""}
-    <nav>${groups.map(group => { const source = model.sources.find(s => s.source_id === group.sourceId); const mark = feedTaskStatusMark(group.statusKind); const missing = source?.set_aside ? uiText.text("feed.ui.not-read-in-count", { count: source.set_aside }) : ""; return `<button class="feed-source-nav" type="button" data-feed-task="${p.escape(group.sourceId)}" data-feed-task-toggle="${p.escape(group.sourceId)}" data-feed-source-name="${p.escape(group.label)}" data-feed-source-summary="${p.escape(source ? [source.account_label, source.status_label, source.last_fetch_label, missing].filter(Boolean).join(" · ") : '')}" data-feed-source-state="${p.escape(group.statusKind)}"${pullRebuilds(source) ? " data-feed-source-rebuild" : ""} data-feed-source-can-sync="${Boolean(source && source.enabled && source.status !== "disconnected")}"><span class="feed-source-nav-icon">${p.icon(sourceIconName(group.provider))}</span><span><strong>${p.escape(group.label)}</strong><small class="is-${mark.tone}">${renderStateRing({ state: source?.status === "disconnected" ? "disconnected" : mark.state })}${p.escape(source?.status_label || uiText.text("feed.ui.saved-messages"))}${source ? ` · ${p.escape(source.account_label || source.schedule_label)}` : ''}${missing ? ` · ${p.escape(missing)}` : ''}</small></span><em>${model.facets?.filter(row => group.sourceId === "other" ? !model.sources.some(source => source.source_id === row.source_id) : row.source_id === group.sourceId).reduce((sum, row) => sum + row.count, 0) ?? group.entries.length}</em></button>`; }).join('')}</nav>
+    <nav>${groups.map(group => { const source = model.sources.find(s => s.source_id === group.sourceId); const mark = feedTaskStatusMark(group.statusKind); const missing = source?.set_aside ? uiText.text("feed.ui.not-read-in-count", { count: source.set_aside }) : ""; return `<button class="feed-source-nav" type="button" data-feed-task="${p.escape(group.sourceId)}" data-feed-task-toggle="${p.escape(group.sourceId)}" data-feed-source-name="${p.escape(group.label)}" title="${p.escape(source ? [source.account_label, source.status_label, source.last_fetch_label, missing].filter(Boolean).join(" · ") : '')}" data-feed-source-state="${p.escape(group.statusKind)}"${pullRebuilds(source) ? " data-feed-source-rebuild" : ""} data-feed-source-can-sync="${Boolean(source && source.enabled && source.status !== "disconnected")}"><span class="feed-source-nav-icon">${p.icon(sourceIconName(group.provider))}</span><span><strong>${p.escape(group.label)}</strong><small class="is-${mark.tone}">${renderStateRing({ state: source?.status === "disconnected" ? "disconnected" : mark.state })}${p.escape(source?.status_label || uiText.text("feed.ui.saved-messages"))}${source ? ` · ${p.escape(source.account_label || source.schedule_label)}` : ''}${missing ? ` · ${p.escape(missing)}` : ''}</small></span><em>${model.facets?.filter(row => group.sourceId === "other" ? !model.sources.some(source => source.source_id === row.source_id) : row.source_id === group.sourceId).reduce((sum, row) => sum + row.count, 0) ?? group.entries.length}</em></button>`; }).join('')}</nav>
   </aside>`;
 }
 
-/**
- * The column's head: the source menu names what the list is showing, with this page's own tools beside it. The tab already says
- * 「Feed」, so the column repeats no page title (91B-2).
- */
-function renderFeedColumnHead(model: FeedUiModel): string {
+/** Source selection and management live in the full page's toolbar. */
+function renderFeedSourceControls(model: FeedUiModel): string {
   const p = model.primitives;
-  return `<header class="feed-column-head" data-feed-source-header>
-    <div class="feed-column-title">
+  return `<div class="feed-source-controls" data-feed-source-header>
     <details class="feed-source-menu" data-feed-source-menu data-closes-on-choice>
-      <summary class="feed-scope" data-feed-rail-toggle aria-expanded="false" aria-label="${uiText("feed.ui.choose-source")}"><span class="feed-scope-icon" aria-hidden="true">${p.icon("rss")}</span><span class="feed-scope-copy"><strong data-feed-task-title>${uiText("feed.ui.all-messages")}</strong><small data-feed-task-summary>${uiText("feed.ui.latest-updates-all-sources")}</small></span><span class="feed-scope-caret" aria-hidden="true">${p.icon("chevron-down")}</span></summary>
+      <summary class="feed-scope" data-feed-rail-toggle aria-expanded="false" aria-label="${uiText("feed.ui.choose-source")}"><span class="feed-scope-icon" aria-hidden="true">${p.icon("rss")}</span><span class="feed-scope-copy"><strong data-feed-task-title>${uiText("feed.ui.all-messages")}</strong></span><span class="feed-scope-caret" aria-hidden="true">${p.icon("chevron-down")}</span></summary>
       ${renderFeedSourceRail(model)}
     </details>
-    <div class="feed-column-actions" data-help-slot><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-feed-current-sync hidden aria-label="${uiText("feed.ui.pull-now")}" title="${uiText("feed.ui.pull-now")}">${p.icon("refresh")}</button><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-feed-add-toggle aria-label="${uiText("feed.ui.add-source")}" title="${uiText("feed.ui.add-source")}">${p.icon("plus")}</button></div>
-    </div>
-    <nav class="feed-source-tabs" aria-label="${uiText("feed.ui.source-workspace")}"><button type="button" data-feed-view="messages" aria-current="page">${uiText("feed.ui.messages")}</button><button type="button" data-feed-view="settings" hidden>${uiText("feed.ui.source-settings")}</button><button type="button" data-feed-view="rules" hidden>${uiText("feed.ui.capture-rules")}</button></nav>
-  </header>`;
+    <div class="feed-source-actions" data-help-slot><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-feed-current-sync hidden aria-label="${uiText("feed.ui.pull-now")}" title="${uiText("feed.ui.pull-now")}">${p.icon("refresh")}</button><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-feed-add-toggle aria-label="${uiText("feed.ui.add-source")}" title="${uiText("feed.ui.add-source")}">${p.icon("plus")}</button></div>
+    </div>`;
 }
 
 function renderFeedStageDirectory(model: FeedUiModel): string {
@@ -54,13 +49,24 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
   const total = entries.length;
   const rows = entries.map((entry) => renderFeedStageItem(entry, model)).join("");
   const details = entries.map((entry) => renderFeedStageDetailPane(entry, model)).join("");
-  // With no shared directory beside the page, a wide Feed keeps this list next to the reader.
-  return `<div class="feed-column" data-feed-column>
-    ${renderFeedColumnHead(model)}${renderFeedStageToolbar(model)}
-    <div class="mw-stage-list mw-stage-tree" data-feed-list><div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div><div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText(model.sources.length ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div></div>
-    <footer class="feed-column-foot">${model.page ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${p.escape(model.page.next_cursor ?? "")}"${model.page.next_cursor == null ? " hidden" : ""}>${uiText("feed.ui.show-more")}</button>` : ""}${p.icon("check")}<span data-feed-result-count>${uiText("feed.ui.count-count", { count: total })}</span></footer>
-  </div>
-  <div class="feed-reader-idle mw-empty" data-feed-reader-idle><span class="mw-empty__mark">${p.icon("rss")}</span><h2>${uiText("feed.ui.pick-message-read")}</h2><p>${uiText("feed.ui.opening-marks-read-keep-what-matters-save-material")}</p></div>
+  const quick = [["all", uiText.text("feed.ui.all")], ["unread", uiText.text("feed.ui.unread")], ["saved", uiText.text("feed.ui.saved")]] as const;
+  const list = renderDirectoryPage({
+    className: "feed-list", attrs: { "data-feed-list": true },
+    head: {
+      title: uiText.text("feed.directory.name"), count: uiText.text("feed.ui.count-count", { count: total }), countAttrs: { "data-feed-result-count": true },
+      search: { label: uiText.text("feed.ui.search-titles-sources"), attrs: { "data-feed-search": true } },
+      actions: renderFeedFilters(model) + renderFeedSourceControls(model),
+    },
+    views: {
+      label: uiText.text("feed.ui.message-filter"),
+      choices: quick.map(([value, label]) => ({ label, active: value === "all", attrs: { "data-feed-quick": value } })),
+      actions: `<nav class="feed-source-tabs" aria-label="${uiText("feed.ui.source-workspace")}"><button type="button" data-feed-view="messages" aria-current="page">${uiText("feed.ui.messages")}</button><button type="button" data-feed-view="settings" hidden>${uiText("feed.ui.source-settings")}</button><button type="button" data-feed-view="rules" hidden>${uiText("feed.ui.capture-rules")}</button></nav>`,
+    },
+    body: `<div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div>
+      <div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText(model.sources.length ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><strong data-feed-no-results hidden>${uiText("feed.ui.no-matching-messages")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div>
+      ${model.page ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${p.escape(model.page.next_cursor ?? "")}"${model.page.next_cursor == null ? " hidden" : ""}>${uiText("feed.ui.show-more")}</button>` : ""}`,
+  });
+  return `${list}
   <div class="plugin-stage-workspace feed-stage-workspace" data-feed-stage-workspace hidden>${details}<div class="feed-reader-empty mw-empty" data-feed-detail-empty hidden>${p.icon("rss")}<h1 data-feed-detail-empty-title>${uiText("feed.ui.loading-item")}</h1><p data-feed-detail-empty-copy hidden></p><button class="mw-btn mw-btn--secondary" type="button" data-retry-feed-detail hidden>${uiText("feed.ui.retry")}</button></div></div>`;
 }
 
@@ -110,7 +116,7 @@ function feedTaskStatusMark(kind: FeedUiSource["status_kind"]): { state: StateRi
   return { state: kind === "active" ? "connected" : kind === "syncing" ? "syncing" : kind === "paused" ? "paused" : "verify", tone: kind === "active" ? "ready" : kind === "attention" ? "attention" : "quiet" };
 }
 
-function renderFeedStageToolbar(model: FeedUiModel): string {
+function renderFeedFilters(model: FeedUiModel): string {
   const p = model.primitives;
   const sourceLabels = [...new Set((model.facets?.map(row => row.label) ?? model.entries.map((entry) => entry.source_label)).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right));
@@ -122,13 +128,7 @@ function renderFeedStageToolbar(model: FeedUiModel): string {
   const filterOptions = (kind: string, options: readonly (readonly [string, string])[], selected: string) =>
     options.map(([value, label]) => `<button class="feed-filter-option" type="button" role="radio" aria-checked="${value === selected}" data-feed-filter-option="${kind}" data-feed-filter-value="${p.escape(value)}"><span>${p.escape(label)}</span>${p.icon("check")}</button>`).join("");
   const selectOptions = (options: readonly (readonly [string, string])[]) => options.map(([value, label]) => `<option value="${p.escape(value)}">${p.escape(label)}</option>`).join("");
-  const quick = [["all", uiText.text("feed.ui.all")], ["unread", uiText.text("feed.ui.unread")], ["saved", uiText.text("feed.ui.saved")]] as const;
-  return `<header class="feed-stage-toolbar" data-feed-stage-chrome>
-    <div class="feed-search-row"><label class="feed-stage-search">${p.icon("search")}<input data-feed-search data-mw-plain-input type="search" placeholder="${uiText("feed.ui.search-titles-sources")}" aria-label="${uiText("feed.ui.search-messages")}"></label>
-    <div class="feed-directory-tools"><div class="feed-directory-toolbar"><div class="feed-filter-control"><button class="feed-filter-trigger" type="button" data-feed-filter-trigger aria-expanded="false" aria-haspopup="true" aria-controls="feed-filter-panel" aria-label="${uiText("feed.ui.filter-sort")}">${p.icon("filter")}<span data-feed-filter-badge hidden>0</span></button><section class="feed-filter-panel" id="feed-filter-panel" data-feed-filter-panel hidden aria-label="${uiText("feed.ui.filter-sort")}"><header><strong>${uiText("feed.ui.filter-sort")}</strong><button class="mw-btn mw-btn--link" type="button" data-feed-filter-reset>${uiText("feed.ui.clear-filters")}</button></header><div class="feed-filter-section"><span>${uiText("feed.ui.source")}</span><div class="feed-filter-options">${filterOptions("source", sourceOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.kind")}</span><div class="feed-filter-options">${filterOptions("type", typeOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.time")}</span><div class="feed-filter-options">${filterOptions("time", timeOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.status")}</span><div class="feed-filter-options">${filterOptions("status", statusOptions, "active")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.sort")}</span><div class="feed-filter-options">${filterOptions("sort", sortOptions, "newest")}</div></div></section></div></div><select data-feed-source-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(sourceOptions)}</select><select data-feed-type-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(typeOptions)}</select><select data-feed-time-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(timeOptions)}</select><select data-feed-status-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(statusOptions)}</select><select data-feed-sort hidden tabindex="-1" aria-hidden="true">${selectOptions(sortOptions)}</select></div>
-    </div>
-    <div class="mw-toggle-group feed-quick-filter" data-slot="toggle-group" role="group" aria-label="${uiText("feed.ui.message-filter")}" data-feed-quick-filter>${quick.map(([value, label], index) => `<button class="mw-toggle${index === 0 ? " is-current" : ""}" type="button" data-feed-quick="${value}" aria-pressed="${index === 0}">${p.escape(label)}</button>`).join("")}</div>
-  </header>`;
+  return `<div class="feed-directory-tools"><div class="feed-directory-toolbar"><div class="feed-filter-control"><button class="feed-filter-trigger" type="button" data-feed-filter-trigger aria-expanded="false" aria-haspopup="true" aria-controls="feed-filter-panel" aria-label="${uiText("feed.ui.filter-sort")}">${p.icon("filter")}<span data-feed-filter-badge hidden>0</span></button><section class="feed-filter-panel" id="feed-filter-panel" data-feed-filter-panel hidden aria-label="${uiText("feed.ui.filter-sort")}"><header><strong>${uiText("feed.ui.filter-sort")}</strong><button class="mw-btn mw-btn--link" type="button" data-feed-filter-reset>${uiText("feed.ui.clear-filters")}</button></header><div class="feed-filter-section"><span>${uiText("feed.ui.source")}</span><div class="feed-filter-options">${filterOptions("source", sourceOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.kind")}</span><div class="feed-filter-options">${filterOptions("type", typeOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.time")}</span><div class="feed-filter-options">${filterOptions("time", timeOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.status")}</span><div class="feed-filter-options">${filterOptions("status", statusOptions, "active")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.sort")}</span><div class="feed-filter-options">${filterOptions("sort", sortOptions, "newest")}</div></div></section></div></div><select data-feed-source-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(sourceOptions)}</select><select data-feed-type-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(typeOptions)}</select><select data-feed-time-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(timeOptions)}</select><select data-feed-status-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(statusOptions)}</select><select data-feed-sort hidden tabindex="-1" aria-hidden="true">${selectOptions(sortOptions)}</select></div>`;
 }
 
 function renderFeedStageItem(entry: FeedUiEntry, model: FeedUiModel): string {
@@ -147,7 +147,7 @@ function renderFeedStageItem(entry: FeedUiEntry, model: FeedUiModel): string {
 function renderFeedStageDetailPane(entry: FeedUiEntry, model: FeedUiModel): string {
   const p = model.primitives;
   return `<article class="feed-stage-detail" data-feed-entry-detail="${p.escape(entry.entry_id)}" hidden>
-    <header class="plugin-stage-detail-bar feed-reader-bar" data-stage-back-only><button class="plugin-stage-back" type="button" data-feed-collapse aria-label="${uiText("feed.ui.back-feed-list")}" title="${uiText("feed.ui.back-feed-list")}"><span class="feed-back-narrow">${p.icon("chevron-right")}</span><span class="feed-back-wide">${p.icon("x")}</span></button><span class="feed-reader-source">${p.icon(sourceIconName(entry.provider))}${p.escape(entry.source_label)}</span></header>
+    <header class="plugin-stage-detail-bar feed-reader-bar" data-stage-back-only><button class="plugin-stage-back" type="button" data-feed-collapse aria-label="${uiText("feed.ui.back-feed-list")}" title="${uiText("feed.ui.back-feed-list")}">${p.icon("chevron-left")}</button><span class="feed-reader-source">${p.icon(sourceIconName(entry.provider))}${p.escape(entry.source_label)}</span></header>
     <div class="feed-stage-item-detail" id="feed-reading-${p.escape(entry.entry_id)}" data-feed-item-slot></div>
   </article>`;
 }
@@ -257,10 +257,8 @@ function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): s
 }
 
 function connectorSettingsHref(model: FeedUiModel, connectorId?: string): string {
-  const params = new URLSearchParams(connectorId ? { connector: connectorId } : {});
   const project = /^\/projects\/([^/]+)$/u.exec(model.route_prefix)?.[1];
-  if (project) params.set("project", decodeURIComponent(project));
-  return `/settings/connectors${params.size ? `?${params.toString()}` : ""}`;
+  return connectionSettingsPath(connectorId, project ? decodeURIComponent(project) : undefined);
 }
 
 /** Which search a web query goes through: the person's one choice in Settings, never a setting of this source. */
@@ -424,7 +422,7 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
     ${describing ? "" : `<p class="feed-rule-note" data-feed-rule-elsewhere>${uiText("feed.ui.described-rules-live-in-personal-space")} <a href="${objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: FEED_PLUGIN_ID })}">${uiText("feed.ui.set-up-in-personal-space")}</a></p>`}
     <label><span>${uiText("feed.ui.rule-name")}</span><input data-feed-out-rule-name placeholder="${uiText("feed.ui.e-g-product-feedback-follow-up")}"></label>
     <label data-feed-rule-field="keyword"><span>${uiText("feed.ui.message-contains")}</span><input data-feed-out-rule-contains placeholder="${uiText("feed.ui.e-g-bug")}"><small>${uiText("feed.ui.match-phrase-title-summary-tags-body")}</small></label>
-    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/connections?connector=model-api">${uiText("feed.ui.manage-ai-connection")}</a></small></label>` : ""}
+    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/models">${uiText("feed.ui.open-model-settings")}</a></small></label>` : ""}
     <div data-feed-rule-field="existing" hidden>${renderCaptureJudgmentSelect(model, "data-feed-out-rule-function-key")}<p>${uiText("feed.ui.reuse-rule-preview-its-results-here")}</p></div>
     ${renderAdmissionSelect(model, "data-feed-out-rule-admission")}
     <div class="feed-rule-preview" data-feed-rule-preview hidden aria-live="polite"></div>

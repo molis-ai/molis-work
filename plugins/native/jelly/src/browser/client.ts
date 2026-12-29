@@ -1,3 +1,4 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
@@ -622,7 +623,17 @@ function bindSelectItem(host: JellyHost, state: JellyState, deps: {
 }): void {
   const { root } = host;
   root.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | null>).detail;
+    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; directory?: DirectoryPageQuery } | null>).detail;
+    if (detail?.directory) {
+      event.preventDefault();
+      const query = detail.directory.search ?? "";
+      deps.run(() => deps.show(() => {
+        state.tab = "notes";
+        state.note = blankNote();
+        state.noteQuery = query;
+      }));
+      return;
+    }
     const id = detail?.itemId, quiet = detail?.quiet === true;
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
@@ -638,10 +649,9 @@ function bindSelectItem(host: JellyHost, state: JellyState, deps: {
       };
       try {
         if (!await deps.openNote(id)) return;
-        state.noteQuery = "";
         await deps.loadNotes();
         const selected = state.note.note;
-        if (selected && !state.notes.some(note => note.id === selected.id)) state.notes.unshift(noteSummaryOf(selected));
+        if (selected && !state.noteQuery && !state.notes.some(note => note.id === selected.id)) state.notes.unshift(noteSummaryOf(selected));
         state.tab = "notes";
         deps.paint();
         return;

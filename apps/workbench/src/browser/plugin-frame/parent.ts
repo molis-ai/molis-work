@@ -28,6 +28,7 @@ import {
   pageToolbarActions, readShellPluginTitles, readStoredPrefix, relayFrameEvents,
   sanitizeFrameToastOptions, saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
 } from "./parent-shell.js";
+import { intakeReceipts, type FrameStoragePeer } from "./intake-receipts.js";
 import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
 import { pageOutput } from "./page-output.js";
 import { focusPaneOf } from "./port-rpc.js";
@@ -40,7 +41,7 @@ import { collapsePage, pageOpenRecords, pageRefreshTransport, pageTaskFloat, rea
 
 export { frameUi, navigate, sanitizeFrameToastOptions };
 
-const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
+const storagePeers = new Map<string, Set<FrameStoragePeer>>();
 
 function taskMessages(
   root: HTMLElement, frame: HTMLIFrameElement, host: FrameHost, pack: FramePack,
@@ -58,7 +59,7 @@ function taskMessages(
   };
 }
 
-function setupFrameStorageSync(staticFrame: boolean, storagePrefix: string, scope: FrameScope, port: MessagePort): void {
+function setupFrameStorageSync(staticFrame: boolean, storagePrefix: string, scope: FrameScope, port: MessagePort): FrameStoragePeer | undefined {
   if (staticFrame) return;
   const peer = { port };
   let peers = storagePeers.get(storagePrefix);
@@ -70,6 +71,7 @@ function setupFrameStorageSync(staticFrame: boolean, storagePrefix: string, scop
     if (storageEvent.storageArea !== window.localStorage || typeof storageEvent.key !== "string" || !storageEvent.key.startsWith(storagePrefix)) return;
     port.postMessage({ type: "storage-sync", area: "localStorage", key: storageEvent.key.slice(storagePrefix.length), newValue: storageEvent.newValue } satisfies FrameDown);
   });
+  return peer;
 }
 
 function setupFrameFocusAndSelection(
@@ -247,7 +249,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
       const work = h.drafts(message); d.draftWork.add(work);
       void work.then(() => d.draftWork.delete(work), () => d.draftWork.delete(work)); return;
     }
-    if (message.type === "context-intake") { h.makeIntake(message); return; }
+    if (message.type === "context-intake" || message.type === "context-receipt-shown") { h.makeIntake(message); return; }
     if (message.type === "context-new") { h.makeNew(message); return; }
     if (message.type === "presentation") { h.presentation(message); return; }
     if (message.type.startsWith("transfer-")) { h.transfer(message); return; }
@@ -368,7 +370,9 @@ function createFrameHandlers(ctx: {
   const navigation = pageNavigation(scope, port, Boolean(host.side), frame, ctx.childReady, ctx.editor);
   const pageMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root, frame);
   scope.own(pageMessage.endAll);
-  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
+  const peer = setupFrameStorageSync(staticFrame, storagePrefix, scope, port);
+  const receipts = peer && intakeReceipts(grant.storage_scope, peer, () => storagePeers.get(storagePrefix));
+  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume, receipts), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, ctx.placeKey, host.mountObject);
@@ -519,7 +523,6 @@ export async function mountFrame(
       claimReload: () => { if (!claimShellRefresh(grant.storage_scope, shellRefreshed)) return false; shellRefreshed = true; return true; },
       settleSlow, fail, readyResolve, state, flushBridge, handlers, ...(refused ? { refused } : {}),
     }, slot);
-    setupFrameStorageSync(staticFrame, storagePrefix, scope, port);
     setupFrameFocusAndSelection(root, frame, pack, scope, port, environment.visible, state, () => stateChanges.takeRecords(), placeKey, () => childExpanded);
     bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, code.module, content, code.style), channel.port2, async () => ({
       initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request }).catch(error => { refused?.(error); throw error; })) : content?.initial,

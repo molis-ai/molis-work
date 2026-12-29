@@ -2,6 +2,7 @@ import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/s
 import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import type { InvalidateTarget, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { PlacedObject, PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiProjectReviewResponse } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -237,11 +238,12 @@ export type FrameUp =
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
   | { type: "interaction"; at?: number } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
-  | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
+  | { type: "context-receipt-shown"; intake_id: string; id: string }
+  | { type: "context-intake"; receipt?: "create" | "open"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "context-new"; id: number; intake_id: string; text: string; rect: { left: number; top: number; bottom: number }; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
-  | { type: "draft"; room?: true; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedFields?: {name:string; base:string}[] }
+  | { type: "draft"; room?: true; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedJson?: true; typedFields?: {name:string; base:string}[] }
   | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
   | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[]; credential?: string }
@@ -282,6 +284,7 @@ export type FrameDown =
   | { type: "task-opened"; id: number; error?: string }
   /** What the page's 「说一句就建」 control asked for was made. */
   | { type: "context-made"; id: number }
+  | { type: "context-receipts"; rows: { intake: string; source: string }[] }
   /** The person pressed 「撤销」 on a toast this page showed; `token` names the `undo` the page kept. */
   | { type: "toast-undo"; token: string }
   /** The side panel's reading this page handed it came back (返回 or closing it): the page runs the `back` it kept for it. */
@@ -347,6 +350,7 @@ declare global {
   /** Set by the bar (the one input's composer): told when the receiver in front may have changed. */
   var molisBarReceiverChanged: (() => void) | undefined;
   var molisPlacement: {
+    describe(subject: PlacedObject, fresh: boolean): Promise<PlacementDescription>;
     paintBar(slot: HTMLElement): Promise<void>;
     paintTargets(root: HTMLElement): void;
     paintMaterials?(container?: ParentNode): void;

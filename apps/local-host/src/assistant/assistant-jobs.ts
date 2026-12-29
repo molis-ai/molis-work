@@ -196,15 +196,13 @@ export class AssistantJobs {
    * What runs now, and what ended since a round was last told: the first holds until the next round says otherwise, the second for good.
    * Delivery is part of the started round. A failed graph read leaves every unseen ending eligible.
    */
-  async material(work: StoredWork, delivered: string[] = []): Promise<{ running?: string; ended?: string }> {
-    const seen = new Set(this.ports.store.rounds(work.work_id).flatMap(round => round.delivered_jobs ?? []));
+  async material(work: StoredWork, seen: ReadonlySet<string>): Promise<{ running?: string; ended?: { text: string; nodes: string[] } }> {
     const graph = AssistantJobs.graphOf(work);
     if (!graph) return {};
     const steps = (await this.#steps(graph)).filter(step => step.node_id.startsWith(`job.${work.work_id}.`));
     const running = steps.filter(step => !step.job.ended), ended = steps.filter(step => step.job.ended && !seen.has(step.node_id));
-    for (const step of ended) delivered.push(step.node_id);
     const listed = (some: typeof steps) => JSON.stringify(some.map(({ job }) => ({ action: job.action, job_id: job.job_id, state: job.ended ?? "running" })));
-    return { ...(running.length ? { running: listed(running) } : {}), ...(ended.length ? { ended: listed(ended) } : {}) };
+    return { ...(running.length ? { running: listed(running) } : {}), ...(ended.length ? { ended: { text: listed(ended), nodes: ended.map(step => step.node_id) } } : {}) };
   }
 
   /** The authority the looks at the job on `at` are checked against: the work that follows it, as it may call now. */

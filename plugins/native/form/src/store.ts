@@ -267,10 +267,14 @@ export class FormStore {
     });
   }
 
-  delete(id: string): void {
+  delete(id: string, discardVersion?: number): void {
     const h = handleOf(this);
     h.atomically(() => {
-      this.get(id);
+      const current = this.get(id);
+      if (discardVersion !== undefined && (current.version !== discardVersion || this.tableLink(id)
+        || h.db.get("SELECT 1 FROM submissions WHERE form_id = ? LIMIT 1", [id]))) {
+        throw formErrors.conflict("Cannot discard a changed form", { key: "form.error.discard-changed" });
+      }
       clearAnswers(h.db, id);
       h.db.run("DELETE FROM forms WHERE id = ?", [id]);
       h.changed?.(id);

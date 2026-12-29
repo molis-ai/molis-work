@@ -82,6 +82,7 @@ export interface PagesPage {
   records: PagesRecord[];
   folders: Pick<PagesFolder, "id" | "title">[];
   sel: PagesRecord | null;
+  creationToken?: string;
   sharedPreview?: PagesRecord;
   closeRoom?: () => void;
   roomKey?: string;

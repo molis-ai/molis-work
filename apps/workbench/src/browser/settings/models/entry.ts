@@ -921,7 +921,7 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
           : saved.checked ? "workbench.settings-models.connection-check-passed-saved-applies-next-run"
           : "workbench.settings-models.saved-next-run-test-model-verify-its-response",
       ));
-      view.released(saved.released_key);
+      view.released(saved.released_key?.connection_id);
       if (saved.first_model_ready) view.otherTabs?.postMessage("ready");
       tellSaved(view, { first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" && text });
     },
@@ -1043,7 +1043,7 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
       query: "",
       applied() {
         view.status(globalThis.t.text("workbench.settings-models.provider-removed"), false, undo);
-        view.released(result.released_key);
+        view.released(result.released_key?.connection_id);
       },
     });
   } else if (button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]")) {
@@ -1059,20 +1059,53 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     view.status(globalThis.t.text("workbench.settings-models.test-result", { model: result.model_id, message: result.message }));
   } else if (button.matches("[data-model-released-keep]")) {
     find("[data-model-released]").hidden = true;
-    view.status(globalThis.t.text("workbench.settings-models.old-key-kept-can-remove-connectors"));
-  } else if (button.matches("[data-model-released-remove]")) {
-    view.begin();
+    view.status(globalThis.t.text("workbench.settings-models.old-key-kept"));
+  } else if (button.matches("[data-model-released-remove], [data-model-key-action]")) {
+    if (!detail && (view.dirty || judgmentKey(root)?.value))
+      return view.status(globalThis.t.text("workbench.settings-models.save-discard-changes-before-switching"), true);
+    const row = button.closest<HTMLElement>("[data-model-saved-key]");
     const box = find("[data-model-released]");
-    await molisWorkRequest("/api/settings/connectors/connections/" + encodeURIComponent(box.dataset.connection!) + "/manage", {
-      method: "POST",
-      body: { action: "remove", expected_revision: box.dataset.revision },
-      fallback: globalThis.t.text("workbench.settings-models.could-not-remove-old-key-remove-connectors"),
-    });
+    const id = row?.dataset.modelSavedKey ?? box.dataset.connection!;
+    const action = button.dataset.modelKeyAction ?? "remove";
+    const name = row?.querySelector("[data-model-key-name]")?.textContent ?? "";
+    if (row && action === "remove") {
+      view.released(id, name);
+      box.scrollIntoView({ block: "center" });
+      box.querySelector<HTMLButtonElement>("[data-model-released-keep]")?.focus({ preventScroll: true });
+      return;
+    }
+    const showKeys = () => {
+      const keys = find<HTMLDetailsElement>("[data-model-saved-keys]");
+      if (keys) keys.open = true;
+    };
+    view.begin();
+    try {
+      await molisWorkRequest("/api/settings/connectors/connections/" + encodeURIComponent(id) + "/manage", {
+        method: "POST",
+        body: action === "remove" ? { action, only_if_unused: true } : { action },
+        fallback: globalThis.t.text("workbench.settings-models.key-change-failed"),
+      });
+    } catch (error) {
+      if (action === "remove" && (error as Partial<UiRequestFailure>)?.code === "actions.conflict") {
+        box.hidden = true;
+        if (!detail && current(view) && await view.refresh("")) showKeys();
+      }
+      throw error;
+    }
+    const message = action === "remove" ? globalThis.t.text("workbench.settings-models.old-key-removed")
+      : globalThis.t.text(action === "enable" ? "workbench.connection-lines.turned-on" : "workbench.connection-lines.turned-off", { name });
+    if (!detail) {
+      await syncWrite(view, { query: "", applied() {
+        showKeys();
+        view.status(message);
+      } });
+      return;
+    }
     root.querySelectorAll<HTMLOptionElement>("[data-model-connection] option").forEach((option) => {
-      if (option.value === box.dataset.connection) option.remove();
+      if (option.value === id) option.remove();
     });
     box.hidden = true;
-    view.status(globalThis.t.text("workbench.settings-models.old-key-removed"));
+    view.status(message);
   } else if (button.matches("[data-model-provider], [data-model-add-provider], [data-model-template], [data-model-refresh], [data-model-discard], [data-model-back]")) {
     if (view.dirty && !button.matches("[data-model-discard]")) {
       if (detail?.hasAttribute("data-model-draft")) view.choose(false);
@@ -1218,6 +1251,10 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       return;
     }
     if (target.matches?.("[data-model-api-key], [data-model-connection]")) view.clearRefusal();
+    if (target.matches("[data-model-base-url]")) {
+      const link = find("[data-model-key-page]");
+      if (link) link.hidden = target.value.trim() !== target.defaultValue.trim();
+    }
     if (target.matches("[data-model-id]")) discardReference(target.closest<HTMLElement>("[data-model-row]")!);
     if (target.matches("[data-model-api-format], [data-model-base-url]")) discardReference(root);
     target.closest("[data-model-price]")?.querySelector("[data-price-reference]")?.remove();

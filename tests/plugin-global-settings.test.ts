@@ -508,7 +508,6 @@ test("外部 AI 工具 holds the MCP access part as a Host global section, not a
   // Every capability reaches a client as an action tool granted in 外部 AI 工具 › 让它们用 Molis Work; no per-tool switch list.
   assert.doesNotMatch(html, /data-mcp-group|data-mcp-tool=/);
   assert.doesNotMatch(html, /href="\/settings\/connectors"/);
-  // /settings/functions is only a redirect to 服务连接 now.
   assert.doesNotMatch(html, /href="\/settings\/functions"/);
   assert.doesNotMatch(html, /data-settings-panel="functions"/);
   assert.doesNotMatch(settingsDocument(html), /data-connectors-settings|data-connector-token/);
@@ -867,7 +866,7 @@ test("a plugin project picker and the current project form never reuse each othe
   assert.equal(shell.requests.length, 3);
 });
 
-test("settings keeps filtered plugin addresses and isolates moved, nested, project and fragment destinations", async () => {
+test("settings reuses the direct page after reread and isolates nested, project and fragment destinations", async () => {
   const plugins = createIsolatedPluginHarness({
     plugins: [{ id: "plain", actions: [], invoke: () => assert.fail("navigation needs no plugin action") }],
   });
@@ -879,15 +878,21 @@ test("settings keeps filtered plugin addresses and isolates moved, nested, proje
   assert.equal(shell.bindings[0], shell.bindings[1]);
 
   await shell.loadSection("connections");
-  assert.equal(shell.open("/settings/connectors"), "/settings/connections");
-  await nextTurn();
-  assert.equal(shell.requests.length, 3, "parameterless move bypasses a cached canonical page");
+  const count = shell.requests.length;
+  for (const retired of ["/settings/connectors", "/settings/functions"]) {
+    assert.equal(shell.open(retired), null);
+    assert.equal(shell.open(retired, "link"), null);
+  }
+  assert.equal(shell.open("/settings/connections"), "/settings/connections");
+  assert.equal(shell.requests.length, count, "a direct link reuses the connections page");
   await shell.reread(shell.bindings.at(-1)!);
   assert.equal(shell.open("/settings/connections"), "/settings/connections");
   await nextTurn();
-  assert.equal(shell.requests.length, 5, "the moved page remains distinct after reread");
-  assert.equal(shell.open("/settings/functions"), "/settings/connections?connector=model-api");
-  assert.equal(shell.requests.at(-1), "/settings/connections?connector=model-api&embed=1");
+  assert.equal(shell.requests.length, count + 1, "only the requested reread fetches a new page");
+  assert.equal(shell.open("/settings/models?project=p1"), "/settings/models?project=p1");
+  assert.equal(shell.requests.at(-1), "/settings/models?project=p1&embed=1");
+  assert.equal(shell.open("/settings/connections?setup=grant"), "/settings/connections?setup=grant");
+  await nextTurn();
 
   for (const [section, address] of [
     ["models", "/settings/models?project=p2"],

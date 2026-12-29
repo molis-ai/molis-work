@@ -464,6 +464,8 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   assert.doesNotMatch(panel, /value="system_admit_inbox"/);
   assert.doesNotMatch(panel, /placeholder="system_admit_inbox"/);
   assert.match(panel, /data-feed-rule-instructions/);
+  assert.match(panel, /data-feed-rule-field="natural"[^>]*>.*?href="\/settings\/models"/s);
+  assert.doesNotMatch(panel, /connector=model-api/);
   assert.match(panel, /data-feed-rule-preview-run/);
 });
 
@@ -603,7 +605,7 @@ test("Gmail source detail opens Connectors with the current project", () => {
     surface: "source-workbench",
     model: model({ sources: [gmail] }),
   });
-  assert.match(html, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
+  assert.match(html, /href="\/settings\/connections\?connector=gmail&amp;project=project-test"/);
   assert.match(html, /在「外部连接」管理账号/);
 });
 
@@ -681,7 +683,7 @@ test("Feed stage list is one timeline and the source menu keeps each source's co
     "unmatched items sit after configured sources",
   );
   assert.match(workbench, /data-feed-entry-detail="entry-a"/);
-  // The column offers the prototype's three-way switch; the full filter menu stays beside search.
+  // Status choices and the advanced filters are available from the full page.
   assert.match(workbench, /data-feed-quick="all"[^>]*aria-pressed="true"/);
   assert.match(workbench, /data-feed-quick="unread"/);
   assert.match(workbench, /data-feed-quick="saved"/);
@@ -824,9 +826,8 @@ test("91B-2 a closed Feed row is its source line and title: no summary, a read r
   assert.doesNotMatch(row("entry-unread") + row("entry-read"), /data-dimmed/);
   assert.match(row("entry-ignored"), /^<button[^>]*data-dimmed/);
   assert.doesNotMatch(html, /mw-status--attention/, "nothing in a list of messages is the person's turn");
-  // The tab names the page: the column opens on its source menu, and the list keeps clear of the platform's stage-list rules.
-  assert.doesNotMatch(html, /<h1>Feed<\/h1>/);
-  assert.doesNotMatch(html, /plugin-stage-list|plugin-stage-chrome/);
+  // DGT-05. The shared stage switches between the complete list and one open message.
+  assert.doesNotMatch(html, /data-feed-column|data-feed-reader-idle|plugin-stage-chrome/);
 });
 
 test("91B-2 the Feed reader is one page on the reading measure, and every visible choice is the platform's select", () => {

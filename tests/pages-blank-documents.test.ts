@@ -63,7 +63,7 @@ type EditorConfig = {
   onChange: () => void;
   onCreateFromAi(input: { title: string; text: string; request_id: string }, current: () => boolean): Promise<boolean>;
 };
-async function mounted(t: TestContext, initial: Doc[]) {
+async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | Promise<boolean> = () => true) {
   const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [], templates: Record<string, unknown>[] = [];
   let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0, disposed = 0;
@@ -119,7 +119,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
       created += 1;
       const doc: Doc = { id: `N${created}`, title: String(body.title ?? (body.template_id ? "周报模板" : "")), body: body.body ?? (body.template_id ? text("模板正文") : EMPTY), version: 1, goal_id: "", fixed_ordinal: 0 };
       store.set(doc.id, doc);
-      return json({ document: doc });
+      return json({ document: doc, creation_token: `only-this-creator-can-discard-new-${doc.id}` });
     }
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import") {
       created += 1;
@@ -133,7 +133,10 @@ async function mounted(t: TestContext, initial: Doc[]) {
     const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));
     if (!current) return json({ error: "missing" }, 404);
-    if (action === "discard" || action === "delete") {
+    if (action === "discard" && (current.version !== 1 || body.creation_token !== `only-this-creator-can-discard-new-${current.id}`)) {
+      return json({ error: "改过了", code: "pages.conflict" }, 409);
+    }
+    if (method === "POST" && (action === "discard" || action === "delete")) {
       store.delete(current.id);
       return json({ ok: true });
     }
@@ -147,9 +150,14 @@ async function mounted(t: TestContext, initial: Doc[]) {
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   let onRefresh: (event: RefreshEvent) => void | Promise<void>;
-  // The frame's shared confirmation box, answering yes: its request (when it has one) runs first, as in the page.
+  // The frame's shared confirmation box: its request (when it has one) runs first, as in the page.
   mountPagesClient(pagesHost(lifetime, { root: workbench, projectId: () => runtime.project, onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
-    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await runtime.beforeConfirm(); await run?.(); return true; } }));
+    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => {
+      await runtime.beforeConfirm();
+      if (!await confirm()) return false;
+      await run?.();
+      return true;
+    } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
@@ -184,6 +192,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
     restore() { restoreText(); t.mock.timers.reset(); Object.assign(globalThis, { fetch: saved.fetch, document: saved.document, window: saved.window }); },
     editorOpen: () => parts.get("[data-pages-stage-workspace]")?.hidden === false,
     expanded: () => attributes.get("data-expanded"),
+    justCreated: () => Object.hasOwn(workbench.dataset, "stageNew"),
     /** What the surface tells the Assistant and the placement bar it has in hand (null before the page has said anything). */
     context: () => attributes.has("data-assistant-context") ? JSON.parse(attributes.get("data-assistant-context")!) as { plugin_id: string; object?: { kind: string; id: string; title: string } } : null,
   };
@@ -284,12 +293,15 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
   try {
     await page.fire(click("[data-pages-new]"));
     assert.equal(page.context()?.object?.id, "N1", "the open document is named while it is open");
+    assert.equal(page.justCreated(), true);
     await page.fire(click("[data-pages-back]"));
     assert.equal(page.editorOpen(), false, "back to the list");
     assert.equal(page.context()?.object, undefined, "the closed document is not the object in hand");
+    assert.equal(page.justCreated(), false);
     await page.fire(click("[data-pages-new]"));
     await page.fire(click("button[data-page-id]", { pageId: "A" }));
     assert.deepEqual(page.editor(), text("本周"), "another document opened");
+    assert.equal(page.justCreated(), false);
     await page.fire(click("[data-pages-new]"));
     await page.fire(click("[data-pages-new]"));
     await page.workbenchSelectsNothing(true);
@@ -307,6 +319,94 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
   } finally { page.restore(); }
 });
 
+test("discarding an untouched document requires confirmation and uses the creator's receipt, never ordinary delete", async t => {
+  let approved = false;
+  const page = await mounted(t, [], () => approved);
+  try {
+    await page.fire(click("[data-pages-new]"));
+    await page.fire(click("[data-stage-discard-new]"));
+    assert.ok(page.store.has("N1") && page.justCreated());
+    assert.equal(page.discards().length, 0);
+    approved = true;
+    await page.fire(click("[data-stage-discard-new]"));
+    assert.deepEqual(page.discards().map(call => call.body.creation_token), ["only-this-creator-can-discard-new-N1"]);
+    assert.ok(!page.store.has("N1"));
+    assert.equal(page.editorOpen(), false);
+    assert.ok(!page.calls.some(call => call.path.endsWith("/delete")));
+  } finally { page.restore(); }
+});
+
+test("a new document edited elsewhere is kept even while discard is being confirmed", async t => {
+  const shown = Promise.withResolvers<void>(), confirm = Promise.withResolvers<boolean>();
+  const page = await mounted(t, [], () => { shown.resolve(); return confirm.promise; });
+  try {
+    await page.fire(click("[data-pages-new]"));
+    const pending = page.fire(click("[data-stage-discard-new]"));
+    await shown.promise;
+    const changed = existing("N1", "另一窗口的标题", text("保留正文"));
+    page.store.set(changed.id, changed);
+    await page.refresh({ topics: ["self"], subjects: [{ kind: "pages_document", id: changed.id }] });
+    assert.equal(page.justCreated(), false);
+    confirm.resolve(true);
+    await pending;
+    assert.deepEqual([page.titleInput.value, page.editor()], [changed.title, changed.body]);
+    assert.ok(page.store.has(changed.id));
+    assert.equal(page.discards().length, 0);
+    assert.ok(!page.calls.some(call => call.path.endsWith("/delete")));
+  } finally { confirm.resolve(false); page.restore(); }
+});
+
+test("the owner can refuse discard before the editor receives a newer version", async t => {
+  const page = await mounted(t, []);
+  try {
+    await page.fire(click("[data-pages-new]"));
+    const changed = existing("N1", "后来写入", text("不能丢掉"));
+    page.store.set(changed.id, changed);
+    await page.fire(click("[data-stage-discard-new]"));
+    assert.equal(page.discards().length, 1);
+    assert.equal(page.justCreated(), false);
+    assert.ok(page.editorOpen() && page.store.has(changed.id));
+    await page.refresh();
+    assert.deepEqual([page.titleInput.value, page.editor()], [changed.title, changed.body]);
+    assert.ok(!page.calls.some(call => call.path.endsWith("/delete")));
+  } finally { page.restore(); }
+});
+
+test("cancelling a new document deletion keeps it, and a late deletion cannot close the next draft", async t => {
+  let approved = false, asked = 0;
+  const page = await mounted(t, [existing("A", "周报", text("本周"))], () => { asked++; return approved; });
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  try {
+    await page.fire(click("[data-pages-new]"));
+    await page.fire(click("[data-pages-delete]"));
+    assert.equal(asked, 1);
+    assert.equal(page.context()?.object?.id, "N1");
+    assert.equal(page.justCreated(), true);
+    assert.ok(page.store.has("N1"));
+    assert.ok(!page.calls.some(call => call.path.endsWith("/delete")));
+    approved = true;
+    const send = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/N1/delete")) { started.resolve(); await release.promise; }
+      return send(url, init);
+    };
+    const pending = page.fire(click("[data-pages-delete]"));
+    await started.promise;
+    assert.equal(asked, 2);
+    await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    await page.write({ title: "正在写", body: text("新内容") }, false);
+    release.resolve();
+    await pending;
+    assert.ok(!page.store.has("N1"));
+    assert.equal(page.calls.filter(call => call.path.endsWith("/delete")).length, 1);
+    assert.equal(page.editorOpen(), true);
+    assert.equal(page.context()?.object?.id, "A");
+    assert.deepEqual([page.titleInput.value, page.editor()], ["正在写", text("新内容")]);
+    await page.write({});
+    assert.deepEqual([page.store.get("A")?.title, page.store.get("A")?.body], ["正在写", text("新内容")]);
+  } finally { release.resolve(); page.restore(); }
+});
+
 test("a second press of 「新建文档」 before the first is answered makes no second document", async t => {
   const page = await mounted(t, [existing("A", "周报", text("本周"))]);
   try {
@@ -314,6 +414,8 @@ test("a second press of 「新建文档」 before the first is answered makes no
     assert.deepEqual([...page.store.keys()].sort(), ["A", "N1"]);
     await page.fire(click("[data-pages-new]"));
     assert.deepEqual([...page.store.keys()].sort(), ["A", "N1", "N2"], "a later press makes another");
+    await page.write({ title: "第一次协作" }, false);
+    assert.equal(page.justCreated(), false, "the shortcut disappears before autosave, even when only the title changed");
   } finally { page.restore(); }
 });
 

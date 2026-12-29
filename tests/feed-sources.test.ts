@@ -197,7 +197,7 @@ test("a web query source says which search last answered it, and nothing before 
     const shown = () => inEnglish(() => model().sources.find(source => source.source_id === source_id)!.searched_with);
     const line = () => inEnglish(() => /<div class="feed-source-search".*?<\/div>/su.exec(renderSourceWorkbench(model()))?.[0] ?? "");
     assert.equal(shown(), null);
-    assert.match(line(), /href="\/settings\/connectors\?project=demo"/u, "before the first pull the source already leads to where the search is chosen");
+    assert.match(line(), /href="\/settings\/connections\?project=demo"/u, "before the first pull the source already leads to where the search is chosen");
     await service.sync(source_id, { idempotencyKey: "built-in" });
     const english = pageText("en", "feed");
     assert.equal(shown(), english("feed.stage-ui.builtin-search"), "the built-in search is named as Settings names it");
@@ -213,7 +213,7 @@ test("a web query source says which search last answered it, and nothing before 
     assert.deepEqual([run.error_code, source.status, source.last_error_code], [WEB_SEARCH_QUOTA_EXHAUSTED, "error", WEB_SEARCH_QUOTA_EXHAUSTED]);
     const quotaLine = line();
     assert.ok(quotaLine.includes(english("feed.run.search-quota")), "the source says why nothing comes in");
-    assert.match(quotaLine, /href="\/settings\/connectors\?project=demo"/u, "the remedy leads to the project's search settings");
+    assert.match(quotaLine, /href="\/settings\/connections\?project=demo"/u, "the remedy leads to the project's search settings");
     search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
     await service.sync(source_id, { idempotencyKey: "unread" });
     assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");

@@ -123,7 +123,7 @@
     "cognia.list.more": "加载更多",
     "cognia.list.clear-filters": "显示全部资料",
     "cognia.list.empty-hint": "将文件夹拖放到此页面，或点击「导入文件夹」。支持 Obsidian、Notion、Logseq 等导出的 Markdown 资料。",
-    "cognia.list.empty-title": "导入已有笔记与资料",
+    "cognia.list.empty-title": "新建资料或导入笔记",
     "cognia.list.loading": "正在读取资料…",
     "cognia.list.no-match": "没有符合条件的资料",
     "cognia.list.no-match-hint": "换个关键词试试，或向 AI 提问。提问只按领域筛选，不限来源。",

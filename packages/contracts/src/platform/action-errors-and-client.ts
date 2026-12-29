@@ -46,7 +46,7 @@ export function isActionRecovery(value: unknown): value is ActionRecovery {
 }
 
 /** Where the platform's own steps lead: the settings page that fixes the failure. Every other step is the caller's to carry out. */
-export const ACTION_RECOVERY_SETTINGS = { open_model_settings: "/settings/models", reconnect: "/settings/connectors" } as const satisfies Partial<Record<ActionRecovery, string>>;
+export const ACTION_RECOVERY_SETTINGS = { open_model_settings: "/settings/models", reconnect: "/settings/connections" } as const satisfies Partial<Record<ActionRecovery, string>>;
 
 export interface ActionErrorOptions {
   /** Without one, the platform table (`ACTION_ERROR_KINDS`) says what a code is; a code nobody classified is a caller mistake (`invalid`). */

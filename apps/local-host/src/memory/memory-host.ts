@@ -40,6 +40,7 @@ import {
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader } from "./memory-session-binding.js";
+import type { HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { memoryExtractor, modelMemorySelection, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
 
 export { prologueMemoryBackend } from "./memory-effect.js";
@@ -89,7 +90,7 @@ interface MemoryHost {
   close(): void;
 }
 
-const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void; assistantSourceWork?: AssistantMemorySourceWork }>();
+const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void; assistantSourceWork?: AssistantMemorySourceWork; messageTaken?: AssistantMemorySourcePort["messageTaken"] }>();
 
 export function memoryHostFor(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects): MemoryHost | undefined {
   return hosts.get(localHost)?.host;
@@ -98,6 +99,12 @@ export function memoryHostFor(localHost: HostActionClients & HostActionDirectory
 /** Whether what a round looked up is still this reader's to be given, asked before each of its model requests. */
 export function assertMemories(localHost: Parameters<typeof memoryHostFor>[0], reader: Omit<MemoryCaller, "actor_id" | "work" | "person">, memoryIds: readonly string[]): void {
   memoryHostFor(localHost)?.service.assertStands({ actor_id: LOCAL_PERSON_ACTOR_ID, ...reader }, memoryIds);
+}
+
+/** A round of this conversation was handed these when it looked them up. Not kept, its next rounds only look them up again. */
+export function openedMemories(localHost: Parameters<typeof memoryHostFor>[0], sessionId: string, memoryIds: readonly string[]): void {
+  try { memoryHostFor(localHost)?.service.noteOpened(LOCAL_PERSON_ACTOR_ID, sessionId, memoryIds); }
+  catch (error) { hostLog.warn("memory", "opened_unrecorded", error); }
 }
 
 /** Only the Runtime's persisted session owner may report usage; deleted projects stay forgotten. */
@@ -250,7 +257,7 @@ function memoryBackgroundWork(input: {
       await ports.ready();
       assertBusiness();
       const key = `memory-learn:${request.work_id}:${request.run_id}`, payload = { ...request };
-      const task = { key, session_id: request.session_id, payload }, sources = await assistantSources.queuedSources(ports.agentHost.adapter(RUNTIME), task);
+      const task = { key, session_id: request.session_id, payload }, sources = await assistantSources.queuedSources(ports.agentHost.adapter(RUNTIME), task, () => !businessAlive());
       assertBusiness();
       if (!sources || !service.worthLearning(sources.request.caller, sources.request.said)) { hostLog.debug("memory", "learning_skipped", { key }); return; }
       attachQueue();
@@ -507,7 +514,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
     ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork } : {}),
   });
-  hosts.set(ports.localHost, { home: ports.homeDirectory, host, ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork } : {}), settleUses: receipt => {
+  hosts.set(ports.localHost, { home: ports.homeDirectory, host, ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork, messageTaken: ports.assistantSources.messageTaken } : {}), settleUses: receipt => {
     if (closed) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
     projection.settleUses(receipt);
   } });
@@ -534,14 +541,17 @@ async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: stri
 
 /** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
 export function memoryRuntime(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, home: string, adapter: () => AgentRuntimeAdapter,
-  projectPath: (projectId: string) => Promise<string | undefined>): NonNullable<PrologueNodeAdapterOptions["memory"]> {
+  projectPath: (projectId: string) => Promise<string | undefined>, recallModel?: HostTextOptions["given"]): NonNullable<PrologueNodeAdapterOptions["memory"]> {
   const current = () => {
     const memory = memoryHostFor(localHost);
     if (!memory?.policy.alive()) throw memoryErrors.unavailable("Memory service is not running", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
     return memory;
   };
   return {
-    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home), home, modelMemorySelection(home)),
+    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home, undefined, async (caller, signal) => {
+      const held = hosts.get(localHost);
+      if (caller.session_id) await held?.messageTaken?.(caller.actor_id, caller.session_id, () => signal.aborted || !held.host.policy.alive());
+    }), home, modelMemorySelection(home, undefined, recallModel)),
     sources: memorySources(() => {
       const held = hosts.get(localHost);
       if (!held?.host.policy.alive()) return undefined;

@@ -731,7 +731,9 @@ test("clean developer projects use the packed public SDK from the CLI scaffold t
     }
     // FSS-60 FSS-62: the CLI verifies the requested language. The frame test below renders each actual pack.
     const devIn = (locale: string, target: string) => spawnSync(process.execPath,
-      ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", project, "--state", join(directory, target), "--locale", locale], { encoding: "utf8" });
+      ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", project, "--state", join(directory, target), "--locale", locale],
+      // The command's own words follow the terminal's language, which is not the machine's to decide here.
+      { encoding: "utf8", env: { ...process.env, MOLIS_WORK_LOCALE: "en" } });
     for (const locale of ["en", "zh", "ja"]) {
       const result = devIn(locale, "state-" + locale);
       assert.equal(result.status, 0, result.stderr);

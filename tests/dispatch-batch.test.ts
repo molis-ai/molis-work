@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 import { MAKER } from "./fixtures/work-taker.js";
@@ -602,7 +603,7 @@ for (const purpose of ["information", "person"] as const) for (const ends of ["i
     if (purpose === "information") {
       await until(async () => (await w.rounds())[2]?.ended_at, "the round told of the question");
       assert.match(said(w.seen.parent.at(-1)!), /Which May/u);
-      assert.deepEqual(factsOf(w.seen.parent.at(-1)!), { state: "waiting", pressed: false, seen: ["pending"] });
+      assert.deepEqual(factsOf(w.seen.parent.at(-1)!), { state: "satisfied", pressed: false, seen: ["satisfied"] }, "as after a round that ended well");
     } else await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for May");
     const rounds = (await w.rounds()).length;
     await staysWaiting(w);
@@ -610,6 +611,140 @@ for (const purpose of ["information", "person"] as const) for (const ends of ["i
     await until(async () => (await w.rounds())[rounds]?.ended_at, "the round with May");
     assert.match(said(w.seen.parent.at(-1)!), /May is right/u);
     assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [["completed", ends === "fails" ? "failed" : "stopped", ...(purpose === "information" ? ["completed"] : []), "completed"], []]);
+  });
+
+for (const ends of ["fails", "is stopped"] as const)
+  test(`one of two helpers asks the person, the round that sent them off ${ends}, and then the other is back: the conversation goes on with that one, held back for nobody's answer`, { timeout: 60_000 }, async t => {
+    const june = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+    t.after(() => { june.resolve(); words.resolve(); });
+    let down = true;
+    const w = await world(t, { parent: [() => step, () => toHelper("May"), () => toHelper("June"), ...Array.from({ length: 24 }, () => async (body: Body) => {
+      if (down) { reached.resolve(); await words.promise; if (ends === "fails") throw new Error("model gone"); }
+      return finishSteps(body.messages as never) ?? "Ready.";
+    })],
+      part: Array.from({ length: 6 }, () => async (body: Body) => {
+        if (said(body).includes("of June")) { await june.promise; return "June is right."; }
+        return said(body).includes("tool_result") ? "May is right." : { name: "ask-user", input: { purpose: "person", why: "Which May?" } };
+      }) });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await reached.promise;
+    const [may] = await w.adapter.subagents!.list(ref);
+    await until(async () => (await w.adapter.subagents!.conversation!(ref, may!.subagent_id))?.questions?.[0], "May's question");
+    if (ends === "is stopped") await w.adapter.control(ref, { kind: "stop", reply_only: true });
+    words.resolve();
+    await w.ended(ref);
+    down = false;
+    const before = w.seen.parent.length;
+    june.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round with June");
+    assert.match(said(w.seen.parent[before]!), /June is right/u);
+    assert.deepEqual([(await w.rounds()).slice(0, 2).map(round => round.phase), w.failures], [[ends === "fails" ? "failed" : "stopped", "completed"], []]);
+  });
+
+/** A role whose helper is back while the role's own last answer is on its way; that answer never comes. `fail` has it fail. */
+async function roleWithHelperBack(t: TestContext) {
+  const last = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+  t.after(() => words.resolve());
+  let asked = 0;
+  const w = await world(t, { parent: [() => step, () => toRole("March"), () => "Handed out.", ...finishes()], part: Array.from({ length: 24 }, () => async (body: Body) => {
+    if (!said(body).includes("of March")) return "June is right.";
+    if (++asked === 1) return toHelper("June");
+    last.resolve(); await words.promise; throw new Error("model gone");
+  }) });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await last.promise;
+  const { part_id } = (await w.parts())[0]!, [round] = await w.rounds(part_id);
+  await until(async () => (await w.adapter.subagents!.list(round!.ref))[0]?.state === "completed", "June back");
+  return { w, part_id, round: round!.ref, fail: () => words.resolve() };
+}
+/** The part has failed, its conversation went on with that, and nothing of the part is left to go on from or for the person. */
+async function failedForGood(w: World, part_id: string) {
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  assert.equal((await w.subtasks().list((await w.rounds())[0]!.ref)).find(one => one.subagent_id === part_id)?.state, "failed");
+  const [left] = await w.adapter.collaboration!.read(OWNER.project_id, part_id);
+  assert.deepEqual([left?.wait?.state === "waiting", ["armed", "eligible", "claimed", "failed"].includes(left?.continuation?.state ?? "")], [false, false], JSON.stringify(left));
+  assert.deepEqual([w.answers.filter(answer => "refused" in answer), w.toldEver.filter(([, what]) => what === "held"), w.failures], [[], [], []]);
+}
+
+test("a role's round fails just as a helper of its own is back: the part has failed, its conversation is told, and nothing of the part is left for the person", { timeout: 60_000 }, async t => {
+  const { w, part_id, fail } = await roleWithHelperBack(t);
+  fail();
+  await failedForGood(w, part_id);
+});
+
+// Between letting go of what the part could go on from and writing its end there are moments: whatever stops the work there, the part still comes to its end.
+for (const stops of ["the plugin goes to sleep before it is let go of", "the plugin goes to sleep right after", "the app is killed right after"] as const)
+  test(`a role's round fails with its helper just back, and ${stops}: the part has failed once the app is there again, and its conversation is told`, { timeout: 90_000 }, async t => {
+    const { w, part_id, round, fail } = await roleWithHelperBack(t), stopped = Promise.withResolvers<void>(), after: string[] = [];
+    const { boards } = w.adapter.collaboration!, board = (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))[0]!.wait!.taskboard_id!;
+    let hit = false;
+    const off = boards!.watch(board, cells => {
+      const part = cells?.find(one => one.session_id === part_id), june = cells?.find(one => one.title.includes("of June"));
+      if (hit) { after.push(`${part?.state} ${part?.generation}`); return; }
+      if (stops === "the plugin goes to sleep before it is let go of" ? june?.state !== "cancelled" : part?.generation !== 2) return;
+      hit = true;
+      if (stops === "the app is killed right after") w.killedNow(); else w.stopPlugin(true);
+      stopped.resolve();
+    });
+    fail();
+    await stopped.promise; await w.ended(round);
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    off();
+    if (stops === "the app is killed right after") await w.kill();
+    else {
+      if (stops === "the plugin goes to sleep before it is let go of") assert.ok(after.every(one => !one.endsWith(" 2")), `nothing is let go of any more: ${after.join(", ")}`);
+      await w.restart(); await w.startPlugin();
+    }
+    await failedForGood(w, part_id);
+  });
+
+/** A part another plugin took: its round ended well with a helper out, which is back, and it may not go on by itself. `off` has the person turn that plugin off. */
+async function takenAndHeld(t: TestContext) {
+  const june = Promise.withResolvers<void>();
+  t.after(() => june.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER, "CHECK_THE_FIGURES of March."), () => "Handed over.", ...finishes()], part: [() => toHelper("June"), ...Array.from({ length: 4 }, () => async (body: Body) => {
+    if (body.tools!.some(tool => tool.name === "delegate-work")) return "The helper is looking.";
+    await june.promise; return "June is right.";
+  })] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await allows(w, 1); await w.ended(ref);
+  const { part_id, node_id } = (await w.parts())[0]!, left = async () => (await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0];
+  await until(async () => (await left())?.wait?.state === "waiting", "March waiting for June");
+  w.taker.refuses = "agent.auto_round_cap"; june.resolve();
+  await until(() => w.told.get(part_id)?.what === "held", "what is held");
+  const { boards } = w.adapter.collaboration!, board = boards!.handouts.session(w.session.session_id)!.board!;
+  return { w, part_id, node_id, left, board, stands: async () => (await w.adapter.collaboration!.boards!.read(board)).find(one => one.node_id === node_id)?.state, off: () => { w.taker.on = false; return w.turnedOff(); } };
+}
+
+test("a part held for the person ends with the plugin that took it turned off: whoever handed it out goes on, and the person is told nothing of it any more, also after a restart", { timeout: 90_000 }, async t => {
+  const { w, part_id, left, stands, off } = await takenAndHeld(t);
+  await off();
+  assert.equal(await stands(), "failed");
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
+  await until(() => !w.told.has(part_id), "what is held to be over");
+  const before = w.toldEver.length;
+  await w.restart(); await w.turnedOff();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([w.toldEver.slice(before).filter(([id]) => id === part_id), (await left())?.continuation?.state, await stands(), (await w.rounds()).length, w.failures], [[], undefined, "failed", 2, []]);
+});
+
+for (const at of ["waiting", "running"] as const)
+  test(`the app is killed as such a part ends, let go of and still ${at}: its last round went well, and it is not taken for done, but ends once the plugin is seen to be off`, { timeout: 90_000 }, async t => {
+    const { w, node_id, board, stands, off } = await takenAndHeld(t);
+    let hit = false;
+    const unwatch = w.adapter.collaboration!.boards!.watch(board, cells => { if (!hit && cells?.some(one => one.node_id === node_id && one.generation === 2 && one.state === at)) { hit = true; w.killedNow(); } });
+    await off(); unwatch();
+    assert.ok(hit, "it was let go of before it ended");
+    w.taker.on = true;
+    await w.kill();
+    // What the Host looks at as it starts, here with nothing that would keep it from this part.
+    await w.adapter.collaboration!.boards!.reconcileDelegations!(async () => () => {});
+    assert.equal(await stands(), at);
+    assert.deepEqual((w.adapter as AgentRuntimeAdapter).diagnostics!().ledger_failures.filter(one => one.kind === "work-graph-step-end-failed"), []);
+    await off();
+    assert.equal(await stands(), "failed");
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
   });
 
 for (const [what, may] of [["asks", { name: "ask-user", input: { purpose: "information", why: "Which May?" } }], ["waits for a yes and June is back", { name: "write", input: { path: "may.txt", text: "May" } }]] as const)

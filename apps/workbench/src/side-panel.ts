@@ -515,7 +515,8 @@ function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
 const domId = (tab: SideTab) => "page" in tab.mount ? tab.key : `plugin:${tab.key}`;
 
 export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
-  const tools = sideTabs(pluginTabs, views).map(entry => {
+  // The matter owns its contents. Keep the block addressable without offering a button or an overflow-menu entry.
+  const tools = sideTabs(pluginTabs, views).filter(entry => entry.key !== "item-contents").map(entry => {
     const id = domId(entry), page = "page" in entry.mount ? entry.mount.page : null;
     const keys = entry.keys ? {
       title: `${entry.title} ${entry.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}`,
@@ -551,7 +552,7 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     const frame = "src" in entry.mount ? `<iframe title="${primitives.escapeHtml(entry.title)}" data-src="${primitives.escapeHtml(entry.mount.src)}" data-side-frame></iframe>` : "";
     return renderSideBlock({
       id, title: entry.title, closeLabel: uiText.text("common.control.close"), ...(page?.tools ? { tools: page.tools() } : {}), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
-      body: page ? page.body() : frame, attrs: { hidden: true }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
+      body: page ? page.body() : frame, attrs: { hidden: true, ...(id === "item-contents" ? { "data-side-contextual": entry.title } : {}) }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
     });
   });
   return renderSideColumn({ label: uiText.text("workbench.side-panel.right"), blocks, attrs: { id: "side-panel", "data-side-panel": "", hidden: true } });

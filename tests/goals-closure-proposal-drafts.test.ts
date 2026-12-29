@@ -116,10 +116,14 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
     selectedIndex = 0;
     constructor() { super("select"); }
   }
+  class StubTextAreaElement extends StubElement {
+    constructor() { super("textarea"); }
+  }
 
   Reflect.set(globalThis, "HTMLElement", StubElement);
   Reflect.set(globalThis, "HTMLFormElement", StubFormElement);
   Reflect.set(globalThis, "HTMLSelectElement", StubSelectElement);
+  Reflect.set(globalThis, "HTMLTextAreaElement", StubTextAreaElement);
   Reflect.set(globalThis, "t", { text: (key: string) => key });
   Reflect.set(globalThis, "document", { createElement: (tag: string) => new StubElement(tag) });
 
@@ -272,4 +276,173 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
     assert.equal(Reflect.get(error, "recovery"), "retry_save");
     assert.equal(form.attributes.has("data-draft-kept"), false);
   }
+});
+
+test("P2-11: Goals formDrafts.clear() clears stored server draft after a failed restore() read while preserving unseen cross-window drafts", async t => {
+  const prevGlobals = {
+    t: Reflect.get(globalThis, "t"),
+    document: Reflect.get(globalThis, "document"),
+    HTMLElement: Reflect.get(globalThis, "HTMLElement"),
+    HTMLFormElement: Reflect.get(globalThis, "HTMLFormElement"),
+    HTMLSelectElement: Reflect.get(globalThis, "HTMLSelectElement"),
+    HTMLTextAreaElement: Reflect.get(globalThis, "HTMLTextAreaElement"),
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(prevGlobals)) {
+      if (value === undefined) Reflect.deleteProperty(globalThis, key);
+      else Reflect.set(globalThis, key, value);
+    }
+  });
+
+  class StubElement {
+    readonly tagName: string;
+    readonly dataset: Record<string, string> = {};
+    readonly attributes = new Set<string>();
+    readonly children: StubElement[] = [];
+    readonly listeners = new Map<string, Set<(event: Event) => void>>();
+    parent: StubElement | null = null;
+    className = "";
+    hidden = false;
+    inert = false;
+    textContent = "";
+    type = "";
+    name = "";
+    value = "";
+    defaultValue = "";
+    checked = false;
+    defaultChecked = false;
+    disabled = false;
+    isConnected = true;
+    constructor(tagName: string) { this.tagName = tagName.toUpperCase(); }
+    append(...nodes: Array<StubElement | string>): void {
+      for (const node of nodes) {
+        if (node instanceof StubElement) { node.parent = this; this.children.push(node); }
+      }
+    }
+    toggleAttribute(name: string, force?: boolean): boolean {
+      const next = force ?? !this.attributes.has(name);
+      if (next) this.attributes.add(name); else this.attributes.delete(name);
+      return next;
+    }
+    addEventListener(type: string, listener: (event: Event) => void, options?: { signal?: AbortSignal }): void {
+      const set = this.listeners.get(type) ?? new Set();
+      set.add(listener);
+      this.listeners.set(type, set);
+      options?.signal?.addEventListener("abort", () => set.delete(listener));
+    }
+    matches(selector: string): boolean {
+      return selector.split(",").some(part => {
+        const s = part.trim();
+        if (s === "[data-goal-view]") return "goalView" in this.dataset;
+        if (s === "[data-event-form]") return "eventForm" in this.dataset;
+        if (s === "[data-goal-tree-decision-form]") return "goalTreeDecisionForm" in this.dataset;
+        if (s === "[data-create-form]") return "createForm" in this.dataset;
+        if (s === "[data-goal-trash-form]") return "goalTrashForm" in this.dataset;
+        if (s === "[data-closure-deliverables]") return "closureDeliverables" in this.dataset;
+        if (s === "[name=\"request_id\"]") return this.name === "request_id";
+        if (s === "[name=\"version\"]") return this.name === "version";
+        if (s === "input[name]") return this.tagName === "INPUT" && Boolean(this.name);
+        if (s === "textarea[name]") return this.tagName === "TEXTAREA" && Boolean(this.name);
+        if (s === "select[name]") return this.tagName === "SELECT" && Boolean(this.name);
+        return false;
+      });
+    }
+    closest(selector: string): StubElement | null {
+      for (let node: StubElement | null = this; node; node = node.parent) if (node.matches(selector)) return node;
+      return null;
+    }
+    querySelectorAll(selector: string): StubElement[] {
+      const found: StubElement[] = [];
+      const walk = (node: StubElement) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return found;
+    }
+    querySelector(selector: string): StubElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  }
+  class StubFormElement extends StubElement {
+    readonly elements = {
+      namedItem: (name: string) => this.querySelectorAll("input[name], textarea[name], select[name]").find(el => el.name === name) ?? null,
+    };
+    constructor() { super("form"); }
+  }
+  class StubSelectElement extends StubElement {
+    options: Array<{ value: string; selected: boolean; defaultSelected: boolean }> = [];
+    selectedIndex = 0;
+    constructor() { super("select"); }
+  }
+  class StubTextAreaElement extends StubElement {
+    constructor() { super("textarea"); }
+  }
+
+  Reflect.set(globalThis, "HTMLElement", StubElement);
+  Reflect.set(globalThis, "HTMLFormElement", StubFormElement);
+  Reflect.set(globalThis, "HTMLSelectElement", StubSelectElement);
+  Reflect.set(globalThis, "HTMLTextAreaElement", StubTextAreaElement);
+  Reflect.set(globalThis, "t", { text: (key: string) => key });
+  Reflect.set(globalThis, "document", { createElement: (tag: string) => new StubElement(tag) });
+
+  const savedDrafts = new Map<string, string>();
+  let failReads = true;
+  const draftStorage: UiPageDrafts = {
+    async read(key) {
+      if (failReads) throw new Error("transient draft read failure");
+      return savedDrafts.get(key) ?? null;
+    },
+    async write(key, value) { if (value === null) savedDrafts.delete(key); else savedDrafts.set(key, value); },
+    async compareAndSwap(key, expected, value) {
+      if ((savedDrafts.get(key) ?? null) !== expected) return false;
+      if (value === null) savedDrafts.delete(key); else savedDrafts.set(key, value);
+      return true;
+    },
+  };
+  const settled = async () => {
+    for (let i = 0; i < 4; i++) await new Promise<void>(resolve => setImmediate(resolve));
+  };
+
+  const root = new StubElement("div");
+  root.dataset.goalView = "goal-1";
+  const form = new StubFormElement();
+  form.dataset.eventForm = "closure";
+  const planForm = new StubFormElement();
+  planForm.dataset.goalTreeDecisionForm = "";
+  planForm.dataset.goalTreeProposalId = "prop-1";
+  const planReasonInput = new StubTextAreaElement();
+  planReasonInput.name = "reason";
+  planForm.append(planReasonInput);
+  const otherWindowForm = new StubFormElement();
+  otherWindowForm.dataset.createForm = "";
+  root.append(form, planForm, otherWindowForm);
+
+  const formKey = "form:" + eventFormKey(form as never);
+  savedDrafts.set(formKey, JSON.stringify({ at: "2026-12-27T00:00:00.000Z", rows: 0, cited: [], ticks: [], controls: { "reason\n\n0": "stale" } }));
+  savedDrafts.set("plan:prop-1", JSON.stringify("stale plan reason"));
+  savedDrafts.set("create", JSON.stringify({ at: "2026-12-27T00:00:00.000Z", rows: 0, cited: [], ticks: [], controls: { "title\n\n0": "other window draft" } }));
+
+  const ac = new AbortController();
+  t.after(() => ac.abort());
+  const drafts = formDrafts({ root: root as never, drafts: draftStorage, signal: ac.signal, failed: () => undefined });
+
+  // Initial reads fail -> entry.value stays null while store.state is "failed".
+  await drafts.restore(form as never);
+  await drafts.restorePlans(root as never);
+  assert.equal(savedDrafts.has(formKey), true);
+  assert.equal(savedDrafts.has("plan:prop-1"), true);
+
+  // Storage recovers: clearing another form never read by this window MUST preserve the other window's unseen draft.
+  failReads = false;
+  drafts.clear(otherWindowForm as never);
+  await settled();
+  assert.equal(savedDrafts.has("create"), true, "unseen cross-window draft must stay intact");
+
+  // Submitting the forms whose initial read failed clears both stored server drafts.
+  drafts.clear(form as never);
+  drafts.clear(planForm as never);
+  await settled();
+  assert.equal(savedDrafts.has(formKey), false, "clear() removes stale event form draft after failed read");
+  assert.equal(savedDrafts.has("plan:prop-1"), false, "clear() removes stale plan draft after failed read");
 });

@@ -1,3 +1,4 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { composing, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FEED_PAGE_SIZE } from "../constants.js";
@@ -15,6 +16,10 @@ const CONTROL_KEYS = ["data-feed-view", "data-feed-filter-trigger", "data-feed-f
 
 /** Find the same reading control after a refresh or a language change. */
 export function feedFocusReplacement(focused: Element, next: ParentNode): HTMLElement | null {
+  if (focused.hasAttribute("data-feed-collapse")) {
+    const id = focused.closest<HTMLElement>("[data-feed-entry-detail]")?.dataset.feedEntryDetail;
+    return id ? next.querySelector<HTMLElement>('[data-feed-entry-detail="' + CSS.escape(id) + '"] [data-feed-collapse]') : null;
+  }
   if (focused.hasAttribute("data-feed-filter-option")) {
     const group = CSS.escape(focused.getAttribute("data-feed-filter-option")!);
     const value = CSS.escape(focused.getAttribute("data-feed-filter-value")!);
@@ -138,20 +143,15 @@ function applyStageFilter(
   all("[data-feed-quick]").forEach(button => { button.classList.toggle("is-current", button.dataset.feedQuick === state.quick); button.setAttribute("aria-pressed", String(button.dataset.feedQuick === state.quick)); });
   const values: Record<string, string> = { source, type: provider, time, status, sort };
   all("[data-feed-filter-option]").forEach(option => { const active = values[option.dataset.feedFilterOption!] === option.dataset.feedFilterValue; option.setAttribute("aria-checked", String(active)); option.tabIndex = active ? 0 : -1; });
-  const activeCount = Number(source !== "all") + Number(provider !== "all") + Number(time !== "all") + Number(status !== "active") + Number(sort !== "newest");
+  const filters = Number(source !== "all") + Number(provider !== "all") + Number(time !== "all") + Number(status !== "active");
+  const activeCount = filters + Number(sort !== "newest");
   const badge = q("[data-feed-filter-badge]"), reset = q<HTMLButtonElement>("[data-feed-filter-reset]");
   if (badge) { badge.textContent = String(activeCount); badge.hidden = activeCount === 0; }
   if (reset) reset.disabled = activeCount === 0;
-  const filtered = Boolean(query) || activeCount > Number(sort !== "newest") || state.quick !== "all";
-  const clear = q("[data-feed-clear-filters]");
-  if (clear) clear.hidden = !filtered;
   if (empty) {
-    const title = q("[data-feed-empty-title]", empty), add = q("[data-feed-add-toggle]", empty);
-    if (title) {
-      title.dataset.defaultTitle ??= title.textContent ?? "";
-      title.textContent = filtered ? uiText.text("feed.ui.no-matching-messages") : title.dataset.defaultTitle;
-    }
-    if (add) add.hidden = filtered;
+    const filtered = Boolean(query || filters || state.quick !== "all");
+    all("[data-feed-empty-title], [data-feed-add-toggle]", empty).forEach(node => node.hidden = filtered);
+    all("[data-feed-no-results], [data-feed-clear-filters]", empty).forEach(node => node.hidden = !filtered);
   }
   q("[data-feed-filter-trigger]")?.classList.toggle("is-active", activeCount > 0);
   if (q("[data-feed-list]") && host.scope.alive && host.scope.visible) writeStoredJson(preferences, { quick: state.quick, fields: { search: value("search", ""), "source-filter": source, "type-filter": provider, "time-filter": time, "status-filter": status, sort } }, "session");
@@ -283,10 +283,18 @@ export function feedStage(page: FeedPage) {
   restoreFilters();
   const value = (name: string, fallback: string) => q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]")?.value || fallback;
   const expanded = (open: boolean) => { host.root.dataset.expanded = String(open); const area = q("[data-feed-stage-workspace]"); if (area) area.hidden = !open; };
+  // Hidden lists report zero scrollTop. A refresh while reading must keep the last visible position.
+  let listTop: number | undefined;
+  const rememberList = () => { listTop ??= q("[data-feed-list]")?.scrollTop; };
   const collapse = () => {
     const focused = Boolean(state.focusedItem);
     state.focusedItem = ""; state.selected = ""; state.detailRequest?.abort();
     expanded(false);
+    if (!focused && listTop !== undefined) {
+      const list = q("[data-feed-list]");
+      if (list) list.scrollTop = listTop;
+      listTop = undefined;
+    }
     all("[data-feed-entry-detail], [data-feed-detail]").forEach(node => node.hidden = true);
     all(ENTRY).forEach(node => { node.classList.remove("is-selected", "is-open"); node.setAttribute("aria-selected", "false"); node.setAttribute("aria-expanded", "false"); });
     host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", surface_title: "Feed" }));
@@ -301,11 +309,18 @@ export function feedStage(page: FeedPage) {
     if (!row) return;
     if (id !== state.selected) { page.change(); signal = page.signal(); state.materialDepth = FEED_PAGE_SIZE; state.readOwed = ""; }
     state.selected = id;
-    if (read) state.readOwed = id;
+    if (read) {
+      rememberList();
+      state.readOwed = id;
+      // Reading immediately removes this message from an unread query. Keep reading it until Back.
+      if (state.quick === "unread") state.focusedItem = id;
+    }
     const check = page.guard(); state.detailRequest?.abort(); state.detailRequest = null;
     all(ENTRY).forEach(node => { const active = node === row; node.classList.toggle("is-selected", active); node.classList.toggle("is-open", active); node.setAttribute("aria-selected", String(active)); node.setAttribute("aria-expanded", String(active)); node.tabIndex = active ? 0 : -1; });
     all("[data-feed-entry-detail]").forEach(node => node.hidden = node.dataset.feedEntryDetail !== id);
+    const fromRow = read && row === row.ownerDocument?.activeElement;
     expanded(true);
+    if (fromRow) q("[data-feed-entry-detail]:not([hidden]) [data-feed-collapse]")?.focus({ preventScroll: true });
     const itemId = row.dataset.feedItemId || id, persisted = row.dataset.feedEntryPersisted === "true";
     const publish = () => {
       const revision = Number(q(detailOf(id) + " [data-feed-revision]")?.dataset.feedRevision);
@@ -342,12 +357,13 @@ export function feedStage(page: FeedPage) {
   page.listen("scroll", event => { if (event.target instanceof HTMLElement && event.target.matches(".feed-stage-item-detail")) event.target.toggleAttribute("data-scrolled", event.target.scrollTop > 4); });
   const scroll = (): FeedScrollState => {
     const detail = q(detailOf(state.selected));
-    return { list: q(".mw-stage-tree")?.scrollTop ?? 0, id: state.selected, detail, top: slotOf(state.selected)?.scrollTop ?? 0,
+    return { list: q("[data-feed-list]")?.scrollTop ?? 0, id: state.selected, detail, top: slotOf(state.selected)?.scrollTop ?? 0,
       materialsOpen: detail?.querySelector<HTMLDetailsElement>(".feed-materials")?.open };
   };
   const click = createStageActions(page, state, value, setFilters, setFilterOpen, collapse, filter, reload, scroll, select);
   host.scope.own(() => state.detailRequest?.abort());
   const open = async (id: string) => {
+    rememberList();
     if (!all(ENTRY).some(row => row.dataset.feedEntryId === id && shownFeedRow(row))) { state.focusedItem = id; state.depth = FEED_PAGE_SIZE; await page.refresh(); }
     await select(id, true);
   };
@@ -357,11 +373,27 @@ export function feedStage(page: FeedPage) {
     const source = state.selected && q('[data-feed-entry-id="' + CSS.escape(state.selected) + '"]')?.dataset.feedEntrySourceId;
     return subjects.some(row => row.kind === "feed_item" && row.id === state.selected || row.kind === "source" && row.id === source || row.kind === "feed_rule");
   };
-  return { open, fitFilter, setFilterOpen, refreshSelectedDetail, detailAffected, syncPlace, clearFocus: () => { state.focusedItem = ""; }, queryInput,
+  // Only an explicit directory-page request replaces this tab's filters. An individual article keeps them.
+  const showDirectory = ({ search, filters }: DirectoryPageQuery) => {
+    clearTimeout(searchTimer);
+    collapse();
+    setFilterOpen(false);
+    const choices = new Map(filters?.map(({ id, value }) => [id, value]));
+    setFilters({ quick: choices.get("status"), fields: {
+      search: search ?? "", "time-filter": choices.get("time") ?? "all", sort: choices.get("order") ?? "newest",
+    } });
+    listTop = undefined;
+    q("[data-feed-list]")?.scrollTo(0, 0);
+  };
+  return { open, showDirectory, fitFilter, setFilterOpen, refreshSelectedDetail, detailAffected, syncPlace, clearFocus: () => { state.focusedItem = ""; }, queryInput,
     hasPreferences: () => state.quick !== "all" || queryInput().filter !== JSON.stringify({ status: "active", sort: "newest" }),
     resetPage: () => { state.depth = FEED_PAGE_SIZE; }, keepDepth: () => { state.depth += FEED_PAGE_SIZE; },
     select, collapse, filter, click, scroll, restoreScroll: (kept: FeedScrollState, reread: boolean, signal: AbortSignal) => {
-      const list = q(".mw-stage-tree"); if (list) list.scrollTop = kept.list;
+      const list = q("[data-feed-list]");
+      if (list && !state.selected && !state.focusedItem) {
+        list.scrollTop = listTop ?? kept.list;
+        listTop = undefined;
+      }
       return refreshSelectedDetail(signal, kept, reread);
     } };
 }

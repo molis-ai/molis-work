@@ -302,8 +302,8 @@ export function renderNoteRows(state: JellyState): string {
 }
 
 export function renderNoteEditor(state: JellyState): string {
-  if (!noteOpen(state)) return `<p class="jelly-muted jelly-note-pick">${uiText("jelly.notes.pick")}</p>`;
-  return `<div class="jelly-ebar">${button(uiText.text("jelly.detail.back"), { "data-jelly-act": "note-back" }, { icon: "chevron-left", iconOnly: true, className: "jelly-narrow" })}
+  if (!noteOpen(state)) return "";
+  return `<div class="jelly-ebar">${button(uiText.text("jelly.detail.back"), { "data-jelly-act": "note-back" }, { icon: "chevron-left", iconOnly: true })}
       <label class="jelly-note-day"><span>${uiText("jelly.note.pin-day")}</span><input class="mw-input" type="date" data-mw-date data-jelly-note-day value="${esc(state.note.day ?? "")}"></label>
       <span class="jelly-grow"></span>${NOTE_STATUS}
       <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.note.mode")}"><button type="button" class="mw-toggle" aria-pressed="${!state.noteRead}" data-jelly-note-mode="write">${uiText("jelly.note.write")}</button><button type="button" class="mw-toggle" aria-pressed="${state.noteRead}" data-jelly-note-mode="read">${uiText("jelly.note.read")}</button></span>

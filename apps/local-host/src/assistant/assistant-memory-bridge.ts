@@ -430,6 +430,7 @@ export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: Readonl
       if (item) (context.status === "response-observed" ? used : uncertain).set(key, item);
     }
   }
+  for (const ref of fact.answered ?? []) { const item = view(ref); if (item) used.set(JSON.stringify([ref.memory_id, ref.version]), item); }
   for (const key of used.keys()) uncertain.delete(key);
   const omitted = fact.omitted.flatMap(ref => { const item = view(ref); return item ? [{ ...item, reason: "budget" as const }] : []; });
   // Memories were chosen but no model call was ever prepared with them: nothing says the model saw them.
@@ -469,6 +470,19 @@ export async function assistantWordsFor(home: string, actorId: string, conversat
     for (let tries = 0; latest && tries < 40 && !store.rounds(work.work_id).some(round => round.run_id === latest); tries++) await setTimeout(50);
     return store.rounds(work.work_id).flatMap(({ written_by, opening, text, started_at }) => written_by || opening ? [] : [{ text, occurred_at_ms: Date.parse(started_at) }]);
   } finally { db.close(); }
+}
+
+/**
+ * While the person's next message is on its way to a round, the work is held for it, so that nothing older goes on over their words. What they said
+ * before is as good as it was: learning waits until the round has the message. A message no round took keeps the hold, and then nothing is learned.
+ * Never waited for inside a memory write: the store takes one at a time, the person's own among them.
+ */
+async function messageTaken(home: string, actorId: string, sessionId: string, over: () => boolean): Promise<void> {
+  const held = () => {
+    const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+    try { const work = assistantWorkForSession(db, actorId, sessionId); return work?.continuation_hold === "input" && !work.archived; } finally { db.close(); }
+  };
+  for (let tries = 0; tries < 200 && !over() && held(); tries++) await setTimeout(50, undefined, { ref: false });
 }
 
 /** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */
@@ -541,10 +555,12 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
 }
 
 /** The queue and its final write guard share this same owner lookup, including after a restart. */
-export async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{
+export async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask, over: () => boolean): Promise<{
   source: AssistantMemoryLearningRequest; request: MemoryLearningRequest; current(): Promise<boolean>;
 } | null> {
-  const first = await readSources(home, adapter, task).catch(() => null);
+  const actor = object(task.payload)?.actor_id;
+  const first = await (nonempty(actor) && nonempty(task.session_id) ? messageTaken(home, actor, task.session_id, over) : Promise.resolve())
+    .then(() => readSources(home, adapter, task)).catch(() => null);
   if (!first) return null;
   const fixed = { ...task, payload: { ...first.source } };
   return { ...first, current: async () => {
@@ -561,6 +577,7 @@ export function assistantMemorySourcePort(home: string): AssistantMemorySourcePo
   return {
     sourceWork: (actorId, sessionId, explicit) => assistantMemorySourceWork(home, actorId, sessionId, explicit),
     wordsFor: (actorId, conversationId, latest) => assistantWordsFor(home, actorId, conversationId, latest),
-    queuedSources: (adapter, task) => assistantMemorySources(home, adapter, task),
+    queuedSources: (adapter, task, over) => assistantMemorySources(home, adapter, task, over),
+    messageTaken: (actorId, sessionId, over) => messageTaken(home, actorId, sessionId, over),
   };
 }

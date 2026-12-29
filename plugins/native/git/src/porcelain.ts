@@ -274,6 +274,7 @@ export function gitDirectorySections(view: GitView) {
 export function projectGit(input: GitProjectionInput): GitView {
   const status = input.status;
   if (status === null || input.phase !== "ready") {
+    const recovery = input.reason === "directory_not_created" ? t.text("git.projection.create-directory") : recoveryFor(input.phase);
     return {
       phase: input.phase,
       head: "",
@@ -283,7 +284,7 @@ export function projectGit(input: GitProjectionInput): GitView {
       conflicts: [],
       message: input.message ?? messageFor(input.phase),
       ...(input.reason === undefined ? {} : { reason: input.reason }),
-      ...(recoveryFor(input.phase) === undefined ? {} : { recovery: recoveryFor(input.phase)! }),
+      ...(recovery === undefined ? {} : { recovery }),
       truncated: false,
       committable: false,
     };

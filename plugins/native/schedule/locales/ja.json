@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "schedule.directory.name": "Schedule",
-    "schedule.directory.summary": "このプロジェクトでアシスタントのタスクに実行日時を設定し、他のプラグインの自動タスクを確認・停止できます。",
+    "schedule.directory.summary": "アシスタントのタスクを単発または繰り返しで予約できます。このプロジェクトの他のプラグインの自動タスクも確認・停止できます。",
     "schedule.list.empty-title": "自動タスクはまだありません",
     "schedule.list.empty-body": "日時と依頼内容を入力すると、指定した時刻にアシスタントが新しい会話を始めます。",
     "schedule.list.more": "さらに表示",
@@ -42,7 +42,6 @@
     "schedule.action.turn-on": "再開",
     "schedule.action.delete": "削除",
     "schedule.action.cancel": "キャンセル",
-    "schedule.form.new-title": "定時タスクを作成",
     "schedule.form.instructions": "依頼内容",
     "schedule.form.instructions-placeholder": "今週の進捗を 3 文でまとめ、確認が必要な点を挙げてください。",
     "schedule.form.instructions-hint": "入力した内容がそのままアシスタントに送られます。",

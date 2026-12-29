@@ -235,7 +235,7 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     await page.viewport(390, 844);
     const help = "header button[aria-controls]";
     await frame.waitFor(`innerWidth <= 390 && document.querySelector('${help}')?.checkVisibility()`);
-    for (const selector of ["header button[aria-haspopup=dialog]", "header button:not([aria-expanded])", help]) {
+    for (const selector of ["header button[aria-haspopup=dialog]", "header [data-mw-open-directory]", "header [data-wb-act=refresh]", help]) {
       assert.equal(await frame.evaluate(`(() => {
         const button = document.querySelector('${selector}');
         if (!button?.checkVisibility()) return false;
@@ -316,8 +316,6 @@ test("a refresh that lands during a press or under open Help keeps the Work Brie
   const { risk } = await action.invoke(riskActions.create, { title: "Supplier delay", statement: "Ten days late", impact: "high", likelihood: "medium" });
   const save = async (claims: string[]) => (await action.invoke(workBriefActions.save, { request_id: claims.join(), draft: {
     claims: claims.map(text => ({ text })), attention: [{ subject: { kind: "risk", id: risk.risk_id }, why: "Choose a supplier" }] } })).brief.brief_id;
-  await save(["On track"]);
-  const briefId = await save(["On track", "Supplier replied"]);
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   try {
@@ -326,9 +324,20 @@ test("a refresh that lands during a press or under open Help keeps the Work Brie
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, WORK_BRIEF_PLUGIN_ID);
     await page.command("Page.navigate", { url: `${home.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`)}` });
-    await frame.waitFor("[...document.querySelectorAll('[data-wb-slot]')].some(el => el.getBoundingClientRect().height > 0)");
     const help = "header button[aria-controls]", dialog = "document.querySelector('[role=dialog]')";
     const escape = async () => { for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); };
+    // Saving the very first version replaces the empty state while Help owns focus.
+    await frame.waitFor(`document.querySelector('${help}')?.checkVisibility()`);
+    await frame.click(help);
+    await frame.waitFor(`${dialog}?.checkVisibility()`);
+    await save(["On track"]);
+    await frame.waitFor("document.querySelector('.wb-claims')?.innerText.includes('On track')");
+    assert.equal(await frame.evaluate(`${dialog}?.checkVisibility()`), true);
+    await escape();
+    await frame.waitFor(`!${dialog} && document.activeElement?.matches(${JSON.stringify(help)})`);
+    const briefId = await save(["On track", "Supplier replied"]);
+    await frame.waitFor("document.querySelector('.wb-claims')?.innerText.includes('Supplier replied')");
+    await frame.waitFor("[...document.querySelectorAll('[data-wb-slot]')].some(el => el.getBoundingClientRect().height > 0)");
     // Another writer's sentence reaches the page: the brief is read again and drawn with something new in it.
     const refreshed = async (text: string) => {
       await action.invoke(workBriefActions.edit, { brief_id: briefId, text });

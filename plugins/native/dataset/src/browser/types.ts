@@ -174,7 +174,7 @@ export interface DatasetPage {
   turnTo(place: Place, query?: string): Promise<boolean>;
   loadTotals(more?: boolean): Promise<void>;
   // Installed by the editor part.
-  fillEditor(record: Dataset): Promise<void>;
+  fillEditor(record: Dataset, createdVersion?: number): Promise<void>;
   closeEditor(discardDrafts?: boolean): void;
   /** Clear only the submitted text, even if the person has switched tables or typed more since. */
   submitted(id: string, field: "aiPrompt" | "csvInput" | "versionNote", text: string): void;

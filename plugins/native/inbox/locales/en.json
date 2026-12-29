@@ -274,6 +274,7 @@
     "inbox.ui.ai-actions": "AI actions",
     "inbox.ui.message-summary": "Message summary",
     "inbox.ui.no-preview": "No preview available",
-    "inbox.ui.original-actions": "Original message actions"
+    "inbox.ui.original-actions": "Original message actions",
+    "inbox.ui.open-todo": "View created to-do"
   }
 }

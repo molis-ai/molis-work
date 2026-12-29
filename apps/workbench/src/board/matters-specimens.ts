@@ -1,7 +1,7 @@
 import { escapeHtml, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  MATTERS_STYLES, renderMatterDay, renderMatterList, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip,
-  type PathNowView, type PathView,
+  MATTERS_STYLES, renderMatterDay, renderMatterKin, renderMatterList, renderMatterScene, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip, renderSceneChoice,
+  type MatterLinkView, type PathNowView, type PathView,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
 import type { CatalogSay } from "@molis-ai/molis-work-design-board";
 
@@ -11,8 +11,9 @@ import type { CatalogSay } from "@molis-ai/molis-work-design-board";
  */
 export const MATTERS_SECTION_STYLES = `${MATTERS_STYLES}
 .mw-catalog__specimen:has(.mw-matters-board){grid-column:1/-1}
-.mw-matters-board{box-sizing:border-box;max-width:760px}
-.mw-matters-board[data-narrow]{max-width:264px}`;
+.mw-matters-board{position:relative;box-sizing:border-box;max-width:760px}
+.mw-matters-board[data-narrow]{max-width:264px}
+.mw-matters-board>.mt-scene{position:static;padding:8px 0}.mw-matters-board .mt-scene-says>div{visibility:visible;opacity:1}`;
 
 export function renderMattersSection(say: CatalogSay): string {
   const figure = (caption: string, body: string, narrow = false) => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mt-page mw-matters-board"${narrow ? " data-narrow" : ""}>${body}</div></figure>`;
@@ -24,15 +25,26 @@ export function renderMattersSection(say: CatalogSay): string {
     ahead: [{ key: "a1", when: "12:00", title: say("workbench.catalog.matters.chase") }, { key: "a2", when: t.text("workbench.matters.when-done"), title: say("workbench.catalog.matters.form"), running: true }], resting: [], idle: [{ key: "i1", title: say("workbench.catalog.matters.dinner") }] };
   const row = (id: string, title: string, more: object = {}) => ({ id, title, gone: false, pinned: false, state: "" as const, note: "", meta: "", kind: "", open: false, ...more });
   const things = renderMatterThings("guide", [{ key: "t1", title: say("workbench.catalog.matters.guide"), plugin: say("workbench.catalog.matters.documents"), gone: false, removable: true }, { key: "t2", title: say("workbench.catalog.matters.letter"), plugin: say("workbench.catalog.matters.sources"), gone: false, removable: true }]);
+  const small = (label: string) => renderButton({ variant: "ghost", size: "sm", label }), guide = say("workbench.catalog.matters.guide"), form = say("workbench.catalog.matters.form"), letter = say("workbench.catalog.matters.letter");
+  const SLOT = "\u0000", [before = "", after = ""] = t.text("workbench.matters.link-both", { thing: SLOT }).split(SLOT), link: MatterLinkView = { id: "r1", words: [before, letter, after] };
+  const linked: PathView = { ...line, earlier: [], settled: [], now: { ...now, pair: "first", matter_id: "guide", link }, next: [{ ...line.next[0]!, note: "", of: form, pair: "later", matter_id: "form", link }], ahead: [], idle: [] };
+  const scene = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: t.text("workbench.matters.link-changed", { when: "10:02" }), on: true }, { id: "form", name: form, mark: t.text("workbench.matters.link-changed", { when: "10:20" }), on: false }],
+    caption: t.text("workbench.matters.link-title-both"), thing: letter, says: [{ id: "", lines: [t.text("workbench.matters.link-by-talk", { talk: say("workbench.catalog.matters.ask-gate") }), t.text("workbench.matters.link-choose", { name: guide, other: form })] }],
+    actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-first", { name: guide }) }) + renderSceneChoice("pass", t.text("workbench.matters.link-no-order")) });
+  const inside = renderMatterThings("form", [{ key: "t1", title: form, plugin: say("workbench.catalog.matters.sources"), gone: false, removable: true }], [], { kin: renderMatterKin({ rows: [{ id: "guide", words: t.text("workbench.matters.waits-for", { name: guide }), kind: t.text("workbench.matters.rel-order-yours"), link: "r2", unlink: "r2" }],
+    note: { words: t.text("workbench.matters.rel-off"), action: small(t.text("workbench.matters.rel-turn-on")) } }) });
   return `<section class="mw-catalog__section" id="matters" data-primitive="matters"><h2>${escapeHtml(say("workbench.catalog.matters.title"))}</h2><div class="mw-catalog__specimens">
-    ${figure(say("workbench.catalog.matters.line"), renderMattersHead("line", "12-24", null) + renderPath(line))}
+    ${figure(say("workbench.catalog.matters.line"), renderMattersHead("line", "12-24", null) + renderPath({ ...line, now: { ...now, matter: { id: "guide", title: say("workbench.catalog.matters.guide"), detail: things } } }))}
     ${figure(say("workbench.catalog.matters.clear"), renderPath({ ...line, now: undefined, next: [], clear: t.text("workbench.matters.clear-next", { when: "12:00", title: say("workbench.catalog.matters.chase") }), idle: [] }))}
     ${figure(say("workbench.catalog.matters.rail"), renderPathRail(line, false, "line"), true)}
     ${figure(say("workbench.catalog.matters.strip"), renderPathStrip(now, false))}
     ${figure(say("workbench.catalog.matters.all"), renderMattersHead("all", "12-24", t.text("workbench.matters.arrange")) + renderMatterList([
       { id: "now", name: t.text("workbench.mainline.group-now"), own: true, rows: [row("guide", say("workbench.catalog.matters.guide"), { state: "you", open: true, note: say("workbench.catalog.matters.ask-gate"), under: things }), row("form", say("workbench.catalog.matters.form"), { state: "running", note: say("workbench.catalog.matters.developer") })] },
       { id: "waiting", name: t.text("workbench.mainline.group-waiting"), own: true, rows: [row("chase", say("workbench.catalog.matters.chase"), { meta: "12:00" })] }], { count: 2, open: false, rows: [] }, { movable: true, adding: false }))}
-    ${figure(say("workbench.catalog.matters.start"), renderMatterStart("dinner", [{ key: "todo", label: say("workbench.catalog.matters.as-todo"), icon: "check" }, { key: "event", label: say("workbench.catalog.matters.as-event"), icon: "calendar" }]) + renderMatterDay("dinner", "event", [{ date: "2026-12-24", label: t.text("workbench.matters.today") }, { date: "2026-12-25", label: t.text("workbench.matters.tomorrow") }], false))}
+    ${figure(say("workbench.catalog.matters.relation"), renderPath(linked))}
+    ${figure(say("workbench.catalog.matters.relation-open"), `<div class="mt-scene">${scene}</div>`)}
+    ${figure(say("workbench.catalog.matters.relation-kept"), renderPath({ ...line, earlier: [], settled: [], now: undefined, next: [], ahead: [{ key: "a3", when: t.text("workbench.matters.when-after"), title: form, note: t.text("workbench.matters.waits-for", { name: guide }), open: true, inside }], idle: [] }))}
+    ${figure(say("workbench.catalog.matters.start"), renderMatterStart("dinner") + renderMatterDay("dinner", "event", [{ date: "2026-12-24", label: t.text("workbench.matters.today") }, { date: "2026-12-25", label: t.text("workbench.matters.tomorrow") }], false))}
     ${figure(say("workbench.catalog.matters.empty"), renderMattersEmpty())}
     ${figure(say("workbench.catalog.matters.failed"), renderMattersFailed())}
     ${figure(say("workbench.catalog.matters.loading"), renderMattersLoading())}

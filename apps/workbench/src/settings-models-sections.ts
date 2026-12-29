@@ -23,7 +23,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderDialog } from "@molis-ai/molis-work-design-system";
 import type { JudgmentModelOption } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { ConnectorConnectionView, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { JudgmentSettingsView } from "./settings-view.js";
 
 /**
@@ -134,8 +134,11 @@ export interface ModelSettingsModel {
   readonly selected_connection_ids?: Readonly<Record<string, string>>;
   /** Each model-api connection's `updated_at` revision (by `connection_id`), guarding `store.retarget` against concurrent edits. */
   readonly connection_updated_at?: Readonly<Record<string, string>>;
+  /** A model key still in use by a plugin cannot be offered as an unused key. */
+  readonly plugin_key_ids?: readonly string[];
   /** Where to get a key for the provider shown (a Chinese key the page translates), from the Host's template catalog. */
   readonly key_hint?: string;
+  readonly key_page?: ConnectorSetupLink;
   /** Whether that provider's address is the one its template fills in; a custom or proxy address is not said to be the template's. */
   readonly address_from_template?: boolean;
   readonly primitives: ModelSettingsPrimitives;

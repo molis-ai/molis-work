@@ -353,7 +353,11 @@ export interface AgentSessionLifecycleCapability {
   readHandoffWrites?(session: AgentSessionRef, owner: AgentSessionOwner): Promise<{ effect_id: string; state: HandoffWriteState }[]>;
   /** Inspect one original dispatch acknowledged for this successor. */
   checkHandoffWrite?(session: AgentSessionRef, owner: AgentSessionOwner, effectId: string): Promise<HandoffWriteState>;
-  observeWrites?(sessions: readonly AgentSessionRef[]): AgentSessionWriteObservation;
+  /**
+   * Current until one of these Sessions is written. `goes_on`: only until one is archived, removed or handed over, for who draws on rounds that
+   * have ended: a next round, a title or a goal changes nothing in them.
+   */
+  observeWrites?(sessions: readonly AgentSessionRef[], options?: { goes_on?: boolean }): AgentSessionWriteObservation;
   /** Original App owner only, including after SDK root removal. Missing is explicit; malformed index is an error.
    * This grants no read/write or model permission. Used only to reconcile an already accepted fixed deletion. */
   readOwner?(session: AgentSessionRef): Promise<AgentSessionView["owner"] | undefined>;

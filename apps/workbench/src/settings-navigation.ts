@@ -1,4 +1,4 @@
-import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderSettingRow, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderSettingRow, renderButton, renderMenuItem, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
 import { listedSettingsSections, settingsGroupLabel, settingsPagesUnder, settingsPageTitle, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
 import type { DynamicPluginSettingsNavItem, MolisWorkSettingsView, SettingsNotice } from "./settings-view.js";
@@ -8,6 +8,7 @@ import { renderAppearanceSettingsDocument, type AppearanceSettingsModel } from "
 import { withSettingsHelp } from "./settings-help-topics.js";
 import { createProjectSettingsFolds, renderProjectGeneralSection, type ProjectSettingsFoldProject } from "./project-settings-folds.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderPlatformFrameSurface, renderPluginFrameSurface } from "./declared-stages.js";
 import { renderPlatformSettingsContribution } from "./ui-composition.js";
 
@@ -163,6 +164,7 @@ function renderProjectPanel(
 ): string {
   const all = currentProject ? [currentProject, ...projects.filter(project => project.project_id !== currentProject.project_id)] : projects;
   const personal = { project_id: "personal", display_name: uiText.text("workbench.settings-navigation.personal-space") };
+  const library = { label: uiText.text("workbench.artifacts.navigation-name"), attrs: { "data-work-surface-open": "artifacts" } };
   const row = (project: Pick<WebProjectNavigation, "project_id" | "display_name">) => {
     const path = `/projects/${encodeURIComponent(project.project_id)}/`, words = `${icon(project.project_id === "personal" ? "home" : "folder")}<span>${escapeHtml(project.display_name)}</span>`;
     if (project.project_id !== currentProject?.project_id) {
@@ -170,14 +172,20 @@ function renderProjectPanel(
       // A sentence for oneself goes there without leaving this project (R14).
       return project.project_id === "personal" ? `<div class="project-panel-personal">${link}${renderJotOpener()}</div>` : link;
     }
-    // The space being worked in: a press goes to its home, out of any one matter. The personal space has no matters to leave.
-    if (project.project_id === "personal") return `<button class="mw-menu__item" type="button" data-work-surface-open="home" aria-current="true">${words}</button>`;
-    return `<div class="project-panel-heading"><button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`
-      + renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: uiText.text("workbench.matters.whole-line"), attrs: { "data-mainline-all": "" } }) + `</div>`
-      + `<div class="project-panel-matters" data-project-matters data-settings-href="${path}settings"></div>`;
+    // Only the current space can open its artifact library here. The personal space has no matters to leave.
+    const isPersonal = project.project_id === PERSONAL_SPACE_PROJECT_ID;
+    const home = isPersonal
+      ? `<button class="mw-menu__item" type="button" data-work-surface-open="home" aria-current="true">${words}</button>`
+      : `<button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`;
+    const artifacts = renderButton({ ...library, variant: "ghost", size: "sm" });
+    const expand = isPersonal ? "" : renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: uiText.text("workbench.matters.whole-line"), attrs: { "data-mainline-all": "" } });
+    return `<div class="project-panel-heading">${home}${artifacts}${expand}</div>`
+      + (isPersonal ? "" : `<div class="project-panel-matters" data-project-matters data-settings-href="${path}settings"></div>`);
   };
   const settings = currentProject ? `<a class="mw-menu__item" href="/projects/${encodeURIComponent(currentProject.project_id)}/settings" data-directory-open="project-settings">${icon("tune")}<span>${uiText("workbench.settings-navigation.project-settings")}</span></a>` : "";
   return `<p class="bar-panel__label">${uiText("workbench.settings-navigation.projects")}</p><div class="project-panel-list">${[personal, ...all.filter(project => project.project_id !== "personal")].map(row).join("")}</div><hr>`
+    // A standalone workbench has a library but no current catalog row to put it on.
+    + (currentProject ? "" : renderMenuItem({ label: library.label, iconName: "package", attrs: { ...library.attrs, role: false } }))
     // Search is ⌘K from anywhere; here it is a row too, for a hand with no keyboard.
     + `<button class="mw-menu__item" type="button" data-global-search-open>${icon("search")}<span>${uiText("workbench.immersive-shell.search")}</span><span class="mw-menu__shortcut" aria-hidden="true">⌘K</span></button>`
     + `${settings}<a class="mw-menu__item" href="/onboarding?mode=new-project">${icon("plus")}<span>${uiText("workbench.settings-navigation.new-project")}</span></a>${currentProject && currentProject.project_id !== "personal" ? `<a class="mw-menu__item" href="/onboarding?mode=new-project&amp;project=${encodeURIComponent(currentProject.project_id)}&amp;tidy">${icon("rows")}<span>${uiText("workbench.arrange.tidy-menu")}</span></a>` : ""}${currentProject ? `<button class="mw-menu__item" type="button" data-setup-save-open>${icon("columns")}<span>${uiText("workbench.setups.open")}</span></button>` : ""}<a class="mw-menu__item" href="${manageHref}"${firstRun ? " data-first-run-after hidden" : ""}>${icon("grid")}<span>${uiText("workbench.settings-navigation.all-projects")}</span></a>`;
@@ -246,8 +254,7 @@ function localeSwitchHref(locale: import("./i18n.js").WebLocalePreference, nextP
 }
 
 /**
- * The rows the 你 circle's menu carries above the account's own (browser/account-menu.ts puts them there): 通知 with how many want
- * a hand, 记忆, 能力 and 设置.
+ * Workbench entries shown above the account's own rows by browser/team-space-switcher.ts.
  */
 export function renderPersonalMenuItems(primitives: SettingsDirectoryPrimitives, appearance = false): string {
   const { icon } = primitives;
@@ -255,6 +262,7 @@ export function renderPersonalMenuItems(primitives: SettingsDirectoryPrimitives,
     `<${tag}${tag === "button" ? ' type="button"' : ""} class="mw-menu__item" ${attrs}>${icon(glyph)}<span>${label}</span>${after}</${tag}>`;
   return row("button", "bell", uiText("workbench.account-bar.notices"), "data-bar-notices", `<b class="mw-account-count" data-bar-notices-count hidden></b>`)
     + row("button", "note", uiText("workbench.bar.memory"), `data-work-surface-open="memory"`)
+    + row("button", "history", uiText("workbench.sessions.navigation-name"), `data-work-surface-open="${EXTERNAL_SESSION_SURFACE}"`)
     + row("a", "sparkles", uiText("workbench.kit.title"), `href="__SYSTEM_CAPABILITIES__" data-capabilities-open`)
     + row("button", "settings", uiText("workbench.account-bar.settings"), `data-plugin-id="settings" data-directory-open="settings"`)
     + (appearance ? row("button", "undo", uiText("workbench.settings-directory.restore-built-appearance"), "data-appearance-restore") : "");

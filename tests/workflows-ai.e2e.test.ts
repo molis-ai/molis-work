@@ -95,6 +95,41 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}` }, sessionId));
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  const count = async () => (await web.get<{ items: Workflow[] }>(path)).items.length;
+  const before = await count();
+  const query = "Riverside633";
+  await web.post(`/projects/${projectId}/api/plugins/${PAGES_PLUGIN_ID}/pages`, { title: query, markdown: "Notes" });
+  await click("[data-wf=new]");
+  await waitFor("document.activeElement?.matches('[data-wf-query]')");
+  const pickerKey = async (key: "ArrowDown" | "Enter" | "Escape") => {
+    const windowsVirtualKeyCode = { ArrowDown: 40, Enter: 13, Escape: 27 }[key];
+    for (const type of ["keyDown", "keyUp"]) await frameCommand("Input.dispatchKeyEvent", {
+      type, key, code: key, windowsVirtualKeyCode, ...(type === "keyDown" && key === "Enter" ? { text: "\r" } : {}),
+    });
+  };
+  const escapePicker = () => pickerKey("Escape");
+  const result = "document.querySelector('[data-wf=within-object]')?.checkVisibility()";
+  const search = "document.activeElement?.matches('[data-wf-query]')";
+  await frameCommand("Input.insertText", { text: query });
+  await waitFor(result);
+  await pickerKey("ArrowDown");
+  await waitFor("document.activeElement?.matches('[data-wf=within-object]')");
+  await pickerKey("Enter");
+  await waitFor("document.querySelector('[data-wf=within-none]')?.checkVisibility()");
+  assert.equal(await evaluate(`${search} && !document.activeElement.value`), true);
+  await escapePicker();
+  await waitFor(`${result} && ${search} && document.activeElement.value === '${query}'`);
+  await escapePicker();
+  await waitFor(`${search} && !document.activeElement.value`);
+  await click("[data-wf=within]");
+  await click("[data-wf=within-none]");
+  await waitFor(`${search} && document.querySelector('[data-wf=within]')?.checkVisibility()`);
+  await frameCommand("Input.insertText", { text: "AI" });
+  await escapePicker();
+  await waitFor("document.activeElement?.matches('[data-wf-query]') && !document.activeElement.value");
+  await escapePicker();
+  await waitFor("document.querySelector('[data-wf=new]')?.checkVisibility()");
+  assert.equal(await count(), before, "leaving the first-step picker creates nothing");
   await click("[data-wf=new]");
   await waitFor("document.activeElement?.matches('[data-wf-query]')");
   await frameCommand("Input.insertText", { text: "AI" });

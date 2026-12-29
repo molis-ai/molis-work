@@ -116,7 +116,8 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   const versions = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID);
   const root = await (await get("/")).text();
-  assert.match(root, /data-plugin-id="artifacts"/);
+  assert.match(root, /data-work-surface-open="artifacts"/);
+  assert.doesNotMatch(root, /data-plugin-id="artifacts"/);
   // Opened directly, the 成果 address and a version's address open the workbench there (specs/artifact-positioning S2).
   const directIndex = await direct("/artifacts");
   assert.equal(directIndex.status, 302);
@@ -293,7 +294,8 @@ test("Artifact navigation and export retain the selected catalog Project", async
   assert.ok(page.includes(`href="${prefix}/api${exactPath(original.version_uuid)}/export"`));
   const root = await (await fetch(origin + prefix + "/")).text();
   assert.ok(root.includes(`data-route-prefix="${prefix}"`));
-  assert.match(root, /data-plugin-id="artifacts"/);
+  assert.match(root, /data-work-surface-open="artifacts"/);
+  assert.doesNotMatch(root, /data-plugin-id="artifacts"/);
   const exported = await fetch(origin + prefix + `/api${exactPath(original.version_uuid)}/export`);
   assert.deepEqual(await exported.json(), withBody(directory, original));
   // A plugin page can read this exact frame block while granted, but cannot export it or read it in a different project.

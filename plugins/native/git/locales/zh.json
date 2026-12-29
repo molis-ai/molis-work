@@ -151,6 +151,7 @@
     "git.projection.waiting": "此项目还没有关联项目文件夹",
     "git.projection.working-tree-clean": "没有改动",
     "git.projection.status-partial": "仅读取了部分改动，请在终端运行 git status 查看完整状态。",
+    "git.projection.create-directory": "请先创建此文件夹，或选择已有的仓库文件夹。",
     "git.result.reviews": "Git 操作审查",
     "git.result.save-failed": "保存失败",
     "git.stage.manage": "文件夹设置",

@@ -65,7 +65,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   assert.equal(await b.goals.evaluate(fixedInput), true);
   assert.ok(b.localHost);
   const withCatalog = b.localHost.ensureWebCatalog(b.homeDirectory, openMolisWorkProjectCatalog).withCatalog;
-  const artifactEntry = '.plugin-rail-items button.plugin-rail-item[data-plugin-id="artifacts"][data-work-surface-open]';
+  const artifactEntry = '[data-project-panel] [data-work-surface-open=artifacts]';
   await withCatalog({ homeDirectory: b.homeDirectory }, async catalog => {
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(artifactEntry)}))`), true, "the platform has a real navigation entry");
     assert.throws(() => catalog.removeProjectPlugin({ project_id: projectId!, plugin_id: "artifacts", actor_id: "browser-owner" }), (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
@@ -94,6 +94,8 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await visit("/");
     await waitFor("document.documentElement.lang === 'en'");
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(artifactEntry)}).textContent.includes('Artifacts')`), true);
+    await click("[data-bar-menu=projects]");
+    await waitFor(`document.querySelector(${JSON.stringify(artifactEntry)})?.checkVisibility()`);
     await click(artifactEntry);
     await waitFor("document.body.dataset.desktopSurface === 'artifacts' && Boolean(document.querySelector('[data-artifact-directory] [data-frame-asset=artifact]'))");
     await click(`[data-artifact-directory] [data-frame-asset-id="${exact!.version_uuid}"]`);

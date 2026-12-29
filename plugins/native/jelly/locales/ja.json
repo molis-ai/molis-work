@@ -235,7 +235,6 @@
     "jelly.notes.empty-title": "メモはまだありません",
     "jelly.notes.more": "メモをさらに表示",
     "jelly.notes.no-match": "条件に合うメモがありません。",
-    "jelly.notes.pick": "左側からメモを選択するか、新しく作成してください。",
     "jelly.notes.search": "メモを検索",
     "jelly.page.label": "Jelly の表示",
     "jelly.permission.jelly-read.reason": "Jelly の予定・カテゴリ・メモを読み取ります",

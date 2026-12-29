@@ -32,8 +32,7 @@ const ranWords = ({ by, state }: Pick<WorkflowRun, "by" | "state">) => !by ? run
 export function drawList({ ui, listEl }: WorkflowsPage): void {
   if (!ui.loaded) return;
   if (!ui.list.length) {
-    redrawList(listEl, `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${icon("workflow")}</span><strong>${t("workflows.list.empty-title")}</strong><p>${t("workflows.list.empty-hint")}</p>
-      <button type="button" class="mw-btn mw-btn--secondary" data-wf="new">${icon("plus")}<span>${t("workflows.page.new")}</span></button></div>`);
+    redrawList(listEl, `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${icon("workflow")}</span><strong>${t("workflows.list.empty-title")}</strong><p>${t("workflows.list.empty-hint")}</p></div>`);
     return;
   }
   const rows = ui.list.map(flow => {
@@ -259,6 +258,13 @@ function stepHtml(drawing: Drawing, list: readonly WorkflowStep[], at: number): 
 /** A step just added, with nothing chosen in it yet, is not told off before the person had a chance to fill it. */
 const isBlank = (step: WorkflowStep) => step.type === "ability" ? !Object.keys(step.input).length : step.type === "ai" ? !step.instructions.trim() : !step.uses.length;
 
+const toList = () => `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-wf="list" aria-label="${t("workflows.page.list")}" title="${t("workflows.page.list")}">${icon("chevron-left")}</button>`;
+const firstStep = ({ ui }: WorkflowsPage) => `<p class="wf-low wf-lead">${t("workflows.page.lead")}</p><div class="wf-picker" data-inline>${pickerHtml(ui, true)}</div>`;
+
+export function drawFirstStep(page: WorkflowsPage): void {
+  page.view.innerHTML = `<div class="wf-head">${toList()}<h1 class="wf-title">${t("workflows.page.new")}</h1></div>${firstStep(page)}`;
+}
+
 export function drawFlow(page: WorkflowsPage): void {
   const { ui, view } = page, flow = ui.flow;
   if (!flow) return;
@@ -268,10 +274,10 @@ export function drawFlow(page: WorkflowsPage): void {
   const start = live ? button(t("workflows.page.stop"), "stop") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
   const past = ui.past && run ? `<div class="wf-past"><span>${t("workflows.page.that-run", { time: when(run.created_at) })}</span><span class="wf-low">${esc(ui.run!.imported ? t.text("workflows.error.run-other-device") : ranWords(run))}</span>${button(t("workflows.page.back"), "back")}</div>` : "";
   const list = steps.length ? `${listHtml({ page, steps, lane: steps, run: shown, locked }, steps, startHtml(page, ui.past))}${locked ? "" : `<button type="button" class="wf-add" data-wf="add" data-after="${esc(steps.at(-1)!.step_id)}"><span>${icon("plus")}</span>${t("workflows.page.add")}</button>`}`
-    : `<p class="wf-low wf-lead">${t("workflows.page.lead")}</p><div class="wf-picker" data-inline>${pickerHtml(ui, true)}</div>`;
+    : firstStep(page);
   const runs = !locked && ui.runs.length ? `<section class="wf-runs"><h2>${t("workflows.page.past")}</h2>${ui.runs.map(one => `<button type="button" class="wf-row" data-wf="run" data-run="${esc(one.run_id)}"><span class="wf-row__title">${esc(when(one.created_at))}</span><span class="wf-row__note">${esc(ranWords(one))}</span></button>`).join("")}${ui.runsCursor ? button(t("workflows.page.more"), "more-runs", {}, "ghost") : ""}</section>` : "";
-  const title = `<h1 class="wf-title" data-wf-title role="textbox" aria-label="${t("workflows.page.name")}" data-placeholder="${t("workflows.page.new")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(ui.past && run ? run.title : flow.title)}</h1>`;
-  redraw(view, `<div class="wf-head">${title}<div class="wf-head__go">${start}</div></div>${past}${list}${runs}`);
+  const title = `<h1 class="wf-title" data-wf-title role="textbox" aria-label="${t("workflows.page.name")}" data-placeholder="${t("workflows.page.name")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(ui.past && run ? run.title : flow.title)}</h1>`;
+  redraw(view, `<div class="wf-head">${toList()}${title}<div class="wf-head__go">${start}</div></div>${past}${list}${runs}`);
 }
 
 export const sameSteps = (left: readonly WorkflowStep[], right: readonly WorkflowStep[]) => JSON.stringify(left) === JSON.stringify(right);

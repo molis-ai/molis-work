@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PAGE_SIZE, FEED_PLUGIN_ID, FEED_SOURCE_RUN_PAGE_SIZE } from "./constants.js";
 import { feedErrors, type FeedAttentionReason, type FeedItemPage } from "./contract/feed.js";
-import { feedSourceUiKind } from "./helpers.js";
+import { feedSourceMatches, feedSourceUiKind } from "./helpers.js";
 import { pageOf, pageSize } from "./page-schema.js";
 import { feedCaptureFailure, feedOutRuleMatches } from "./out-rules.js";
 import type { FeedItemDisposition, FeedItemRecord, FeedMaterialRecord, FeedSnapshot, FeedSourceRecord, FeedSourceRunRecord, InboxEntryReason, InboxEntryRecord, InboxEntryStatus, InboxEntrySubjectType } from "./projection.js";
@@ -60,8 +60,12 @@ export class FeedApplication {
   }
 
   directory(projectId: string, page: FeedItemPage, earlierRuns?: { source_id: string; cursor: string }) {
-    const sources = this.ports.sources.query.list(projectId).map((source) => this.sources.record(source));
-    const feedItems = this.reads.messagePage(projectId, page);
+    const stored = this.sources.stored(projectId);
+    const sources = stored.map(source => this.sources.record(source));
+    const matchingSourceIds = page.search
+      ? stored.filter(source => feedSourceMatches(source.name || source.source_id, page.search)).map(source => source.source_id)
+      : undefined;
+    const feedItems = this.reads.messagePage(projectId, { ...page, matchingSourceIds });
     const runs: FeedSourceRunRecord[] = [], run_cursors: Record<string, string | null> = {};
     for (const source of sources) {
       const cursor = earlierRuns?.source_id === source.source_id ? earlierRuns.cursor : null;

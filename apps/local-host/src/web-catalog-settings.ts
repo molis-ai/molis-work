@@ -15,7 +15,7 @@ import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import {
   connectorAuthorizationStatus, connectorDirectory, connectorManagementActions, connectorMcpProviderId, listConnectorConnectionViews,
-  readConnectorAuthorizationPresentation, withConnectorConnections,
+  modelKeyPage, readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { installedPagesPort, notificationSettings, pageChoices } from "./notifications/http.js";
@@ -155,22 +155,27 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
       const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
       const selected = url.searchParams.get("provider");
       const shown = templates.draft_provider ?? providers.find(provider => provider.provider_id === selected);
-      const { refs, revisions } = connections.length ? withConnectorConnections(homeDirectory!, store => {
-        const refs = new Map<string | null, string>(), revisions = new Map<string, string>();
+      const { refs, revisions, pluginKeys } = connections.length ? withConnectorConnections(homeDirectory!, store => {
+        const refs = new Map<string | null, string>(), revisions = new Map<string, string>(), pluginKeys: string[] = [];
         for (const connection of connections) {
           const row = store.require(connection.connection_id);
-          refs.set(row.credential_ref, connection.connection_id);
+          if (row.credential_ref) refs.set(row.credential_ref, connection.connection_id);
+          if (store.pluginBindings(connection.connection_id).length) pluginKeys.push(connection.connection_id);
           revisions.set(connection.connection_id, row.updated_at);
         }
-        return { refs, revisions };
-      }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>() };
+        return { refs, revisions, pluginKeys };
+      }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>(), pluginKeys: [] };
       return { showingProvider: Boolean(shown), preferences: managedPreferences(catalog.models), model_settings: {
         providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
         provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
         selected_connection_ids: Object.fromEntries(providers.map(provider => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
-        connection_updated_at: Object.fromEntries(revisions),
+        connection_updated_at: Object.fromEntries(revisions), plugin_key_ids: pluginKeys,
         selected_provider_id: selected,
-        ...(shown ? { key_hint: modelKeyHint(shown.base_url, templates.draft_template_id), address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id) } : {}),
+        ...(shown ? {
+          key_hint: modelKeyHint(shown.base_url, templates.draft_template_id),
+          key_page: modelKeyPage(modelTemplateIdForAddress(shown.base_url)),
+          address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id),
+        } : {}),
         ...templates,
       }};
     });

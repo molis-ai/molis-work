@@ -6,7 +6,6 @@ import {
 import { settingsContentOf } from "../../platform-settings-registry.js";
 import {
   KIT_SETTINGS_SECTIONS,
-  MOVED_SETTINGS_ADDRESSES,
   PLATFORM_PROJECT_SETTINGS_REGISTRY,
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
@@ -25,7 +24,7 @@ interface PanelLifetime {
   beforeReplace(): Promise<boolean>;
 }
 type PanelChange = { history?: string };
-type SectionLoad = { fresh?: boolean; moved?: boolean };
+type SectionLoad = { fresh?: boolean };
 
 // The pages' own address declarations (settings-address-params.ts): a page that hands over a settings address can only keep what the
 // page being opened reads. A page adds its own variables to the defaults of its kind; a plugin page has the defaults only.
@@ -190,7 +189,7 @@ interface SettingsPanelState {
   env: PanelEnv;
   caches: Map<string, HTMLElement>;
   active: string;
-  loading: { path: string; section: string; moved: boolean } | null;
+  loading: { path: string; section: string } | null;
   showNode(node: HTMLElement, direction?: string, quiet?: boolean): void;
   stampOf(section: string): string;
   directionTo(nextSection: string): string;
@@ -228,11 +227,9 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
       !cached.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]"),
   );
   const sectionPath = options.sectionPath(section);
-  const moved = load.moved === true;
   const pluginPage = options.kind === "settings" && settingsRow(section)?.dataset.settingsPluginPage !== undefined;
-  // A moved address can have exactly the default spelling after the directory resolves it.
   if (
-    cached && !load.fresh && !staleFrame && !staleStamp && !moved && !cached.dataset.settingsMoved &&
+    cached && !load.fresh && !staleFrame && !staleStamp &&
     defaultAddress(fetchPath, sectionPath, pluginPage) &&
     defaultAddress(cached.dataset.settingsAddress || cached.dataset.settingsSource, sectionPath, pluginPage)
   ) {
@@ -246,11 +243,11 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
     return;
   }
   const requestKey = fetchPath || section;
-  if (panel.loading?.path === requestKey && panel.loading.moved === moved && !load.fresh) {
+  if (panel.loading?.path === requestKey && !load.fresh) {
     env.host.noteCover?.(options.kind, place);
     return;
   }
-  const request = { section, path: requestKey, moved };
+  const request = { section, path: requestKey };
   panel.loading = request;
   env.host.noteCover?.(options.kind, place);
   const status = document.createElement("p");
@@ -264,7 +261,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   try {
     const embedded = await readEmbeddedSection(section, fetchPath || sectionPath, () => panel.loading === request);
     if (panel.loading !== request || embedded === undefined) return;
-    panel.mountSection(section, embedded, fetchPath, false, moved ? { settingsMoved: "1" } : null);
+    panel.mountSection(section, embedded, fetchPath);
   } catch (error) {
     if (panel.loading !== request) return;
     panel.showNode(
@@ -364,7 +361,6 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
       settingsSource: root.dataset.settingsSource,
       settingsSearch: root.dataset.settingsSearch,
       settingsHash: root.dataset.settingsHash,
-      settingsMoved: root.dataset.settingsMoved,
     };
     const current = () => caches.get(section) === root && root.isConnected && !root.hidden &&
       root.dataset.settingsSource === keep.settingsSource;
@@ -377,7 +373,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
       panel.mountSection(section, embedded, root.dataset.settingsAddress, true, keep);
       body.scrollTop = scroll;
     } catch {
-      if (current()) void loadSection(section, root.dataset.settingsAddress, { fresh: true, moved: !!keep.settingsMoved });
+      if (current()) void loadSection(section, root.dataset.settingsAddress, { fresh: true });
     }
   };
   body.addEventListener("molis-work:settings-reread", (event) => {
@@ -397,11 +393,13 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
   return {
     loadSection,
     getActive: () => panel.active,
+    // The directory follows the requested page even while its contents load or show an error.
+    selectedSection: () => nav?.querySelector<HTMLElement>("[data-settings-section][aria-current=page]")?.dataset.settingsSection ?? panel.active,
     caches,
     replaceRoot(before: HTMLElement, after: HTMLElement) {
       const section = before.dataset.settingsPanel!;
       if (caches.get(section) !== before) return;
-      for (const key of ["settingsPanel", "settingsSource", "settingsAddress", "settingsSearch", "settingsHash", "settingsMoved"]) {
+      for (const key of ["settingsPanel", "settingsSource", "settingsAddress", "settingsSearch", "settingsHash"]) {
         if (before.dataset[key] !== undefined) after.dataset[key] = before.dataset[key];
       }
       disposePage(before);
@@ -426,8 +424,8 @@ interface SettingsNavState {
   secs: string[];
   opened: { kind: string; section: string } | null;
   open(kind: string, section: string, fetchPath?: string): void;
-  openGlobal(): void;
-  openProj(): void;
+  openGlobal(fromProject?: boolean): void;
+  openProj(fromGlobal: boolean): void;
   byProjUrl(href: string, fromPage?: boolean): boolean;
   byGlobUrl(href: string, fromPage?: boolean): boolean;
 }
@@ -512,12 +510,13 @@ function bindSettingsNavigationEvents(s: SettingsNavState) {
     if (projectOpener) {
       if (projectOpener.tagName === "A" && modifiedClick(event)) return;
       if (projectOpener.tagName === "A") event.preventDefault();
-      s.openProj();
+      // The workspace click handler can already have activated the destination. The button belongs to the source.
+      s.openProj(!!projectOpener.closest("[data-plugin-section=settings]"));
       return;
     }
     const globalOpener = (event.target as HTMLElement).closest<HTMLElement>("[data-directory-open=settings]");
     if (globalOpener) {
-      s.openGlobal();
+      s.openGlobal(!!globalOpener.closest("[data-plugin-section=project-settings]"));
       return;
     }
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
@@ -616,26 +615,20 @@ function resolveGlobalSettingsRequest(href: string, projectId: string, projectPr
   const isGlobal = (path: string) => /^\/settings\//.test(path);
   const unprefixed =
     projectPrefix && url.pathname.startsWith(projectPrefix + "/") ? url.pathname.slice(projectPrefix.length) : "";
-  let pathname = isGlobal(unprefixed) ? unprefixed : url.pathname;
+  const pathname = isGlobal(unprefixed) ? unprefixed : url.pathname;
   if (!isGlobal(pathname)) return null;
-  const moved = declared(MOVED_SETTINGS_ADDRESSES, pathname);
-  if (moved) {
-    for (const [key, value] of Object.entries(moved.query)) url.searchParams.set(key, value);
-    pathname = moved.path;
-  }
   const section = globalSectionFromPath(pathname);
   if (!section) return null;
   if (
     settingsRow(section)?.dataset.settingsFormOwner ||
     (section === "appearance" && pathname === "/settings/appearance")
   )
-    return { section, fetchPath: undefined, moved: !!moved };
+    return { section, fetchPath: undefined };
   if (!fromPage && projectId && settingsRow(section)?.dataset.settingsPluginPage !== undefined)
     url.searchParams.set("project", projectId);
   const page = pathname.replace(/^\/settings\//, "").split("/")[0];
   return {
     section,
-    moved: !!moved,
     fetchPath:
       pathname +
       (fromPage === true ? keptAddress(url, GLOBAL_DEFAULTS, GLOBAL_QUERY_EXTRAS, page) : url.search + url.hash),
@@ -750,11 +743,18 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
     secs: projectSections,
     opened: null,
     open: openShell,
-    openGlobal: () => {
+    openGlobal: (fromProject = host.coverKind?.() === "project-settings") => {
+      const selected = fromProject && projectSettings?.selectedSection();
+      const peer = selected === "rules" ? "authorizations" : selected;
+      if (peer && settingsRow(peer)) return openShell("settings", peer);
       const active = globalSettings?.getActive() || "";
       openShell("settings", active && !KIT_SETTINGS_SECTIONS.includes(active) ? active : lastSettingsSection);
     },
-    openProj: () => openShell("project-settings", projectSettings?.getActive() || "general"),
+    openProj: (fromGlobal) => {
+      const selected = fromGlobal && globalSettings?.selectedSection();
+      const peer = selected === "authorizations" ? "rules" : selected;
+      openShell("project-settings", peer && projectSections.includes(peer) ? peer : projectSettings?.getActive() || "general");
+    },
     byProjUrl: (href, fromPage) => {
       const resolved = resolveProjectSettingsRequest(href, projectPrefix, projectSections, fromPage);
       if (!resolved) return false;
@@ -770,7 +770,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       nav.opened = { kind: "settings", section: resolved.section };
       setDirectory?.("settings", true, true);
       setExclusive?.("settings");
-      void globalSettings.loadSection(resolved.section, resolved.fetchPath, { moved: resolved.moved });
+      void globalSettings.loadSection(resolved.section, resolved.fetchPath);
       return true;
     },
   };

@@ -181,6 +181,8 @@ export interface AgentStartAuthority {
   conversationOpened?(sessionId: string): void;
   /** Throws once the person took one of these memories back from this round, which looked them up (`roundLookups`). */
   assertMemories?(round: { session_id: string; spaces: readonly string[]; for_plugin?: string; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
+  /** Told which memories a round of this conversation was handed when it looked them up: its next rounds are given them too. */
+  openedMemories?(round: { session_id: string }, memoryIds: readonly string[]): void;
   /** What the person took back since the conversation's last round (`AgentToolActivity.undos`), with the session it goes on from. `told`: the round that hears of it has started. */
   undone?(session_ids: readonly string[]): { readonly title: string; readonly text: string; told(): void } | undefined;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
@@ -514,12 +516,14 @@ export class AgentHost implements AgentHostApi {
     const compaction = frozenCompaction(adapter, { manifest: authority.manifest,
       prompts: own ? [{ prompt_id: definition.prompt_id, body: own.body, hash: own.use.hash }] : [] });
     if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Runtime does not compact conversations", { key: "common.error.invalid" });
+    const projectId = this.#keptFromAi ? (await adapter.readSession(session)).owner.project_id : undefined;
     await authority.beforeStart?.();
     requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
     const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
     if (own) dispatch.add(own.use);
     return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
       ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority, session.runtime_id),
+      ...(projectId !== undefined ? { keptFromAi: subject => this.#keptFromAi!(projectId, subject) } : {}),
       beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
   }
 

@@ -79,6 +79,7 @@ export function installList(page: DatasetPage): void {
 
   page.remember = (record, redraw) => {
     page.scope.assertCurrent();
+    if (s.selected?.id === record.id && s.selected.version !== record.version) el.bench.removeAttribute("data-stage-new");
     s.selected = record;
     const { columns: _columns, rows: _rows, at: _at, ...rest } = record;
     const summary: Summary = { ...rest, column_count: record.columns.length };

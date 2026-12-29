@@ -199,6 +199,7 @@
     "git.projection.waiting": "This project has no linked folder yet",
     "git.projection.working-tree-clean": "No changes",
     "git.projection.status-partial": "Only part of the status was read. Run git status in a terminal to see all changes.",
+    "git.projection.create-directory": "Create the folder first, or choose an existing repository folder.",
     "git.result.reviews": "Git operation reviews",
     "git.result.save-failed": "Couldn’t save",
     "git.stage.manage": "Folder settings",

@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "schedule.directory.name": "自动",
-    "schedule.directory.summary": "安排助理定时执行任务，查看或停止当前项目中其他插件的自动任务。",
+    "schedule.directory.summary": "安排助理执行一次性或重复任务，查看或停止当前项目中其他插件的自动任务。",
     "schedule.list.empty-title": "还没有自动任务",
     "schedule.list.empty-body": "设置执行时间和任务内容，助理会在指定时间新建对话。",
     "schedule.list.more": "显示更多",
@@ -42,7 +42,6 @@
     "schedule.action.turn-on": "启用",
     "schedule.action.delete": "删除",
     "schedule.action.cancel": "取消",
-    "schedule.form.new-title": "新建定时任务",
     "schedule.form.instructions": "任务指令",
     "schedule.form.instructions-placeholder": "用三句话总结本周进展，并注明哪些信息还需核实。",
     "schedule.form.instructions-hint": "助理将收到你填写的指令原文。",

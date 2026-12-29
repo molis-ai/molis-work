@@ -217,7 +217,7 @@ test("workbench columns in platform pages keep their axis with and without the d
     materials: ".materials-stage-head",
     market: ".plugin-market-body",
     matters: ".mt-head",
-    "work-item": ".ml-item-page-head",
+    "work-item": ".mt-face",
   })) {
     await t.test(id, async () => {
       if (id === "matters") {
@@ -230,14 +230,14 @@ test("workbench columns in platform pages keep their axis with and without the d
       } else await show(b, id);
       await b.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
       if (id === "work-item") {
-        // A fresh item brings its own contents panel. Closing only Shelf would leave the right rail open.
-        await b.waitFor(
-          "document.querySelector('[data-side-block=item-contents] [data-side-close]')?.checkVisibility()",
-        );
+        // A lightweight matter opens inline. The title pins its preview without moving the line.
+        await b.waitFor(`document.querySelector('.mt-face [data-mt-ask="${item.item_id}"]')?.checkVisibility()`);
+        await b.click(`.mt-face [data-stop=now] [data-mt-refs="${item.item_id}"]`);
+        await b.waitFor("document.querySelector('#mt-contents[open][data-pinned] [data-ref-close]')?.checkVisibility()");
         await b.evaluate(settle);
         checkColumn("item with contents", await b.evaluate<Edges>(measure(target)), 560, 1240);
-        await b.click("[data-side-block=item-contents] [data-side-close]");
-        await b.waitFor("document.body.dataset.sideOpen !== 'true'");
+        await b.click("#mt-contents [data-ref-close]");
+        await b.waitFor("!document.querySelector('#mt-contents[open]')");
       }
       await checkSides(b, async () => {
         const box = await b.evaluate<Edges>(measure(target));
@@ -257,6 +257,9 @@ test("workbench columns in platform pages keep their axis with and without the d
         );
       });
       if (id === "matters") {
+        await b.click("[data-mt-jot]");
+        checkColumn("new matter", await b.evaluate<Edges>(measure('[data-mt-name="jot"]')), 560, 1240);
+        await b.click("[data-mt-cancel-jot]");
         await b.click("[data-mt-face=all]");
         const row = `[data-mt-item="${item.item_id}"]`;
         await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
@@ -541,7 +544,6 @@ const views: Record<string, string> = {
   "work-brief": ".wb",
   goals: ".goal-stage-list,.goal-collection-empty",
   diff: "[data-companion-list]",
-  feed: ".feed-column,.feed-stage-workspace",
   git: "[data-git-quiet], [data-git-browser]",
   jelly: ".jelly-body",
   studio: "[data-agent-studio]",
@@ -576,11 +578,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       };
       await checkSides(b, async () => {
         const { parent, box } = await bounds(selector);
-        if (name === "feed") {
-          // The timeline becomes the main page when the directory takes its place.
-          if (parent.left) checkColumn(name, box, 544, 1256);
-          else checkColumn(name, box, 0, 360);
-        } else if (name === "jelly" || name === "studio") {
+        if (name === "jelly" || name === "studio") {
           checkColumn(name, box, parent.left, parent.right);
         } else if (wide) {
           const left = Math.min(324, parent.right - 20 - 1152);
@@ -669,13 +667,21 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         );
         await checkSides(b, async () => {
           const { box } = await bounds("[data-jelly-notes-editor] [data-jelly-note-body]");
-          const { box: pane } = await bounds("[data-jelly-notes-editor]");
-          const start = Math.max(pane.left + 24, 900 - measureWidth / 2);
-          checkColumn("note beside the index", box, start, start + measureWidth);
+          const start = 900 - measureWidth / 2;
+          checkColumn("note editor", box, start, start + measureWidth);
           for (const part of [".jelly-ebar", ".jelly-writing"]) {
             const column = await bounds("[data-jelly-notes-editor] " + part);
             checkColumn(part, column.box, start, start + measureWidth);
           }
+        });
+        await frame.click("[data-jelly-note-body]");
+        await frame.frameCommand("Input.insertText", { text: "Check the delivery date" });
+        await frame.waitFor("document.querySelector('[data-jelly-note-status]')?.dataset.mwState === 'saved'");
+        await frame.click("[data-jelly-act=note-back]");
+        await frame.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
+        await checkSides(b, async () => {
+          const { box } = await bounds(".jelly-nlist");
+          checkColumn("note index", box, 560, 1240);
         });
       }
     });

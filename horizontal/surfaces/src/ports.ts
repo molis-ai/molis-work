@@ -2,7 +2,7 @@ import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modul
 import type { ContextRelationType } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { FormKind, PresentationDeclaration, PresentationOverview, PresentationStartForm, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { FormKind, PresentationBlockAnswer, PresentationBlockInput, PresentationDeclaration, PresentationOverview, PresentationStartForm, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { HomeLayout, SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -102,7 +102,11 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
   /** Keep the readable entries when one source cannot be read. A complete empty list is a separate answer. */
   attention(onIncomplete?: () => void): readonly AttentionSurfaceEntry[];
   relations(candidates: readonly PlacedObject[]): readonly SurfaceRelation[];
-  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string; reason?: string }): void;
+  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "block_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string; reason?: string }): void;
+}
+
+export interface SurfaceBlockPorts extends Pick<SurfaceComposePorts, "caller" | "signal" | "catalog" | "current" | "beforeEffect" | "discover" | "diagnostic"> {
+  block(action: ActionView, input: PresentationBlockInput, signal: AbortSignal, assertCurrent: () => void): Promise<PresentationBlockAnswer>;
 }
 
 export interface SurfaceCorrectPorts extends SurfaceCallPorts {

@@ -96,11 +96,25 @@ function setupLink(label: string, url: string): ConnectorSetupLink {
   return { label, url };
 }
 
+/** The provider editor and the one-time key request share the same official destinations. */
+const modelKeyPages = [
+  { template: "openai", provider: "OpenAI", url: "https://platform.openai.com/api-keys" },
+  { template: "anthropic", provider: "Anthropic", url: "https://console.anthropic.com/settings/keys" },
+];
+
+function modelKeyLink({ provider, url }: typeof modelKeyPages[number]): ConnectorSetupLink {
+  return setupLink(t.text("workbench.connector-methods.api-keys", { provider }), url);
+}
+
+export function modelKeyPage(template?: string): ConnectorSetupLink | undefined {
+  const page = modelKeyPages.find(page => page.template === template);
+  return page && modelKeyLink(page);
+}
+
 function platformMethods(id: string): readonly ConnectorMethodOption[] {
   switch (id) {
     case "model-api": return [{ kind: "token", support: "paste", note: t.text("workbench.connector-methods.model-api"),
-      links: [setupLink(t.text("workbench.connector-methods.api-keys", { provider: "OpenAI" }), "https://platform.openai.com/api-keys"),
-        setupLink(t.text("workbench.connector-methods.api-keys", { provider: "Anthropic" }), "https://console.anthropic.com/settings/keys")] }];
+      links: modelKeyPages.map(modelKeyLink) }];
     case "mcp-bearer": return [
       { kind: "token", support: "paste", note: t.text("workbench.connector-methods.mcp-bearer"),
         links: [setupLink(t.text("workbench.connector-methods.mcp-auth-link"), "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization")] },

@@ -84,7 +84,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     append(...nodes: Array<StubNode | { textContent?: string }>) { for (const n of nodes) if (n instanceof StubNode) this.children.push(n); }
     addEventListener(type: string, fn: () => void) { const l = this.listeners.get(type) ?? []; l.push(fn); this.listeners.set(type, l); }
     click() { for (const fn of this.listeners.get("click") ?? []) fn(); }
-    querySelectorAll() { return []; }
+    querySelectorAll(selector: string) { return selector === "[data-authorization-scope]" ? this.children : []; }
   }
   const runScenario = async (responses: {
     auth: () => Promise<unknown>;
@@ -100,13 +100,12 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       toast: Object.assign(new StubNode("div"), { hidden: true }),
       summary: new StubNode("div"),
       empty: Object.assign(new StubNode("div"), { hidden: true }),
-      project: Object.assign(new StubNode("select", "proj-alpha"), { options: [{ value: "proj-alpha", textContent: "Alpha" }] }),
+      project: Object.assign(new StubNode("select", "proj-alpha"), { options: [{ value: "personal", textContent: "Personal" }, { value: "proj-alpha", textContent: "Alpha" }] }),
       owner: new StubNode("select", ""),
       client: new StubNode("select", ""),
       search: new StubNode("input", ""),
       origin: new StubNode("select", ""),
       "scope-bar": new StubNode("div"),
-      "space-pill": new StubNode("button"),
       "rules-section": Object.assign(new StubNode("div"), { hidden: true }),
       "rule-form": new StubNode("form"),
       "rule-list": new StubNode("div"),
@@ -145,6 +144,11 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       "side-panel": Object.assign(new StubNode("div"), { hidden: true }),
       "side-panel-list": new StubNode("div"),
     };
+    for (const scope of ["all", "device", "home", "space"]) {
+      const button = new StubNode("button");
+      button.dataset.authorizationScope = scope;
+      parts["scope-bar"]!.append(button);
+    }
     const root = {
       dataset: {} as Record<string, string>,
       isConnected: true,
@@ -187,8 +191,21 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     return parts;
   };
 
-  // 0. What plugins can see of the person's work: the switch as stored, and a failed read said in its own place, never as "on".
   const calm = { auth: async () => ({ entries: [], owners: [], clients: [] }), dir: async () => ({ grants: [] }), rules: async () => ({ project_default_requires_person: false, rules: [] }) };
+  const selected = await runScenario(calm);
+  const toggle = (scope: string) => selected["scope-bar"]!.children.find(btn => btn.dataset.authorizationScope === scope)!.click();
+  toggle("all");
+  assert.equal(selected.project!.value, "");
+  toggle("space");
+  assert.equal(selected.project!.value, "proj-alpha", "return to the active project, even when it is not first");
+  selected.project!.value = "personal";
+  for (const change of selected.project!.listeners.get("change")!) change();
+  toggle("home");
+  assert.equal(selected.project!.value, "home");
+  toggle("space");
+  assert.equal(selected.project!.value, "personal", "return to the project selected from the dropdown");
+
+  // 0. What plugins can see of the person's work: the switch as stored, and a failed read said in its own place, never as "on".
   const contextOff = await runScenario({ ...calm, context: async () => ({ enabled: false, plugins: [] }) });
   assert.deepEqual([contextOff.context!.hidden, contextOff["context-all"]!.checked, contextOff["context-error"]!.hidden], [false, false, true]);
   const contextFail = await runScenario({ ...calm, context: async () => { throw new Error("context-load-failed"); } });

@@ -16,7 +16,7 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
   root.dataset.expanded = "false";
   root.innerHTML = `<div class="issues" data-issue-root>
     <section class="issues-home" data-issue-home>
-      ${side ? "" : renderPageHead({ title: t.text("issues.directory.name"), countAttrs: { "data-issue-count": "" }, more: { id: "issues-page-more", help: true } })}
+      ${side ? "" : renderPageHead({ directory: true, title: t.text("issues.directory.name"), countAttrs: { "data-issue-count": "" }, more: { id: "issues-page-more", help: true } })}
       <p class="mw-alert mw-alert--info issues-gone" data-issue-gone role="status" hidden></p>
       <form class="issues-composer" data-issue-composer>
         <textarea data-fit name="description" rows="3" aria-label="${t("issues.composer.label")}" placeholder="${t("issues.composer.placeholder")}"></textarea>

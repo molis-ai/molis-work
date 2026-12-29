@@ -169,12 +169,29 @@ async function onClick(page: IssuesPage, event: Event) {
 
 /** An item that is gone is said where it would have been; a quiet reopen forgets it without a word. */
 function onSelectItem(page: IssuesPage, event: Event) {
-  const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | undefined>).detail;
+  const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; directory?: unknown } | undefined>).detail;
+  if (detail?.directory) {
+    event.preventDefault();
+    if (!page.state.saving) page.run(() => page.back());
+    return;
+  }
   const id = detail?.itemId, quiet = detail?.quiet === true;
   if (typeof id !== "string") return;
   event.preventDefault();
   page.el.gone.hidden = true;
-  page.run(() => page.open(id).catch((error: unknown) => reportUnreadable(page, id, error, quiet)));
+  page.run(async () => {
+    if (page.state.editing && page.state.current) {
+      if (page.state.current.id === id) {
+        // Acknowledge the directory selection without refilling the editor over the draft.
+        page.el.root.dataset.expanded = "true";
+        return;
+      }
+      if (page.state.saving || quiet) return;
+      await page.back();
+      if (page.state.current) return;
+    }
+    await page.open(id).catch((error: unknown) => reportUnreadable(page, id, error, quiet));
+  });
 }
 
 async function refreshIssues(page: IssuesPage, { target, trigger, signal }: RefreshEvent): Promise<void> {
@@ -229,6 +246,7 @@ function listenToPage(page: IssuesPage) {
 
 /** One view in every place it mounts. Writing is never blocked: a capture leaves the composer at once and Issue names it in the background. */
 export function mountIssues(host: IssuesHost): void {
+  host.bindDirectoryPage?.({ capability_id: "issues.directory.list", title: globalThis.t.text("issues.directory.name"), nativeList: true });
   const page = issuesPage(host);
   if (!page) return;
   const { el, scope } = page;

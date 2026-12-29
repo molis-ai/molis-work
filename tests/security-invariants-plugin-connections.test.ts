@@ -201,7 +201,7 @@ test("S-57 RAC-653 the connections page lists a plugin's installation slot and t
   const { install } = await grantConnections(host, space, probe); await grantConnections(host, space, records);
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   // The page opened in the project lists the installations that run there (batch 109-3: none runs on the Home's own).
-  const page = async () => { const response = await request(`/settings/connectors?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
+  const page = async () => { const response = await request(`/settings/connections?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
   const listed = await page();
   assert.ok(listed.includes(`&quot;install_id&quot;:&quot;${install.install_id}&quot;`), "the installation slot is listed");
   assert.ok(!listed.includes("connectionspickerrecords"), "a per_record slot is chosen where its plugin shows the record, not here");
@@ -239,7 +239,7 @@ test("a plugin account that was turned off or disconnected shows its status and 
   });
   const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
   const current = async () => {
-    const response = await request(`/settings/connectors?project=${space.project_id}`);
+    const response = await request(`/settings/connections?project=${space.project_id}`);
     assert.equal(response.status, 200);
     const row = (await response.text()).split('data-plugin-slot="').find(piece => piece.slice(0, piece.indexOf('"')).includes(probe.id))!;
     return row.split("data-plugin-slot-result")[0]!;
@@ -262,7 +262,7 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
   const pinned = activateConnectorConnection(home, { kind: "token", input: { serviceId: "jira", displayName: "Acme Jira", token: `acme.atlassian.net|me@example.com|${BEARER_VALUE}` } });
   const old = withConnectorConnections(home, store => store.createToken({ serviceId: "jira", displayName: "Old Jira", token: `acme.atlassian.net|me@example.com|${BEARER_VALUE}` }));
   // The page opened in the project lists the installations that run there (batch 109-3: none runs on the Home's own).
-  const page = async () => { const response = await request(`/settings/connectors?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
+  const page = async () => { const response = await request(`/settings/connections?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
   const listed = await page();
   // This plugin's own row: Git lists its place for a GitHub account on the same page.
   const own = listed.split('data-plugin-slot="').find(row => row.startsWith("{") && row.slice(0, row.indexOf('"')).includes(probe.id)) ?? "";

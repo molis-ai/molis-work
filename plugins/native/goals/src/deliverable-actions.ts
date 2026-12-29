@@ -120,7 +120,7 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
     bindActionHandler(goalsAttachActions.create, async (input, caller) => {
       // A promotion supplies a localized name for an untitled item. Every other name is the caller's, even with an empty source title.
       const { kind, id } = input.subject;
-      const untitled = input.read?.title === "" && isSourcePromotion(caller, kind);
+      const untitled = input.read !== undefined && input.read.title.trim() === "" && isSourcePromotion(caller, kind);
       const title = input.read?.title.trim() ?? "", excerpt = input.read?.excerpt?.trim() ?? "";
       const source = untitled ? input.name : title;
       // Compare the source and the requested words on retry, independent of translated labels and the reading revision.

@@ -166,15 +166,13 @@ function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTM
 }
 
 function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
-  const { box, api, resultFor, perform, connectionPath, output, itemOf, detailOf, nameFor, step, showState, restoreState, reload, settled } = context;
+  const { box, api, resultFor, perform, connectionPath, output, detailOf, nameFor, step, reload, settled } = context;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const service = form.dataset.connectorAuth!;
     const result = resultFor(form);
-    const item = itemOf(form);
     const check = beginCheck(context, form);
     step(form, "key", 1, "running");
-    showState(item, "running");
     return perform(
       form.querySelector<HTMLButtonElement>("button[type=submit]")!,
       result,
@@ -204,7 +202,6 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
           const error = failure as Failure;
           if (!showUnsavedKeyError(context, form, result, error, Boolean(target), check)) throw error;
           if (form.molisCheck !== check) return;
-          restoreState(item);
           step(form, "key", 1, check.cancelRetry ? "hold" : check.edited ? "cancelled" : "failed");
           return;
         }
@@ -223,10 +220,7 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
         });
         settled();
       },
-      () => {
-        restoreState(item);
-        step(form, "key", 0, "failed");
-      },
+      () => step(form, "key", 0, "failed"),
     );
   });
 }
@@ -513,7 +507,7 @@ function offerConnectionReplacement(context: ConnectionPage, panel: HTMLElement,
 }
 
 export function bindSwitching(context: ConnectionPage) {
-  const { click, make, itemOf, detailOf, showState, restoreState, output, glue, perform, api, connectionPath, usagesOf, rereadUsages, expand, unname, resultFor, reveal, editAddress } = context;
+  const { click, make, itemOf, detailOf, output, glue, perform, api, connectionPath, usagesOf, rereadUsages, expand, unname, resultFor, reveal, editAddress } = context;
   click("[data-connection-reauthorize]", (button) => {
     const panel = detailOf(button);
     const method = button.dataset.connectionMethod;
@@ -568,12 +562,10 @@ export function bindSwitching(context: ConnectionPage) {
     if (!chooser) return;
     chooser.hidden = false;
     button.setAttribute("aria-expanded", "true");
-    showState(itemOf(scope), "switching");
     (chooser.querySelector<HTMLInputElement>("input:checked") || chooser.querySelector("input")!)?.focus();
   });
   const closeSwitch = (scope: HTMLElement, focus?: boolean) => {
     scope.querySelector<HTMLElement>("[data-connection-switch-panel]")!.hidden = true;
-    restoreState(itemOf(scope));
     const opener = scope.querySelector<HTMLElement>("[data-connection-switch]");
     opener?.setAttribute("aria-expanded", "false");
     if (focus) opener?.focus();

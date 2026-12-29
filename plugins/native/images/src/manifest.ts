@@ -1,6 +1,6 @@
 import type { PluginManifest, PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
-import { IMAGES_ACTION_PERMISSIONS, imagePublications, imagesActions, publicationActions } from "./actions.js";
+import { IMAGES_ACTION_PERMISSIONS, imagePublications, imagesActions, imagesPresentation, publicationActions } from "./actions.js";
 import { IMAGES_PLUGIN_ID } from "./contract.js";
 import { IMAGES_DATABASE, IMAGES_FILES_WRITE, IMAGES_IMAGE_GENERATION, IMAGES_OWNER_FILES } from "./declarations.js";
 import { imagesSync } from "./replication.js";
@@ -23,6 +23,7 @@ const ACTION_TEXT = {
   "images.jobs.delete": ["images.cap.jobs-delete.title", "images.cap.jobs-delete.description"],
   "images.images.read": ["images.cap.images-read.title", "images.cap.images-read.description"],
   "images.images.save_copy": ["images.cap.images-save-copy.title", "images.cap.images-save-copy.description"],
+  "images.presentation.recent": ["images.cap.presentation-recent.title", "images.cap.presentation-recent.description"],
   "images.background.tasks": ["images.cap.background-tasks.title", "images.cap.background-tasks.description"],
   "images.search.entries": ["images.cap.search-entries.title", "images.cap.search-entries.description"],
   "images.subject.read": ["images.cap.subject-read.title", "images.cap.subject-read.description"],
@@ -77,6 +78,7 @@ export const imagesManifest: PluginManifest = {
   mainline: { refresh: { revalidate_on_visible: true } },
   owner_files: IMAGES_OWNER_FILES,
   image_generation: IMAGES_IMAGE_GENERATION,
+  presentation: imagesPresentation,
   routes: routes.map(route => route.method === "POST" ? { ...route, max_body_bytes: 160_000 } : route),
   permissions: localizeManifestPermissions([
     // Without it a job cannot save its images, so it is not one the person can leave out.

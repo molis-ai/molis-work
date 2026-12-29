@@ -1,3 +1,4 @@
+import { definePresentationBlockAction, type PresentationBlockMedia, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { createHash } from "node:crypto";
 import { IMAGE_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import {
@@ -216,6 +217,20 @@ const imagesSearchActions = {
   fileContent: defineFileContentAction("images.files.content", [{ kind: "generated_image", title: "Generated images", surface: IMAGES_PLUGIN_ID }], "Generated images", ["images:read"]),
 };
 
+/** The newest pictures, for another page to show (decision 132). */
+const recentPicturesBlock = definePresentationBlockAction("images.presentation.recent", "media", "最近的图片", ["images:read"]);
+export const imagesPresentation = {
+  objects: [],
+  blocks: [{ id: "recent", title: { key: "images.presentation.recent" }, gives: "media", capability_id: recentPicturesBlock.capability_id }],
+} as const satisfies PresentationDeclaration;
+const SHOWN_PICTURES = 12;
+
+function recentPictures(jobs: readonly ImageJob[]): PresentationBlockMedia {
+  const all = jobs.flatMap(job => job.images.map(image => ({ job, image }))), rest = all.length - SHOWN_PICTURES;
+  return { as_of: new Date().toISOString(), ...(rest > 0 ? { rest } : {}), items: all.slice(0, SHOWN_PICTURES).map(({ job, image }) => ({
+    path: `/jobs/${encodeURIComponent(job.id)}/images/${encodeURIComponent(image.id)}`, alt: { literal: titleOf(job) }, subject: { kind: "image_job", id: job.id } })) };
+}
+
 const revisionOf = (job: ImageJob) => job.status === "saved" ? createHash("sha256").update(job.prompt).digest("hex") : `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
 const titleOf = (job: ImageJob) => searchText(displayTitle(job), 80) || uiText.text("images.search.record-title");
 const pictureInfo = (job: ImageJob, image: GeneratedImage) => ({
@@ -304,6 +319,7 @@ export const imagesActions = {
   backgroundTasks: imagesBackgroundTasks,
   searchEntries: imagesSearchActions.entries,
   directoryList: defineDirectoryListAction("images.directory.list", ["images:read"]),
+  recentBlock: recentPicturesBlock,
   subject: imagesSearchActions.subject,
   files: imagesSearchActions.files,
   fileContent: imagesSearchActions.fileContent,
@@ -315,6 +331,7 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
   return [
     bindActionHandler(imagesActions.models, () => ({ models: ports.service().listModels() })),
     bindActionHandler(imagesActions.list, (input, caller) => ports.service().historyPage(callerProject(caller), input)),
+    bindActionHandler(imagesActions.recentBlock, (_input, caller) => recentPictures(ports.service().listJobs(callerProject(caller)))),
     bindActionHandler(imagesActions.backgroundTasks, (_, caller) => imagesBackgroundTasksOf(ports.service().listJobs(callerProject(caller)))),
     bindActionHandler(imagesActions.get, (input, caller) => ({ job: ports.service().getJob(callerProject(caller), input.id) })),
     bindActionHandler(imagesActions.start, async (input, caller) => ({ job: await ports.service().start(callerProject(caller), input, caller) }), {

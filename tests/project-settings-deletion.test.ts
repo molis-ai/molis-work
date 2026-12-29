@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { createMolisWorkLocalHost, vcsDerivedNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 
@@ -431,10 +431,16 @@ test("SSC-23 the settings page asks about the default output directory only when
   assert.equal(replay.status, 200);
   assert.deepEqual(await replay.json(), { ...keptAnswer, replayed: true });
 
-  // Deleted: the folder goes with the project, and the same key without that choice is another request.
+  // Deleted: the folder and the copies of it that writers worked in go with the project, another project's stay, and the same key without that choice is another request.
   const draft = join(outputs, other.project_id, "draft.md");
   await mkdir(dirname(draft), { recursive: true });
   await writeFile(draft, "a draft\n");
+  const copyOf = async (projectId: string) => {
+    const at = join(vcsDerivedNamespace(join(outputs, projectId), "install-git"), "writer-1");
+    await mkdir(at, { recursive: true }); await writeFile(join(at, "draft.md"), "a writer's copy\n");
+    return at;
+  };
+  const copy = await copyOf(other.project_id), neighbour = await copyOf(project.project_id);
   const deletedBody = { delete_confirmed: true, idempotency_key: "output-files-deleted", output_files: "delete" };
   const deleted = await post(deletePath(other.project_id), deletedBody);
   assert.equal(deleted.status, 200);
@@ -443,6 +449,7 @@ test("SSC-23 the settings page asks about the default output directory only when
   assert.equal(deletedAnswer.kept_output_directory, undefined);
   assert.deepEqual(deletedAnswer.deletion.owner_steps.filter(step => step.owner_id === "project-output").map(step => step.state), ["complete"]);
   assert.equal(existsSync(dirname(draft)), false);
+  assert.deepEqual([existsSync(copy), existsSync(neighbour)], [false, true], "only the copies of the deleted folder go");
   const kept2 = await post(deletePath(other.project_id), { ...deletedBody, output_files: "keep" });
   assert.equal(kept2.status, 400);
   assert.equal((await kept2.json() as { code?: string }).code, "catalog.deletion_idempotency_conflict");

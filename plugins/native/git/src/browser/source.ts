@@ -236,7 +236,7 @@ export async function ask(...[page, operation, title, source, revision = page.su
     await rememberOperation(page, operationId, operation);
     dispatched = true;
     const answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
-      body => request<{ review_id: string; outcome?: string }>(page, "/operations", "POST", body, byPress && LOCAL_PRESS.has(operation.action)));
+      (body, final) => request<{ review_id: string; outcome?: string }>(page, "/operations", "POST", body, byPress && final && LOCAL_PRESS.has(operation.action)));
     pressed = answer.outcome !== undefined && answer.outcome !== "pending";
     if (operation.action === "commit" && pressed) page.committing = undoMessage;
     shown = remember(page, asked(answer.review_id, pressed), workspace) && stillShowing();

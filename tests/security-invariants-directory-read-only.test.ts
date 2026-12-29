@@ -5,11 +5,12 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { execFileSync } from "node:child_process";
 import { symlinkSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitActions, writerId } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -18,8 +19,14 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, LocalProjectDatabase, characterRuns, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { storedDirectoryAccess, writeDirectoryAccess } from "../apps/local-host/dist/directory-access.js";
 import { openHomeSqliteDatabase, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { testWorktreePort } from "./fixtures/test-vcs.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 
@@ -311,4 +318,68 @@ test("P1-26: directory-access and AssistantStore canonicalize symlinked and trai
   hostStoreA.setActionEnabled(LOCAL_PERSON_ACTOR_ID, "demo.active", false);
   assert.equal(hostStoreB.disabledActions(LOCAL_PERSON_ACTOR_ID).has("demo.active"), true);
   assert.throws(() => holdActive(), { code: "assistant.action_revoked" }, "AssistantStore on symlink alias receives onRevoked from active Host UPS singleton");
+});
+
+// P2-4 (RCPT-365): restored from prologue-workspace-parent-tools.test.ts — a read-only role's mode and read-only directory posture refuse start-command and write with zero process spawn and zero review created.
+test("RCPT-365, 3e-0b: a read-only role holding start-command and write in a writable directory is refused with zero process spawn and zero review created", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-readonly-role-cmd-"));
+  const workspace = join(root, "workspace");
+  await mkdir(workspace);
+  const requests: { tools?: { name: string }[]; messages: { role: string; content: unknown }[] }[] = [];
+  const probes = [
+    { name: "start-command", input: { executable: "sh", argv: ["-c", "echo PARENT > started.txt"] } },
+    { name: "write", input: { path: "written.txt", text: "PARENT WRITE\n" } },
+  ];
+  const ended = () => {
+    const frames = [
+      { type: "message_start", message: { id: "fixture", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "好的。" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
+      { type: "message_stop" },
+    ];
+    return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+  };
+  const modelEndpoint = await loopbackModel(t, async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    const probe = probes[requests.length - 1];
+    return probe ? cogniaScriptedResponse(probe) : ended();
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
+  const adapter = await createPrologueNodeAdapter({
+    permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "70a89833-37c4-44a8-b376-35b33453a053", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  host.register(adapter);
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const directory = { canonical_path: workspace, realpath_verified: true };
+  const manifest = structuredClone(codingAgentManifest);
+  const role = manifest.roles.find(one => one.role_id === "reader")!;
+  assert.equal(role.execution, "read-only");
+  role.host_tools = [...role.host_tools!, "start-command", "command-stop", "write"];
+  const handle = await host.start(
+    "prologue",
+    { ...owner, session: await adapter.createSession({ ...owner, title: "Read-only fixture" }), directory, role_id: "reader", task: "Check command denial." },
+    { manifest, prompts: codingPrompts, authorizedDirectories: [workspace] },
+  );
+  for (const deadline = Date.now() + 30_000; !["completed", "failed", "cancelled", "stopped"].includes((await adapter.read(handle.ref)).phase);) {
+    assert.ok(Date.now() < deadline, "the round ends");
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  const view = await adapter.read(handle.ref);
+  assert.equal(view.phase, "completed", JSON.stringify({ stop: view.stop_reason, error: (view as { error?: unknown }).error }));
+  assert.ok(requests[0]!.tools!.some(tool => tool.name === "start-command"), "the fixture read-only role is offered start-command");
+  const results = requests.slice(1, 3).map(request => JSON.stringify(request.messages.at(-1)?.content));
+  // With subagent_workspaces removed in #4134, execution: "read-only" always runs in read-only mode on a read-only root:
+  // non-diagnostic start-command is refused by the mode (AGENT_MODE_UNAVAILABLE) and write is refused by the directory (COMMAND_DENIED).
+  assert.match(results[0]!, /(?:COMMAND_DENIED: .*may not run commands\.|AGENT_MODE_UNAVAILABLE: .*only runs named diagnostics)/u, results[0]);
+  assert.match(results[1]!, /COMMAND_DENIED: .*may not change files\./u, results[1]);
+  for (const name of ["started.txt", "written.txt"]) await assert.rejects(access(join(workspace, name)), { code: "ENOENT" }, name);
+  assert.equal(queue.list("b").length, 0, "the refused operations never reach a person as something to approve");
 });

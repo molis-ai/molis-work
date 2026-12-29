@@ -78,6 +78,7 @@ export function installDetail(page: IssuesPage): void {
     state.current = issue;
     state.editing = false;
     page.flag();
+    el.root.dataset.expanded = "true";
     el.home.hidden = true;
     el.detail.hidden = false;
     el.gone.hidden = true;
@@ -120,6 +121,7 @@ export function installDetail(page: IssuesPage): void {
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
       page.flag(item.note, item.missingShots, item.failure, item.kind === "question" || item.kind === "pick");
+      el.root.dataset.expanded = "true";
       el.home.hidden = true;
       el.detail.hidden = false;
       page.mode();
@@ -144,6 +146,7 @@ export function installDetail(page: IssuesPage): void {
     state.current = null;
     state.editing = false;
     el.detail.hidden = true;
+    el.root.dataset.expanded = "false";
     el.home.hidden = false;
     page.render();
     page.listSettled(() => (el.list.querySelector<HTMLElement>('[data-issue-id="' + CSS.escape(id || "") + '"]') ?? el.desc).focus());
@@ -157,9 +160,10 @@ export function installDetail(page: IssuesPage): void {
     if (state.saving || state.importing || !state.editing) return;
     await page.stopReview();
     const data = page.values(), focus = document.activeElement as HTMLElement | null;
-    if (!data.title.trim() || !data.type) {
-      page.flag(t.text("issues.editor.need-title-type"));
-      (data.title.trim() ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
+    const hasTitle = Boolean(data.title.trim());
+    if (!hasTitle || !data.type) {
+      page.flag(t.text(hasTitle ? "issues.editor.need-type" : data.type ? "issues.editor.need-title" : "issues.editor.need-title-type"));
+      (hasTitle ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
       return;
     }
     const target = state.current;

@@ -1,6 +1,6 @@
 {
   "revision": "83ad80c5cc06a1e45ea710cf5aaa9f672afed44f",
-  "generatedAt": "2026-12-29T17:16:53Z",
+  "generatedAt": "2026-12-29T17:21:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10141,6 +10141,10 @@
     {
       "number": 4641,
       "title": "统一紧凑按钮、触屏目标和关联内容对齐规则"
+    },
+    {
+      "number": 4642,
+      "title": "工作台标签组菜单恢复 18px 色点，保留触控范围"
     }
   ]
 }

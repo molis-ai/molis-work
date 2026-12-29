@@ -26,6 +26,8 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
       roles: [{ title: "编辑", instructions: "先列提纲，再写。" }], first_task: "写好周六的入场指引" }),
   ]);
   await h.setModel();
+  const HABIT = "标题都不超过八个字";
+  await h.ok(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/memory/items`, { text: HABIT, kind: "preference", spaces: ["*"] });
   const brought = join(h.directory, "..", `riverside-${randomUUID()}`); mkdirSync(brought); t.after(() => rmSync(brought, { recursive: true, force: true }));
   const text = "# 入场安排\n\n闸口在东门，六点半开放。\n"; writeFileSync(join(brought, "入场.md"), text);
   const id = randomUUID();
@@ -55,7 +57,8 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
   assert.equal(roundMaterialText(first, "space"), undefined, "it runs in the personal space, whose plugins are not the ones being arranged");
   const offered = (JSON.parse(first) as { tools: { function: { name: string } }[] }).tools.map(tool => tool.function.name);
   assert.ok(offered.includes("ask-user") && offered.includes("change-reversible"), offered.join(", "));
-  for (const other of ["dispatch-subagent", "delegate-work", "remember", "write", "board-plan"]) assert.ok(!offered.includes(other), `${other} is not for arranging`);
+  assert.deepEqual([offered.includes("list-memories"), first.includes("memory-cards"), first.includes(HABIT)], [true, true, false], "it is told of what is kept and may look, and keeps nothing");
+  for (const other of ["dispatch-subagent", "delegate-work", "remember", "suggest-memory", "forget-memory", "erase-from-memory", "write", "board-plan"]) assert.ok(!offered.includes(other), `${other} is not for arranging`);
   assert.ok(!first.includes("东门") && third.includes("东门"), "the material is read when the round asks for it, not before");
   const projects = () => h.withCatalog({ homeDirectory: h.directory }, catalog => catalog.listProjects().map(project => project.display_name));
   assert.ok(!(await projects()).includes("河岸放映会"), "a proposal makes no project");

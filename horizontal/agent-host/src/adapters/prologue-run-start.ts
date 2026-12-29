@@ -73,7 +73,7 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   }
   if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("MCP review is not connected to this runtime", { key: "common.error.invalid" });
   if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("Context compaction unavailable", { key: "common.error.invalid" });
-  if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime", { key: "common.error.invalid" });
+  if ((role.actions?.tools.length || role.action_gateway || role.memory_lookup) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime", { key: "common.error.invalid" });
   return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
@@ -131,7 +131,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     mcp_tools: request.mcp_tools ?? [],
     mcp_sources: request.mcp_sources ?? [],
     ...(role.actions ? { actions: role.actions } : {}),
-    ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
+    ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}), ...(role.memory_lookup ? { memory_lookup: role.memory_lookup } : {}),
     mode,
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}), ...(request.resume_answer ? { answers: request.resume_answer.run_id } : {}),

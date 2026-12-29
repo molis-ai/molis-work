@@ -3,7 +3,7 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/module
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { AgentActionClient, AgentDelegatedWork } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentDelegatedWork, AgentMemoryListing } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pageByKey, pageInOrder } from "@molis-ai/molis-work-plugin-sdk";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_GUIDES, isDelegationRefusal, MEMORY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
 import { guardGatewayTool, lookupPage, requireText, type Gateway, type GatewayRefusalRecorder, type GatewayToolRun } from "./prologue-action-directory.js";
@@ -39,6 +39,10 @@ const DELEGATE_PLACEMENT = {
   for_event: { type: "object", required: ["kind", "id"], properties: { kind: { type: "string" }, id: { type: "string" } }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].event.body },
   track: { type: "boolean", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].track.body },
 } as const;
+
+/** What a look-up of memories is asked with, whichever round it is given to. */
+const MEMORY_LOOKUP = { type: "object", properties: { card_id: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.list].card.body },
+  query: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.list].query.body }, asked_for: { type: "boolean", description: GATEWAY_GUIDES[MEMORY_TOOLS.list].asked.body }, ...PAGE_REQUEST_PROPERTIES } };
 
 const FACT_FIELDS = { work_id: { type: "string" }, pending_id: { type: "string" }, facts: { type: "array", items: { type: "string" } } };
 
@@ -80,8 +84,7 @@ export function companionToolDefinitions(
         expires_at: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].expires.body },
         card_id: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.remember].card.body },
       } }, "external_send"),
-    tool(MEMORY_TOOLS.list,
-      { type: "object", properties: { card_id: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.list].card.body }, query: { type: "string", description: GATEWAY_GUIDES[MEMORY_TOOLS.list].query.body }, ...PAGE_REQUEST_PROPERTIES } }, "read"),
+    tool(MEMORY_TOOLS.list, MEMORY_LOOKUP, "read"),
     tool(MEMORY_TOOLS.forget,
       { type: "object", required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "external_send"),
     tool(MEMORY_TOOLS.erase,
@@ -147,20 +150,20 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
     [MEMORY_TOOLS.list]: memoryTool(async (args, { signal, callId }, operation_id) => {
       const request = lookupPage(args);
       const card_id = args.card_id === undefined ? undefined : text(args.card_id, "card_id"), query = args.query === undefined ? undefined : text(args.query, "query");
-      const { directory, items } = await available().list({ signal, operation_id }, { ...(card_id ? { card_id } : {}), ...(query ? { query } : {}) });
+      const { directory, items } = await available().list({ signal, operation_id }, { ...(card_id ? { card_id } : {}), ...(query ? { query } : {}), ...(args.asked_for === true ? { asked_for: true } : {}) });
       // The directory first; a card, or words to look for, brings the memories.
       if (!card_id && !query) {
         const { cards = [], unfiled = 0, places = [] } = directory ?? {}, page = pageInOrder(cards, request, DIRECTORY_CARDS, reader, ["memory-cards"]);
         return JSON.stringify({ cards: page.items, ...(page.next_cursor ? { cards_in_all: cards.length } : {}), ...(request.cursor ? {} : { unfiled, places: places.slice(0, DIRECTORY_CARDS),
           ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
       }
-      const page = pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]);
+      const page = pageByKey(items, request, 40, inOrder, reader, ["memories", card_id ?? "", query ?? "", args.asked_for === true]);
       const ids = page.items.map(memory => memory.memory_id), { hand_over, shown } = available();
       const { given, above } = hand_over && ids.length ? await hand_over(ids, signal) : { given: [], above: [] };
       const rest = page.items.filter(({ memory_id }) => !given.includes(memory_id) && !above.includes(memory_id));
       shown?.(rest.map(one => one.memory_id));
       if (hand_over && rest.length) await answered?.(rest.flatMap(({ memory_id, version }) => version === undefined ? [] : [{ memory_id, version }]), callId);
-      return JSON.stringify({ ...page, items: page.items.map(({ version: _version, text, ...line }) =>
+      return JSON.stringify({ ...page, ...(page.next_cursor ? { items_in_all: items.length } : {}), items: page.items.map(({ version: _version, text, ...line }) =>
         ({ ...line, ...(given.includes(line.memory_id) ? { words: "given after this result" } : above.includes(line.memory_id) ? { words: "given above" } : { text }) })) });
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
@@ -259,6 +262,20 @@ export function childAnswerTool(inform: NonNullable<import("./prologue-node-kit.
         execute => guardGatewayTool(execute, feedback, signal, reviews, refused), feedback, "noDelegate");
       return tool((send, args, execution) => supplyInformation(args, execution, send, feedback))(call);
     } },
+  }) };
+}
+
+/** The order a card is read in, a page at a time: this project's own, then what is used more widely, the newest of each first. */
+const inOrder = ({ memory_id, used_in, noted_at }: AgentMemoryListing["items"][number]) =>
+  JSON.stringify([used_in === "this_project" ? 0 : used_in === "another_project" ? 2 : 1, String(1e15 - (noted_at ? Date.parse(noted_at) : 0)).padStart(16, "0"), memory_id]);
+
+/** The look-up of a round without the gateway: the gateway's own tool, alone. */
+export function memoryLookupTool(memory: NonNullable<AgentActionClient["memory"]>, timeoutMs: number, feedback: GatewayFeedback, signal: AbortSignal, reviews: PrologueActionReviews,
+  refused: GatewayRefusalRecorder, answered: Gateway["answered"]): import("./prologue-round-extension.js").RoundExtensionToolAugmentation {
+  const name = MEMORY_TOOLS.list, run = memoryExecutors(globalThis.crypto.randomUUID(), memory, execute => guardGatewayTool(execute, feedback, signal, reviews, refused), feedback, answered)[name]!;
+  return { name, apply: ({ tools, executors }) => ({
+    tools: [...tools, { executor: name, registration: { name, timeoutMs, ...repeatableRead(false), description: GATEWAY_GUIDES[name].description.body, parameters: MEMORY_LOOKUP } }],
+    executors: { ...executors, [name]: run },
   }) };
 }
 

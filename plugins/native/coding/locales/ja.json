@@ -672,6 +672,7 @@
     "coding.material.capability-directory": "使える機能",
     "coding.material.reader-directory": "原本の読み取り方法",
     "coding.material.method-directory": "使えるスキル",
+    "coding.material.memory-directory": "メモリカードの一覧",
     "coding.material.chosen": {
       "plural_arg": "count",
       "forms": {

@@ -487,6 +487,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   await main.waitFor("document.querySelector('[data-issue-resume] [data-resume-prompt=resume]') && document.querySelector('[data-issue-flag]').hidden", 15_000);
   assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=description]').value"), words);
   assert.equal((await browser.web.get<{ items: unknown[] }>(ISSUES_API + "/list")).items.length, 0, "nothing is recorded before the person asks");
+  const submittedShots = await main.evaluate<string[]>("[...document.querySelectorAll('[data-issue-edit-shots] img')].map(img => img.alt)");
   await main.click("[data-issue-resume] [data-resume-prompt=resume]");
   await main.waitFor(`document.querySelector('[data-issue-list] [data-issue-saved] strong')?.textContent === ${JSON.stringify(title)} && !document.querySelector('[data-issue-list] [data-state]')`, 30_000);
 
@@ -499,7 +500,10 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   assert.equal((await browser.web.get<{ items: unknown[] }>(ISSUES_API + "/list")).items.length, 0);
 
   // The second capture reaches storage but loses its reply and immediate check. The visible action only reads the issue.
-  await main.waitFor("document.querySelector('[data-issue-thumbs] figure') && !document.querySelector('[data-issue-submit]').disabled");
+  const thumbnails = "[...document.querySelectorAll('[data-issue-thumbs] img')].map(img => img.alt)";
+  assert.deepEqual(await main.evaluate(thumbnails), submittedShots, "undo restores the screenshots that were submitted after returning from settings");
+  await paste("receipt.png");
+  await main.waitFor(`document.querySelector('[data-issue-thumbs] img[alt="receipt.png"]') && !document.querySelector('[data-issue-submit]').disabled`);
   await main.evaluate(`(() => {
     const request = window.molisWorkRequest;
     window.names = 0;
@@ -522,7 +526,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   await main.click("[data-issue-list] [data-molis-failure-step=check_result]");
   await main.waitFor("document.querySelector('[data-issue-view]').checkVisibility()");
   assert.deepEqual(await main.evaluate(`[document.querySelector('[data-issue-text]').textContent,
-    document.querySelector('[data-issue-view-shots] img')?.alt, window.names, window.issueReads]`), [words, "after.png", 1, 2]);
+    [...document.querySelectorAll('[data-issue-view-shots] img')].map(img => img.alt), window.names, window.issueReads]`), [words, [...submittedShots, "receipt.png"], 1, 2]);
   await main.click("[data-issue-back]");
   await main.waitFor("document.querySelector('[data-issue-saved]')?.dataset.issueId === window.missingReceipt");
   assert.equal(await main.evaluate("document.querySelectorAll('[data-issue-id]').length"), 1);

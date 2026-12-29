@@ -45,7 +45,7 @@ export const PLATFORM_AREA_STYLES = /* @__PURE__ */ (() => {
  * §13.5): a platform area (`mw-platform-area`, styles/platform-area.ts) whose height is the shell's, two steps by width and one line
  * once folded. The header (with, while a key is entered or an account picked, where the key goes or who may use it) and the buttons hold their place;
  * what the card says in between scrolls. The foot holds at most two
- * buttons (cancel and the step's own); in the narrow step each is a 44px target, side by side where both labels fit and stacked
+ * buttons (cancel and the step's own) with 44px touch targets, side by side where both labels fit and stacked
  * (the step's own on top) where they do not, so the header's fixed line still leaves the middle its floor at the smallest window (ASC-71). Another way
  * (换一个) is a quiet button in the body, beside the key field where there is one; what the card answers sits right under that field.
  * The accounts to choose from are the component board's choices, one a line.
@@ -87,7 +87,7 @@ export const CONNECTION_NEED_AREA_STYLES = `
 .connection-need-area__note.is-error{color:color-mix(in srgb,var(--red) 78%,var(--ink))}
 .connection-need-area__foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;height:44px}
 .connection-need-area__foot .mw-btn{flex:none;max-width:100%}
-@container (max-width:479.98px){.connection-need-area__foot{flex-flow:row-reverse wrap-reverse;align-items:stretch;height:auto}.connection-need-area__foot .mw-btn{flex:1 1 auto;min-height:44px}}
+@container (max-width:479.98px){.connection-need-area__foot{flex-flow:row-reverse wrap-reverse;align-items:stretch;height:auto}.connection-need-area__foot .mw-btn{flex:1 1 auto;min-height:var(--compact-h)}}
 .connection-need-area[data-stage=line]{grid-template-rows:1fr;padding:0 6px 0 14px;animation:none}
 .connection-need-area__line{display:flex;align-items:center;gap:8px;min-width:0}
 .connection-need-area__line>p{flex:1 1 auto;min-width:0;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}.connection-need-area__line>p:focus{outline:none}

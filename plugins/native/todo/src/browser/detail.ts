@@ -365,6 +365,7 @@ export function installDetail(page: TodoPage): void {
     if (wasHidden) arrive(el.workspace);
     el.heading.textContent = title.value = item.title;
     notes.value = item.notes;
+    title.readOnly = notes.readOnly = page.$('[data-todo-pop-open="link"]').hidden = !!item.archived_at;
     page.field("due_date").value = item.due_date || "";
     page.field("due_time").value = item.due_time || "";
     page.field("planned_date").value = item.planned_date || "";
@@ -376,9 +377,22 @@ export function installDetail(page: TodoPage): void {
     page.field("waiting.since").value = item.waiting?.since ?? "";
     page.field("waiting.address").value = item.waiting?.contact?.address ?? "";
     titleError(false); fitArea(title); fitArea(notes);
-    if (switching) { page.closePop(); page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false; page.$("[data-todo-scroll]").scrollTop = 0; toast.hidden = true; state.works = []; }
+    if (switching || item.archived_at) {
+      page.$("#todo-dates").hidden = true;
+      page.$("[data-todo-dates]").setAttribute("aria-expanded", "false");
+    }
+    if (switching) {
+      page.closeSide();
+      page.$("#todo-wait-edit").hidden = !!item.waiting?.who;
+      page.closePop();
+      page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false;
+      page.$("[data-todo-scroll]").scrollTop = 0;
+      toast.hidden = true;
+      state.works = [];
+    }
     renderSources(page, item); renderLinks(page, item); renderHistory(page); paintOtherEdits(page); renderWorks(page);
-    page.detailHint(""); page.paintSave();
+    page.detailHint(""); page.paintSave(); page.paintReader();
+    if (switching) el.heading.focus({ preventScroll: true });
     el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach(row => row.classList.toggle("is-current", row.dataset.todoRow === item.id));
   };
   const detailPath = (id: string) => `/items/${encodeURIComponent(id)}`;
@@ -426,6 +440,7 @@ export function installDetail(page: TodoPage): void {
   const hideDetail = () => {
     state.detailTicket++; state.selected = null; page.closePop(); page.closeSide();
     el.bench.setAttribute("data-expanded", "false"); el.workspace.hidden = true;
+    page.paintReader();
     el.rowsEl.querySelectorAll(".is-current").forEach(row => row.classList.remove("is-current"));
     page.publishContext();
   };
@@ -470,7 +485,11 @@ export function installDetail(page: TodoPage): void {
     const titleText = payload.item.title;
     page.showNote(status === "done" ? completedNote(payload) : status === "open" ? uiText.text("todo.note.reopened", { title: titleText }) : uiText.text("todo.note.status-now", { title: titleText, status: page.statusName(status) }), { undo: undoOf(payload) });
     if (state.selected?.id === id) {
-      if (status === "waiting") page.field("waiting.who").focus();
+      if (status === "waiting") {
+        page.$("#todo-wait-edit").hidden = false;
+        page.paintDraft();
+        page.field("waiting.who").focus();
+      }
       if (status === "done") arrive(page.$<HTMLElement>('[data-todo-pop-open="status"]'));
     }
     if (status === "done") page.settled(() => {

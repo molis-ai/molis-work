@@ -27,6 +27,8 @@ async function openRecord(page: TodoPage, id: string): Promise<boolean> {
     if (ticket !== state.detailTicket) return false;
     page.closeSide();
     await page.openDetail(id);
+    if (state.selected?.id !== id) return false;
+    page.paintReader(true);
     return true;
   } catch (error) {
     if (isAbort(error)) return false;
@@ -48,6 +50,7 @@ export function listen(page: TodoPage): void {
       searchTimer = 0;
       if (signal.aborted) return;
       state.query = el.search.value.trim();
+      state.picking = false;
       state.picked.clear();
       void page.load().catch((error: Error) => page.showFailure(error));
     }, 250);
@@ -82,6 +85,7 @@ export function listen(page: TodoPage): void {
     const name = field.dataset.todoField ?? "";
     if (name === "title" || name === "notes") fitArea(field);
     if (name === "notes") page.paintOtherEdits();
+    if (name.startsWith("waiting.")) page.paintDraft();
     if (name === "title" && showsText(field.value)) { field.setAttribute("aria-invalid", "false"); page.$("[data-todo-title-error]").hidden = true; }
     page.queueSave(fieldAttribute(name));
     if (field.type === "hidden") page.paintDraft();
@@ -103,6 +107,7 @@ export function listen(page: TodoPage): void {
         if (!closed) return;
         state.view = directoryView(directory.filters);
         state.query = el.search.value = directory.search ?? "";
+        state.picking = false;
         state.picked.clear();
         await page.load();
       }).catch((error: Error) => { if (!isAbort(error)) page.showFailure(error); });

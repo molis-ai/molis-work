@@ -288,7 +288,7 @@
     "jelly.error.move-day-missing": "移動先の日付を選んでください。",
     "jelly.field.no-repeat": "繰り返さない",
     "jelly.repeat.back": "予定に戻る",
-    "jelly.repeat.done": "完了",
+    "jelly.repeat.done": "決定",
     "jelly.repeat.stop": "繰り返さない",
     "jelly.repeat.stopped": "繰り返しを停止し、{date} の回のみ残しました。",
     "jelly.scope.ask-change": "「{title}」のどの回を変更しますか？",

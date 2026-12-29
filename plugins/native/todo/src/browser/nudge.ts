@@ -1,6 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml, icon, renderButton, renderSelect } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoWaitingPerson } from "../contract.js";
 import type { TodoNudgeDraft, TodoNudged } from "../nudge.js";
 import { isMailAddress } from "../shared.js";
 import { isoDay, readTodoPages, type TodoPage, type TodoRow } from "./page.js";
@@ -30,15 +29,22 @@ const FOLLOW_NAMES: Record<string, string> = { "1": "todo.nudge.follow-tomorrow"
 export function installNudge(page: TodoPage): void {
   const { host, state } = page, letters = new Map<string, Letter>();
   const draftAction = { capability_id: "todo.nudge.draft" };
-  page.openNudge = async (person: TodoWaitingPerson) => {
+  page.openNudge = async target => {
+    // A detail draft concerns only this item. Never carry text or a recipient into another wait.
+    const item = "id" in target ? target : null;
+    const person = "key" in target ? target : {
+      key: JSON.stringify([target.id, target.waiting?.who, target.waiting?.contact?.address]),
+      who: target.waiting?.who ?? "", contact: target.waiting?.contact ?? null,
+    };
+    if (!person.who) return;
     if (letters.get(person.key)?.sending) { page.showNote(uiText.text("todo.note.letter-on-its-way", { who: person.who })); return; }
-    const items = await readTodoPages<TodoRow>(page.request, `/items?${new URLSearchParams({ view: "waiting", person: person.key })}`, host.scope.signal);
+    const items = item ? [item] : await readTodoPages<TodoRow>(page.request, `/items?${new URLSearchParams({ view: "waiting", person: person.key })}`, host.scope.signal);
     if (!host.scope.alive || !items.length) return;
     const letter = letters.get(person.key) ?? { subject: "", text: "", address: person.contact?.address ?? "", follow: 2, left: new Set<string>(), seen: new Set<string>(), typed: false, about: "", sending: null };
     letters.set(person.key, letter);
     // What joined since the person wrote is not in their words, so it is theirs to tick.
     for (const { id } of items) { if (letter.typed && !letter.seen.has(id)) letter.left.add(id); letter.seen.add(id); }
-    page.openSide("nudge", { title: uiText.text("todo.nudge.title"), back: `[data-todo-nudge="${CSS.escape(person.key)}"]` }, (body, signal) => {
+    page.openSide("nudge", { title: uiText.text("todo.nudge.title"), back: item ? "[data-todo-draft-wait]" : `[data-todo-nudge="${CSS.escape(person.key)}"]` }, (body, signal) => {
       const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: FOLLOWS.map(days =>
         `<option value="${days ?? ""}"${days === letter.follow ? " selected" : ""}>${escapeHtml(days === null ? uiText.text("todo.nudge.follow-never") : uiText.text(FOLLOW_NAMES[days]!, { date: dateArg(inDays(days), "month-day") }))}</option>`).join("") });
       body.innerHTML = `${items.length > 1 ? `<div class="todo-nudge-items" role="group" aria-label="${escapeHtml(uiText.text("todo.nudge.items-label"))}">${items.map(item =>

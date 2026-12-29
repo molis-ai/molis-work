@@ -102,6 +102,71 @@ test("Todo status history and notifications use the actor, title and status in t
   }
 });
 
+test("Todo reader follows the visible groups, continues pages, and keeps a just-finished item in place for undo", async () => {
+  const script = buildSync({
+    entryPoints: ["plugins/native/todo/src/browser/reader.ts"], bundle: true, platform: "browser", format: "iife", globalName: "reader", write: false,
+  }).outputFiles[0]!.text;
+  const reader = runInNewContext(script + "\nreader", { t: { text: pageText("zh", "todo") } });
+  const span = { textContent: "" };
+  const element = () => ({ textContent: "", hidden: false, disabled: false, setAttribute() {}, querySelector: () => span });
+  const nodes = new Map<string, ReturnType<typeof element>>();
+  const $ = (selector: string) => {
+    if (!nodes.has(selector)) nodes.set(selector, element());
+    return nodes.get(selector)!;
+  };
+  const row = (id: string, person: string | null = null) => ({ id, title: id, person });
+  const first = row("报价"), second = row("车牌", "chen"), last = row("到场时间", "chen");
+  const state = {
+    items: [second, first], selected: first, counts: { all: 3, waiting: 2 }, view: "all", query: "", people: new Map(),
+    listCursor: "next" as string | null, listTotal: 3,
+  };
+  const opened: string[] = [];
+  let continuations = 0, refuse = false;
+  const page = {
+    $, state, el: { workspace: new EventTarget() },
+    host: { scope: new AbortController(), recordSelected(id: string) { opened.push(id); } },
+    paintReader() {}, step: async (_by: number) => {}, openLinked: async (_id: string) => {}, back: async () => {},
+    async openDetail(id: string) {
+      if (refuse) return;
+      state.selected = state.items.find(item => item.id === id) ?? row(id);
+      page.paintReader();
+    },
+    async loadList(_signal: unknown, more: boolean) {
+      assert.equal(more, true);
+      continuations++;
+      state.items.push(last);
+      state.listCursor = null;
+      page.paintReader();
+    },
+  };
+  reader.installReader(page);
+  page.paintReader();
+  const position = () => $("[data-todo-position]").textContent;
+  assert.equal(position(), "1 / 3");
+  assert.ok($('[data-todo-step="-1"]').disabled);
+  await page.step(1);
+  assert.equal(state.selected.id, second.id);
+  assert.equal(continuations, 0);
+  state.items = [first];
+  state.listTotal = 2;
+  page.paintReader();
+  assert.equal(position(), "2 / 3");
+  await page.step(1);
+  assert.equal(continuations, 1);
+  assert.equal(state.selected.id, last.id);
+  assert.equal(position(), "2 / 2");
+  assert.ok($('[data-todo-step="1"]').disabled);
+  await page.openLinked("装箱单");
+  assert.ok($("[data-todo-pager]").hidden);
+  refuse = true;
+  await page.back();
+  assert.equal(state.selected.id, "装箱单");
+  refuse = false;
+  await page.back();
+  assert.equal(state.selected.id, last.id);
+  assert.deepEqual(opened, [first.id, second.id, last.id, "装箱单", last.id]);
+});
+
 test("Wave 2C Todo page.flush commits confirmed save and does not re-dirty when post-save readItem fails", async () => {
   const script = buildSync({
     stdin: { contents: 'export { installDetail } from "./detail.ts";', resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
@@ -655,6 +720,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
 
     const batchBar = new MiniEl();
     batchBar.hidden = true;
+    const multi = new MiniEl(), pickPage = new MiniEl();
     const clearBtn = new MiniEl();
     clearBtn.dataset = { todoBatchAction: "clear" };
     batchBar.appendChild(clearBtn);
@@ -671,6 +737,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     const page: Record<string, unknown> = {
       host: { scope: { get alive() { return alive; }, signal: controller.signal } },
       el: { bench, rowsEl, batchBar },
+      $: (selector: string) => selector === "[data-todo-multi]" ? multi : pickPage,
       state: {
         view: "today",
         query: "",

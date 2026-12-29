@@ -103,6 +103,18 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   release();
   await until(() => item(credits).waiting!.contact?.address, address => address === "chen@riverside.example", "the nudge is written down");
   assert.equal(sent.length, 2);
+
+  // Opening the same contact from one detail must not reuse the group draft or include its other items.
+  await page.click(`[data-todo-row="${hours}"] .todo-title`);
+  await page.waitFor("document.querySelector('[data-todo-draft-wait]')?.checkVisibility()");
+  await page.click("[data-todo-draft-wait]");
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]')?.value === '您好，想再确认 一件事。'`);
+  assert.equal(await words("to"), contact.address);
+  assert.ok(drafts.at(-1)?.includes("露台借用时间"));
+  assert.ok(!drafts.at(-1)?.includes("电源在哪一侧"));
+  await page.click("[data-todo-side-close]");
+  await page.click("[data-todo-back]");
+  assert.equal(sent.length, 2, "drafting from a detail never sends");
 });
 
 test("an existing to-do previews the remaining dates after the first of three is done", { timeout: 120_000 }, async t => {
@@ -119,7 +131,7 @@ test("an existing to-do previews the remaining dates after the first of three is
   const row = `[data-todo-row="${second.id}"] .todo-title`;
   await page.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
   await page.click(row);
-  await page.waitFor("document.querySelector('[data-todo-repeat-here]')?.checkVisibility()");
+  await page.waitFor("document.querySelector('[data-todo-repeat-label]')?.checkVisibility()");
   const dates = "[...document.querySelectorAll('.mw-rec-next time')].map(el => el.dateTime)";
   const remaining = [day(1), day(2)];
   const change = (field: "until" | "end" | "every", value: string) => page.evaluate(`(() => {
@@ -128,7 +140,7 @@ test("an existing to-do previews the remaining dates after the first of three is
     control.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   const edit = async (field: "until" | "end", value: string, before: string[], after: string[]) => {
-    await page.click("[data-todo-repeat-here]");
+    await page.click("[data-todo-repeat-label]");
     await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
     assert.deepEqual(await page.evaluate(dates), before);
     await change(field, value);
@@ -141,7 +153,7 @@ test("an existing to-do previews the remaining dates after the first of three is
   await edit("until", day(1), remaining, [day(1)]);
   await edit("until", day(7), [day(1)], remaining);
   await edit("end", "count", remaining, remaining);
-  await page.click("[data-todo-repeat-here]");
+  await page.click("[data-todo-repeat-label]");
   await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
   assert.deepEqual(await page.evaluate(dates), remaining);
   await change("every", "2");
@@ -173,6 +185,8 @@ test("125-2 a to-do repeats by the shared editor; done, it says when the next on
   assert.equal(await page.evaluate("document.querySelector('[data-todo-closed-fold]')"), null);
   await page.click(`[data-todo-row="${id}"] .todo-title`);
   await page.waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden");
+  await page.click(".todo-more > summary");
+  await page.click("[data-todo-dates]");
   await page.click("[data-todo-repeat-here]");
   await page.waitFor("document.querySelector('[data-todo-side=\"repeat\"] [data-rec=\"unit\"]')");
   await page.click('[data-rec="unit"][data-value="day"]');

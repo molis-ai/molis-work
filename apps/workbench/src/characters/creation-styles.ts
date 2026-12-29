@@ -94,7 +94,7 @@ export const ROLE_CREATION_STYLES = `
   .roles-opening span { font-size: 13px; color: var(--muted); }
   .roles-opening span:empty { display: none; }
   .roles-drawer[data-role-view] .roles-impact { flex: 1 1 10rem; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--muted); font-size: 13px; text-wrap: pretty; }
-  .roles-drawer[data-role-view] .roles-drawer__foot > .mw-btn { min-height: 40px; padding-inline: 20px; margin-left: auto; }
+  .roles-drawer[data-role-view] .roles-drawer__foot > .mw-btn { margin-left: auto; }
   .roles-drawer[data-role-view] .roles-drawer__foot > .mw-btn:disabled { opacity: .55; }
   .roles-drawer[data-role-view] .roles-drawer__foot kbd { margin-inline-start: 8px; font: inherit; opacity: .78; padding: 0; background: none; color: inherit; border: none; box-shadow: none; }
   .roles-drawer[data-role-view] .roles-drawer__foot .roles-btns { width: auto; justify-content: flex-end; }
@@ -165,7 +165,7 @@ export const ROLE_CREATION_STYLES = `
   .roles-mini { margin: 0 0 18px; font-size: 15px; color: var(--muted); letter-spacing: .04em; overflow-wrap: anywhere; }
   .roles-detail-nav { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px; }
   .roles-detail-nav h3 { margin: 0; font-size: 17px; font-weight: var(--weight-title); outline: none; }
-  .roles-detail-nav button.roles-link { min-height: 36px; color: var(--ink); font-size: 14px; font-weight: var(--weight-control); }
+  .roles-detail-nav button.roles-link { min-height: var(--compact-h); color: var(--ink); font-size: 14px; font-weight: var(--weight-control); }
   .roles-detail-nav button.roles-link:hover { text-decoration: underline; }
   .roles-drawer[data-role-view] [data-character-tools-section] > .mw-check-row { display: none; }
   .roles-drawer[data-role-view] .roles-scope { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 0; }

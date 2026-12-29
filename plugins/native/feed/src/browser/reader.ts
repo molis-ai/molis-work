@@ -66,7 +66,7 @@ function attachmentNote(file: FeedAttachmentView): string {
 
 function renderAttachments(itemId: string, files: readonly FeedAttachmentView[], p: FeedUiPrimitives, primary: boolean): string {
   const rows = files.map(file => {
-    const about = [file.byte_length === null ? "" : sizeText(file.byte_length), attachmentNote(file)].filter(Boolean).join(" · ");
+    const size = file.byte_length === null ? "" : sizeText(file.byte_length);
     const usable = file.state !== "gone";
     const filename = `${p.icon("paperclip")}<strong>${p.escape(file.name)}</strong>`;
     const open = usable && file.opens
@@ -74,7 +74,8 @@ function renderAttachments(itemId: string, files: readonly FeedAttachmentView[],
       : `<span class="feed-attachment-name">${filename}</span>`;
     const ask = usable && file.asks ? `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-feed-attachment-action="ask" aria-label="${p.escape(uiText.text("feed.attachment.ask-about", { name: file.name }))}" title="${uiText("feed.attachment.about")}">${uiText("feed.attachment.ask")}</button>` : "";
     return `<li class="feed-attachment" data-feed-attachment="${p.escape(file.attachment_id)}" data-feed-item-id="${p.escape(itemId)}" data-feed-subject="${p.escape(file.subject_id)}" data-feed-name="${p.escape(file.name)}" data-feed-file="${p.escape(file.file)}" data-feed-opens="${file.opens ?? ""}" data-feed-state="${file.state}">
-      ${open}<small data-feed-attachment-note aria-live="polite">${p.escape(about)}</small>${ask}</li>`;
+      ${open}<small class="feed-attachment-size">${p.escape(size)}</small>
+      <small data-feed-attachment-note aria-live="polite">${p.escape(attachmentNote(file))}</small>${ask}</li>`;
   }).join("");
   return `<section class="feed-attachments" aria-label="${uiText("feed.attachment.title")}"${primary ? " data-feed-main-files" : ""}><ul>${rows}</ul></section>`;
 }

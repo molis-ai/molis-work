@@ -27,6 +27,16 @@ function viewKeyFor(page: TodoPage, item: TodoRow | ItemPayload["item"]): string
 export function installQuick(page: TodoPage): void {
   const { el, state } = page;
   let pause = 0, edit = 0, reading: AbortController | null = null;
+  const trigger = page.$("[data-todo-new]");
+  const show = (open: boolean) => {
+    el.quick.hidden = !open;
+    trigger.setAttribute("aria-expanded", String(open));
+    (open ? el.quickInput : trigger).focus();
+  };
+  trigger.addEventListener("click", () => show(el.quick.hidden), { signal: page.host.scope.signal });
+  el.quickInput.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !quickIme.isActive(event)) { event.preventDefault(); show(false); }
+  }, { signal: page.host.scope.signal });
   const quickState = (): QuickState | null => {
     const text = el.quickInput.value.trim();
     if (!showsText(text)) return null;

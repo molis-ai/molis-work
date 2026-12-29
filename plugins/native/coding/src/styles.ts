@@ -304,7 +304,8 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
   /* The title keeps its line; the view switch and the header's buttons go under it rather than squeezing it to nothing. */
   .coding-dialogue-head { flex-wrap:wrap; row-gap:8px; }
   .coding-identity { flex:1 1 220px; }
-  [data-coding-workbench] :is(.mw-btn,.mw-toggle,.mw-dir-row,.mw-select-picker__trigger,.coding-pull) { min-height:44px; }
+  [data-coding-workbench] :is(.mw-btn,.mw-toggle,.coding-pull) { min-height:var(--compact-h); }
+  [data-coding-workbench] :is(.mw-dir-row,.mw-select-picker__trigger) { min-height:44px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   [data-coding-results=true] .coding-tools { animation:craft-rise var(--dur-move) var(--ease-quint) both; }
@@ -399,7 +400,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
 
 /* Results: its glyph and how many there are; its name is read out and shown on hover. */
-.coding-head-actions .coding-results-toggle { height:32px; min-height:32px; padding:0 8px; gap:6px; font-size:12px; color:var(--ink-soft); }
+.coding-head-actions .coding-results-toggle { height:var(--compact-h); min-height:var(--compact-h); padding:0 8px; gap:6px; font-size:12px; color:var(--ink-soft); }
 .coding-head-actions .coding-results-toggle svg { width:16px; height:16px; }
 
 /* Change reader: a compact index of writes, folded hunks, and comments docked below. */
@@ -463,10 +464,10 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-line-note-status:empty { display:none; }
 @container molis-coding (max-width:760px) {
   .coding-change-head { padding:12px 8px 12px 16px; }
-  .coding-change-actions .mw-btn,.coding-change-write { min-height:44px; }
-  .coding-change-actions .coding-change-close { width:44px; }
+  .coding-change-actions .mw-btn,.coding-change-write { min-height:var(--compact-h); }
+  .coding-change-actions .coding-change-close { width:var(--compact-h); }
   [data-coding-change-reader] [data-line] { min-height:32px; line-height:32px; }
-  .coding-line-note-box .mw-btn { min-height:44px; min-width:44px; }
+  .coding-line-note-box .mw-btn { min-height:var(--compact-h); min-width:var(--compact-h); }
 }
 @media (prefers-reduced-motion:no-preference) {
   [data-coding-change-reader]:not([hidden]) { animation:craft-rise var(--dur-move) var(--ease-quint) both; }
@@ -502,8 +503,8 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-checkpoints > summary { cursor:pointer; color:var(--ink); font-size:13px; font-weight:500; }
 .coding-checkpoints > p { margin:8px 0; }
 @container molis-coding (max-width:760px) {
-  .coding-tool-tabs .coding-results-close { width:44px; height:44px; }
-  .coding-outcome .mw-btn,.coding-outcome-name,.coding-command > summary { min-height:44px; }
+  .coding-tool-tabs .coding-results-close { width:var(--compact-h); height:var(--compact-h); }
+  .coding-outcome .mw-btn,.coding-outcome-name,.coding-command > summary { min-height:var(--compact-h); }
 }
 
 /* Streaming caret: sits after the last line the model has written so far. */

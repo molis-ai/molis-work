@@ -1,6 +1,7 @@
-import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage, renderButton, renderMenuItem, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installComplete } from "./complete.js";
 import { installDetail } from "./detail.js";
+import { STATUS_RINGS } from "./detail-panels.js";
 import { listen } from "./events.js";
 import { LIST_VIEWS, VIEW_KEYS } from "../contract.js";
 import { installList, installReminders } from "./list-rows.js";
@@ -9,6 +10,7 @@ import { installNudge } from "./nudge.js";
 import { installQuick } from "./quick.js";
 import { installRepeat } from "./repeat.js";
 import { installReview } from "./review.js";
+import { installReader } from "./reader.js";
 import { installSelect } from "./select.js";
 import { installSide } from "./side.js";
 
@@ -16,7 +18,6 @@ const uiText = globalThis.t;
 
 const STATUSES: Record<string, string> = { open: "todo.status.open", doing: "todo.status.doing", waiting: "todo.status.waiting", done: "todo.status.done", cancelled: "todo.status.cancelled" };
 const STATUS_HINTS: Record<string, string> = { open: "todo.status.open-hint", doing: "todo.status.doing-hint", waiting: "todo.status.waiting-hint", done: "todo.status.done-hint", cancelled: "todo.status.cancelled-hint" };
-const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "running", waiting: "waiting", done: "done", cancelled: "cancelled" };
 const RELATIONS: Record<string, string> = { blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", related: "todo.relation.related" };
 
 const statusItem = (value: string) =>
@@ -24,14 +25,21 @@ const statusItem = (value: string) =>
 const prop = (name: string, glyph: Parameters<typeof icon>[0], label: string) =>
   `<button class="todo-prop" type="button" data-todo-pop-open="${name}" aria-expanded="false">${icon(glyph)}<span class="todo-prop-name">${uiText(label)}</span><span class="todo-prop-value" data-todo-prop-value="${name}"></span>${icon("chevron-down")}</button>`;
 
+const stepButton = (by: number, label: string) => renderButton({
+  label, variant: "ghost", iconOnly: true, icon: by < 0 ? "chevron-up" : "chevron-down", attrs: { "data-todo-step": String(by), title: label },
+});
+
 const listPaneHtml = () => `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree todo-list" data-todo="directory">
-      ${renderPageHead({ title: uiText.text("todo.directory.name"), countAttrs: { "data-todo-total": "" }, search: { label: uiText.text("todo.chrome.search"), attrs: { "data-todo-search": "" } }, more: { id: "todo-page-more", help: true },
+      ${renderPageHead({ title: uiText.text("todo.directory.name"), search: { label: uiText.text("todo.chrome.search"), attrs: { "data-todo-search": "" } }, actions: renderButton({ label: uiText.text("todo.list.multi"), variant: "ghost", attrs: { "data-todo-multi": "", "aria-pressed": "false" } })
+          + renderButton({ label: uiText.text("todo.list.new"), icon: "plus", iconOnly: true, variant: "ghost", attrs: { "data-todo-new": "", "aria-expanded": "false", "aria-controls": "todo-quick", title: uiText.text("todo.list.new") } }),
+        more: { id: "todo-page-more", help: true, items: renderMenuItem({ label: uiText.text("todo.list.archived"), iconName: "archive", attrs: { "data-todo-view": "archived" } }) },
         views: `<nav class="mw-toggle-group todo-views" data-slot="toggle-group" aria-label="${uiText("todo.chrome.views-label")}">
           ${LIST_VIEWS.map((view, index) => `<button class="mw-toggle${index === 0 ? " is-current" : ""}" type="button" data-todo-view="${view}" aria-pressed="${index === 0}" data-todo-view-label="${uiText(VIEW_KEYS[view]!)}">${uiText(VIEW_KEYS[view]!)}</button>`).join("")}
+          <button class="mw-toggle todo-archive-toggle" type="button" data-todo-view="archived" data-todo-view-label="${uiText("todo.list.archived")}" aria-pressed="false" hidden>${uiText("todo.list.archived")}</button>
           <button class="mw-toggle todo-review-toggle" type="button" data-todo-view="review" data-todo-view-label="${escapeHtml(uiText.text("todo.view.review"))}" aria-pressed="false" hidden>${uiText("todo.view.review")}</button>
         </nav>` })}
-      <form class="todo-quick" data-todo-quick autocomplete="off">
+      <form id="todo-quick" class="todo-quick" data-todo-quick autocomplete="off" hidden>
         <input class="mw-input todo-quick-input" data-todo-quick-input aria-label="${uiText("todo.quick.label")}" placeholder="${uiText("todo.quick.placeholder")}">
         <div class="todo-quick-meta">
           <div class="todo-quick-parts" data-todo-quick-parts aria-live="polite"></div>
@@ -53,6 +61,7 @@ const listPaneHtml = () => `
         <p class="todo-note" data-todo-note role="status" aria-live="polite" hidden><span data-todo-note-text></span><button class="mw-btn mw-btn--link" type="button" data-todo-note-view hidden>${uiText("todo.note.view")}</button><button class="mw-btn mw-btn--link" type="button" data-todo-undo hidden>${uiText("todo.action.undo")}</button></p>
         <div class="todo-batch" data-todo-batch hidden role="toolbar" aria-label="${uiText("todo.batch.label")}">
           <strong data-todo-batch-count></strong>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-pick-page>${uiText("todo.list.select-page")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="done">${icon("check")}<span>${uiText("todo.action.complete")}</span></button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="shift">${uiText("todo.batch.shift")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="today">${uiText("todo.batch.today")}</button>
@@ -65,13 +74,41 @@ const listPaneHtml = () => `
 
 const detailPaneHtml = () => `
     <div class="plugin-stage-workspace todo-detail" data-todo-stage-workspace hidden>
-      <div class="todo-bar">
-        <button class="mw-btn mw-btn--ghost mw-btn--sm todo-back" type="button" data-todo-back title="${uiText("todo.detail.back")}">${icon("chevron-left")}<span>${uiText("todo.page.title")}</span></button>
-        <h1 class="mw-sr-only" data-todo-editor-heading>${uiText("todo.page.title")}</h1>
-        <span class="todo-save" data-todo-save-status role="status"></span>
+      <div class="todo-bar todo-column">
+        <div class="todo-nav">
+          <button class="mw-btn mw-btn--ghost mw-btn--sm todo-back" type="button" data-todo-back aria-label="${uiText("todo.detail.back")}">${icon("chevron-left")}<span>${uiText("todo.list.label")}</span></button>
+          <div class="todo-pager" data-todo-pager role="group" aria-label="${uiText("todo.detail.switch")}" hidden>
+            ${stepButton(-1, uiText.text("todo.detail.previous"))}
+            <span class="mw-num" data-todo-position></span>
+            ${stepButton(1, uiText.text("todo.detail.next"))}
+          </div>
+        </div>
+        <h1 class="mw-sr-only" tabindex="-1" data-todo-editor-heading>${uiText("todo.page.title")}</h1>
+        <div class="todo-acts">
+          <button class="mw-btn mw-btn--secondary todo-delegate" type="button" data-todo-delegate>${icon("sparkles")}<span>${uiText("todo.detail.delegate")}</span></button>
+          <button class="mw-btn mw-btn--primary" type="button" data-todo-complete data-todo-status="done">${icon("check")}<span>${uiText("todo.action.complete")}</span></button>
+          <button class="mw-btn mw-btn--secondary" type="button" data-todo-reopen data-todo-status="open" hidden>${icon("undo")}<span>${uiText("todo.action.reopen")}</span></button>
+          <button class="mw-btn mw-btn--secondary" type="button" data-todo-archive data-todo-archive-here hidden>${icon("archive")}<span>${uiText("todo.action.archive")}</span></button>
+          <details class="plugin-stage-more todo-more">
+            <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("todo.detail.more-actions")}" title="${uiText("todo.detail.more-actions")}">${icon("more")}</summary>
+            <div class="mw-menu todo-more-menu" role="menu" aria-label="${uiText("todo.detail.more-actions")}">
+              <div class="mw-menu__group">
+                ${renderMenuItem({ label: uiText.text("todo.detail.delegate"), iconName: "sparkles", attrs: { "data-todo-delegate": "" } })}
+                ${renderMenuItem({ label: uiText.text("todo.rail.dates"), iconName: "calendar", attrs: { "data-todo-dates": "", "aria-expanded": "false", "aria-controls": "todo-dates" } })}
+                <button type="button" role="menuitem" class="mw-menu__item" data-todo-flag>${icon("flag")}<span data-slot="menu-item-label"></span></button>
+                ${renderMenuItem({ label: uiText.text("todo.section.history"), iconName: "clock", attrs: { "data-todo-show-history": "" } })}
+              </div>
+              <div class="mw-menu__group">
+                <button class="mw-menu__item mw-menu__item--described" type="button" role="menuitem" tabindex="0" data-todo-archive data-todo-archive-menu>${icon("archive")}<span data-slot="menu-item-label">${uiText("todo.action.archive")}</span><small class="mw-menu__desc" data-todo-archive-hint></small></button>
+                <button class="mw-menu__item mw-menu__item--described" type="button" role="menuitem" tabindex="-1" data-todo-reload>${icon("refresh")}<span data-slot="menu-item-label"><span>${uiText("todo.action.reload")}</span></span><small class="mw-menu__desc">${uiText("todo.action.reload-hint")}</small></button>
+              </div>
+              <div class="mw-menu__group"><button class="mw-menu__item mw-menu__item--danger" type="button" role="menuitem" tabindex="-1" data-todo-delete>${icon("trash")}<span data-slot="menu-item-label">${uiText("todo.action.delete")}</span></button></div>
+            </div>
+          </details>
+        </div>
       </div>
       <div class="todo-scroll" data-todo-scroll>
-        <div class="todo-editor" data-todo-editor>
+        <div class="todo-editor todo-column" data-todo-editor>
           <div class="mw-alert mw-alert--warning todo-alert" data-todo-detail-note role="status" aria-live="polite" hidden>
             <p data-todo-detail-note-text></p>
             <div class="mw-alert__actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-todo-reload-here hidden>${uiText("todo.action.reload")}</button></div>
@@ -84,30 +121,30 @@ const detailPaneHtml = () => `
             </div>
             <div class="todo-line">
               <button class="mw-status todo-state" type="button" data-todo-pop-open="status" aria-haspopup="menu" aria-expanded="false"><span data-todo-state-name></span>${icon("chevron-down")}</button>
-              <span class="mw-status mw-status--idle todo-flag" data-todo-important-flag hidden>${icon("flag")}<span>${uiText("todo.field.important")}</span></span>
               <span class="todo-facts" data-todo-facts></span>
+              <div class="todo-timing">
+                <button class="todo-prop" type="button" data-todo-pop-open="due" aria-expanded="false">${icon("calendar")}<span data-todo-due></span></button>
+                <button class="todo-prop" type="button" data-todo-pop-open="remind" aria-expanded="false">${icon("bell")}<span data-todo-remind></span></button>
+              </div>
+              <button class="todo-prop" type="button" data-todo-repeat-label hidden>${icon("refresh")}<span></span></button>
+              <button class="todo-prop" type="button" data-todo-important-flag aria-label="${uiText("todo.detail.unflag")}" hidden>${icon("flag")}${uiText("todo.field.important")}</button>
+              <span class="todo-save" data-todo-save-status role="status"></span>
             </div>
-            <div class="todo-acts">
-              <button class="mw-btn mw-btn--secondary todo-delegate" type="button" data-todo-delegate>${icon("sparkles")}<span>${uiText("todo.detail.delegate")}</span></button>
-              <button class="mw-btn mw-btn--primary" type="button" data-todo-complete data-todo-status="done">${icon("check")}<span>${uiText("todo.action.complete")}</span></button>
-              <button class="mw-btn mw-btn--ghost" type="button" data-todo-reopen data-todo-status="open" hidden>${icon("undo")}<span>${uiText("todo.action.reopen")}</span></button>
-              <button class="mw-btn mw-btn--secondary" type="button" data-todo-archive data-todo-archive-here hidden>${icon("archive")}<span>${uiText("todo.action.archive")}</span></button>
-              <details class="plugin-stage-more todo-more">
-                <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("todo.detail.more-actions")}" title="${uiText("todo.detail.more-actions")}">${icon("more")}</summary>
-                <div class="mw-menu todo-more-menu" role="menu" aria-label="${uiText("todo.detail.more-actions")}">
-                  <div class="mw-menu__group">
-                    <button class="mw-menu__item mw-menu__item--described" type="button" role="menuitem" tabindex="0" data-todo-archive data-todo-archive-menu>${icon("archive")}<span data-slot="menu-item-label"><span data-todo-archive-label>${uiText("todo.action.archive")}</span></span><small class="mw-menu__desc" data-todo-archive-hint></small></button>
-                    <button class="mw-menu__item mw-menu__item--described" type="button" role="menuitem" tabindex="-1" data-todo-reload>${icon("refresh")}<span data-slot="menu-item-label"><span>${uiText("todo.action.reload")}</span></span><small class="mw-menu__desc">${uiText("todo.action.reload-hint")}</small></button>
-                  </div>
-                  <div class="mw-menu__group"><button class="mw-menu__item mw-menu__item--danger" type="button" role="menuitem" tabindex="-1" data-todo-delete>${icon("trash")}<span data-slot="menu-item-label">${uiText("todo.action.delete")}</span></button></div>
-                </div>
-              </details>
-            </div>
+            <section class="todo-dates" id="todo-dates" aria-label="${uiText("todo.rail.dates")}" hidden>
+              ${prop("due", "calendar", "todo.prop.due")}${prop("planned", "target", "todo.prop.planned")}${prop("remind", "bell", "todo.prop.remind")}
+              <button class="todo-prop" type="button" data-todo-repeat-here>${icon("refresh")}<span class="todo-prop-name">${uiText("todo.field.repeat")}</span><span class="todo-prop-value" data-todo-repeat-value></span>${icon("chevron-right")}</button>
+              <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-todo-dates-close>${uiText("common.control.close")}</button>
+            </section>
           </header>
           <div class="todo-main">
             <section class="todo-now" data-kind="hold" data-todo-waiting aria-label="${uiText("todo.status.waiting")}" hidden>
-              <div class="todo-now-head"><span class="mw-status mw-status--hold" data-mw-state="waiting"><span>${uiText("todo.wait.label")}</span></span><span class="todo-fact todo-fact--quiet">${uiText("todo.wait.hint")}</span></div>
-              <div class="todo-wait">
+              <div class="todo-now-head">
+                <div class="todo-wait-copy"><strong data-todo-wait-title></strong><div data-todo-wait-time></div></div>
+                <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-todo-edit-wait aria-controls="todo-wait-edit" aria-expanded="false"></button>
+                <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-todo-draft-wait>${icon("mail")}<span>${uiText("todo.wait.draft")}</span></button>
+              </div>
+              <div class="todo-wait" id="todo-wait-edit" hidden>
+                <small>${uiText("todo.wait.hint")}</small>
                 <input class="mw-input" data-todo-field="waiting.who" aria-label="${uiText("todo.field.waiting-who")}" placeholder="${uiText("todo.wait.who-placeholder")}">
                 <input class="mw-input" data-todo-field="waiting.what" aria-label="${uiText("todo.field.waiting-what")}" placeholder="${uiText("todo.wait.what-placeholder")}">
                 <input class="mw-input" type="email" data-todo-field="waiting.address" spellcheck="false" autocomplete="off" aria-label="${uiText("todo.field.address")}" placeholder="${uiText("todo.wait.address-placeholder")}">
@@ -118,26 +155,18 @@ const detailPaneHtml = () => `
             <section class="todo-works" data-todo-works-section aria-label="${uiText("todo.link.work")}" hidden><div data-todo-works></div></section>
             <textarea class="todo-notes" data-fit data-todo-field="notes" rows="2" aria-label="${uiText("todo.field.notes")}" placeholder="${uiText("todo.field.notes-placeholder")}"></textarea>
             <div class="todo-other todo-notes-marks" data-todo-notes-marks></div>
-            <section class="todo-section"><h2>${uiText("todo.source.title")}<em data-todo-sources-count></em></h2><div class="todo-sources" data-todo-sources></div></section>
-            <section class="todo-section"><h2>${uiText("todo.link.title")}<em data-todo-links-count></em><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-todo-pop-open="link" aria-expanded="false">${icon("plus")}<span>${uiText("todo.link.add")}</span></button></h2><div data-todo-links></div></section>
-            <details class="todo-hist" data-todo-history-fold>
-              <summary>${icon("chevron-right")}${uiText("todo.section.history")}<span data-todo-history-summary></span></summary>
-              <ol class="todo-history" data-todo-history></ol>
-              <button class="mw-btn mw-btn--ghost" type="button" data-todo-history-more hidden>${uiText("todo.action.load-more")}</button>
-            </details>
+            <section class="todo-section">
+              <h2><span class="todo-related-title">${uiText("todo.link.title")}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-todo-pop-open="link" aria-expanded="false">${icon("plus")}<span>${uiText("todo.link.add")}</span></button></h2>
+              <div class="todo-sources" data-todo-sources></div><div data-todo-links></div>
+            </section>
           </div>
-          <aside class="todo-rail" aria-label="${uiText("todo.rail.label")}">
-            <div class="todo-rail-group">
-              <div class="todo-rail-label">${uiText("todo.rail.dates")}</div>
-              ${prop("due", "calendar", "todo.prop.due")}${prop("planned", "target", "todo.prop.planned")}${prop("remind", "bell", "todo.prop.remind")}
-              <button class="todo-prop" type="button" data-todo-repeat-here>${icon("refresh")}<span class="todo-prop-name">${uiText("todo.field.repeat")}</span><span class="todo-prop-value" data-todo-repeat-value></span>${icon("chevron-right")}</button>
-            </div>
-            <div class="todo-rail-group">
-              <div class="todo-rail-label">${uiText("todo.field.placement")}</div>
-              <span class="todo-seen" data-placement-slot data-placement-saved="off"></span>
-              <label class="todo-prop todo-prop--switch">${icon("flag")}<span class="todo-prop-name">${uiText("todo.field.important")}</span><span class="mw-switch" data-slot="switch"><input type="checkbox" role="switch" data-todo-field="important" aria-label="${uiText("todo.field.important")}"><span class="mw-switch__track" aria-hidden="true"></span></span></label>
-            </div>
-          </aside>
+          <details class="todo-hist" data-todo-history-fold>
+            <summary>${icon("chevron-right")}${uiText("todo.section.history")}<span data-todo-history-count></span><span class="mw-sr-only" data-todo-history-summary></span></summary>
+            <ol class="todo-history" data-todo-history></ol>
+            <button class="mw-btn mw-btn--ghost" type="button" data-todo-history-more hidden>${uiText("todo.action.load-more")}</button>
+          </details>
+          <div class="todo-seen" aria-label="${uiText("todo.field.placement")}" data-placement-slot data-placement-saved="off"></div>
+          <input type="checkbox" data-todo-field="important" hidden>
           ${["due_date", "due_time", "planned_date", "remind_at", "waiting.follow_up_on", "waiting.since"].map(name => `<input type="hidden" data-todo-field="${name}">`).join("")}
         </div>
       </div>
@@ -197,14 +226,22 @@ function mountTodoWorkbench(root: HTMLElement): void {
 function installBatch(page: TodoPage): void {
   const { el, state } = page;
   page.renderBatch = () => {
-    el.batchBar.hidden = state.picked.size === 0;
+    const active = state.picking || state.picked.size > 0;
+    const multi = page.$("[data-todo-multi]");
+    multi.setAttribute("aria-pressed", String(active));
+    multi.textContent = uiText.text(active ? "todo.list.cancel-multi" : "todo.list.multi");
+    el.batchBar.hidden = !active;
+    el.batchBar.querySelectorAll<HTMLButtonElement>("[data-todo-batch-action]").forEach(button => {
+      button.disabled = !state.picked.size && button.dataset.todoBatchAction !== "clear";
+    });
     page.$("[data-todo-batch-count]").textContent = uiText.text("todo.batch.selected", { count: state.picked.size });
     page.$('[data-todo-batch-action="archive"]').hidden = state.view !== "closed";
-    el.bench.setAttribute("data-todo-picking", state.picked.size ? "true" : "false");
+    el.bench.setAttribute("data-todo-picking", active ? "true" : "false");
   };
   page.runBatch = async (change, doneText) => {
     const ids = [...state.picked];
     const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change });
+    state.picking = false;
     state.picked.clear();
     await page.load();
     if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
@@ -227,6 +264,7 @@ export function todoClient(host: TodoClientHost): void {
   installReminders(page);
   installReview(page);
   installDetail(page);
+  installReader(page);
   installQuick(page);
   listen(page);
   page.publishContext();

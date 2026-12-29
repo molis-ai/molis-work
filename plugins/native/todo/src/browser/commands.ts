@@ -31,7 +31,7 @@ const listControls: Command = async (page, button) => {
     return true;
   }
   if (button.matches("[data-todo-closed-fold]")) { await page.showClosed(state.closed === null); return true; }
-  if (button.matches("[data-todo-view]")) { page.closeSide(); state.view = data.todoView ?? "all"; state.picked.clear(); await page.load(); return true; }
+  if (button.matches("[data-todo-view]")) { page.closeSide(); state.picking = false; state.view = data.todoView ?? "all"; state.picked.clear(); await page.load(); return true; }
   if (button.matches("[data-todo-quick-drop]")) { state.dropped.add(data.todoQuickDrop ?? ""); page.renderQuick(); el.quickInput.focus(); return true; }
   if (button.matches("[data-todo-note-view]") && state.noteView) {
     const target = state.noteView;
@@ -121,7 +121,38 @@ const batchControls: Command = async (page, button) => {
 
 const detailControls: Command = async (page, button) => {
   const { state } = page, data = button.dataset;
-  if (button.matches("[data-todo-open-linked]")) { await page.openDetail(data.todoOpenLinked ?? ""); return true; }
+  if (button.matches("[data-todo-step]")) { await page.step(Number(data.todoStep)); return true; }
+  if (data.todoOpenLinked) { await page.openLinked(data.todoOpenLinked); return true; }
+  if (button.matches("[data-todo-draft-wait]") && state.selected?.status === "waiting") { await page.openNudge(state.selected); return true; }
+  if (button.matches("[data-todo-edit-wait]")) {
+    const wait = page.$("#todo-wait-edit");
+    if (!wait.hidden && !page.field("waiting.address").reportValidity()) return true;
+    wait.hidden = !wait.hidden;
+    page.paintDraft();
+    if (!wait.hidden) page.field("waiting.who").focus();
+    return true;
+  }
+  if (button.matches("[data-todo-flag], [data-todo-important-flag]")) {
+    const flag = page.field("important") as HTMLInputElement;
+    flag.checked = !flag.checked;
+    page.queueSave("important"); page.paintDraft();
+    page.$(".todo-more > summary").focus();
+    return true;
+  }
+  if (button.matches("[data-todo-show-history]")) {
+    const history = page.$<HTMLDetailsElement>("[data-todo-history-fold]");
+    history.open = true;
+    history.querySelector("summary")?.focus();
+    history.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  if (button.matches("[data-todo-dates],[data-todo-dates-close]")) {
+    const open = button.hasAttribute("data-todo-dates");
+    page.$("#todo-dates").hidden = !open;
+    page.$("[data-todo-dates]").setAttribute("aria-expanded", String(open));
+    page.$(open ? '#todo-dates [data-todo-pop-open="planned"]' : ".todo-more > summary").focus();
+    return true;
+  }
   if (button.matches("[data-todo-delegate]") && state.selected) {
     const going = state.works.find(work => !["completed", "failed", "stopped"].includes(work.state));
     page.tellAssistant("delegate", state.selected, { materials: [page.material(state.selected)], ...(going ? { work_id: going.work_id } : {}) });
@@ -131,8 +162,8 @@ const detailControls: Command = async (page, button) => {
     page.tellAssistant("delegate", state.selected, { materials: [page.material(state.selected)], work_id: data.todoContinueWork });
     return true;
   }
-  if (button.matches("[data-todo-repeat-here]") && state.selected) { await page.openRepeat(state.selected, "[data-todo-repeat-here]"); return true; }
-  if (button.matches("[data-todo-back]")) { await page.closeDetail(); return true; }
+  if (button.matches("[data-todo-repeat-here],[data-todo-repeat-label]") && state.selected) { await page.openRepeat(state.selected, button.matches("[data-todo-repeat-here]") ? "[data-todo-repeat-here]" : "[data-todo-repeat-label]"); return true; }
+  if (button.matches("[data-todo-back]")) { await page.back(); return true; }
   return false;
 };
 
@@ -197,6 +228,7 @@ const CHAIN: Command[] = [listControls, reviewControls, reminderControls, detail
 
 /** One click on a button of the page. Anything but reload and delete first saves what is being typed. */
 export async function runCommand(page: TodoPage, button: HTMLButtonElement): Promise<void> {
+  if (button.closest(".todo-more")) closeMenu(button);
   if (!button.matches("[data-todo-reload],[data-todo-reload-here],[data-todo-delete]")) {
     try { await page.flush(); } catch { page.closePop(); return; }
   }

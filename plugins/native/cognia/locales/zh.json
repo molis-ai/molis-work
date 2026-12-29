@@ -246,7 +246,7 @@
     "cognia.confirm.remove-materials": "确定将这 {count} 份资料移出资料库？",
     "cognia.confirm.remove-note": "已被引用的历史版本仍可查看。",
     "cognia.confirm.remove-action": "移出 {count} 份",
-    "cognia.dialog.done": "完成",
+    "cognia.dialog.close": "关闭",
     "cognia.draft.group": "草稿",
     "cognia.draft.answer": "回答",
     "cognia.draft.synthesis": "整理",

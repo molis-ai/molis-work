@@ -58,19 +58,27 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-attachment]')].map(node => {
     const name = node.querySelector('strong'), open = node.querySelector('button[data-feed-attachment-action=open]');
     const ask = node.querySelector('button[data-feed-attachment-action=ask]');
-    return [name.textContent, node.querySelector('small').textContent, open?.contains(name) ? open.getAttribute('aria-label') : null, ask?.innerText ?? null];
+    return [name.textContent, node.querySelector('.feed-attachment-size').textContent, node.querySelector('[data-feed-attachment-note]').textContent, open?.contains(name) ? open.getAttribute('aria-label') : null, ask?.innerText ?? null];
   })`), [
-    ["布景清单.txt", "1.2 MB", "打开「布景清单.txt」", "提问"], ["报价.xls", "86 KB · 仅支持提问，不能在这里打开", null, "提问"],
-    ["合同扫描.pdf", "40 MB", "打开「合同扫描.pdf」", "提问"], ["搭建录像.mov", "18 MB", "打开「搭建录像.mov」", null],
-    ["灯光控制.exe", "3 MB · 只支持保存，无法在这里打开", null, null], ["合同.docx", "41 KB", "打开「合同.docx」", "提问"],
-    ["预算.xlsx", "20 KB", "打开「预算.xlsx」", "提问"]]);
+    ["布景清单.txt", "1.2 MB", "", "打开「布景清单.txt」", "提问"], ["报价.xls", "86 KB", "仅支持提问，不能在这里打开", null, "提问"],
+    ["合同扫描.pdf", "40 MB", "", "打开「合同扫描.pdf」", "提问"], ["搭建录像.mov", "18 MB", "", "打开「搭建录像.mov」", null],
+    ["灯光控制.exe", "3 MB", "只支持保存，无法在这里打开", null, null], ["合同.docx", "41 KB", "", "打开「合同.docx」", "提问"],
+    ["预算.xlsx", "20 KB", "", "打开「预算.xlsx」", "提问"]]);
   assert.ok(await view.evaluate(`(() => {
-    const name = document.querySelector('${file("1")} strong'), size = document.querySelector('${file("1")} small');
+    const name = document.querySelector('${file("1")} strong'), size = document.querySelector('${file("1")} .feed-attachment-size');
     const body = document.querySelector('.feed-rich-content');
     return parseFloat(getComputedStyle(name).fontSize) < parseFloat(getComputedStyle(body).fontSize)
       && size.getBoundingClientRect().top < name.getBoundingClientRect().bottom
       && !document.querySelector('[data-feed-main-files]');
   })()`), "with a message to read, the name and size share one quiet line");
+  const checkFileColumns = async () => assert.ok(await view.evaluate(`(() => {
+    const boxes = selector => [...document.querySelectorAll('[data-feed-attachment] ' + selector)].map(el => el.getBoundingClientRect());
+    const sizes = boxes('.feed-attachment-size'), asks = boxes('[data-feed-attachment-action=ask]');
+    const sameEdge = items => items.every(box => box.width > 0 && Math.abs(box.right - items[0].right) < 1);
+    return sizes.length === 7 && asks.length === 5 && sameEdge(sizes) && sameEdge(asks)
+      && sizes[0].right < asks[0].left && asks[0].right <= innerWidth;
+  })()`), "file sizes and optional actions keep their columns across file permissions");
+  await checkFileColumns();
   await shot("wide-list");
 
   await view.click(`${file("1")} strong`);
@@ -99,12 +107,13 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
 
   // No account is connected here: the row says so where it stands, and the button can be pressed again.
   await view.click(`${file("7")} [data-feed-attachment-action=open]`);
-  await view.waitFor(`document.querySelector('${file("7")} small')?.textContent.includes('账号未连接')`, 15_000);
+  await view.waitFor(`document.querySelector('${file("7")} [data-feed-attachment-note]')?.textContent.includes('账号未连接')`, 15_000);
   assert.equal(await view.evaluate(`document.querySelector('${file("7")} [data-feed-attachment-action=open]').disabled`), false);
   await shot("wide-failed");
   await b.setViewport(390, 780, false);
   await view.evaluate(`document.querySelector('${file("7")}').scrollIntoView({ block: 'center' }); true`);
   assert.equal(await view.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true, "a narrow page does not scroll sideways");
+  await checkFileColumns();
   await shot("narrow-list");
 });
 

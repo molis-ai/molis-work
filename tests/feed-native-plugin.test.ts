@@ -763,7 +763,7 @@ test("P1-65: missing presentation for a disabled Gmail or catalog-presented conn
   }
 });
 
-/** Top-level rules of a stylesheet, descending into conditional at-rules; keyframes and font faces are kept whole. */
+/** Top-level rules of a stylesheet, descending into nested rules and conditional at-rules; keyframes and font faces are kept whole. */
 function cssRules(css: string): Array<{ prelude: string; body: string }> {
   const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules: Array<{ prelude: string; body: string }> = [];
@@ -777,7 +777,7 @@ function cssRules(css: string): Array<{ prelude: string; body: string }> {
     const prelude = source.slice(start, at).trim();
     const body = source.slice(at + 1, end - 1);
     rules.push({ prelude, body });
-    if (/^@(media|container|supports|layer)\b/.test(prelude)) rules.push(...cssRules(body));
+    if (/^@(media|container|supports|layer)\b/.test(prelude) || (!prelude.startsWith("@") && body.includes("{"))) rules.push(...cssRules(body));
     at = end - 1;
     start = end;
   }

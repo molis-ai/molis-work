@@ -38,35 +38,35 @@ export function sourceTitleOf(source: TodoSource): string {
 }
 
 function paintFacts(page: TodoPage, closed: boolean): void {
-  const item = page.state.selected, box = page.$("[data-todo-facts]");
-  box.replaceChildren();
-  if (!item) return;
-  const fact = (text: string, quiet = false, icon = "") => {
-    const node = make("span", `todo-fact${quiet ? " todo-fact--quiet" : ""}`);
-    if (icon) node.innerHTML = iconSvg(icon);
-    node.append(text);
-    box.append(node);
-    return node;
-  };
-  const flag = (text: string, tone: string, icon: string) => {
-    const node = make("span", `mw-status mw-status--${tone} todo-flag`);
-    node.innerHTML = iconSvg(icon);
-    node.append(make("span", "", text));
-    box.append(node);
-  };
-  if (closed) {
-    if (item.status === "done" && item.completed_at) fact(uiText.text("todo.fact.done-at", { when: page.timeLabel(item.completed_at) }));
-    return;
-  }
-  const due = dateOf(page, "due"), planned = dateOf(page, "planned").date;
-  if (due.date) {
-    const left = page.dayDiff(due.date), when = `${nearDay(page, due.date)}${due.time ? ` ${due.time}` : ""}`;
-    if (left < 0) { flag(uiText.text("todo.fact.overdue", { count: -left }), "blocked", "circle-alert"); fact(uiText.text("todo.fact.was-due", { when: fullDay(page, due.date, due.time) }), true); }
-    else if (left === 0) flag(uiText.text("todo.fact.due", { when }), "attention", "clock");
-    else { fact(uiText.text("todo.fact.due", { when }), false, "calendar"); fact(uiText.text("todo.fact.days-left", { count: left }), true); }
-  }
-  if (planned) fact(uiText.text("todo.fact.planned", { when: nearDay(page, planned) }), true).dataset.optional = "";
-  if (!box.childElementCount) fact(uiText.text("todo.fact.no-dates"), true);
+  const item = page.state.selected!, due = dateOf(page, "due"), reminder = dateOf(page, "remind");
+  const dueButton = page.$<HTMLButtonElement>('[data-todo-pop-open="due"]');
+  const left = due.date ? page.dayDiff(due.date) : null;
+  const label = due.date ? fullDay(page, due.date, due.time) : "";
+  page.$("[data-todo-due]").textContent = due.date ? uiText.text("todo.fact.due", { when: monthDay(due.date) + (due.time ? " " + due.time : "") }) : uiText.text("todo.detail.add-due");
+  dueButton.hidden = closed && !due.date;
+  dueButton.disabled = !!item.archived_at;
+  dueButton.classList.toggle("is-late", !closed && left !== null && left < 0);
+  dueButton.title = left === null ? "" : left > 0 && !closed ? uiText.text("todo.fact.days-left", { count: left }) : label;
+  page.$("[data-todo-facts]").textContent = closed && item.completed_at ? uiText.text("todo.fact.done-at", { when: page.timeLabel(item.completed_at) })
+    : !closed && left !== null && left < 0 ? uiText.text("todo.fact.overdue", { count: -left }) : "";
+  page.$('[data-todo-pop-open="remind"]').hidden = closed || (item.status === "waiting" && !reminder.date);
+  page.$("[data-todo-remind]").textContent = reminder.date ? uiText.text("todo.detail.remind", { when: nearDay(page, reminder.date) + " " + reminder.time }) : uiText.text("todo.detail.add-reminder");
+}
+
+function paintWaiting(page: TodoPage): void {
+  const editing = !page.$("#todo-wait-edit").hidden;
+  const who = page.field("waiting.who").value.trim(), what = page.field("waiting.what").value.trim();
+  const follow = dateOf(page, "follow").date, since = dateOf(page, "since").date;
+  const edit = page.$("[data-todo-edit-wait]");
+  edit.setAttribute("aria-expanded", String(editing));
+  edit.textContent = uiText.text(editing ? "todo.wait.collapse" : "todo.wait.edit");
+  page.$("[data-todo-draft-wait]").hidden = !who || editing;
+  page.$("[data-todo-wait-title]").textContent = who && what ? uiText.text("todo.wait.summary", { who, what })
+    : who ? uiText.text("todo.review.waiting-who", { who }) : what || uiText.text("todo.wait.label");
+  const date = follow ? uiText.text("todo.wait.follow-up", { when: nearDay(page, follow) }) : uiText.text("todo.wait.no-follow");
+  page.$("[data-todo-wait-time]").textContent = since ? uiText.text("todo.wait.timing", { date, since: monthDay(since) }) : date;
+  page.$("[data-todo-follow-label]").textContent = follow ? date : uiText.text("todo.field.follow-up");
+  page.$("[data-todo-since-label]").textContent = since ? uiText.text("todo.wait.since", { when: nearDay(page, since), count: Math.max(0, -page.dayDiff(since)) }) : uiText.text("todo.field.since");
 }
 
 /** Everything on the open todo that follows from its status and the editor's current values. */
@@ -81,27 +81,36 @@ export function paintDraft(page: TodoPage): void {
   page.$("[data-todo-state-name]").textContent = page.statusName(item.status);
   page.el.workspace.querySelectorAll<HTMLElement>('[data-todo-pop="status"] [data-todo-status]').forEach((choice) => choice.setAttribute("aria-checked", String(choice.dataset.todoStatus === item.status)));
   page.field("title").toggleAttribute("data-closed", closed);
-  page.$("[data-todo-important-flag]").hidden = !(page.field("important") as HTMLInputElement).checked;
+  const important = (page.field("important") as HTMLInputElement).checked;
+  page.$("[data-todo-important-flag]").hidden = !important || !!item.archived_at;
+  page.$("[data-todo-flag] span").textContent = uiText.text(important ? "todo.detail.unflag" : "todo.detail.flag");
+  page.$("[data-todo-flag]").hidden = page.$("[data-todo-dates]").hidden = !!item.archived_at;
+  page.$<HTMLButtonElement>('[data-todo-pop-open="status"]').disabled = !!item.archived_at;
   paintFacts(page, closed);
   const going = state.works.some(work => !["completed", "failed", "stopped"].includes(work.state));
   const needsYou = state.works.some(work => work.state === "waiting-review" || work.state === "waiting-input");
-  page.$("[data-todo-delegate]").hidden = closed || going;
+  const action = uiText.text(going ? "todo.detail.view-work" : "todo.detail.delegate");
+  for (const button of page.el.workspace.querySelectorAll<HTMLElement>("[data-todo-delegate]")) {
+    button.hidden = closed;
+    button.querySelector("span")!.textContent = action;
+  }
   const complete = page.$("[data-todo-complete]");
   complete.hidden = closed;
   complete.className = `mw-btn mw-btn--${needsYou ? "secondary" : "primary"}`;
-  page.$("[data-todo-reopen]").hidden = !closed;
-  page.$("[data-todo-archive-here]").hidden = item.status !== "done" || Boolean(item.archived_at);
-  const archivable = closed || Boolean(item.archived_at);
-  page.$<HTMLButtonElement>("[data-todo-archive-menu]").disabled = !archivable;
-  page.$("[data-todo-archive-label]").textContent = uiText.text(item.archived_at ? "todo.action.restore" : "todo.action.archive");
-  page.$("[data-todo-archive-hint]").textContent = uiText.text(item.archived_at ? "todo.archive.restore-hint" : archivable ? "todo.archive.hint" : "todo.archive.needs-closed");
+  page.$("[data-todo-reopen]").hidden = !closed || !!item.archived_at;
+  const archive = page.$("[data-todo-archive-here]");
+  archive.hidden = !closed;
+  page.$("[data-todo-archive-here] span").textContent = uiText.text(item.archived_at ? "todo.action.restore" : "todo.action.archive");
+  archive.toggleAttribute("data-restore", !!item.archived_at);
+  archive.title = uiText.text(item.archived_at ? "todo.archive.restore-hint" : "todo.archive.hint");
+  page.$<HTMLButtonElement>("[data-todo-archive-menu]").disabled = !closed;
+  page.$("[data-todo-archive-hint]").textContent = uiText.text(closed ? "todo.archive.hint" : "todo.archive.needs-closed");
   page.$("[data-todo-waiting]").hidden = item.status !== "waiting";
-  const follow = dateOf(page, "follow").date;
-  page.$("[data-todo-follow-label]").textContent = follow ? uiText.text("todo.wait.follow-up", { when: nearDay(page, follow) }) : uiText.text("todo.field.follow-up");
-  const since = dateOf(page, "since").date;
-  page.$("[data-todo-since-label]").textContent = since ? uiText.text("todo.wait.since", { when: nearDay(page, since), count: Math.max(0, -page.dayDiff(since)) }) : uiText.text("todo.field.since");
+  if (item.status === "waiting") paintWaiting(page);
   const repeats = page.$("[data-todo-repeat-value]");
   repeats.textContent = item.repeat ? recurrenceTimingText({ rule: item.repeat.rule }) : uiText.text("todo.repeat.none");
+  page.$("[data-todo-repeat-label]").hidden = !item.repeat || closed;
+  page.$("[data-todo-repeat-label] span").textContent = repeats.textContent;
   repeats.title = repeats.textContent;
   repeats.classList.toggle("is-unset", !item.repeat);
   page.$("[data-todo-repeat-here]").hidden = closed;
@@ -125,14 +134,13 @@ const RELATION_KEYS: Record<string, string> = { blocked_by: "todo.relation.block
 const opener = (name: HTMLElement, open: Opens, title: string) => { name.dataset.workbenchItemPlugin = open.surface; name.dataset.workbenchItemId = open.id; name.dataset.workbenchItemTitle = title; };
 const tag = (kind: string, text: string) => { const node = make("span", "todo-tag", text); node.dataset.kind = kind; return node; };
 
-/** The sources a todo came from, one card each; manual todos show one quiet line instead. */
+/** Original titles stay visible. Supporting evidence can be expanded underneath each title. */
 export function renderSources(page: TodoPage, item: TodoItem): void {
   const box = page.$("[data-todo-sources]"), drawn = `${item.id}@${item.revision}@${page.projectId()}`;
   if (box.dataset.drawn === drawn) return;
   box.dataset.drawn = drawn;
   box.replaceChildren();
   const cards = item.sources.filter(source => !source.manually_entered);
-  page.$("[data-todo-sources-count]").textContent = cards.length ? String(cards.length) : "";
   for (const source of item.sources.filter(entry => entry.manually_entered).slice(0, cards.length ? 0 : 1)) {
     const line = make("p", "todo-manual");
     line.innerHTML = iconSvg("edit");
@@ -140,15 +148,26 @@ export function renderSources(page: TodoPage, item: TodoItem): void {
     box.append(line);
   }
   for (const source of cards) {
-    const entry = make("article", "todo-source"), head = make("div", "todo-source-head");
+    const entry = make("article", "todo-source");
     const { open, subject } = source, id = (open ?? subject)?.id, surface = open ? open.surface : subject && page.host.surfaceFor(subject.kind);
     const here = id && surface ? { surface, id } : null, title = sourceTitleOf(source);
-    const name = here ? make("button", "mw-btn mw-btn--link", title) : make("strong", "", title);
-    if (here && name instanceof HTMLButtonElement) { name.type = "button"; opener(name, here, title); name.title = uiText.text("todo.source.open-original"); }
-    head.append(tag("source", globalThis.say.text(source.label_ref)), name, make("time", "", page.timeLabel(source.added_at)));
+    const head = here ? make("button", "todo-source-head mw-btn mw-btn--link") : make("div", "todo-source-head");
+    if (here && head instanceof HTMLButtonElement) { head.type = "button"; opener(head, here, title); head.title = uiText.text("todo.source.open-original"); }
+    head.innerHTML = iconSvg("link");
+    head.append(make("strong", "todo-ref-name", title), tag("source", uiText.text("todo.source.title")), make("small", "todo-ref-value", globalThis.say.text(source.label_ref)));
+    if (here) head.insertAdjacentHTML("beforeend", iconSvg("external"));
     entry.append(head);
-    if (source.reason) entry.append(make("p", "", source.reason));
-    if (source.excerpt) entry.append(make("blockquote", "", source.excerpt));
+    if (source.reason || source.excerpt) {
+      const details = make("details", "todo-evidence");
+      const summary = make("summary", "");
+      summary.innerHTML = iconSvg("chevron-right");
+      summary.append(uiText.text("todo.detail.source-info"));
+      details.append(summary);
+      if (source.reason) details.append(make("p", "", source.reason));
+      if (source.excerpt) details.append(make("blockquote", "", source.excerpt));
+      details.append(make("time", "", page.timeLabel(source.added_at)));
+      entry.append(details);
+    } else entry.title = page.timeLabel(source.added_at);
     box.append(entry);
   }
 }
@@ -213,18 +232,18 @@ export function renderLinks(page: TodoPage, item: TodoItem): void {
     ...state.backlinks.map(back => ({ text: back.title, target: back.item_id, kind: back.relation === "blocked_by" ? "blocks" : back.relation === "blocks" ? "blocked_by" : "related",
       detail: uiText.text(back.relation === "blocked_by" ? "todo.relation.blocked-by-reverse" : back.relation === "blocks" ? "todo.relation.blocked-by" : "todo.relation.related") })),
   ];
-  page.$("[data-todo-links-count]").textContent = rows.length ? String(rows.length) : "";
-  if (!rows.length) { box.append(make("p", "todo-none", uiText.text("todo.link.none"))); return; }
+  if (!rows.length) return;
   const group = make("div", "todo-linked");
   for (const entry of rows) {
     const line = make("div", "todo-link");
     const opens = !entry.target && entry.link?.open ? entry.link.open : null;
-    const name = entry.target || opens ? make("button", "mw-btn mw-btn--link", entry.text) : make("span", "", entry.text);
+    const name = entry.target || opens ? make("button", "mw-btn mw-btn--link todo-ref-name", entry.text) : make("span", "todo-ref-name", entry.text);
     if (name instanceof HTMLButtonElement) { name.type = "button"; if (entry.target) name.dataset.todoOpenLinked = entry.target; if (opens) opener(name, opens, entry.text); }
+    line.innerHTML = iconSvg(entry.target ? "list" : "link");
     line.append(tag(entry.kind, entry.detail), name);
     const other = entry.target ? state.related.find(todo => todo.id === entry.target) : undefined;
-    if (other) { const status = make("small", "todo-link-status"); status.dataset.mwState = STATUS_RINGS[other.status] ?? "idle"; status.append(page.statusName(other.status)); line.append(status); }
-    if (entry.link) {
+    if (other) { const status = make("small", "todo-ref-value"); status.dataset.mwState = STATUS_RINGS[other.status] ?? "idle"; status.append(page.statusName(other.status)); line.append(status); }
+    if (entry.link && !item.archived_at) {
       const remove = make("button", "mw-btn mw-btn--ghost mw-btn--icon-only todo-unlink");
       remove.type = "button";
       remove.dataset.todoUnlink = entry.link.link_id;
@@ -259,6 +278,7 @@ export function renderHistory(page: TodoPage): void {
   const latest = state.history.items.find(change => change.kind !== "revert"), newest = state.history.items[0];
   page.$("[data-todo-history-more]").hidden = state.history.next_cursor === null;
   page.$("[data-todo-history-fold]").hidden = !newest;
+  page.$("[data-todo-history-count]").textContent = uiText.text("todo.history.count", { count: state.history.total ?? state.history.items.length });
   page.$("[data-todo-history-summary]").textContent = newest ? uiText.text("todo.history.summary", { count: state.history.total ?? state.history.items.length, text: describeChange(page, newest), when: page.timeLabel(newest.at) }) : "";
   for (const change of state.history.items) {
     const entry = make("li", change.reverted_by ? "is-reverted" : ""), text = describeChange(page, change);

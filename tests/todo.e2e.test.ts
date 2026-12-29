@@ -127,9 +127,12 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
   assert.equal(byTitle("今天整理会议纪要")!.status, "open");
 
-  // Batch: two todos pushed back a day, then undone together.
+  // Both the checkbox and the row work as selection targets without opening the editor.
+  await click("[data-todo-multi]");
+  await waitFor("document.querySelector('[data-todo-pick]').checkVisibility() && !document.querySelector('[data-todo-done]').checkVisibility()");
   await click(`${rowOf("今天整理会议纪要")} [data-todo-pick]`);
-  await click(`${rowOf("今天交周报")} [data-todo-pick]`);
+  await click(`${rowOf("今天交周报")} .todo-title`);
+  assert.equal(await evaluate("document.querySelector('[data-todo-stage-workspace]').hidden"), true);
   const beforeShift = byTitle("今天交周报")!.planned_date;
   assert.ok(beforeShift, "seeded today todo has a planned_date");
   const expectedShiftDate = new Date(`${beforeShift}T00:00:00Z`);
@@ -160,6 +163,40 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   // One filled button on the screen, and it is 完成; the status is a chip whose menu holds the other statuses.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-stage-workspace] .mw-btn--primary')].filter(node => node.getClientRects().length).map(node => node.textContent.trim())"), ["完成"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "待处理");
+  {
+    // A wider reader can expose a second action. Its buttons keep the same face and touch targets.
+    const toolbar = `(() => {
+      const controls = [".todo-back", "[data-todo-complete]", ".todo-more > summary"].map(s => document.querySelector(s));
+      const delegate = document.querySelector(".todo-acts > [data-todo-delegate]");
+      if (delegate?.checkVisibility()) controls.push(delegate);
+      const boxes = controls.map(el => el.getBoundingClientRect());
+      const action = getComputedStyle(controls[1]);
+      return {
+        heights: boxes.map(b => b.height),
+        aligned: boxes.every(b => Math.abs(b.top + b.height / 2 - boxes[1].top - boxes[1].height / 2) < 1),
+        face: action.backgroundClip === "padding-box"
+          ? boxes[1].height - parseFloat(action.borderTopWidth) - parseFloat(action.borderBottomWidth)
+          : boxes[1].height,
+        reachable: boxes.every((b, i) => b.width >= 44 && [b.top + 2, b.bottom - 2].every(y =>
+          controls[i].contains(document.elementFromPoint(b.left + b.width / 2, y)))),
+      };
+    })()`;
+    const compact = await evaluate<{ heights: number[]; aligned: boolean; face: number }>(toolbar);
+    assert.deepEqual(compact.heights, width === 390 ? [28, 28, 28] : [28, 28, 28, 28]);
+    assert.equal(compact.aligned, true);
+    assert.equal(compact.face, 28);
+    try {
+      await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, sessionId);
+      await child.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      await waitFor("matchMedia('(pointer: coarse)').matches");
+      const touch = await evaluate<{ heights: number[]; aligned: boolean; face: number; reachable: boolean }>(toolbar);
+      assert.ok(touch.heights.every(h => h >= 44) && touch.reachable && touch.aligned, JSON.stringify(touch));
+      assert.equal(touch.face, 28);
+    } finally {
+      await child.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+    }
+  }
   await click('[data-todo-pop-open="status"]');
   await waitFor("!document.querySelector('[data-todo-pop=status]').hidden && document.querySelector('[data-todo-pop-open=status]').getAttribute('aria-expanded') === 'true'");
   assert.equal(await evaluate("document.querySelector('[data-todo-pop=status] [aria-checked=true]').dataset.todoStatus"), "open");
@@ -171,12 +208,20 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await type("[data-todo-field='waiting.what']", "回电时间");
   // Dates are picked in the page's own popover (no system date control): the row opens it, a choice takes effect at once.
   assert.equal(await evaluate("document.querySelectorAll('[data-todo-stage-workspace] :is(input[type=date], input[type=time], input[type=datetime-local], select)').length"), 0);
+  await click(".todo-more > summary");
+  await click("[data-todo-dates]");
+  await waitFor("document.querySelector('[data-todo-pop-open=planned]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-todo-prop-value=planned]').textContent"), "未设置");
   await click('[data-todo-pop-open="planned"]');
   await waitFor("!document.querySelector('[data-todo-pop=date]').hidden");
   await click(`[data-todo-date-quick="${byTitle("明天前给王总回电话")!.due_date!}"]`);
   await waitFor("document.querySelector('[data-todo-pop=date]').hidden && document.querySelector('[data-todo-prop-value=planned]').textContent.startsWith('明天')");
-  assert.match(String(await evaluate("document.querySelector('[data-todo-facts]').textContent")), /明天 截止.*剩余 1 天.*计划于 明天 处理/u);
+  const tomorrow = new Date(call.due_date! + "T00:00:00");
+  const when = zh(tomorrow.getFullYear() === new Date().getFullYear() ? "todo.date.month-day" : "todo.date.year-month-day",
+    { y: tomorrow.getFullYear(), m: tomorrow.getMonth() + 1, d: tomorrow.getDate() });
+  await click("[data-todo-dates-close]");
+  assert.deepEqual(await evaluate("(() => { const due = document.querySelector('[data-todo-due]'); return [due.checkVisibility(), due.textContent, due.closest('button').title]; })()"),
+    [true, zh("todo.fact.due", { when }), zh("todo.fact.days-left", { count: 1 })]);
   await type("[data-todo-field=notes]", "先确认方案版本");
   const waiting = await until(() => byTitle("明天前给王总回电话"), item => item?.notes === "先确认方案版本", "The edited Todo note was not saved");
   assert.ok(waiting);
@@ -184,6 +229,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await waitFor("document.querySelector('[data-todo-history]').textContent.includes('你修改了') && document.querySelector('[data-todo-history-summary]').textContent.includes('最近：你修改了')");
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), false, "the history is one line until opened");
   assert.equal(waiting.status, "waiting");
+  assert.equal(waiting.planned_date, call.due_date);
   assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
   assert.equal(waiting.notes, "先确认方案版本");
   assert.ok(waiting.edited_fields.includes("waiting") && waiting.edited_fields.includes("notes"));
@@ -200,7 +246,13 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await click(`[data-todo-link-pick="${byTitle("今天交周报")!.id}"]`);
   await waitFor(`document.querySelector('[data-todo-links]').textContent.includes(${JSON.stringify(zh("todo.relation.blocked-by") + "今天交周报")}) && document.querySelector('[data-todo-pop=link]').hidden`);
 
+  await click(`[data-todo-open-linked="${byTitle("今天交周报")!.id}"]`);
+  await waitFor("document.querySelector('[data-todo-field=title]').value === '今天交周报'");
+  await click("[data-todo-back]");
+  await waitFor(`document.querySelector('[data-todo-field=title]').value === ${JSON.stringify(multiline)}`);
+
   // Delete asks first and cannot be undone.
+  await click(".todo-more > summary");
   await click("[data-todo-delete]");
   await waitFor("document.querySelector('[data-todo-confirm]').open");
   await click("[data-todo-confirm] [data-confirm-ok]");
@@ -341,6 +393,49 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   assert.equal(await evaluate("[...document.querySelectorAll('[data-todo-row]')].every(row => row.hasAttribute('data-dimmed'))"), true);
 });
 
+test("Todo aligns sources, editable links and backlinks before and after wrapping", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  const todo = builtinPluginUuid("todo"), inbox = builtinPluginUuid("inbox");
+  const view = await pluginFrameBrowser(t, b, todo);
+  const store = openTodoStore(b.homeDirectory, undefined, b.projectId!), access = { actor: "user" as const, actorId: "test" };
+  let id: string;
+  try {
+    const { item } = store.create({ title: "核对运输报价", sources: [{ plugin_id: inbox, label_ref: { literal: "收件箱" },
+      title: "运输报价已更新", open: { surface: inbox, id: "quote" } }] }, access);
+    id = item.id;
+    const next = store.create({ title: "按装箱清单核对 24 件样品" }, access).item;
+    const other = store.create({ title: "安排同车配送" }, access).item;
+    for (const [from, to] of [[item, next], [other, item]] as const) {
+      store.link(from.id, { add: { kind: "todo", title: to.title, subject: { kind: "todo_item", id: to.id }, relation: "related" } }, access);
+    }
+  } finally { store.close(); }
+  await b.setViewport(390, 800, false);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${todo}` }, b.sessionId));
+  await view.waitFor("document.querySelector('[data-todo-view=all]')?.checkVisibility()");
+  await view.click("[data-todo-view=all]");
+  const row = `[data-todo-row="${id}"] .todo-title`;
+  await view.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await view.click(row);
+  await view.waitFor("document.querySelectorAll('[data-todo-links] [data-mw-state]').length === 2");
+  const aligned = `(() => {
+    const boxes = s => [...document.querySelectorAll('.todo-section ' + s)].map(el => el.getBoundingClientRect());
+    const names = boxes('.todo-ref-name'), labels = boxes('.todo-tag'), values = boxes('.todo-ref-value');
+    const aligned = (group, side) => group.length === 3 && group.every(r => r.width > 0 && Math.abs(r[side] - group[0][side]) < 1);
+    const narrow = document.querySelector('.todo-detail').clientWidth <= 368;
+    return aligned(names, 'left') && aligned(labels, 'left') && aligned(values, 'right')
+      && labels.every((r, i) => (narrow ? r.top >= names[i].bottom : r.left >= names[i].right) && r.right <= values[i].left)
+      && values[0].right < innerWidth && boxes('[data-todo-unlink]').length === 1;
+  })()`;
+  await view.waitFor(aligned);
+  await b.setViewport(330, 800, false);
+  await view.waitFor("document.querySelector('.todo-detail').clientWidth <= 330");
+  await view.waitFor(aligned);
+  await view.click("[data-todo-unlink]");
+  await view.waitFor("document.querySelectorAll('[data-todo-open-linked]').length === 1");
+  assert.equal(await view.evaluate("document.querySelector('[data-todo-open-linked]').innerText"), "安排同车配送");
+});
+
 test("113-B2 Todo continues the list and history, and an Assistant edit reaches the open detail", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
@@ -369,6 +464,18 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
   await waitFor(`!!document.querySelector('${row}') && document.querySelector('[data-todo-more]').hidden`);
   await click(`${row} .todo-title`);
   await waitFor("document.querySelector('[data-todo-field=title]').value === '最后一项'");
+  await waitFor("document.querySelector('[data-todo-position]').textContent === '51 / 51'");
+  const stepUp = '[data-todo-step="-1"]', stepDown = '[data-todo-step="1"]';
+  const setTitle = (value: string) => evaluate(`(() => { const title = document.querySelector('[data-todo-field=title]'); title.value = ${JSON.stringify(value)}; title.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await setTitle("");
+  await click(stepUp);
+  await waitFor("document.querySelector('[data-todo-title-error]').checkVisibility()");
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-todo=workbench]').dataset.assistantContext).object.id"), id);
+  await setTitle("最后一项");
+  await click(stepUp);
+  await waitFor("document.querySelector('[data-todo-position]').textContent === '50 / 51' && document.querySelector('[data-todo-field=title]').value.startsWith('先处理 ')");
+  await click(stepDown);
+  await waitFor("document.querySelector('[data-todo-field=title]').value === '最后一项' && document.querySelector('[data-todo-field=notes]').value === '第 50 次校对'");
   await click("[data-todo-history-fold] > summary");
   assert.equal(await evaluate("document.querySelector('[data-todo-history]').textContent.includes('创建')"), false);
   await click("[data-todo-history-more]");

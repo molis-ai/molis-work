@@ -1,5 +1,5 @@
 import { dateArg, recurrenceText, renderAvatar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { REMINDER_LATE_MINUTES, VIEW_KEYS, todoQueryView, type TodoWaitingPerson } from "../contract.js";
+import { REMINDER_LATE_MINUTES, todoQueryView, type TodoWaitingPerson } from "../contract.js";
 import { STATUS_RINGS, sourceTitleOf } from "./detail-panels.js";
 import { iconSvg, make, readTodoPages, type ListPayload, type ReminderEntry, type TodoFlag, type TodoPage, type TodoRow } from "./page.js";
 
@@ -15,7 +15,7 @@ export interface Group {
 }
 
 const EMPTY_TITLE: Record<string, string> = {
-  today: "todo.empty.today-title", waiting: "todo.empty.waiting-title", unscheduled: "todo.empty.unscheduled-title",
+  archived: "todo.empty.archived", today: "todo.empty.today-title", waiting: "todo.empty.waiting-title", unscheduled: "todo.empty.unscheduled-title",
   upcoming: "todo.empty.upcoming-title", all: "todo.empty.all-title", closed: "todo.empty.closed-title", search: "todo.empty.search-title",
 };
 const EMPTY_TEXT: Record<string, string> = {
@@ -58,10 +58,10 @@ export function groupsFor(page: TodoPage): Group[] {
     const theirs = new Map<string, TodoRow[]>(), own = items.filter(item => item.person === null), { counts } = page.state;
     for (const item of items) if (item.person !== null) theirs.set(item.person, [...(theirs.get(item.person) ?? []), item]);
     const waiting = { title: uiText.text("todo.section.waiting"), count: counts.waiting ?? 0, hint: uiText.text("todo.summary.by-person") };
-    return [...(own.length ? [{ key: "own", title: "", items: own, section: { title: uiText.text("todo.section.own"), count: (counts.all ?? 0) - (counts.waiting ?? 0) } }] : []),
+    return [...(own.length ? [{ key: "own", title: "", items: own, ...(counts.waiting ? { section: { title: uiText.text("todo.section.own"), count: (counts.all ?? 0) - counts.waiting } } : {}) }] : []),
       ...[...theirs].map(([key, rows], index) => { const person = page.state.people.get(key); return { key: "person:" + key, title: personTitle(person), items: rows, ...(person ? { person } : {}), ...(index ? {} : { section: waiting }) }; })];
   }
-  if (query || view === "unscheduled" || view === "closed") return [{ key: "all", title: "", items }];
+  if (query || view === "archived" || view === "unscheduled" || view === "closed") return [{ key: "all", title: "", items }];
   if (view === "today") {
     const overdue = items.filter(item => item.flags.includes("overdue"));
     const replan = items.filter(item => !item.flags.includes("overdue") && item.flags.includes("planned_past"));
@@ -136,10 +136,10 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
     if (!name || saidByGroup[group] === flag) continue;
     trail.append(make("span", `mw-status mw-status--${flag === "overdue" ? "blocked" : "quiet"}`, name));
   }
-  if (item.status === "doing" || item.status === "cancelled" || (item.status === "waiting" && !byPerson(page, item))) {
-    const status = make("span", `mw-status mw-status--${item.status === "doing" ? "progress" : "quiet"}`, page.statusName(item.status));
+  if (!byPerson(page, item)) {
+    const status = make("span", `todo-row-state mw-status mw-status--${item.status === "doing" ? "progress" : item.status === "waiting" ? "hold" : "quiet"}`, page.statusName(item.status));
     status.dataset.mwState = STATUS_RINGS[item.status] ?? "idle";
-    trail.append(status);
+    trail.prepend(status);
   }
   const days = byPerson(page, item) ? daysWaited(page, item.waiting?.since ?? null) : null;
   if (item.repeat && !closed) {
@@ -152,12 +152,20 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
     repeat.append(make("span", "", recurrenceText(item.repeat.rule)));
     trail.prepend(repeat);
   }
-  entry.append(title, trail, line);
+  const info = make("span", "todo-row-info");
+  const due = line.querySelector(".todo-meta-part--due");
+  info.append(trail, line);
+  if (due) {
+    due.id = `todo-due-${item.id}`;
+    row.setAttribute("aria-labelledby", `${row.getAttribute("aria-labelledby")} ${due.id}`);
+    info.append(due);
+  }
+  entry.append(info, title);
   if (days !== null) {
     const waited = make("span", "todo-days", days ? uiText.text("todo.wait.days", { count: days }) : uiText.text("todo.date.today"));
     waited.id = `todo-days-${item.id}`;
     row.setAttribute("aria-labelledby", `${row.getAttribute("aria-labelledby")} ${waited.id}`);
-    entry.append(waited);
+    info.append(waited);
   }
   row.append(pick, done, entry);
   return row;
@@ -205,13 +213,14 @@ export function installList(page: TodoPage): void {
     page.$("[data-todo-more]").hidden = state.listCursor === null;
     el.summary.textContent = state.listCursor === null ? summaryText(page) : uiText.text("todo.summary.page", { shown: state.items.length, total: state.listTotal });
     el.summary.hidden = !el.summary.textContent;
-    page.$("[data-todo-total]").textContent = state.counts.all ? String(state.counts.all) : "";
+    page.$("[data-todo-multi]").hidden = !state.items.length || state.view === "archived";
     el.bench.querySelectorAll<HTMLElement>(".todo-views [data-todo-view]").forEach(button => {
       const view = button.dataset.todoView ?? "";
-      const label = VIEW_KEYS[view] ? uiText.text(VIEW_KEYS[view]!) : (button.dataset.todoViewLabel ?? "");
-      button.dataset.todoViewLabel = label;
-      const count = state.counts[view];
-      if (view !== "review") button.textContent = label + (count && !["all", "closed"].includes(view) ? ` ${count}` : "");
+      const count = view === "archived" ? state.listTotal : state.counts[view];
+      if (view !== "review") {
+        button.replaceChildren(make("span", "", button.dataset.todoViewLabel));
+        if (count !== undefined) button.append(" ", make("small", "mw-num", String(count)));
+      }
       mark(button);
     });
   };
@@ -299,14 +308,18 @@ export function installList(page: TodoPage): void {
     const seq = ++state.listSeq, reviewing = state.view === "review";
     el.reviewEl.hidden = !reviewing;
     el.rowsEl.hidden = reviewing;
+    page.$('.todo-views [data-todo-view="archived"]').hidden = state.view !== "archived";
+    page.$("[data-todo-new]").hidden = state.view === "archived";
+    el.bench.dataset.todoScopeView = state.view;
     if (reviewing) {
+      page.$("[data-todo-multi]").hidden = true;
       page.$("[data-todo-more]").hidden = true;
       el.empty.hidden = el.loading.hidden = el.summary.hidden = el.batchBar.hidden = true;
       el.bench.querySelectorAll<HTMLElement>(".todo-views [data-todo-view]").forEach(mark);
       lastQuery = "";
       return;
     }
-    const params = new URLSearchParams({ view: todoQueryView(state.view, state.query) });
+    const params = new URLSearchParams(state.view === "archived" ? { archived: "1" } : { view: todoQueryView(state.view, state.query) });
     if (state.query) params.set("q", state.query);
     const query = params.toString(), sameView = query === lastQuery;
     if (more) { if (!sameView || state.listCursor === null) return; params.set("cursor", state.listCursor); }
@@ -322,6 +335,10 @@ export function installList(page: TodoPage): void {
         return item.id === prior.id && item.revision === prior.revision && item.reminder_acknowledged_at === prior.reminder_acknowledged_at;
       });
     loadedSize = more ? items.length : sameView ? loadedSize : 0;
+    if (!lastQuery && !payload.counts.all && !payload.counts.closed && state.view === "all" && !state.query) {
+      el.quick.hidden = false;
+      page.$("[data-todo-new]").setAttribute("aria-expanded", "true");
+    }
     lastQuery = query;
     state.listCursor = payload.next_cursor;
     state.listTotal = payload.total;
@@ -330,7 +347,10 @@ export function installList(page: TodoPage): void {
     state.closed = closed;
     state.counts = payload.counts;
     state.today = payload.today;
-    if (!unchanged || !signal) page.renderList();
+    if (!unchanged || !signal) {
+      page.renderList();
+      if (state.selected) page.paintReader();
+    }
   };
   page.loadList = async (signal, more) => {
     if (more) { nextPage ??= readList(signal, true).finally(() => { nextPage = undefined; }); return nextPage; }

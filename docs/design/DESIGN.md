@@ -29,7 +29,7 @@ Decide what people came to see, what they need to change and where they should l
 
 1. **Group by proximity.** Leave more space between groups than within them. A single group heading often does the work of several boxes.
 2. **Pick a lead.** Give the current subject the strongest type. A reading surface may need no primary action at all.
-3. **Align what people compare.** A task list can share an axis for names and another for dates. Its state, name, key fact and time can sit on one line when they fit. Omit empty slots and keep the full title accessible.
+3. **Align what people compare.** Give names, relationship labels, values and trailing actions shared columns across related rows. An optional action appearing on hover or focus must leave the text in place. Omit columns unused by the whole group. When space runs out, move secondary facts under the name across the group. Keep the full title accessible and align expanded text with its start.
 4. **Say each fact once.** Remove repeated labels and obvious defaults. Keep explanations close to the decision that needs them.
 5. **Give color a job.** Use emphasis where it changes what people do next. Keep healthy background activity quiet.
 6. **Reveal tools in context.** Keep essential actions discoverable. Make occasional actions available on hover, keyboard focus and touch.
@@ -153,7 +153,9 @@ Give each change one legible response. Let a menu open from its trigger, a selec
 
 Complete the main path by keyboard. Keep `:focus-visible` and the shared `--focus-stroke` clear of clipping and overlays. Support Escape for dismissal, contain focus in modal dialogs and return it to the trigger or a sensible neighbor. Reflect real state through appropriate names, `aria-pressed`, `aria-expanded`, `aria-busy` and `role="status"`. Explain a disabled action when the remedy is unclear.
 
-**Touch windows.** Coarse-pointer and touch viewports use a 44px target floor.
+**Compact actions.** A narrow pane changes how much fits on a line. Keep single-line actions, paging and overflow controls on one center line. Use the shared `--compact-h` for ordinary single-line buttons and toolbars at every width (28px with a mouse). Keep field groups, large entry actions and menu rows at their intended sizes. On a wide reading page, show more actions at the same size. Use the same value for the width of square tools. Let longer labels wrap or move a secondary action into the menu before reducing the type. Keep wrapped metadata aligned with the first item and reserve the same trailing column for related rows.
+
+**Touch windows.** Coarse-pointer and touch viewports use a 44px target floor. Keep the whole button focusable and tappable, including the space around a compact painted face. Width alone must never enlarge a desktop button to a touch target.
 
 The Assistant’s composer keeps a short message on the same center line as the status circle. The expanded header names the conversation. A destination other than the Assistant, and the matter the words are about, stand above the input as tags, never inside it. Expand and ＋ have no resting background. At every width ＋ offers files, references and conversation actions. While the person speaks the bar is one row with Cancel and Done. Send and its optional delivery arrow form one pill with two independent targets. Keep 44px touch targets and room for the message from 320px. See [the input specification](../../specs/unified-input-voice/spec.md#1041-工作台助理输入栏2026-12-19-一骏看过交互稿后确认).
 
@@ -162,6 +164,8 @@ The Assistant’s composer keeps a short message on the same center line as the 
 ### Copy
 
 Keep copy warm, restrained, precise, neutral and discreet about internal details. Distinguish stopping from undoing, disabling from deleting and an unknown outcome from failure. Keep raw diagnostic codes in diagnostics. Use the person's words for the object and a specific verb for the action. Prefer "Save filter" or "Delete source" over "Confirm". If a failed edit is actually preserved, say "Not saved yet. Your changes are still here, and you can try again." Remove duplicate headings and explanatory labels. Keep architecture terms out of everyday screens. Familiar developer terms such as Git and MCP belong on technical surfaces.
+
+Name the action the control performs and the state that follows it separately. For example, a Chinese task button says 「完成」 and the resulting state says 「已完成」. Once an import succeeds, a button that dismisses the result says 「关闭」. Check the handler before reusing a status label on a control. Review each locale with matching sample content, including narrow panes and dark mode. Preserve the person's words in the product.
 
 Use 「」 for Chinese and Japanese quotes and › for menu paths. Use sentence case, US spelling and "turn" in English, and natural です・ます in Japanese. Format numbers, dates and lists for the active locale. Keep the user's language intact. See [localization mechanics](../../skills/molis-plugin-dev/text-and-appearance.md).
 

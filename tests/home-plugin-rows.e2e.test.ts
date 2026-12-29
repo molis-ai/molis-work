@@ -2,10 +2,36 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+
+test("the brief version and home controls stay reachable in a narrow pane", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["work-brief"] });
+  if (!b) return;
+  const project = b.projectId!;
+  const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
+  const client = typedActionClient(b.localHost!.actionClient(ref)), me = await b.localHost!.localPersonContext(ref);
+  await client.invoke(me, workBriefActions.save, { request_id: "first", draft: { claims: [{ text: "Delivery on Friday." }] } });
+  await client.invoke(me, workBriefActions.save, { request_id: "second", draft: {
+    claims: [{ text: "Delivery delayed by ten days." }, { text: "Confirm the other supplier on Thursday." }],
+  } });
+  await b.setViewport(390, 844, true);
+  for (const lang of ["en", "zh"]) {
+    const url = b.origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent("/projects/" + project + "/");
+    await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+    await b.waitFor("document.querySelector('[data-home-version] button')?.checkVisibility()", 30_000);
+    // A click helper might scroll a clipped control into view. Check the initial positions.
+    const reachable = await b.evaluate<boolean[]>(`[...document.querySelectorAll('.mw-first-page__meta button')].map(button => {
+      const r = button.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+        button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })`);
+    assert.deepEqual(reachable, [true, true, true, true], lang);
+  }
+});
 
 test("retrying an unreadable homepage preview keeps its origin and cannot reopen a dismissed dialog", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"] });
@@ -77,6 +103,18 @@ test("a plugin's section on the home draws as many rows as the person set, fills
   await arrange({ blocks: [block] });
   await open(24);
   assert.deepEqual(await b.evaluate(links), ["另有 6 件"]);
+  // A custom count still leaves the default available without resetting the rest of the page.
+  await b.click('[data-home-control="adjust"]');
+  await b.click('[data-home-control="cell:open:rows"]');
+  const count = (value: number) => `[data-home-control="cell:set:rows:count:${value}"]`;
+  assert.equal(await b.evaluate(`document.querySelector('${count(24)}')?.ariaPressed`), "true");
+  await b.click(count(3));
+  await b.waitFor(`document.querySelector('${count(3)}')?.ariaPressed === 'true'`);
+  await b.click(count(5));
+  await b.waitFor(`document.querySelector('${count(5)}')?.ariaPressed === 'true'`);
+  await b.click('[data-home-control="layout:done"]');
+  await b.waitFor(`${rows} === 5`);
+  await open(5);
   await arrange({ blocks: [block], row_overrides: ids.slice(0, 3).map(id => ({ subject: { kind: "todo_item", id }, hidden: true })) });
   await open(24);
   assert.deepEqual(await b.evaluate(links), ["另有 3 件"], "a row taken off makes room for the next");

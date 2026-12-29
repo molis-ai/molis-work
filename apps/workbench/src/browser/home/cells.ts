@@ -25,7 +25,7 @@ export interface CellView extends PieceView {
 /** What stands in a cell. `live` takes the person's hand while it is open: it is drawn in. */
 export interface CellContent { title: string; body: string;
   /** The title already says why nothing stands in it. */
-  told?: true; rows?: number; piece?: HomePieceContent; live?: boolean;
+  told?: true; defaultRows?: number; piece?: HomePieceContent; live?: boolean;
   /** Said and asked about the block, under it and never inside it: it did not run, or it asks to change something. */
   beside?: string }
 
@@ -74,13 +74,15 @@ const toggle = (label: string, field: string, block: HomeBlock, on: boolean) =>
   renderSwitch({ label, checked: on, attrs: { "data-home-cell-toggle": field, "data-home-cell-of": block.id } });
 
 /** What can be changed about this block, and nothing that would change nothing. */
-function options(block: HomeBlock, blocks: readonly HomeBlock[], view: CellView, { rows, piece }: CellContent): string {
+function options(block: HomeBlock, blocks: readonly HomeBlock[], view: CellView, { defaultRows, piece }: CellContent): string {
   const read = view.figures.get(block.id), answer = read?.state === "ok" ? read : undefined;
   const looks = block.kind === "plugin" ? choice(word("workbench.home.cell.look"), "form", block, [["", word("workbench.home.layout.style.auto")], ["row", word("workbench.home.look.list")], ["card", word("workbench.home.look.card")]], block.form ?? "")
     : answer && answer.looks.length > 1 ? choice(word("workbench.home.cell.look"), "look", block, answer.looks.map(look => [look, lookName(look)] as const), block.kind === "figure" && block.look && answer.looks.includes(block.look) ? block.look : answer.looks[0]!) : "";
   const variants = answer?.answer.choices ? `<label class="home-cell__field"><span>${e(word("workbench.home.cell.variant"))}</span><select class="mw-select" data-home-cell-variant="${e(block.id)}">${answer.answer.choices.map(({ id, label }) =>
     `<option value="${e(id)}"${id === (block.kind === "figure" && block.choice || answer.answer.choice) ? " selected" : ""}>${e(variantName(label, (block as { plugin_id: string }).plugin_id))}</option>`).join("")}</select></label>` : "";
-  const count = rows === undefined ? "" : choice(word("workbench.home.cell.count"), "count", block, [...new Set([3, rows, 8])].sort((a, b) => a - b).map(value => [value, String(value)] as const), rows);
+  const selected = "count" in block ? block.count : undefined;
+  const count = defaultRows === undefined ? "" : choice(word("workbench.home.cell.count"), "count", block,
+    [...new Set([3, defaultRows, selected ?? defaultRows, 8])].sort((a, b) => a - b).map(value => [value, String(value)] as const), selected ?? defaultRows);
   const framed = block.kind !== "piece" || piece?.kind !== "picture" ? "" : choice(word("workbench.home.picture.height"), "height", block, [["", word("workbench.home.picture.height-own")], ["short", word("workbench.home.picture.height-short")], ["medium", word("workbench.home.picture.height-medium")], ["tall", word("workbench.home.picture.height-tall")]], block.height ?? "")
     + (block.height ? choice(word("workbench.home.picture.fit"), "whole", block, [["", word("workbench.home.picture.fit-fill")], ["true", word("workbench.home.picture.fit-whole")]], block.whole ? "true" : "") : "");
   const own = block.kind === "piece" ? pieceTools(block, piece, view) : block.kind === "text" ? `<textarea class="mw-input home-cell__text" rows="4" data-home-cell-body="${e(block.id)}" aria-label="${e(word("workbench.home.cell.text"))}" placeholder="${e(word("workbench.home.cell.text-hint"))}">${e(block.body)}</textarea>` : "";

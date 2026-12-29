@@ -281,6 +281,9 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-rows:empty { display: none; }
   /* The person's own arrangement (decision 132): six columns, a cell as wide as they set it, and one column where the page is narrow. */
   .immersive-home .mw-first-page__column { container: home-column / inline-size; }
+  .immersive-home .mw-first-page__meta { flex-wrap: wrap; }
+  .home-page-actions { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+  .immersive-home .mw-first-page__version { max-inline-size: 100%; white-space: normal; margin-inline-end: 0; }
   .home-groups { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px 32px; align-items: start; margin-block-start: 26px; }
   .home-groups > * { grid-column: 1 / -1; min-inline-size: 0; }
   @container home-column (min-width: 560px) {

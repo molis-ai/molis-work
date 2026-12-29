@@ -26,6 +26,10 @@ type PlaceOf = (part: SaidPart) => Place | undefined;
 
 /** Whether they are told at all: to the person, never to a model. Their Assistant reads in other projects only when the person has it check them. */
 const toldTo = (caller: ActionExecutionContext): boolean => caller.principal?.kind === "human" && caller.audience === "user" && !answersModel(caller) && !pluginBehind(caller);
+/** Whoever is not told of one does nothing to it by its id, and is not told that there is one either. */
+export const assertTold = (caller: ActionExecutionContext, ports: MainlineItemPorts, relation_id: string): void => {
+  if (!toldTo(caller) && mattersOf(caller, ports).across.some(one => one.relation_id === relation_id)) throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
+};
 export const projectsOf = ({ parts }: Pick<Suggestion, "parts">): string[] => parts.flatMap(({ project }) => project === undefined ? [] : [project]);
 
 async function placeOf({ caller, client, project }: Omit<MatterProject, "project"> & { readonly project?: RelationProject }, ports: MainlineItemPorts, about: readonly Suggestion[], matters = mattersOf(caller, ports), answers?: AbortSignal): Promise<Place> {
@@ -74,7 +78,7 @@ export async function findAcross(caller: ActionExecutionContext, client: ActionC
     const at = await placesFor({ caller, client, matters }, joined, ports, kept), pairs = new Map<string, Relation>();
     for (const relation of await Promise.all(kept.map(one => tell(caller, one, at)))) if (relation && !pairs.has(pairOf({ a: relation.a.item_id, b: relation.b.item_id }))) pairs.set(pairOf({ a: relation.a.item_id, b: relation.b.item_id }), relation);
     // Asked again after the reading: of a project the person took out meanwhile nothing is told (C-09).
-    const still = await joined.still(), stands = ({ project }: RelationMatter) => !project || still.has(project.project_id), asleep = joined.asleep.filter(({ project_id }) => still.has(project_id));
+    const { joined: still } = await joined.still(), stands = ({ project }: RelationMatter) => !project || still.has(project.project_id), asleep = joined.asleep.filter(({ project_id }) => still.has(project_id));
     return { relations: [...pairs.values()].filter(({ a, b }) => stands(a) && stands(b)), missing: asleep.length ? [{ code: "asleep" as const, projects: asleep }] : [],
       failed: kept.some(one => projectsOf(one).every(project => still.has(project) && !asleep.some(({ project_id }) => project_id === project)) && one.parts.some(part => { const place = at(part); return !place || place.broke || place.names.failed(); })) };
   });

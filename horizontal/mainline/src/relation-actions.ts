@@ -5,7 +5,7 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
 import { dropLink, other, readLinks, writeLink, type StoredLink } from "./links.js";
 import { assertNoPlugin, assertStillJoined, type JoinedProjects, type Matters, mattersOf, type MatterText, type Names, namesFor, type RelationPlaces, type RelationPorts } from "./matter-text.js";
-import { dismissAcross, findAcross, placesFor, projectsOf, quotesAcross } from "./relations-across.js";
+import { assertTold, dismissAcross, findAcross, placesFor, projectsOf, quotesAcross } from "./relations-across.js";
 import { type Intent, keepIntent, type KeptIntent, readIntents } from "./intents.js";
 import { type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
 import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, type SaidPart, subjectKey as keyOf, type Suggestion, writeSuggestions } from "./suggestions.js";
@@ -114,7 +114,7 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
     if (request.item_id !== undefined && request.item_id !== a && request.item_id !== b || request.subject && !about.some(one => keyOf(one) === keyOf(request.subject!))) continue;
     pairs.set(pairOf(candidate.one), [...pairs.get(pairOf(candidate.one)) ?? [], candidate]);
   }
-  const beyond = await findAcross(caller, client, ports, relations, matters, ({ a, b, parts }) => (request.item_id === undefined || request.item_id === a || request.item_id === b) && (!request.subject || parts.some(({ project, subject }) => project === undefined && keyOf(subject) === keyOf(request.subject!))));
+  const beyond = request.across ? await findAcross(caller, client, ports, relations, matters, ({ a, b, parts }) => (request.item_id === undefined || request.item_id === a || request.item_id === b) && (!request.subject || parts.some(({ project, subject }) => project === undefined && keyOf(subject) === keyOf(request.subject!)))) : undefined;
   const names = namesFor(caller, client, matters), told = await Promise.all([...pairs.values()].map(async between => {
     // Of a pair the first that may be told; the names of the others are not read.
     for (const candidate of between) { const relation = await tell(candidate, open, names); if (relation) return [relation]; }
@@ -127,7 +127,8 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
     const by = whose.get(one.session)?.find(at => at.session === one.session)?.conversation;
     return by && (caller.principal?.kind === "human" || await names.quietly(by)) && !await standsInTheWay(caller, client, ports, relations, since, one) ? [{ relation_id: one.relation_id, by }] : [];
   }))).flat();
-  return { ...(request.also ? { also, free } : {}), relations: [...told.flat(), ...beyond.relations], since, missing: [...missing, ...(names.failed() || beyond.failed ? [{ code: "unread" as const }] : []), ...beyond.missing] };
+  const unread = [{ code: "unread" as const }];
+  return { ...(request.also ? { also, free } : {}), relations: told.flat(), since, missing: [...missing, ...(names.failed() ? unread : [])], ...(beyond ? { across: { relations: beyond.relations, missing: [...(beyond.failed ? unread : []), ...beyond.missing] } } : {}) };
 }
 
 /** What it read, as it stands there now: as long as both are still in their matters and say so, and the caller may read both. */
@@ -178,7 +179,7 @@ export async function decideRelation(caller: ActionExecutionContext, client: Act
 }
 
 export async function undoRelation(caller: ActionExecutionContext, ports: MainlineItemPorts, request: RelationUndoRequest): Promise<RelationUndoRequest> {
-  assertNoPlugin(caller);
+  assertNoPlugin(caller); assertTold(caller, ports, request.relation_id);
   await caller.beforeEffect();
   withMainlineStore(ports, caller, store => dropLink(store.scope, request.relation_id, () => store.moved()));
   return { relation_id: request.relation_id };
@@ -186,9 +187,9 @@ export async function undoRelation(caller: ActionExecutionContext, ports: Mainli
 
 /**
  * Keeps what was read, once each sentence was found in its thing. What no longer stands there of the earlier ones goes. `joined`: the projects that
- * were read as well; without them, what was said of matters of other projects is left as it is.
+ * were read as well; without them, what was said of matters of other projects is left as it is. `allowed`: throws once it may not have been read.
  */
-async function keepSuggestions(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, said: readonly NewSuggestion[], joined?: JoinedProjects): Promise<KeptSuggestion[]> {
+async function keepSuggestions(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, said: readonly NewSuggestion[], joined?: JoinedProjects, allowed?: () => void): Promise<KeptSuggestion[]> {
   const matters = mattersOf(caller, ports), names = namesFor(caller, client, matters), before = new Map<string, readonly [string, string] | "gone">();
   for (const one of matters.suggestions) {
     const parts = await partsOf(one, names);
@@ -200,12 +201,14 @@ async function keepSuggestions(caller: ActionExecutionContext, client: ActionCli
   }
   await caller.beforeEffect();
   if (joined) {
-    // The last thing asked before it is written. What was said earlier of a project that is not joined any more goes.
+    // What was said earlier of a project that is not joined any more goes. That the Assistant may not read there takes nothing from the person.
     const still = await joined.still();
-    for (const one of matters.across) if (projectsOf(one).some(project => !still.has(project))) before.set(one.relation_id, "gone");
+    for (const one of matters.across) if (projectsOf(one).some(project => !still.joined.has(project) && !still.withheld.has(project))) before.set(one.relation_id, "gone");
     await assertStillJoined(joined);
     caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.());
   }
+  // The last thing asked before it is written.
+  allowed?.();
   const theirs = new Set(joined?.open.flatMap(project => [...mattersOf(project.caller, ports).open]));
   return withMainlineStore(ports, caller, store => { const open = new Set([...theirs, ...store.read().groups.flatMap(group => group.items.map(entry => entry.item_id))]); return writeSuggestions(store.scope, said, new Set(readLinks(store.scope).map(link => link.relation_id)), id => before.get(id), item => open.has(item), ports.now?.() ?? new Date().toISOString(), () => store.moved()); });
 }
@@ -234,7 +237,7 @@ export async function suggestRelation(caller: ActionExecutionContext, client: Ac
  * What one reading of all of them came to: only what is written there word for word is kept, and of two matters of one other project nothing: that is
  * for a check there. Answers how many of these the person is told now, as they are told everywhere.
  */
-export async function keepRead(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, texts: readonly MatterText[], found: readonly RelationSuggestRequest[], joined?: JoinedProjects): Promise<number> {
+export async function keepRead(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, texts: readonly MatterText[], found: readonly RelationSuggestRequest[], joined?: JoinedProjects, allowed?: () => void): Promise<number> {
   const within = new Map(texts.map(text => [text.item_id, text]));
   const said = found.flatMap(({ kind, words, a, b }): NewSuggestion[] => {
     if (a.item_id === b.item_id || keyOf(a.subject) === keyOf(b.subject) || !words.trim()) return [];
@@ -245,15 +248,15 @@ export async function keepRead(caller: ActionExecutionContext, client: ActionCli
     return parts.length === 2 && (parts[0]!.project === undefined || parts[0]!.project !== parts[1]!.project) ? [{ kind, words: words.trim(), a: a.item_id, b: b.item_id, parts: [parts[0]!, parts[1]!], quotes: [a.quote, b.quote] }] : [];
   });
   // With nothing new, what was kept of other projects is still held against how they are now.
-  if (!said.length) { if (joined) await keepSuggestions(caller, client, ports, [], joined); return 0; }
+  if (!said.length) { if (joined) await keepSuggestions(caller, client, ports, [], joined, allowed); return 0; }
   // What else is told between the same two is read first: keeping them is the last thing done, so that stopped before it nothing is kept.
-  const { relations: told } = await findRelations(caller, client, ports, relations, {}), kept = await keepSuggestions(caller, client, ports, said, joined);
+  const stands = await findRelations(caller, client, ports, relations, { across: joined !== undefined }), told = [...stands.relations, ...stands.across?.relations ?? []], kept = await keepSuggestions(caller, client, ports, said, joined, allowed);
   const now = new Set(kept.flatMap(({ relation_id, replaced }) => [relation_id, ...replaced])), before = new Set(told.flatMap(({ relation_id, a, b }) => now.has(relation_id) ? [] : [pairOf({ a: a.item_id, b: b.item_id })]));
   return new Set(kept.flatMap(one => one.state === "open" && !before.has(pairOf(one)) ? [pairOf(one)] : [])).size;
 }
 
 export async function withdrawRelation(caller: ActionExecutionContext, ports: MainlineItemPorts, { relation_id }: RelationWithdrawRequest): Promise<RelationWithdrawRequest> {
-  assertNoPlugin(caller);
+  assertNoPlugin(caller); assertTold(caller, ports, relation_id);
   await caller.beforeEffect();
   if (!withMainlineStore(ports, caller, store => dropSuggestion(store.scope, relation_id, () => store.moved()))) throw mainlineErrors.relation_changed("Nothing was suggested under this id", { key: "workbench.mainline.error.relation-changed" });
   return { relation_id };

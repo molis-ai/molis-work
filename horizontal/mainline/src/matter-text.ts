@@ -33,11 +33,11 @@ export interface RelationPorts {
 }
 /** `caller`: the person, in that project, to look only. */
 export interface MatterProject { readonly project: RelationProject; readonly caller: ActionExecutionContext; readonly client: ActionClient }
-/** `refused`: open, and it did not answer. `withheld`: the person does not let their Assistant read there. `still`: which of the others are joined as it is asked. */
-export interface JoinedProjects { readonly open: readonly MatterProject[]; readonly asleep: readonly RelationProject[]; readonly refused: readonly RelationProject[]; readonly withheld: readonly RelationProject[]; still(): Promise<ReadonlySet<string>> }
+/** `refused`: open, and it did not answer. `withheld`: the person does not let their Assistant read there. `still`: which are joined as it is asked, and which of those the Assistant may not read. */
+export interface JoinedProjects { readonly open: readonly MatterProject[]; readonly asleep: readonly RelationProject[]; readonly refused: readonly RelationProject[]; readonly withheld: readonly RelationProject[]; still(): Promise<{ readonly joined: ReadonlySet<string>; readonly withheld: ReadonlySet<string> }> }
 /** Throws once one of those that are read, or said to be left out, is not joined any more: the check stops there, and nothing of it is kept or told (C-09). */
 export async function assertStillJoined({ open, asleep, refused, still }: JoinedProjects): Promise<void> {
-  const now = await still();
+  const { joined: now } = await still();
   if ([...open.map(({ project }) => project), ...asleep, ...refused].some(({ project_id }) => !now.has(project_id))) throw mainlineErrors.relation_changed("A project that was read is not joined any more", { key: "workbench.mainline.error.check-left" });
 }
 

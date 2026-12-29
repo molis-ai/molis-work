@@ -120,9 +120,11 @@ export function relationCheck({ home, items, relations, keptFromAi, refusedAssis
         // Two of one other project are for a check there.
         if (sides.size < 2 && readable.filter(({ project }) => !project).length < 2) { if (joined) await assertStillJoined(joined); return { ...result, compared: false, found: 0 }; }
         caller.on_progress?.({ stage: RELATIONS_COMPARING, progress: 1 });
-        const found = await compare(home, generate, readable, kept, async () => { if (joined) await assertStillJoined(joined); if (places.some(place => withholds(place.caller))) throw forbidden(); }, caller);
+        // Also what the person refused their Assistant since: asked before it is sent, and again before anything is kept.
+        const allowed = () => { if (places.some(place => withholds(place.caller))) throw forbidden(); };
+        const found = await compare(home, generate, readable, kept, async () => { if (joined) await assertStillJoined(joined); allowed(); }, caller);
         requireSynchronous(caller.assert_authority_current?.());
-        return { ...result, compared: true, found: await keepRead(caller, client, items, relations, readable, found, joined) };
+        return { ...result, compared: true, found: await keepRead(caller, client, items, relations, readable, found, joined, allowed) };
       };
       return relations.joined && caller.project_id === PERSONAL_SPACE_PROJECT_ID ? relations.joined(caller, { model: true }, read) : read();
     },

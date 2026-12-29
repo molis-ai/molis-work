@@ -363,7 +363,7 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
   const send = async (how: "decide" | "undo", body: Record<string, unknown>) => {
     let taken = true;
     try { await host.call(`/api/mainline/relations/${how}`, body); } catch (error) { host.toast(error, true); taken = false; }
-    await Promise.all([host.view.refresh(), relations.now()]); draw();
+    await Promise.all([host.view.refresh(), relations.fresh()]); draw();
     return taken;
   };
   let undoing = false;
@@ -584,7 +584,7 @@ export function createMatters(host: MattersHost) {
   let projects: AwayScene | undefined;
   /** Whoever draws a relation outside of the page: they hear of every change, too. */
   const relationsChanged = new Set<() => void>();
-  const relations = createRelationReader(host, () => state.shown || state.menu !== null || cards.any(), () => { cards.changed(); for (const run of relationsChanged) run(); unpressed(() => draw()); }, () => cards.ids(), () => away.count() > 0);
+  const relations = createRelationReader(host, () => state.shown || state.menu !== null || cards.any(), () => { cards.changed(); for (const run of relationsChanged) run(); unpressed(() => draw()); }, () => cards.ids(), () => away.count() > 0, () => state.shown && !state.beside);
   const active = () => state.menu ?? state.page;
   const viewing = () => Boolean(state.shown || state.beside || state.menu);
   const syncCalm = () => {
@@ -791,7 +791,7 @@ export function createMatters(host: MattersHost) {
       // Seen from the project's panel, they come to the front of the page.
       if (state.menu || !state.shown) wide(); else draw();
     },
-    unlink: id => void answers.undo(id), readRelations: () => void relations.now(), check: what => { if (what === "stop") check.stop(); else void check.run(); }, away,
+    unlink: id => void answers.undo(id), readRelations: () => void relations.fresh(), check: what => { if (what === "stop") check.stop(); else void check.run(); }, away,
     // The names are on the page the moment it steps back, so they are read first.
     chooseProjects: () => void away.open().then(read => { if (!read || !state.shown) return; related.close(); chooser().open(); }) };
 
@@ -801,6 +801,8 @@ export function createMatters(host: MattersHost) {
   addEventListener("pagehide", () => keepPosition(state));
   // Any plugin's object may have changed for two matters at once: the page that is looked at asks again.
   host.heard(relations.later);
+  // Whatever is allowed or taken back in the settings holds here at once.
+  addEventListener("molis:authorization-changed", relations.stale);
   document.addEventListener("visibilitychange", relations.later); document.addEventListener("visibilitychange", away.again);
   document.addEventListener("molis-work:place-changed", () => { if (state.beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (state.beside) drawBeside(); });

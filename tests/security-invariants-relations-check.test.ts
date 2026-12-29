@@ -103,7 +103,8 @@ async function spaces(t: import("node:test").TestContext, answer: () => Promise<
     headers: { origin: f.origin, "content-type": "application/json", "x-molis-work-control-token": f.controlToken, "x-molis-work-idempotency-key": randomUUID() } })).text()).trim().split("\n").at(-1)!), check = async () => (await press()).result!;
   const rows = () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => writer.prepare("SELECT project_id, said FROM mainline_suggestions").all() as { project_id: string; said: string }[]) ?? [];
   for (const project of [PERSONAL, f.project.project_id, f.other.project_id]) await at(project, "items/read");
-  return { ...f, at, ref, matter, use, press, check, rows, find: (project = PERSONAL) => at<RelationsFindResult>(project, "relations/find") };
+  return { ...f, at, ref, matter, use, press, check, rows, /** What the page asks for, all of it. */
+    find: async (project = PERSONAL) => { const { across, ...own } = await at<RelationsFindResult>(project, "relations/find", { across: true }); return { ...own, relations: [...own.relations, ...across!.relations], missing: [...own.missing, ...across!.missing] }; } };
 }
 
 test("S-mainline-own-line the check reads the open projects joined to the personal space, when the person presses for it and to read only, and what it finds is told to them alone", { timeout: 240_000 }, async t => {
@@ -129,7 +130,8 @@ test("S-mainline-own-line the check reads the open projects joined to the person
   assert.ok(!f.rows()[0]!.said.includes("14:00") && !f.rows()[0]!.said.includes("15:00"));
   const home = f.host.projects().find(({ project_id }) => project_id === PERSONAL)!, me = await f.host.localPersonContext(home), client = f.host.actionClient(home);
   const assistant = { ...me, audience: "agent" as const, principal: { kind: "assistant" as const }, audit_actor_id: "assistant:work-1" };
-  const tells = async (caller: ActionCallContext) => (await client.invoke(caller, relationActions.find, {}) as RelationsFindResult).relations;
+  const tells = async (caller: ActionCallContext) => { const { relations, across } = await client.invoke(caller, relationActions.find, { across: true }) as RelationsFindResult; return [...relations, ...across!.relations]; };
+  assert.deepEqual((await f.at<RelationsFindResult>(PERSONAL, "relations/find")).relations, [], "nor is anything of it said where that was not asked for");
   assert.deepEqual(await tells(assistant), [], "their Assistant is not told");
   assert.deepEqual(await tells({ ...me, for_model: true }), [], "nor whoever answers a model");
 
@@ -172,6 +174,15 @@ test("S-mainline-own-line C-09 a project taken out of the personal space while t
   assert.equal(f.asked.length, 1);
   await f.use({ join: day });
   assert.deepEqual([(await f.find()).relations, f.rows()], [[], []]);
+  // The same once they refuse their Assistant the work items there meanwhile, or here.
+  for (const project_id of [day, PERSONAL]) {
+    const grant = (effect: "deny" | "allow") => f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: { kind: "partition", partitionId: project_id }, subjectKey: "assistant", capability: capability.action("mainline.read"), origin: "explicit_grant", effect, source: "ui_toggle" });
+    out = async () => { await grant("deny"); };
+    assert.equal((await f.press()).code, "actions.forbidden", project_id);
+    assert.deepEqual(f.rows(), []);
+    await grant("allow");
+  }
+  assert.equal(f.asked.length, 3);
 });
 
 test("122-3 two matters of one other project are for a check there: the personal space keeps nothing of them, and asks no model for them alone", { timeout: 180_000 }, async t => {
@@ -242,4 +253,13 @@ test("S-mainline-own-line deleting a project takes along what the personal space
   assert.deepEqual({ ...left() }, { said: 1, answered: 1 }, "another project's is not touched");
   withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => { MAINLINE_HOME_TABLES.forgetProject!.forget(writer, day); });
   assert.deepEqual({ ...left() }, { said: 0, answered: 0 });
+});
+
+test("S-mainline-own-line a work item that was taken out does not bring back what was said of a project that is deleted", { timeout: 180_000 }, async t => {
+  const f = await spaces(t, async () => OVERLAP), day = f.project.project_id, { item_id } = await f.matter(PERSONAL, "Acceptance meeting", NEEDS); await f.matter(day, "Screening area", BUSY);
+  await f.use({ join: day }); assert.equal((await f.check()).found, 1);
+  await f.at(PERSONAL, "items/remove", { item_id }); assert.deepEqual(f.rows(), []);
+  withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => { MAINLINE_HOME_TABLES.forgetProject!.forget(writer, day); });
+  await f.at(PERSONAL, "items/restore", { item_id });
+  assert.deepEqual(f.rows(), []);
 });

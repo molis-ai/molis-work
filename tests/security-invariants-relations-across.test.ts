@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import type { ActionClient, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
-import { decideRelation, findRelations, type JoinedProjects, keepRead, MAINLINE_HOME_TABLES, type MatterText, type RelationPorts } from "@molis-ai/molis-work-service-mainline";
+import { decideRelation, findRelations, type JoinedProjects, keepRead, MAINLINE_HOME_TABLES, type MatterText, type RelationPorts, undoRelation, withdrawRelation } from "@molis-ai/molis-work-service-mainline";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
 import { relationsRig } from "./fixtures/relations-rig.js";
@@ -18,8 +18,8 @@ async function across(t: TestContext) {
   const f = await relationsRig(t), there = f.project("B"), theirs = typedActionClient(f.host.actionClient(there)), them = { ...f.person, project_id: there.project_id }, project = { project_id: there.project_id, title: "河岸开放日" };
   const own = await f.matter("召开验收会"), mine = f.note("mine", MINE), other = f.note("theirs", THEIRS); await f.put(mine, own);
   const its = (await theirs.invoke(them, mainlineItemActions.create, { name: "布置放映区" })).item.item_id; await theirs.invoke(them, mainlineItemActions.holdsBind, { subject: other, target: { kind: WORK_ITEM_KIND, id: its } });
-  const state = { joined: true, client: theirs as ActionClient, signal: undefined as AbortSignal | undefined }, items = { homeDirectory: f.home, declarations: async () => [] };
-  const open = (): JoinedProjects => ({ open: state.joined ? [{ project, client: state.client, caller: { ...them, query_only: true, beforeEffect: async () => {}, ...(state.signal ? { signal: state.signal } : {}) } as ActionExecutionContext }] : [], asleep: [], refused: [], withheld: [], still: async () => new Set(state.joined ? [project.project_id] : []) });
+  const state = { joined: true, withheld: false, client: theirs as ActionClient, signal: undefined as AbortSignal | undefined }, items = { homeDirectory: f.home, declarations: async () => [] };
+  const open = (): JoinedProjects => ({ open: state.joined ? [{ project, client: state.client, caller: { ...them, query_only: true, beforeEffect: async () => {}, ...(state.signal ? { signal: state.signal } : {}) } as ActionExecutionContext }] : [], asleep: [], refused: [], withheld: [], still: async () => ({ joined: new Set(state.joined && !state.withheld ? [project.project_id] : []), withheld: new Set(state.withheld ? [project.project_id] : []) }) });
   const ports: RelationPorts = { ...relationPorts({ observation: f.host.observation!, agents: async () => undefined, manifests: async () => [f.notes.definition.manifest] }), joined: (_caller, _reading, work) => work(open()) };
   const me = (more: Partial<ActionExecutionContext> = {}) => ({ ...f.person, beforeEffect: async () => {}, ...more }) as ActionExecutionContext;
   const text = (item_id: string, title: string, id: string, content: string, more: Partial<MatterText> = {}): MatterText => ({ item_id, title, unread: false, things: [{ subject: { kind: "note", id }, title: id, content }], ...more });
@@ -28,8 +28,10 @@ async function across(t: TestContext) {
   /** Another matter of this space, with something the first one is told to differ from. */
   const poster = async () => { const id = await f.matter("更新海报"); await f.put(f.note("poster", "海报写周六 16:00 开会。"), id); texts.push(text(id, "更新海报", "poster", "海报写周六 16:00 开会。")); return { kind: "affected", words: "开会时间不一致", a: overlap.a, b: { item_id: id, subject: { kind: "note", id: "poster" }, quote: "海报写周六 16:00 开会。", mark: "16:00" } } satisfies RelationSuggestRequest; };
   return { ...f, own, its, state, theirs, me, overlap, poster,
-    keep: (found: RelationSuggestRequest[] = [overlap], more?: Partial<ActionExecutionContext>) => keepRead(me(more), f.client, items, ports, texts, found, open()),
-    told: async (more?: Partial<ActionExecutionContext>) => findRelations(me(more), f.client, items, ports, {}), answer: (relation_id: string, more: Partial<ActionExecutionContext>, choice: "first" | "dismiss" = "dismiss") => decideRelation(me(more), f.client, items, ports, { relation_id, choice, ...(choice === "first" ? { first: own } : {}) }),
+    keep: (found: RelationSuggestRequest[] = [overlap], more?: Partial<ActionExecutionContext>, allowed?: () => void) => keepRead(me(more), f.client, items, ports, texts, found, open(), allowed),
+    told: async (more?: Partial<ActionExecutionContext>) => { const { relations, missing, across } = await findRelations(me(more), f.client, items, ports, { across: true }); return { relations: [...relations, ...across!.relations], missing: [...missing, ...across!.missing] }; },
+    within: () => findRelations(me(), f.client, items, ports, {}), undo: (relation_id: string, more: Partial<ActionExecutionContext>) => undoRelation(me(more), items, { relation_id }), withdraw: (relation_id: string, more: Partial<ActionExecutionContext>) => withdrawRelation(me(more), items, { relation_id }),
+    answer: (relation_id: string, more: Partial<ActionExecutionContext>, choice: "first" | "dismiss" = "dismiss") => decideRelation(me(more), f.client, items, ports, { relation_id, choice, ...(choice === "first" ? { first: own } : {}) }),
     /** Reading what is theirs goes this way from now on. */
     reads: (how: () => Promise<never>) => { state.client = { discover: caller => theirs.discover(caller), discoverOne: (caller, ref) => theirs.discoverOne(caller, ref), invoke: (caller, ref, input) => JSON.stringify(input).includes("theirs") ? how() : theirs.invoke(caller, ref, input) }; },
     kept: () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => writer.prepare("SELECT said FROM mainline_suggestions").all() as { said: string }[]) ?? [] };
@@ -66,10 +68,32 @@ test("122-3 the next check takes away what was kept of a project that is not joi
   assert.deepEqual(f.kept(), []);
 });
 
+test("122-3 where only the Assistant may not read any more, what the person was told stays theirs", { timeout: 90_000 }, async t => {
+  const f = await across(t); await f.keep(); f.state.withheld = true; f.state.joined = false;
+  assert.equal(await f.keep([await f.poster()]), 1);
+  assert.equal(f.kept().length, 2);
+});
+
+test("S-mainline-own-line nothing of another project is read to tell of it unless the person's page asks for that", { timeout: 90_000 }, async t => {
+  const f = await across(t), differ = await f.poster(); await f.keep([f.overlap, differ]);
+  let read = 0; f.reads(async () => { read += 1; throw new Error("not to be read"); });
+  const { relations, across: beyond } = await f.within();
+  assert.deepEqual([relations.map(({ reason }) => reason.words), beyond, read], [["开会时间不一致"], undefined, 0]);
+  await f.told(); assert.equal(read, 1);
+});
+
+test("C-09 what the Assistant may not read any more is asked last, before anything is kept", { timeout: 90_000 }, async t => {
+  const f = await across(t), refuse = () => { throw new Error("refused meanwhile"); };
+  for (const found of [[f.overlap], []]) await assert.rejects(f.keep(found, {}, refuse), /refused meanwhile/u);
+  assert.deepEqual(f.kept(), []);
+});
+
 test("S-mainline-own-line whoever is not told of a relation between projects learns nothing by its id", { timeout: 90_000 }, async t => {
   const f = await across(t); await f.keep();
   const [one] = (await f.told()).relations, assistant = { audience: "agent", principal: { kind: "assistant" } } as const;
   for (const choice of ["first", "dismiss"] as const) for (const id of [one!.relation_id, "nothing"]) await assert.rejects(f.answer(id, assistant, choice), { code: "mainline.relation_changed" }, `${choice} ${id}`);
   await assert.rejects(f.answer(one!.relation_id, {}, "first"), { code: "actions.input_invalid" });
   assert.equal((await f.answer(one!.relation_id, {})).state, "dismissed");
+  for (const how of [f.undo, f.withdraw]) await assert.rejects(how(one!.relation_id, assistant), { code: "mainline.relation_changed" });
+  assert.deepEqual([(await f.told()).relations, f.kept().length], [[], 1], "the person's answer holds");
 });

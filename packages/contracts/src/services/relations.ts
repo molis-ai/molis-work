@@ -69,12 +69,13 @@ export interface ObjectTouch { readonly at: string; readonly session?: string; r
 export interface ObjectTouches { readonly touches: readonly ObjectTouch[]; readonly missing: readonly RelationsMissing[] }
 
 /** `also`: these as well, by their id, whatever else is told between the same two. */
-export interface RelationsFindRequest { item_id?: string; subject?: ActionSubject; also?: string[] }
+export interface RelationsFindRequest { item_id?: string; subject?: ActionSubject; also?: string[]; /** Asked for by the person's own page alone: what is in other projects is read again to tell them. */ across?: boolean }
 /**
  * `since`: from when on the records were looked at. `also`: those asked for by id that stand, an answered order too. `free`: those of them a
- * conversation stopped for before a change, where nothing is in its way any more and it has not gone on: `by` is that conversation.
+ * conversation stopped for before a change, where nothing is in its way any more and it has not gone on: `by` is that conversation. `across`: those
+ * with a matter of another project, for the person alone.
  */
-export interface RelationsFindResult { relations: Relation[]; since: string; missing: RelationsMissing[]; also?: Relation[]; free?: { relation_id: string; by: ActionSubject }[] }
+export interface RelationsFindResult { relations: Relation[]; since: string; missing: RelationsMissing[]; also?: Relation[]; free?: { relation_id: string; by: ActionSubject }[]; across?: { relations: Relation[]; missing: RelationsMissing[] } }
 export interface RelationDecideRequest {
   relation_id: string;
   /**
@@ -119,6 +120,8 @@ const RELATION_SCHEMA = { type: "object", properties: { relation_id: id, kind: {
   found_by: { enum: ["platform", "assistant"] }, state: { enum: ["fact", "open", "linked"] }, first_done: { const: true } },
   required: ["relation_id", "kind", "a", "b", "reason", "evidence", "found_by", "state"] } as const;
 
+const MISSING_SCHEMA = { type: "array", items: { type: "object", properties: { code: { enum: ["off", "paused", "lost", "expired", "unread", "asleep"] }, from: at, to: at, projects }, required: ["code"] } } as const;
+
 const SUGGEST_PART = { type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA,
   quote: { type: "string", minLength: 1, maxLength: 600, description: "One sentence of that thing, copied word for word." }, mark: { type: "string", minLength: 1, maxLength: 80, description: "The few words inside quote that matter, copied word for word." } }, required: ["item_id", "subject", "quote", "mark"] } as const;
 
@@ -132,9 +135,9 @@ export const relationActions = {
     title: "Find how work items are related", description: "Find which open work items wait for each other, change the same thing, rest on something that changed since, or use the same thing, with the evidence, and what an assistant suggested from reading them (reason read). Give item_id or subject to ask about one. missing names records that could not be looked at: then no result does not mean unrelated.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     result_items: { list: "relations", id: "relation_id" },
-    input_schema: inputSchemaFor<RelationsFindRequest>()({ type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA, also: { type: "array", maxItems: 100, items: id, description: "Relations to tell by their id besides, also when another one is told between the same two." } } } as const),
+    input_schema: inputSchemaFor<RelationsFindRequest>()({ type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA, also: { type: "array", maxItems: 100, items: id, description: "Relations to tell by their id besides, also when another one is told between the same two." }, across: { type: "boolean", description: "Only for the page of the person's personal space; nothing is told to anyone else." } } } as const),
     output_schema: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, since: at, also: { type: "array", items: RELATION_SCHEMA }, free: { type: "array", items: { type: "object", properties: { relation_id: id, by: ACTION_SUBJECT_SCHEMA }, required: ["relation_id", "by"] } },
-      missing: { type: "array", items: { type: "object", properties: { code: { enum: ["off", "paused", "lost", "expired", "unread", "asleep"] }, from: at, to: at, projects }, required: ["code"] } } }, required: ["relations", "since", "missing"] } } } as ActionDefinition<RelationsFindRequest, RelationsFindResult>,
+      missing: MISSING_SCHEMA, across: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, missing: MISSING_SCHEMA }, required: ["relations", "missing"] } }, required: ["relations", "since", "missing"] } } } as ActionDefinition<RelationsFindRequest, RelationsFindResult>,
   decide: { capability_id: "relations.decide", operation: "command", action: { ...settles,
     title: "Settle how two work items are related", description: "Record the person's answer to one relation from relations.find: put one work item before the other (choice first, with its item_id in first; an order they set can be turned round the same way), or put the relation away (dismiss). Use only when the person says so. Refused once what it rests on has changed.",
     input_schema: inputSchemaFor<RelationDecideRequest>()({ type: "object", properties: { relation_id: id, choice: { enum: ["first", "dismiss"] }, first: id }, required: ["relation_id", "choice"] } as const),

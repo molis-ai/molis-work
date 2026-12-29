@@ -59,7 +59,7 @@ export function createMatterCheck(host: MattersHost, relations: ReturnType<typeo
           if (stage !== RELATIONS_COMPARING) { if (!mine.index) mine.of = Math.max(1, Math.round(1 / progress) - 1); mine.index += 1; }
           mine.at = stage; changed();
         });
-        await relations.now();
+        await relations.fresh();
         done = { at: new Date().toISOString(), result };
       } catch (error) { if (!mine.stop.signal.aborted) host.toast(error, true); }
       finally { if (going === mine) { going = undefined; turned = performance.now(); changed(); } }

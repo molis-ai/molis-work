@@ -30,7 +30,7 @@ test("122-3 matters of two joined projects: checked when the person presses, dra
   await at("personal", "mainline/items/create", { name: "整理开放日发言稿" });
   const { projects } = await web.post<{ projects: { project_id: string; display_name: string }[] }>("/api/settings/personal/cross-space", {}), own = projects.find(one => one.project_id === day)!.display_name;
   for (const project of [day, boat.project_id, print.project_id]) await web.post("/api/settings/personal/cross-space", { join: project });
-  const relations = async () => at<RelationsFindResult>("personal", "mainline/relations/find"), front = () => evaluate<{ names: string[]; on: string; about: string[]; says: string[]; acts: string[] } | null>(FRONT);
+  const relations = async () => (await at<RelationsFindResult>("personal", "mainline/relations/find", { across: true })).across!, front = () => evaluate<{ names: string[]; on: string; about: string[]; says: string[]; acts: string[] } | null>(FRONT);
   await navigate(() => command("Page.navigate", { url: origin + "/projects/personal/" }, sessionId));
   await waitFor("!!window.molisWorkMatters && !!window.molisWorkAttention?.read()?.line");
   await foldConversation(f); await click("[data-bar-menu=projects]"); await click("[data-mainline-all]");

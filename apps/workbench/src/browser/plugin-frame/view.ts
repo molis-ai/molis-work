@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -332,7 +333,7 @@ export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<
 }
 
 export function validStageInput(input: unknown): input is Readonly<Record<string, string>> {
-  return Boolean(input && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length <= 20
+  return Boolean(isRecord(input) && Object.keys(input).length <= 20
     && Object.entries(input).every(([key, value]) => /^[a-z][a-z0-9_]*$/.test(key) && key.length <= 80 && typeof value === "string" && value.length <= 2000));
 }
 
@@ -401,7 +402,7 @@ export async function replyPageData(port: MessagePort, id: number, root: HTMLEle
   pageId: string, scope: FrameScope, project: (page: UiPageData) => UiPageData, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>, refused?: (failure: unknown) => void): Promise<void> {
   try {
     if (input !== undefined && !validStageInput(input)) throw viewUnavailable();
-    if (object !== undefined && (!object || typeof object !== "object" || Array.isArray(object)
+    if (object !== undefined && (!isRecord(object)
       || Object.keys(object).some(key => !["id", "surface"].includes(key)) || typeof object.id !== "string" || !object.id || object.id.length > 256 || object.id.includes("/")
       || typeof object.surface !== "string" || !object.surface || object.surface.length > 200)) throw viewUnavailable();
     const content = framePage(root); if (!content) throw viewUnavailable();

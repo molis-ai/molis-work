@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PluginVcsDirectory, PluginVcsFile, PluginVcsReviewedFile, PluginVcsRunResult, PluginVcsScratch, PluginVcsScratchIndex,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -351,7 +351,7 @@ export async function createScratchArea(core: VcsRuntimeCore, call: VcsCall): Pr
         return await handle.readFile({ encoding: "utf8" });
       } catch (error) {
         // L5-11: Node must be able to represent the entire scratch file as one string.
-        const code = (error as NodeJS.ErrnoException).code;
+        const code = errorCode(error);
         if (code === "ERR_FS_FILE_TOO_LARGE" || code === "ERR_STRING_TOO_LONG") {
           throw vcsErrors.output_too_large("Scratch file exceeds the single string read limit", { key: "workbench.plugin-owner-files.error.too-large" });
         }

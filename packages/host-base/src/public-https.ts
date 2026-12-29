@@ -16,6 +16,7 @@
  * Both doors (`sendPublicHttps` buffers the answer, `sendPublicHttpsResponse` streams it) open every hop with `openPinned` and follow
  * with `follow`; there is no other way out. It holds no error codes of its own: each caller turns a failure into its own refusal (`failure`).
  */
+import { bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions } from 'node:https';
 import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from 'node:http';
@@ -279,7 +280,7 @@ const systemLookup: PublicLookup = (hostname, callback) => dnsLookup(hostname, {
  */
 async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   way.outcome.begin();
-  const host = hop.url.hostname.replace(/^\[|\]$/gu, '');
+  const host = bareHostname(hop.url.hostname);
   const literal = isIP(host);
   const addresses: LookupAddress[] = literal
     ? [{ address: host, family: literal as 4 | 6 }]
@@ -456,21 +457,10 @@ export async function sendPublicHttps(request: PublicHttpsRequest, reader?: keyo
   } finally { signal.removeEventListener('abort', abort); }
 }
 
-export interface PublicHttpsStreamRequest {
-  readonly url: URL;
-  readonly method: string;
-  readonly headers: Readonly<Record<string, string>>;
+export interface PublicHttpsStreamRequest extends Omit<PublicHttpsRequest, 'body'> {
   readonly body?: Uint8Array;
-  readonly signal: AbortSignal;
-  readonly redirect: PublicHttpsRedirect;
   /** How long until the last hop answers; the streamed body after that is the caller's. */
   readonly timeoutMs?: number;
-  beforeEffect?(): Promise<void>;
-  current(): void;
-  readonly lookup?: PublicLookup;
-  allowAddress?(address: string): boolean;
-  readonly testServer?: PublicHttpsTestServer;
-  failure(reason: PublicHttpsFailure, detail: string, outcome?: 'unknown'): Error;
 }
 
 /**

@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { decideMemoryForgetting, decodeMemoryForgetting } from "./memory-forgetting.js";
 import { memoryErrors, sameFileStat, withoutContent } from "../support.js";
-import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { sqliteTableExists, isRecord, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * The Host's memory ledger: what the platform knows around Prologue memory entries, in the unified `home` block
@@ -84,7 +84,7 @@ const suggestionNote = (record: MemoryCandidateRecord): MemoryCandidateRecord =>
 
 function parseRevisionBody(body: string): MemoryRevision {
   const raw = JSON.parse(body) as Record<string, unknown>;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)
+  if (!isRecord(raw)
     || Object.keys(raw).some(key => key !== "version" && key !== "change" && key !== "by" && key !== "at")
     || typeof raw.version !== "number" || !Number.isSafeInteger(raw.version) || raw.version < 1
     || typeof raw.change !== "string" || !REVISION_CHANGES.has(raw.change)
@@ -283,21 +283,14 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
   const retention = createMemoryLedgerRetention(db, work => ledger.transaction(work), () => ledger.forgetting.read());
   const visibleChange = (record: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
     record.memory_id && retention.isForgotten(record.memory_id, facts) ? withoutContent(record) : record;
-  const proposalWrites = new Map<string, Promise<void>>();
+  const proposalWrites = createKeyedQueue();
   const filings = new Map<string, { version: string; of: ReadonlyMap<string, readonly string[]> }>();
   const putCard = (kind: string, actorId: string, id: string, memoryId: string, at: string, body: object) => {
     db.prepare("INSERT INTO memory_cards(kind,actor_id,id,memory_id,at,body) VALUES (?,?,?,?,?,?) ON CONFLICT(actor_id,kind,id,memory_id) DO UPDATE SET body=excluded.body").run(kind, actorId, id, memoryId, at, JSON.stringify(body));
   };
   const ledger: MemoryLedgerPort = {
-    async withProposalIntake(key, submit) {
-      // Authority-bound services share this Home's ledger. Never hold a SQLite transaction across an SDK call.
-      const previous = proposalWrites.get(key) ?? Promise.resolve();
-      const result = previous.then(submit);
-      const done = result.then(() => undefined, () => undefined);
-      proposalWrites.set(key, done);
-      try { return await result; }
-      finally { if (proposalWrites.get(key) === done) proposalWrites.delete(key); }
-    },
+    // Authority-bound services share this Home's ledger. Never hold a SQLite transaction across an SDK call.
+    withProposalIntake: (key, submit) => proposalWrites.run(key, submit),
     forgetting: {
       read: decisions,
       accept: selection => {

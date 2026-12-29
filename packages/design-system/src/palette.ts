@@ -1,4 +1,4 @@
-import { baselineGroups, baselineToken } from "./baseline.js";
+import { baselineGroups } from "./baseline.js";
 
 /** Skin roles for text, compact marks and category surfaces. Original picker values live in the SDK. */
 export type MwHueId =
@@ -119,11 +119,6 @@ export function renderShellTokens(theme: "light" | "dark"): string {
  */
 export function renderControlMetrics(): string {
   return baselineGroups(["control"]);
-}
-
-/** The terminal canvas and its ink with no terminal theme chosen, for the workbench base. The foundation's later blocks give all six per theme. */
-export function renderTerminalBase(): string {
-  return baselineToken(["terminal", "terminal-ink"]);
 }
 
 /** Theme-independent shape, motion and focus. Safe to restate in late layers: it carries no metrics. */

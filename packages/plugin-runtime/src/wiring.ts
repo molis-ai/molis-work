@@ -1,3 +1,4 @@
+import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
   ArtifactReference,
   ArtifactVersionRecord,
@@ -25,7 +26,8 @@ import type { PluginPortDeclaration, SystemOutputSource } from "@molis-ai/molis-
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.js";
 import type { PluginHostLifecycle } from "./lifecycle.js";
-import { acceptsLibraryVersion, buildWiringView, resolvePortInput, usableVersion } from "./wiring-repository.js";
+import { acceptsLibraryVersion, buildWiringView, resolvePortInput, portUnknown } from "./wiring-repository.js";
+import { drainWork } from "./lifecycle.js";
 
 /** Reads a published Artifact version. The graph never owns Artifact storage. */
 export interface PluginArtifactReaderPort {
@@ -232,9 +234,9 @@ function bindPort(s: GraphState, input: PluginPortBindingInput): PluginPortBindi
   const target = requireManifest(s, input.target_plugin_id);
   const sourceOutputs = outputsOf(s.systemSources, input.source_plugin_id, () => requireSource(s, input.source_plugin_id));
   const inputPort = (target.ports?.inputs ?? []).find((port) => port.port === input.target_port);
-  if (!inputPort) throw pluginWiringErrors.port_unknown(`Unknown input ${input.target_port} on ${input.target_plugin_id}`, { key: "common.error.invalid" });
+  if (!inputPort) throw portUnknown("input", input.target_port, input.target_plugin_id);
   const outputPort = sourceOutputs.find((port) => port.port === input.source_port);
-  if (!outputPort) throw pluginWiringErrors.port_unknown(`Unknown output ${input.source_port} on ${input.source_plugin_id}`, { key: "common.error.invalid" });
+  if (!outputPort) throw portUnknown("output", input.source_port, input.source_plugin_id);
   const wanted = portTypeKey(inputPort.artifact_type_id, inputPort.schema_version);
   const offered = portTypeKey(outputPort.artifact_type_id, outputPort.schema_version);
   if (wanted !== offered) throw pluginWiringErrors.port_type_mismatch(`Input expects ${wanted}, output provides ${offered}`, { key: "workbench.plugin-runtime.error.input-type" });
@@ -252,14 +254,14 @@ function bindPort(s: GraphState, input: PluginPortBindingInput): PluginPortBindi
 function bindFixedArtifact(s: GraphState, input: PluginPortArtifactBindingInput): PluginPortArtifactBindingRecord {
   const manifest = requireManifest(s, input.target_plugin_id);
   const port = (manifest.ports?.inputs ?? []).find((candidate) => candidate.port === input.target_port);
-  if (!port) throw pluginWiringErrors.port_unknown(`Unknown input ${input.target_port} on ${input.target_plugin_id}`, { key: "common.error.invalid" });
+  if (!port) throw portUnknown("input", input.target_port, input.target_plugin_id);
   if (!isUuid(input.version_uuid)) throw pluginWiringErrors.port_artifact_invalid("Invalid artifact version UUID", { key: "common.error.invalid" });
   const version = s.artifacts.library?.({ version_uuid: input.version_uuid }) ?? null;
   if (!version || version.version_uuid !== input.version_uuid) throw pluginWiringErrors.port_artifact_invalid("Artifact version not found in library", { key: "workbench.plugin-runtime.error.version-missing" });
   const wanted = portTypeKey(port.artifact_type_id, port.schema_version), offered = portTypeKey(version.artifact_type_id, version.schema_version);
   if (wanted !== offered) throw pluginWiringErrors.port_type_mismatch(`Input expects ${wanted}, artifact provides ${offered}`, { key: "workbench.plugin-runtime.error.input-type" });
   if (!acceptsLibraryVersion(manifest, version)) throw pluginWiringErrors.port_artifact_invalid("Plugin does not consume this artifact type", { key: "workbench.plugin-runtime.error.input-type" });
-  if (!usableVersion(version)) throw pluginWiringErrors.port_artifact_invalid("Artifact version unavailable or archived", { key: "workbench.plugin-runtime.error.version-unavailable" });
+  if (!isUsableVersion(version)) throw pluginWiringErrors.port_artifact_invalid("Artifact version unavailable or archived", { key: "workbench.plugin-runtime.error.version-unavailable" });
   const record: PluginPortArtifactBindingRecord = {
     project_id: s.projectId, target_plugin_id: input.target_plugin_id, target_port: input.target_port,
     version_uuid: version.version_uuid, actor_id: input.actor_id, created_at: s.now().toISOString(),
@@ -397,7 +399,7 @@ export class PluginInputGraph implements PluginWiringApi {
   /** Record a producer's new value for one output port. */
   publish(input: { plugin_id: string; port: string; reference: ArtifactReference; scope_key?: string | null }): void {
     if (!outputsOf(this.#s.systemSources, input.plugin_id, () => requireManifest(this.#s, input.plugin_id)).some((port) => port.port === input.port)) {
-      throw pluginWiringErrors.port_unknown(`Unknown output ${input.port} on ${input.plugin_id}`, { key: "common.error.invalid" });
+      throw portUnknown("output", input.port, input.plugin_id);
     }
     if (!isUuid(input.reference.version_uuid)) throw pluginWiringErrors.port_artifact_invalid("Output lacks a valid version UUID", { key: "common.error.invalid" });
     this.#s.repository.saveOutput({
@@ -471,8 +473,6 @@ export class PluginInputGraph implements PluginWiringApi {
   evaluateAll(): void { for (const pluginId of this.#s.lifecycle.enabledPluginIds()) this.evaluate(pluginId); }
 
   async drain(): Promise<void> {
-    for (let guard = 0; this.#s.tails.size > 0 && guard < 1000; guard += 1) {
-      await Promise.all([...this.#s.tails.values()]);
-    }
+    await drainWork(() => [...this.#s.tails.values()]);
   }
 }

@@ -1,3 +1,4 @@
+import { formatLocalDate as isoDay } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterPress, collectPages, createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -99,7 +100,7 @@ export function fitArea(area: HTMLInputElement | HTMLTextAreaElement): void {
   if (area instanceof HTMLTextAreaElement) window.molisFit?.(area);
 }
 export const pad = (value: number) => String(value).padStart(2, "0");
-export const isoDay = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+export { isoDay };
 export const toLocalInput = (iso: string | null) => {
   if (!iso) return "";
   const at = new Date(iso);

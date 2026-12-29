@@ -1,3 +1,4 @@
+import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentProjectConversation, AgentProjectConversationOverlap } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -119,13 +120,8 @@ export function createBoardRegistryContext(runtime: Runtime, index: SessionIndex
     return owner ? owner.kind === "conversation" ? owner.session : undefined : runtime.boards.refs().some(ref => ref.id === board) ? undefined : null;
   };
   const scopes = new Map<string, Record<string, ConversationScope>>();
-  const writes = new Map<string, Promise<unknown>>();
   // One project's scopes change one after another.
-  const serial = <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
-    const next = (writes.get(projectId) ?? Promise.resolve()).catch(() => undefined).then(work);
-    writes.set(projectId, next.catch(() => undefined));
-    return next;
-  };
+  const { run: serial } = createKeyedQueue();
   const scopesOf = async (projectId: string) => {
     let held = scopes.get(projectId);
     if (!held) {

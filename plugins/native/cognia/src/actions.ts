@@ -4,7 +4,7 @@ import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/pla
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import { excerptOf } from "./content.js";
@@ -138,7 +138,7 @@ function createCogniaSearchHandlers(withStore: <T>(run: (store: CogniaStore) => 
       let material: Material;
       try { material = store.read(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "cognia.not_found") throw cogniaErrors.not_found("Material not found", { key: "cognia.error.material-not-found" });
+        if (errorCode(error) === "cognia.not_found") throw cogniaErrors.not_found("Material not found", { key: "cognia.error.material-not-found" });
         throw error;
       }
       return subjectContextPage({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),

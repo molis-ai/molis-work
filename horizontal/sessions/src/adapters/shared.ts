@@ -10,7 +10,7 @@ import {
   type ExternalSessionEntry,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, redactSecrets, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readSessionSourceFailure, sessionSourceFailure, type AdapterHistoryInput, type AdapterReadOutput, type SessionDirectoryEntry, type SessionsPorts } from "../ports.js";
 
@@ -471,7 +471,7 @@ export async function walkFilesUnderRoot(
     }
   };
   await walk("", 0);
-  files.sort((a, b) => b.entry.mtime_ms - a.entry.mtime_ms || (a.relative < b.relative ? -1 : 1));
+  files.sort((a, b) => b.entry.mtime_ms - a.entry.mtime_ms || compareCodeUnits(a.relative, b.relative));
   return { files, skipped };
 }
 

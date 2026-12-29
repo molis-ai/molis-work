@@ -1,5 +1,5 @@
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { controlledConnectorFetch, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   integrationLiveFailure,
   type AccountIdentity,
@@ -298,7 +298,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
 }
 
 export function catalogAccountPresentation(cursor: unknown, currentAccountLabel: string | null, locale: string | null = activeUiLocale()) {
-  if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
+  if (!isRecord(cursor)) return null;
   const record = cursor as Record<string, unknown>;
   if (record.mode !== "live" || typeof record.provider !== "string") return null;
   const accountLabel = typeof record.account_login === "string" && record.account_login.trim()

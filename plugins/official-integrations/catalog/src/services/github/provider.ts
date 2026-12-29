@@ -4,7 +4,7 @@ import type {
   IntegrationProviderSyncResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { controlledConnectorFetch, parseRetryAfter, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
 import { githubLocales } from "../../locale-files.js";
@@ -41,7 +41,7 @@ function grantedScopes(response: Response): string[] {
 
 /** Interpret GitHub notification cursor identity and the read-only source-sync authorization shown to users. */
 export function githubAccountPresentation(cursor: unknown, currentAccountLabel: string | null) {
-  if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
+  if (!isRecord(cursor)) return null;
   const record = cursor as Record<string, unknown>;
   if (record.provider !== "github") return null;
   const accountLabel = typeof record.account_login === "string" && record.account_login.trim()
@@ -388,7 +388,7 @@ async function fetchGithubIdentity(
 }
 
 function githubCursor(value: unknown): GithubNotificationCursor | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   const cursor = value as Partial<GithubNotificationCursor>;
   if (
     cursor.v !== 1
@@ -538,7 +538,7 @@ function nextNotificationPage(link: string | null, current: number): number | nu
 
 function notificationItems(raw: unknown[], syncedAt: string, status: number): IntegrationProviderItem[] {
   return raw.map((value): IntegrationProviderItem => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
+    if (!isRecord(value)) {
       throw new GithubLiveError("provider", status);
     }
     const notification = value as Record<string, unknown>;

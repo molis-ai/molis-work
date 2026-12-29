@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
@@ -75,7 +76,7 @@ export const expectingRefusal = <R>(codes: readonly string[], run: () => R): R =
   let result: R;
   try { result = expected.run(expectation, run); }
   catch (error) { close(); throw error; }
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(close, close);
+  if (isThenable(result)) void result.then(close, close);
   else close();
   return result;
 };

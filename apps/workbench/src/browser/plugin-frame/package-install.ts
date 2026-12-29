@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { offerPackage } from "../install-target.js";
@@ -25,8 +26,8 @@ interface Entry extends PackageInstallView {
 }
 
 const bundleOf = (value: unknown): object | null => {
-  const target = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>, bundle = target.bundle;
-  return Object.keys(target).join() === "bundle" && bundle && typeof bundle === "object" && !Array.isArray(bundle) ? bundle : null;
+  const target = (isRecord(value) ? value : {}) as Record<string, unknown>, bundle = target.bundle;
+  return Object.keys(target).join() === "bundle" && isRecord(bundle) ? bundle : null;
 };
 
 export function offeredBundle(message: Extract<PackageInstallUp, { type: "package-install-open" }>) {

@@ -1,7 +1,7 @@
 import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
 import { spaceName } from "./personal-space.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, answersModel, isSearchEntriesSource, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, answersModel, isSearchEntriesSource, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSubject, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { excludedKnowledgeCards, isOrPart, type ExcludedKnowledgeCard } from "@molis-ai/molis-work-service-knowledge";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -169,8 +169,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const rechecked = options.recheckPartitions ? new Set((await options.recheckPartitions()).map(partition => partition.project_id)) : undefined;
   const ids = partitions.map(partition => partition.project_id).filter(id => !rechecked || rechecked.has(id));
   const readableNow = () => {
-    caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.());
+    assertCallerCurrent(caller);
     const live = source.readable?.(caller, ids) ?? ids;
     if (!options.readable) return live;
     const readable = new Set(options.readable());

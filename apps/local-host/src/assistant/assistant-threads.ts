@@ -4,7 +4,7 @@ import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workPartition, type StartThreadReply } from "./assistant-service-shared.js";
 import { randomUUID } from "node:crypto";
-import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -63,7 +63,7 @@ export class AssistantThreads {
       scope: project.project_id, project_ref: project, origin: { surface: "discussion", plugin_id: input.target.provider_id, title: context.title } });
     if (work.archived || work.session_id) {
       await this.service.archive(work.work_id, false, { beforeEffect: () => caller.beforeEffect(),
-        assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); } });
+        assertCurrent: () => { assertCallerCurrent(caller); } });
       work = this.store.get(this.ports.actorId, work.work_id);
     }
     work = this.store.update(this.ports.actorId, work.work_id, work.revision, {

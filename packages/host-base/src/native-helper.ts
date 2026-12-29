@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { type ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { eachListener } from "./host-log.js";
+import { secretMatches } from "./web-sessions.js";
 
 /** What one helper says about itself while the connection is used; each service gives its own codes and words. */
 export interface NativeHelperFailures {
@@ -174,9 +175,7 @@ export class NativeHelperConnection<Status, Event extends { readonly event: stri
         try { message = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
         if (!trusted) {
           if (this.closed || !this.hello || !this.pending.delete(socket)) { socket.destroy(); return; }
-          const token = typeof message.token === "string" ? Buffer.from(message.token) : Buffer.alloc(0);
-          const expected = Buffer.from(this.token);
-          if (message.event !== "hello" || token.length !== expected.length || !timingSafeEqual(token, expected)) { socket.destroy(); return; }
+          if (message.event !== "hello" || !secretMatches(this.token, message.token)) { socket.destroy(); return; }
           trusted = true; this.epoch++;
           this.socket = socket;
           this.last = message.status as Status;

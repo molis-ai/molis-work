@@ -4,7 +4,7 @@ import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
 import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
-import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isHostEndpointPort, readEncodedBody, resolvePublicAddresses } from "@molis-ai/molis-work-host-base";
 import { holdProxyTunnel, pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
@@ -28,7 +28,7 @@ export interface MaterialPublicResponse extends SiteResponse { data: Buffer; pri
 export function validateMaterialPublicURL(value: string, pasted = false): URL {
   let url: URL; try { url = new URL(value); } catch { throw materialSourceErrors.invalid_url("Invalid source URL", { key: "workbench.material.error.url" }); }
   if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!pasted && url.port && !["80", "443"].includes(url.port))) throw materialSourceErrors.invalid_url("Unsupported source URL scheme, credentials or port", { key: "workbench.material.error.public-url" });
-  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  const host = bareHostname(url.hostname);
   // A pasted link may name the person's network (`nas.local`) or this machine by its exact loopback name; never another name for this machine.
   const localName = pasted ? isLocalOnlyHostname(host, { machineOnly: true }) && !isLoopbackHostname(host) : isLocalOnlyHostname(host);
   if (localName || (isIP(host) && !isMaterialPublicAddress(host) && !(pasted && isPersonalNetworkAddress(host)))) throw materialSourceErrors.private_address("Source resolves to a disallowed address", { key: "workbench.material.error.private-address" });
@@ -90,7 +90,7 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   const url = validateMaterialPublicURL(value, pasted); const maxBytes = options.maxBytes ?? DEFAULT_SOURCE_BYTES;
   assertMaterialHostAllowed(url, options.allowedHosts);
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || maxBytes > 25 * 1024 * 1024) throw materialSourceErrors.invalid_limit("Invalid source byte limit", { key: "common.error.invalid" });
-  const addresses = await resolveMaterialPublicAddresses(url.hostname.replace(/^\[|\]$/gu, ""), options.signal, {}, options.beforeDispatch, options.allowedHosts !== undefined, pasted);
+  const addresses = await resolveMaterialPublicAddresses(bareHostname(url.hostname), options.signal, {}, options.beforeDispatch, options.allowedHosts !== undefined, pasted);
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
   if (pasted && url.port && ![80, 443].includes(port) && !addresses.every(entry => isPersonalNetworkAddress(entry.address))) throw materialSourceErrors.invalid_url("Unsupported public source port", { key: "workbench.material.error.public-port" });
   const resolvedAddresses = addresses.map(entry => entry.address);

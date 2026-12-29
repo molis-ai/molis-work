@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome, type CallWords } from "@molis-ai/molis-work-kernel";
-import { redactSecrets, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, sameActionReference, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveHomeDirectory, withFileLock } from "@molis-ai/molis-work-storage";
 
 /** A Home reached through a link still has the same transport identity. */
@@ -100,7 +100,7 @@ function parseRow(line: string): ActionCallRecord | undefined {
 function* newestRows(file: string): Generator<ActionCallRecord> {
   let fd: number;
   try { fd = openSync(file, "r"); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (errorCode(error) === "ENOENT") return;
     throw error;
   }
   try {

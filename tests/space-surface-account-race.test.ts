@@ -509,7 +509,7 @@ test('WUA-30 pending account navigation returns recoverable HTML, while business
 });
 
 // C-01 S-account-refresh: the space server reads a control token in three places of its own (the internal gateway to an open personal
-// Home, the token that guards an account path, and a stale page's read), and compares it in constant time in each (`controlTokenMatches`).
+// Home, the token that guards an account path, and a stale page's read), and compares it in constant time in each (`secretMatches`).
 // A token one character off, none at all, or the right one sent twice (a header sent twice arrives as "token, token") is refused there.
 test('C-01 S-account-refresh a wrong, missing or doubled control token is refused at the personal gateway, on an account path and on a page read',async t=>{
  const f=await accountRefreshFixture(t,home=>accountProbeCore(home));

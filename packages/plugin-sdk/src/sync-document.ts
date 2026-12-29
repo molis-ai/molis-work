@@ -184,7 +184,7 @@ export function documentRead<T>(access: DocumentAccess<T>, state: DocumentState<
 type Row = SyncConflictWindow['conflicts'][number];
 
 function compare(a: Row | SyncConflictPosition, b: Row | SyncConflictPosition) {
-  return Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key));
+  return Number(!!a.waiting) - Number(!!b.waiting) || compareCodeUnits(a.key, b.key);
 }
 
 /** Owned by one binding. Materialize only metadata admitted by its existing key AND retained-value checks. */

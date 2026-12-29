@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { HostAssistantService as AssistantService } from "../apps/local-host/dist/assistant/assistant-host-service.js";
 
 const ACTOR = "web-user";
 

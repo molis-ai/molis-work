@@ -4,7 +4,7 @@
 
 depends_on：第 02 批的统一基线（含 #1837、#1985）、第 07 批的工作台外壳（#1981）及本批已接入的设置调整；第 03、04 批在本片只消费已经可用的错误表达与体验记录。基点为 `d4c725c77`。#1990 已在 main，最终由整批统一同步。
 
-承接[第 27 批第 1、3 项](../../../post-anticorruption-roadmap/reference/batches/27.md)、[文案清点 F-10、F-13](../../copy-help-inventory.md)和 [BL-092](../../../backlog/BL-092.md)。类型为体验与效果。目标是在现有页面上完成这三条体验路径，达到原要求的实物验收；按[开发流程 §5](../../../post-anticorruption-roadmap/reference/development-workflow.md#5-界面先定样)，既有控件、文案与缺陷修复无需另定样，产品完成仍以一骏本人看实物为准。
+承接[第 27 批第 1、3 项](../../../post-anticorruption-roadmap/reference/batches/27.md)、[文案清点 F-10、F-13](../../copy-help-inventory.md)和 [BL-092](../../../../docs/backlog-removed.md)。类型为体验与效果。目标是在现有页面上完成这三条体验路径，达到原要求的实物验收；按[开发流程 §5](../../../post-anticorruption-roadmap/reference/development-workflow.md#5-界面先定样)，既有控件、文案与缺陷修复无需另定样，产品完成仍以一骏本人看实物为准。
 
 提醒规则的两个表单各有自己的失败例外，原名却相同。分别说清「在这些地方」和「暂停期间」，沿用各自的保存请求和选项。能力开关的可访问名称取自同行已经翻译的动作名，原生开关状态表达启用或关闭。记忆设置卡移除会命中助理过程行的类名，回到共用设置区布局。
 

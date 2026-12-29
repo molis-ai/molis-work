@@ -785,6 +785,9 @@ export function actionReachesSession(action: Pick<ActionMetadata, "agent_session
   return caller.audience !== "agent" || action.agent_session === caller.agent_session;
 }
 
+/** Whether a plugin is behind a call. How the person's matters bear on each other is not told to one here (S-plugin-context). */
+export const pluginBehind = (caller: ActionCallContext): boolean => caller.principal?.kind === "plugin" || !!caller.host_plugin || caller.delegated_by !== undefined || !!caller.enclosing_plugins?.length || !!caller.answers_plugins?.length;
+
 export interface ActionView extends ActionReference {
   readonly operation: "query" | "command";
   readonly action: ActionMetadata;

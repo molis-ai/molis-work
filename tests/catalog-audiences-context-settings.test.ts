@@ -35,7 +35,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host/testing";
-import { assistantSettingActions, assistantSettingsProvider } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
+import { assistantSettingActions, assistantSettingsProvider } from "../horizontal/assistant/dist/assistant-setting-records.js";
 import { resolveTurnContextStarter } from "../apps/local-host/dist/agent-host-composition.js";
 import {
   isPluginPageUrl, pageContextReader, pluginHostActions, pluginPageActions,

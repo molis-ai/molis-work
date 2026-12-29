@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { SkillCase, SkillCaseFields, SkillLineage, SkillSettingsSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillCase, SkillCaseFields, SkillLineage, SkillSettingsSetRequest, SkillState, SkillUse, SkillUseCaller } from "@molis-ai/molis-work-contracts/services/skills";
 import {
   applySqliteBaseline, openHomeBlockDatabase, homeTransaction, type HomeTables, type openHomeSqliteDatabase, type SqliteBaseline, type
   HomeDatabaseResult,
@@ -106,19 +106,6 @@ export type SkillSetting = {
   updated_at: string;
   actor_id: string;
 };
-
-/** Who read a Skill's body for a round, as the catalog shows it: `assistant`, a plugin scene (its Manifest's `memory_scene`), or `agent`. */
-export type SkillUseCaller = string;
-
-/** One accepted use, with the reference and name the round used. */
-export interface SkillUse {
-  ref: SkillSelection;
-  name: string;
-  scope_ref: string;
-  caller: SkillUseCaller;
-  run_ref?: string;
-  at: string;
-}
 
 /** Uses kept per Skill: the AI kit says its counts are of this many recent rows. */
 export const USES_KEPT = 200;

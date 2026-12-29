@@ -23,7 +23,7 @@ import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/c
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
 import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS } from "./notifications/http.js";
-import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
+import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, assistantThreadActions } from "@molis-ai/molis-work-service-assistant";
 import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions, functionNamesakeActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-guidance-actions.js";
 import { materialOriginActions, materialRecentActions, partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";

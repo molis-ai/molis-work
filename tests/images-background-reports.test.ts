@@ -126,7 +126,7 @@ test("S12 Images publishes the changed job subjects only after recovery commits"
   await service.recover(control);
   await service.recover(control);
   assert.equal(service.getJob("p", "blocked").status, "interrupted");
-  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "blocked" }] }]);
+  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline", "home"], subjects: [{ kind: "image_job", id: "blocked" }] }]);
 });
 
 test("S12 Images reports a committed deletion even if removing its image file fails afterwards", async t => {
@@ -138,7 +138,7 @@ test("S12 Images reports a committed deletion even if removing its image file fa
   await assert.rejects(service.deleteJob("p", "gone", control), { message: "image file cleanup failed" });
   assert.deepEqual(service.historyPage("p", {}), { items: [], next_cursor: null });
   await assert.rejects(service.deleteJob("p", "gone", control), { code: "images.not_found" });
-  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "gone" }] }]);
+  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline", "home"], subjects: [{ kind: "image_job", id: "gone" }] }]);
 });
 
 test("Saved images and prompts never schedule a generation, and only a committed copy enters history", async t => {

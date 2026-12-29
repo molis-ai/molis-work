@@ -15,7 +15,6 @@ import {
   type UiRenderRequest,
   type UiSlotDescriptor,
 } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 export {
   pluginNameWords,
@@ -90,14 +89,6 @@ export interface WorkbenchAppearancePorts {
   current(): WorkbenchAppearance;
   choices(): WorkbenchAppearanceChoices;
 }
-
-/** The same words a review document carries. */
-export type AssistantReviewWords = AgentReviewWords;
-export interface FormattedReviewField { readonly label: AssistantReviewWords; readonly value: string; readonly format: "sh" | "diff" | "json" | "exact" }
-export type AssistantReviewField =
-  | { readonly label: AssistantReviewWords; readonly value: AssistantReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string }
-  | FormattedReviewField;
-export interface AssistantReviewDisplay { readonly summary: AssistantReviewWords; readonly fields: readonly AssistantReviewField[] }
 
 /**
  * How the number of an operation (a UUID the Host hands out, one per page request, tool call, round or command) is shown to a person:

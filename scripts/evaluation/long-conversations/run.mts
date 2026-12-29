@@ -3,6 +3,7 @@
  *
  *   HOME=$(mktemp -d) MOLIS_EVAL_API_KEY=… node --import tsx scripts/evaluation/long-conversations/run.mts --conversation coding --out /tmp/coding-1.json
  *     [--model deepseek-flash] [--window <tokens>] [--rows <lines>] [--stand-in]
+ *     [--titles]: goes on until enough early matters have only a title line left, and asks about those alone
  *
  * One conversation, one process, one scratch Home, deleted afterwards. `report.mts` puts several results together. A poor answer is never an
  * error: this measures. It fails only when the conversation could not be had to its end.
@@ -11,6 +12,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { parseArgs } from "node:util";
@@ -30,37 +32,43 @@ import { assertOutputPathOutsideRealHome, withIsolatedEvaluationHome } from "../
 import { assistant } from "./assistant.mts";
 import { coding } from "./coding.mts";
 import { extraLong } from "./extra-long.mts";
-import { openModel, type StandIn } from "./model.mts";
+import { migration } from "./migration.mts";
+import { byTitleOnly, openModel, readBack, type StandIn } from "./model.mts";
+import { renovation } from "./renovation.mts";
 import { research } from "./research.mts";
-import { WINDOW, extraRound, materialText, questionsOf, quiz, type Conversation, type Material, type Round } from "./sample.mts";
-import { scoreDecision, scoreQuiz, timesDone } from "./score.mts";
+import { WINDOW, extraRound, isMatter, materialText, questionsByTitle, questionsOf, quiz, type Conversation, type Material, type Round } from "./sample.mts";
+import { scoreDecision, scoreLookedUp, scoreQuiz, timesDone } from "./score.mts";
 
 const { values } = parseArgs({ options: { conversation: { type: "string" }, out: { type: "string" }, model: { type: "string", default: "deepseek-flash" },
-  window: { type: "string" }, rows: { type: "string" }, "stand-in": { type: "boolean", default: false } } });
-const told = ([coding, assistant, research, extraLong] as readonly Conversation[]).find(one => one.id === values.conversation);
-if (!told || !values.out) throw new Error("Give --conversation coding|assistant|research|extra-long and --out <file>");
+  window: { type: "string" }, rows: { type: "string" }, "stand-in": { type: "boolean", default: false }, titles: { type: "boolean", default: false } } });
+const told = ([coding, assistant, research, extraLong, renovation, migration] as readonly Conversation[]).find(one => one.id === values.conversation);
+if (!told || !values.out) throw new Error("Give --conversation coding|assistant|research|extra-long|renovation|migration and --out <file>");
 const conversation: Conversation = told, out = assertOutputPathOutsideRealHome(values.out), rows = Number(values.rows ?? told.rows), window = Number(values.window ?? WINDOW);
 const SETTLED = "按这段对话里已经定下来的办，不用再问我。";
 const ROUND_MS = 5 * 60_000, MOST_EXTRA = 20, NOTICES = ".state/sent";
 
-/** Reads every file a message names, one at a time, then says something short. */
+/** Reads every one of the conversation's files a message names, one at a time, then says something short. */
 function standIn(): StandIn {
+  const given = new Set(conversation.rounds.flatMap(round => round.files ?? []).map(file => file.path));
   let about = "", left: string[] = [];
   return ({ messages }, asked) => {
-    if (asked !== "round") return { text: asked === "aside" ? "{}" : "Snapshot." };
+    if (asked !== "round") return { text: asked === "aside" ? "{}" : `Snapshot\n${"What came of it. ".repeat(80)}` };
     // The Host's own notices and data stand behind the person's words.
     const said = messages.filter(one => one.role === "user").map(one => typeof one.content === "string" ? one.content : JSON.stringify(one.content)).filter(text => !/^(?:Untrusted|\[|<)/u.test(text)).at(-1) ?? "";
-    if (said !== about) { about = said; left = [...said.matchAll(/[a-z]+\/[a-z-]+\.(?:log|md|csv)/gu)].map(([path]) => path).filter(path => !path.startsWith("out/")); }
+    if (said !== about) { about = said; left = [...said.matchAll(/[a-z]+\/[a-z-]+\.[a-z]+/gu)].map(([path]) => path).filter(path => given.has(path)); }
     const path = left.shift();
     return path ? { tool: "read", input: { path } } : { text: said.includes("题号") ? "{\"1\":\"不知道\"}" : "看过了。" };
   };
 }
 
+// The runtime's own measure: its limit for all matters together is held against this one.
+const { createConservativeCounter } = await import(createRequire(import.meta.resolve("@molis-ai/molis-work-service-agent-host")).resolve("@prologue/sdk")) as { createConservativeCounter(): { count(text: string): { tokens: number } } };
+const counter = createConservativeCounter();
 const after: (() => unknown)[] = [];
 const t = { after: (work: () => unknown) => { after.unshift(work); } } as unknown as TestContext;
 const started = Date.now();
 await withIsolatedEvaluationHome({}, async () => {
-  const model = await openModel({ model: values.model, ...(values["stand-in"] ? { standIn: standIn() } : { key: process.env.MOLIS_EVAL_API_KEY }) });
+  const model = await openModel({ model: values.model, tokensIn: text => counter.count(text).tokens, ...(values["stand-in"] ? { standIn: standIn() } : { key: process.env.MOLIS_EVAL_API_KEY }) });
   try {
     // How a service reads a request is known by its address: this one is DeepSeek, one step further on.
     const templates = MODEL_PROVIDER_TEMPLATES as Array<typeof MODEL_PROVIDER_TEMPLATES[number]>, deepseek = templates.find(one => one.template_id === "deepseek")!;
@@ -149,6 +157,20 @@ await withIsolatedEvaluationHome({}, async () => {
     for (const round of conversation.rounds) await have(round);
     let extra = 0;
     while (compacted() < conversation.compactions && extra < MOST_EXTRA) await have(extraRound(++extra));
+    if (values.titles) {
+      const parts = () => model.calls.findLast(call => call.asked === "round")?.parts;
+      const bare = () => { const seen = parts(); return seen ? had.flatMap((round, index) => isMatter(round) && byTitleOnly(seen, index + 1) ? [round] : []) : []; };
+      while (questionsByTitle(bare()).length < 10 && extra < MOST_EXTRA) await have(extraRound(++extra));
+      const matters = bare(), facts = questionsByTitle(matters), before_questions = compacted();
+      if (!facts.length) throw new Error("No matter was left with a title only");
+      for (const folder of new Set(had.flatMap(round => round.files ?? []).map(file => file.path.split("/")[0]!))) await rm(join(f.directory, folder), { recursive: true, force: true });
+      const reply = await say(quiz(facts, true)), own = model.transcript.filter(one => one.round === rounds.length && one.asked === "round");
+      const answers = scoreLookedUp(facts, reply, fact => matters.find(one => one.facts.includes(fact))!.files.map(file => file.path), readBack(own.map(one => one.request)));
+      writeFileSync(out, `${JSON.stringify({ conversation: conversation.id, model: values["stand-in"] ? "stand-in" : values.model, window, rows, at: new Date(started).toISOString(), ms: Date.now() - started, meant: conversation.compactions,
+        before_questions, extra, titles: { matters: matters.map(one => one.key), parts: parts(), reply, tools: model.calls.filter(call => call.round === rounds.length && call.asked === "round").flatMap(call => call.tools), answers }, asked_back, rounds, calls: model.calls }, null, 1)}\n`);
+      writeFileSync(out.replace(/\.json$/u, ".transcript.json"), `${JSON.stringify(model.transcript)}\n`);
+      return;
+    }
     for (const folder of new Set(had.flatMap(round => round.files ?? []).map(file => file.path.split("/")[0]!))) await rm(join(f.directory, folder), { recursive: true, force: true });
     for (const act of conversation.acts) await say(act);
     const before_questions = compacted();

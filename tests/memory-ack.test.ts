@@ -37,10 +37,74 @@ test("taken back, the same line brings it back until its minute is over; an answ
     window: { setTimeout: (run: () => void) => { timers.push(run); } },
     molisWorkRequest: async (path: string) => { sent.push(path); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + 60_000).toISOString() }; } }) as typeof import("../apps/workbench/src/browser/assistant/memory-ack.js");
   const one = change("a", ["river"]), gone = change("a", null), line = (now: AssistantMemoryChange) => acts(draw([kept("a")], { work: { scope: { project_id: "river" } } as never, memory_changes: [now] }, "河岸"));
-  const { takeBack, keepAfterAll } = memoryAnswers({ session: { view: { work: { scope: { project_id: "river" } } } } as never, host: { route: (path: string) => path } as never, reload: async () => { reloads++; } });
+  const { takeBack, keepAfterAll } = memoryAnswers({ session: { signal: new AbortController().signal, curId: "river-chat", view: { work: { scope: { project_id: "river" } } } } as never, host: { route: (path: string) => path } as never, reload: async () => { reloads++; } });
   await takeBack(one);
   assert.deepEqual([line(gone), reloads, told], [["again"], 1, ["molis-work:memory-changed"]]);
   fail = true; await assert.rejects(keepAfterAll(one), /offline/); assert.deepEqual(line(gone), ["again"]);
   fail = false; await keepAfterAll(one); assert.match(sent.at(-1)!, /\/forget\/gone-1\/undo$/); assert.deepEqual(line(one), ["show", "everywhere", "undo"]);
   await takeBack(one); timers.at(-1)!(); assert.deepEqual(line(gone), []);
 });
+
+for (const late of ["first timer", "restore receipt", "another conversation"]) {
+  test("the minute to keep a memory belongs to each request: " + late, async () => {
+    let now = Date.parse("2026-12-01T12:00:00.000Z"), count = 0;
+    const timers: { run(): void; at: number }[] = [], requests: string[] = [], reads: string[] = [];
+    const wait = Promise.withResolvers<void>();
+    const { memoryAck: draw, memoryAnswers } = browserModule("assistant/memory-ack", {
+      t: { text: pageText("zh") }, Intl, URL, crypto, CustomEvent, document: new EventTarget(),
+      Date: class extends Date { static override now() { return now; } },
+      window: { setTimeout(run: () => void, delay: number) { timers.push({ run, at: now + delay }); } },
+      molisWorkRequest: async (path: string) => {
+        requests.push(path);
+        if (path.endsWith("/undo")) {
+          if (late === "restore receipt" && count === 1) await wait.promise;
+          return {};
+        }
+        const result = { forget_id: "gone-" + ++count, until: new Date(now + 60_000).toISOString() };
+        if (late === "another conversation" && count === 2) await wait.promise;
+        return result;
+      },
+    }) as typeof import("../apps/workbench/src/browser/assistant/memory-ack.js");
+    const work = (id: string) => ({ work_id: id, scope: { project_id: id } });
+    const session = { signal: new AbortController().signal, curId: "river", view: { work: work("river") } };
+    const select = (id: string) => { session.curId = id; session.view.work = work(id); };
+    const { takeBack, keepAfterAll } = memoryAnswers({
+      session: session as never, host: { route: (path: string) => path }, reload: async () => { reads.push(session.curId); },
+    });
+    const one = change("a", ["river"]);
+    const line = (id: string) => acts(draw([kept(id)], { work: session.view.work as never, memory_changes: [change(id, null)] }, session.curId));
+
+    await takeBack(one);
+    now += 10_000;
+    const restored = keepAfterAll(one);
+    if (late === "restore receipt") {
+      const duplicate = keepAfterAll(one);
+      assert.equal(requests.length, 2, "the other button does not submit the same request again");
+      await duplicate;
+      now = timers[0]!.at;
+      timers[0]!.run();
+    }
+    else await restored;
+    now += 20_000;
+    const second = takeBack(one);
+    if (late === "another conversation") {
+      const duplicate = takeBack(one);
+      assert.equal(requests.length, 3);
+      await duplicate;
+      select("boat");
+      wait.resolve();
+      await second;
+      assert.deepEqual(line("b"), []);
+      assert.ok(!reads.includes("boat"));
+      select("river");
+    } else await second;
+    assert.deepEqual(line("a"), ["again"]);
+    if (late === "restore receipt") { wait.resolve(); await restored; }
+    else { now = timers[0]!.at; timers[0]!.run(); }
+    assert.ok(now < timers[1]!.at);
+    assert.deepEqual(line("a"), ["again"]);
+    await keepAfterAll(one);
+    assert.deepEqual(requests, ["/forget", "/forget/gone-1/undo", "/forget", "/forget/gone-2/undo"].map(path => "/projects/river/api/memory" + path));
+    assert.deepEqual(line("a"), []);
+  });
+}

@@ -29,23 +29,40 @@ export function memoryAck(activity: readonly AssistantActivity[], view: Pick<Vie
 
 interface Ports { session: Session; host: Pick<Host, "route">; reload(): Promise<void> }
 export function memoryAnswers({ session, host, reload: reread }: Ports) {
-  /** The conversation reads again, and whatever else shows memories. */
-  const reload = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: {} })); await reread(); };
+  /** Notify all memory views, but only reread the conversation where the person pressed the button. */
+  const reload = async (work: Session["curId"]) => {
+    document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: {} }));
+    if (!session.signal.aborted && session.curId === work) await reread();
+  };
   const post = (path: string, body: object = {}) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body: { ...body, operation_id: crypto.randomUUID() } });
+  const pending = new Set<string>();
   /** What was just kept is forgotten, with a minute to think again; what replaced an older one goes back to it. */
   const takeBack = async (change: AssistantMemoryChange) => {
-    if (!KEPT.has(change.kind)) { await post(`/changes/${encodeURIComponent(change.change_id)}/undo`); await reload(); return; }
-    const { forget_id, until } = await post("/forget", { memory_ids: [change.memory_id] }) as MemoryForgetting, over = Date.parse(until);
-    forgotten.set(change.change_id, { forget_id, until: over });
-    window.setTimeout(() => { forgotten.delete(change.change_id); void reload(); }, Math.max(0, over - Date.now()));
-    await reload();
+    const work = session.curId, id = change.change_id;
+    if (!KEPT.has(change.kind)) { await post(`/changes/${encodeURIComponent(id)}/undo`); await reload(work); return; }
+    // The same change has an action under the answer and in the summary.
+    if (pending.has(id) || mayComeBack(change)) return;
+    pending.add(id);
+    try {
+      const { forget_id, until } = await post("/forget", { memory_ids: [change.memory_id] }) as MemoryForgetting;
+      const receipt = { forget_id, until: Date.parse(until) };
+      forgotten.set(id, receipt);
+      window.setTimeout(() => {
+        if (forgotten.get(id) !== receipt) return;
+        forgotten.delete(id);
+        void reload(work);
+      }, Math.max(0, receipt.until - Date.now()));
+    } finally { pending.delete(id); }
+    await reload(work);
   };
   const keepAfterAll = async (change: AssistantMemoryChange) => {
-    const one = forgotten.get(change.change_id);
-    if (!one) return;
-    await post(`/forget/${encodeURIComponent(one.forget_id)}/undo`);
-    forgotten.delete(change.change_id);
-    await reload();
+    const work = session.curId, one = forgotten.get(change.change_id);
+    if (!one || pending.has(one.forget_id)) return;
+    pending.add(one.forget_id);
+    try { await post(`/forget/${encodeURIComponent(one.forget_id)}/undo`); }
+    finally { pending.delete(one.forget_id); }
+    if (forgotten.get(change.change_id) === one) forgotten.delete(change.change_id);
+    await reload(work);
   };
   return { takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
     // Changed on the memory page or in the block beside the conversation, the line under the answer says what is so now.
@@ -53,10 +70,10 @@ export function memoryAnswers({ session, host, reload: reread }: Ports) {
     root.addEventListener("click", event => {
       const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-ack]"), change = pressed && session.view?.memory_changes?.find(one => one.change_id === pressed.dataset.memoryChange);
       if (!pressed || !change?.memory_id) return;
-      const memory_id = change.memory_id, act = pressed.dataset.memoryAck;
+      const memory_id = change.memory_id, act = pressed.dataset.memoryAck, work = session.curId;
       if (act === "show") { openSide({ view: "one", id: memory_id }); return; }
       pressed.disabled = true;
-      void (act === "undo" ? takeBack(change) : act === "again" ? keepAfterAll(change) : post("/change", { memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] }).then(reload))
+      void (act === "undo" ? takeBack(change) : act === "again" ? keepAfterAll(change) : post("/change", { memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] }).then(() => reload(work)))
         .catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }).finally(() => { pressed.disabled = false; });
     }, { signal });
   } };

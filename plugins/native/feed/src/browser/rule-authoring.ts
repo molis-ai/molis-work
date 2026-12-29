@@ -138,12 +138,12 @@ export function feedRules(page: FeedPage, reread: SourceReadback) {
       use_id: FEED_CAPTURE_USE_ID, use_owner: FEED_PLUGIN_ID, subject_kinds: ["feed_item"], option_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID },
     } })).function;
   };
-  // Only a judgment this composer made has a unique reference for checking a lost enable reply.
+  // Other sources can share this judgment; only this source can confirm the save.
   const enabled = async (source: string, previous: PendingEnable, rule: RuleInput) => {
     const { rules } = await page.api<{ rules: FeedOutRuleRecord[] }>("/out-rules");
-    const existing = rules.find(({ judgment }) => judgment?.capability_id === previous.judgment.capability_id && judgment.provider_id === previous.judgment.provider_id);
+    const existing = rules.find(({ match, judgment }) => match.source_id === source && judgment?.capability_id === previous.judgment.capability_id && judgment.provider_id === previous.judgment.provider_id);
     if (!existing) return false;
-    if (!existing.enabled || existing.name !== rule.name || existing.match.source_id !== source || existing.match.contains
+    if (!existing.enabled || existing.name !== rule.name || existing.match.contains
       || existing.match.source_kind || existing.admission !== rule.admission || (await currentRule(previous.id)).updated_at !== previous.updated_at) {
       throw new Error(uiText.text("common.error.conflict"));
     }

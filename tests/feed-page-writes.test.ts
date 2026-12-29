@@ -823,7 +823,8 @@ for (const state of ["enabled", "missing", "disabled", "edited"]) test("a lost e
   if (state === "edited") service.update(service.list()[0]!.id, { instructions: "External" });
   await page.click(save);
   const rule = { enabled: state !== "disabled", name: "A", admission: "suggest", match: { source_id: "source-1" }, judgment };
-  await page.reply("/out-rules", { rules: [state === "missing" ? { ...rule, judgment: null } : rule] }, "GET");
+  const another = { ...rule, match: { source_id: "source-2" } };
+  await page.reply("/out-rules", { rules: [another, state === "missing" ? { ...rule, judgment: null } : rule] }, "GET");
   if (state === "missing") {
     const retry = page.underWay("POST", "/out-rules");
     assert.deepEqual(retry.body, request.body);

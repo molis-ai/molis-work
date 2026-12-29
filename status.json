@@ -1,6 +1,6 @@
 {
   "revision": "cf5088db8dc372d11a43fe070b31d5d3b12deb61",
-  "generatedAt": "2026-12-29T04:39:55Z",
+  "generatedAt": "2026-12-29T04:51:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10164,10 +10164,6 @@
     {
       "number": 4573,
       "title": "助理编辑图片副本后记录实际更新的任务和版本"
-    },
-    {
-      "number": 4574,
-      "title": "按发送顺序一次统计旧附件的同名序号"
     },
     {
       "number": 4576,

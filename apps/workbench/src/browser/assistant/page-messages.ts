@@ -138,8 +138,8 @@ export function createPageMessages(options: Options) {
     composer.name(name);
     const message = about && tidyMessage({ ...about, message_id: uuid(), purpose: "delegate" });
     if (message) bring(message);
-    const at = "@" + name.title + " ";
-    setWords((written.trim() ? written + "\n" : "") + (written.includes(at.trim()) && !text ? "" : at) + text);
+    const shown = !text && written && composer.namedIn(written).some(one => one.id === name.id && one.title === name.title);
+    setWords(shown ? written : (written.trim() ? written + "\n" : "") + "@" + name.title + " " + text);
     setPanel(true); typeableOrCap(input, session.signal);
   };
   document.addEventListener(ASSISTANT_HAND_EVENT, (event) => {

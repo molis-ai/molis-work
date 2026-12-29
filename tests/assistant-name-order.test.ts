@@ -86,3 +86,35 @@ test("a name alone adds no other person with that title, no unpicked role or ano
   f.switchSpace("one");
   assert.deepEqual(f.named(words), [other]);
 });
+
+test("the artifact handoff adds a newly chosen shorter name beside an existing one and waits for Send", async () => {
+  const noop = () => {}, document = new EventTarget(), signal = new AbortController().signal;
+  const input = { value: "原稿  第一行\n@Coding Lite 看一眼" };
+  const names = assistantModule("question-editors").namePicker(new Map(), readText, () => "one", async () => []);
+  names.keep(lite);
+  const tray = { files: [{ title: "原材料" }], materialRevision: 0, delegatedMaterials: new WeakSet() };
+  const sent: string[] = [], page = assistantModule("page-messages", { document, window: new EventTarget(), crypto });
+  page.createPageMessages({
+    session: { signal, curId: null, project: { id: "p" } }, tray, input, editorState: { sending: 0 },
+    targeting: { nextScope: "project" }, threadReply: { tidyThread: noop }, heading: { startNew: noop },
+    composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => input.value, name: names.keep,
+      namedIn: names.named, say: (text: string) => sent.push(text) },
+    materials: { paintMats: noop }, setWords: (text: string) => { input.value = text; }, setPanel: noop,
+  });
+  const choose = async (detail: object) => {
+    const event = new CustomEvent("molis:assistant-hand", { cancelable: true, detail });
+    document.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const original = input.value;
+  await choose({ name: code, about: { source: { surface: "artifacts" }, materials: [{ title: "成果", text: "本人选择" }] } });
+  assert.equal(input.value, original + "\n@Coding ");
+  assert.deepEqual(structuredClone(names.named(input.value)), [lite, code]);
+  assert.deepEqual(tray.files.map(one => one.title), ["原材料", "成果"]);
+  await choose({ name: code });
+  assert.equal(input.value, original + "\n@Coding ");
+  await choose({ name: code, text: "请  保留\n原话" });
+  assert.equal(input.value, original + "\n@Coding \n@Coding 请  保留\n原话");
+  assert.deepEqual(sent, []);
+});

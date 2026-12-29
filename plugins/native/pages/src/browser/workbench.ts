@@ -232,7 +232,9 @@ interface ImportPreview { readonly warnings?: readonly string[]; readonly docume
 function importText(node: unknown): string {
   const { type, text, content } = (node ?? {}) as { type?: string; text?: string; content?: unknown[] };
   if (type === "text") return text || "";
-  return (content || []).map(importText).join(type === "doc" ? "\n" : " ");
+  if (type === "hard_break") return "\n";
+  const inline = type === "paragraph" || type === "heading" || type === "code_block";
+  return (content || []).map(importText).join(inline ? "" : type === "table_row" ? "\t" : "\n");
 }
 
 function appendImportWarnings(container: HTMLElement, warnings: readonly string[] | undefined) {

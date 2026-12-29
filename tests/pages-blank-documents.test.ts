@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
-import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { pagesManifest, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
+import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
@@ -161,7 +162,7 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
-    store, calls, templates, titleInput, note, fire, parts, lifetime, runtime, disposed: () => disposed,
+    store, calls, templates, titleInput, note, fire, parts, importButton, lifetime, runtime, disposed: () => disposed,
     refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
     editor: () => editorBody,
     createFromDraft: (input: Parameters<EditorConfig["onCreateFromAi"]>[0], current = () => true) => editor!.onCreateFromAi(input, current),
@@ -282,6 +283,45 @@ test("LOGIC-02 and LOGIC-03 unsaved edits are stored before a star, a folder cha
     assert.equal(placed.store.get("OLD")?.title, "移走之前写完");
     assert.equal(settle.length, 1);
   } finally { placed.restore(); }
+});
+
+test("the Pages import preview keeps inline words together, breaks visible and table columns separate", async t => {
+  const page = await mounted(t, []);
+  const source = "甲**乙**丙  \n下一[行](https://example.test)\n\n| 项 | 值 |\n| --- | --- |\n| **A**B | 1 |\n| C | 2 |";
+  const original = globalThis.FileReader;
+  Object.assign(globalThis, { FileReader: class {
+    result = "";
+    onload!: () => void;
+    async readAsDataURL(file: File) {
+      this.result = "data:text/markdown;base64," + Buffer.from(await file.arrayBuffer()).toString("base64");
+      this.onload();
+    }
+  } });
+  try {
+    const file = new File([source], "计划.md");
+    const dialog = page.parts.get("[data-pages-import-dialog]")!;
+    const files = dialog.querySelector("[data-pages-import-files]")!;
+    const read = Promise.withResolvers<void>();
+    const send = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (!String(url).endsWith("/pages/import/preview")) return send(url, init);
+      const input = JSON.parse(String(init?.body)) as { files: Array<{ name: string; data: string }> };
+      const batch = await readMaterialUploads(input.files.map(item => ({ file_name: item.name, data_base64: item.data }))).finally(read.resolve);
+      return json(preparePagesImport(batch));
+    };
+    await page.importButton.listeners.click!({});
+    await flush();
+    Object.assign(files, { files: [file] });
+    await files.listeners.change!({});
+    await read.promise;
+    await flush();
+    const preview = (node: FakeNode): string => node.className === "pages-import-body" ? node.textContent : node.children.map(preview).join("");
+    assert.equal(preview(dialog.querySelector("[data-pages-import-documents]")!), "甲乙丙\n下一行\n项\t值\nAB\t1\nC\t2");
+    assert.equal(page.store.size, 0);
+  } finally {
+    if (original) globalThis.FileReader = original; else Reflect.deleteProperty(globalThis, "FileReader");
+    page.restore();
+  }
 });
 
 test("the discard route exists next to delete and maps to pages.discard", () => {

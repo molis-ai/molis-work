@@ -305,9 +305,9 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   assert.equal(deletedBound.status, 200);
 
   const request_id = crypto.randomUUID();
-  const submit = (contains = "launch") => webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
+  const submit = (contains = "launch", key = request_id) => webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "发布相关", contains, request_id }),
+    body: JSON.stringify({ name: "发布相关", contains, request_id: key }),
   });
   const [createdRule, repeated] = await Promise.all([submit(), submit()]);
   assert.equal(createdRule.status, 201);
@@ -321,6 +321,13 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   assert.equal(listed.status, 200);
   const listedBody = await listed.json() as { rules: Array<{ rule_id: string }> };
   assert.equal(listedBody.rules.length, 1);
+  const receipt = (key = request_id) => webFetch(`${origin}${prefix}${FEED_API}/out-rules?request_id=${key}`);
+  const otherKey = crypto.randomUUID();
+  const other = await (await submit("launch", otherKey)).json() as typeof createdBody;
+  assert.notEqual(other.rule.rule_id, createdBody.rule.rule_id, "a second intentional save is independent");
+  assert.deepEqual(await (await receipt()).json(), listedBody);
+  assert.deepEqual(await (await receipt(otherKey)).json(), { rules: [other.rule] });
+  assert.deepEqual(await (await receipt(crypto.randomUUID())).json(), { rules: [] }, "another request has no receipt for this rule");
 
   const patched = await webFetch(`${origin}${prefix}${FEED_API}/out-rules/${encodeURIComponent(createdBody.rule.rule_id)}`, {
     method: "PATCH",
@@ -331,12 +338,15 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   const patchedBody = await patched.json() as { rule: { enabled: boolean } };
   assert.equal(patchedBody.rule.enabled, false);
   assert.equal((await submit()).ok, false, "never re-enable or claim success for a changed rule");
+  assert.equal((await receipt()).status, 409);
 
   const deleted = await webFetch(`${origin}${prefix}${FEED_API}/out-rules/${encodeURIComponent(createdBody.rule.rule_id)}`, {
     method: "DELETE",
   });
   assert.equal(deleted.status, 200);
   assert.equal((await submit()).ok, false, "do not restore a deleted rule from a missing reply");
+  assert.equal((await receipt()).status, 404, "do not mistake the other identical rule for this one");
+  assert.equal((await webFetch(`${origin}${prefix}${FEED_API}/out-rules/${encodeURIComponent(other.rule.rule_id)}`, { method: "DELETE" })).status, 200);
   const after = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(((await after.json()) as { rules: unknown[] }).rules.length, 0);
 

@@ -10,10 +10,9 @@ import type { SourceReadback } from "./sources.js";
 const uiText = globalThis.t;
 
 type DraftJudgment = Pick<JudgmentRuleRecord, "id" | "updated_at">;
-interface PendingEnable extends DraftJudgment { judgment: ActionReference }
 interface RuleDraft {
   mode?: string; fields?: Record<string, string>; judgment?: DraftJudgment;
-  enabling?: { input: string; request_id: string; authored?: PendingEnable };
+  enabling?: { input: string; request_id: string; authored?: DraftJudgment };
 }
 interface RuleInput { mode: string; instructions: string; contains: string; judgment: ActionReference | null; name: string; admission: string }
 interface Preview { samples: Array<{ item_id: string; title: string; input: string; matched: boolean }> }
@@ -138,15 +137,11 @@ export function feedRules(page: FeedPage, reread: SourceReadback) {
       use_id: FEED_CAPTURE_USE_ID, use_owner: FEED_PLUGIN_ID, subject_kinds: ["feed_item"], option_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID },
     } })).function;
   };
-  // Other sources can share this judgment; only this source can confirm the save.
-  const enabled = async (source: string, previous: PendingEnable, rule: RuleInput) => {
-    const { rules } = await page.api<{ rules: FeedOutRuleRecord[] }>("/out-rules");
-    const existing = rules.find(({ match, judgment }) => match.source_id === source && judgment?.capability_id === previous.judgment.capability_id && judgment.provider_id === previous.judgment.provider_id);
-    if (!existing) return false;
-    if (!existing.enabled || existing.name !== rule.name || existing.match.contains
-      || existing.match.source_kind || existing.admission !== rule.admission || (await currentRule(previous.id)).updated_at !== previous.updated_at) {
-      throw new Error(uiText.text("common.error.conflict"));
-    }
+  // The same judgment can serve multiple rules, even on one source. Only the receipt identifies this save.
+  const enabled = async (requestId: string, previous: DraftJudgment) => {
+    const { rules: [saved] } = await page.api<{ rules: FeedOutRuleRecord[] }>("/out-rules?request_id=" + encodeURIComponent(requestId));
+    if (!saved) return false;
+    if (!saved.enabled || (await currentRule(previous.id)).updated_at !== previous.updated_at) throw new Error(uiText.text("common.error.conflict"));
     return true;
   };
   const clearPreview = (composer: HTMLElement) => {
@@ -278,12 +273,12 @@ export function feedRules(page: FeedPage, reread: SourceReadback) {
         if (saved.enabling?.input !== input) saved.enabling = { input, request_id: crypto.randomUUID() };
         const attempt = saved.enabling;
         const retry = attempt.authored;
-        if (!retry || !await enabled(source_id, retry, rule)) {
+        if (!retry || !await enabled(attempt.request_id, retry)) {
           if (rule.mode === "natural") {
             await requireAuthoring("update");
             const { id, updated_at, function_key } = await prepare(rule, retry);
             rule.judgment = { capability_id: "functions.rule." + function_key, provider_id: "system.functions" };
-            attempt.authored = { id, updated_at, judgment: rule.judgment };
+            attempt.authored = { id, updated_at };
           }
           persist(section, saved);
           await page.api("/out-rules", "POST", { request_id: attempt.request_id, name: rule.name || uiText.text("feed.rule-authoring.source-capture-rule"), contains: rule.contains, source_id, admission: rule.admission, judgment: rule.judgment });

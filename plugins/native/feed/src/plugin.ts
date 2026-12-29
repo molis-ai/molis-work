@@ -209,7 +209,7 @@ export function createFeedPlugin(): PluginDefinition {
       ...attachments.handlers((caller, body) => writer.commit(caller, body)),
       createFeedInformationPlanHandler(feed, projectId, { model: services.model, inboxEntries: stageInboxEntries,
         ...(delegation ? { checkTarget: (reference, input) => delegation.check(reference, input) } : {}) }),
-      ...createFeedRuleHandlers(feed, projectId, hydrate, judging.selection, writer.commit),
+      ...createFeedRuleHandlers(feed, projectId, hydrate, judging.selection, writer.commit, database.requests),
       ...createFeedInboxHandlers(feed, projectId, {
         hydrate,
         authorize: authorizeRuntimeSource(connections),

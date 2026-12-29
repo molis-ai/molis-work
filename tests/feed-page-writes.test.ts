@@ -818,20 +818,20 @@ for (const state of ["enabled", "missing", "disabled", "edited"]) test("a lost e
   await finish(request, new Error("Lost reply"));
   await page.returnToSource();
   await page.click(save);
-  await page.reply("/out-rules", new Error("Offline"), "GET");
+  const lookup = "/out-rules?request_id=" + (request.body as { request_id: string }).request_id;
+  await page.reply(lookup, new Error("Offline"), "GET");
   assert.equal(description.value, "A");
   if (state === "edited") service.update(service.list()[0]!.id, { instructions: "External" });
   await page.click(save);
   const rule = { enabled: state !== "disabled", name: "A", admission: "suggest", match: { source_id: "source-1" }, judgment };
-  const another = { ...rule, match: { source_id: "source-2" } };
-  await page.reply("/out-rules", { rules: [another, state === "missing" ? { ...rule, judgment: null } : rule] }, "GET");
+  await page.reply(lookup, { rules: state === "missing" ? [] : [rule] }, "GET");
   if (state === "missing") {
     const retry = page.underWay("POST", "/out-rules");
     assert.deepEqual(retry.body, request.body);
     await finish(retry, {});
   }
   const committed = state === "enabled" || state === "missing";
-  assert.deepEqual(page.sent.filter(req => req.url === "/out-rules").map(req => req.method), ["POST", "GET", "GET", ...state === "missing" ? ["POST"] : []]);
+  assert.deepEqual(page.sent.filter(req => req.url === "/out-rules" || req.url === lookup).map(req => req.method), ["POST", "GET", "GET", ...state === "missing" ? ["POST"] : []]);
   assert.deepEqual(service.list().map(fn => fn.instructions), [state === "edited" ? "External" : "A"]);
   assert.deepEqual(previews(), ["A"]);
   assert.equal(description.value, committed ? "" : "A");

@@ -100,9 +100,11 @@ export function createFeedRouteHandlers(options: FeedRouteHandlerPorts): Record<
       }
       return { status: 200, body: await invoke(feedRuleActions.evaluate, { item_ids: ids }) };
     },
-    "feed.out-rules.list": async () => {
-      const first = await invoke(feedRuleActions.list, {});
-      return { status: 200, body: { rules: await directoryItems(first, cursor => invoke(feedRuleActions.list, { cursor })) } };
+    "feed.out-rules.list": async ({ request }) => {
+      const request_id = request.query.get("request_id");
+      const filter = request_id === null ? {} : { request_id };
+      const first = await invoke(feedRuleActions.list, filter);
+      return { status: 200, body: { rules: await directoryItems(first, cursor => invoke(feedRuleActions.list, { ...filter, cursor })) } };
     },
     "feed.out-rules.create": async ({ request }) => ({ status: 201, body: await invoke(feedRuleActions.create, parseFeedOutRuleWrite(request.body)) }),
     "feed.out-rules.update": async ({ params, request }) => ({

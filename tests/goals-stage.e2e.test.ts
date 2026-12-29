@@ -373,6 +373,56 @@ test("a restored Goal frame expands the pinned artifact version with a scoped st
   assert.ok(reads.every(path => path === prefix + "/artifacts/versions/" + version));
 });
 
+test("GREV-09 long readings scroll inside a restored Goal frame without moving the canvas or covering the close button", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { goals } = b;
+  const project_id = b.projectId!;
+  goalApplicationFor(b.store, project_id).goalEvents.createIntent({
+    project_id, goal_id: "OFFER", actor_kind: "user", actor_id: "web-user", title: "确定报价", outcome: "签收报价单", idempotency_key: "offer",
+  });
+  const url = b.origin + "/projects/" + project_id + "/?openPlugin=" + GOALS_PLUGIN_ID;
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await goals.clientReady();
+  const reason = "已核对的报价包括运费和安装费。".repeat(100) + "已签收";
+  const frame = { camera: { x: 0, y: 0, z: 1 }, expanded: "quote", blocks: [
+    { id: "quote", kind: "inbox", itemId: "offer", title: "Quotation".repeat(8), caption: reason, reading: { reason }, x: 18, y: 16 },
+  ] };
+  const key = "molis-work-frame-container:" + project_id + ":goal:OFFER";
+  await goals.evaluate(`localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(JSON.stringify(frame))})`);
+  await b.openGoalFrame('.tree-node[data-select-goal="OFFER"]');
+  const card = '[data-frame-block="quote"]';
+  for (const narrow of [false, true]) {
+    if (narrow) {
+      await b.setViewport(390, 844);
+      await goals.waitFor("innerWidth <= 390");
+    }
+    await goals.waitFor(`document.querySelector('${card} [data-frame-reading]')?.checkVisibility()`);
+    assert.deepEqual(await goals.evaluate(`(() => {
+      const block = document.querySelector('${card}');
+      const body = block.querySelector("[data-frame-block-body]");
+      const world = block.closest("[data-frame-world]");
+      const camera = world.style.transform;
+      const close = block.querySelector("[data-frame-block-close]").getBoundingClientRect();
+      const title = block.querySelector("strong").getBoundingClientRect();
+      body.scrollTop = body.scrollHeight;
+      const text = body.querySelector("[data-frame-reading] p").firstChild;
+      const range = document.createRange();
+      range.setStart(text, text.length - 3);
+      range.setEnd(text, text.length);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const end = range.getBoundingClientRect(), visible = body.getBoundingClientRect();
+      return [title.right <= close.left && close.right <= block.getBoundingClientRect().right,
+        body.scrollTop > 0, end.top >= visible.top - 1 && end.bottom <= visible.bottom + 1,
+        getComputedStyle(body).userSelect, selection.toString(), camera === world.style.transform];
+    })()`), [true, true, true, "text", "已签收", true]);
+  }
+  await goals.click(card + " [data-frame-block-close]");
+  await goals.waitFor(`!document.querySelector('${card} [data-frame-block-body]').checkVisibility()`);
+});
+
 test("long titles on a Goal keep the original progress link and the fixed version usable", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
   assert.ok(b, "A dedicated Chrome is required");

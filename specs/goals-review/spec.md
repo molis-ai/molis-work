@@ -12,6 +12,7 @@
 - 父目标页的子目标列表与说明里的子目标进度展示同一组记录。按[目标工作流](../../docs/modules/goals.md)以实际完成状态统计，沿用页面的 `goalWorkSatisfied` 判断。已完成、已取消和归档行仍按[第 91B 批](../post-anticorruption-roadmap/reference/batches/91b.md)降低视觉权重。保留各入口原有收录范围，统计不改变目标状态。
 - 一份方案可创建多个目标，现有“查看完成要求”只取首个目标，提交时却会逐项写入各自的要求。沿用方案详情的折叠区，依次按目标原名列出待处理目标的要求。沿用现有查看入口与三语验收提示，不改变审批流程、选择、理由或写入规则。
 - 目标方案允许条目不写理由。现有审批卡直接拿条目理由显示，遇到空理由就无法打开。仅为这类条目在审批卡中显示目标或关系的原名、操作及未说明原因的提示。本人提供的理由照原样显示，卡片说明不回写成理由，不改变审批对象、选项、权限、版本或实际操作。
+- 在目标画布恢复资料卡时，标题和正文缺少对应的样式，长内容会超出卡片且无法在卡片内独立滚动。将已有的标题与正文样式应用到原有节点，保留资料读取、手势事件及视角存储逻辑。
 
 ## 验收标准
 
@@ -23,7 +24,8 @@
 6. **GREV-06** 同一个父目标下，只有真正完成的子目标计入已完成数。取消或归档未完成的子目标不会增加完成数。已完成的子目标归档后仍计入完成数。恢复归档不改变完成数，重新开始工作后按当前进度更新。中文、英文和日文的列表与说明数字一致。
 7. **GREV-07** 首项目标没有要求、后续目标有要求时，仍可在方案里展开查看。多个目标的要求各自列在对应目标名下，保留原文和需要本人验收的标识。已处理目标的要求不再出现在剩余项目中。三语首次加载和刷新一致，仅查看不会生成目标。
 8. **GREV-08** 目标和关系均可在缺少理由时打开审批卡，三语均标明没有理由，关系显示两端的原名。已有理由保留原文。打开卡片不执行，确认或退回只执行本人明确选择的项目，重新读取时缺少的理由仍为空。
+9. **GREV-09** 恢复目标画布中的资料卡后，长标题不会挤出收起按钮。展开时可在正文内滚动到末尾并选取文字，画布位置不变。收起后不再显示正文，固定版本资料仍由原入口读取。
 
 ## 验证
 
-在隔离 Home 构建后运行 `node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped tests/goal-event-imported-requirements.test.ts tests/workbench-goals-collection-i18n.test.ts tests/goals-requirements-display.test.ts tests/goals-document-ui.test.ts tests/goals-policy-ui.test.ts tests/goal-event-create-flow.test.ts tests/goals-closure-proposal-drafts.test.ts`，并核对目标列表与草稿用例。浏览器实操另由专用测试环境验证。
+在隔离 Home 构建后运行 `node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped tests/goal-event-imported-requirements.test.ts tests/workbench-goals-collection-i18n.test.ts tests/goals-requirements-display.test.ts tests/goals-document-ui.test.ts tests/goals-policy-ui.test.ts tests/goal-event-create-flow.test.ts tests/goals-closure-proposal-drafts.test.ts`，并核对目标列表与草稿用例。画布在隔离 Home 核对 `tests/goals-frame-blocks.test.ts`，浏览器实操通过 `tests/goals-stage.e2e.test.ts` 另由专用测试环境验证。

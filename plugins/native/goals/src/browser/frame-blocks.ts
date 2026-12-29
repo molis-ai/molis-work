@@ -148,6 +148,7 @@ export const blockArticle = (block: FrameBlock, expanded: boolean, pluginTitle?:
   article.dataset.frameBlockKind = block.kind;
   article.style.transform = "translate(" + block.x + "px," + block.y + "px)";
   const handle = document.createElement("header");
+  handle.className = "frame-block-handle";
   handle.dataset.frameBlockHandle = "";
   const title = document.createElement("strong");
   title.textContent = block.title;
@@ -164,6 +165,7 @@ export const blockArticle = (block: FrameBlock, expanded: boolean, pluginTitle?:
   stamp.className = "frame-block-kind";
   stamp.textContent = kindLabel(block.kind, pluginTitle);
   const body = document.createElement("div");
+  body.className = "frame-block-body";
   body.dataset.frameBlockBody = "";
   article.append(caption, handle, stamp, body);
   return article;

@@ -28,6 +28,55 @@ test("the role gallery shows the four source levels and the active choice at wid
   }
 });
 
+test("UXP-05: a folded split list can be reopened on a narrow stage without losing the wide layout", { timeout: 60_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  const { evaluate, click, navigate, command, sessionId, waitFor, origin } = b;
+  await b.setViewport(1600, 960);
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=lists&lang=zh#list-stage` }, sessionId));
+  const nextExample = '#list-stage .mw-example-nav button[data-move="1"]';
+  await waitFor(`document.querySelector('${nextExample}')?.checkVisibility()`);
+  await click(nextExample);
+  const demo = "#list-stage [data-current-example] [data-stage-demo]";
+  const get = (selector: string) => `document.querySelector(${JSON.stringify(demo + " " + selector)})`;
+  const stage = get('[data-detail-mode="split"]');
+  const sides = () => evaluate(`[${get("nav")}.checkVisibility(), ${get("[data-stage-demo-bar]")}.checkVisibility()]`);
+  const chooseWidth = (px: number) => click(`${demo} [data-stage-demo-width="${px}"]`);
+  await waitFor(`${stage}?.getBoundingClientRect().width >= 680`);
+  assert.deepEqual(await sides(), [true, true]);
+  await click(demo + " [data-stage-list-toggle]");
+  assert.deepEqual(await sides(), [false, true]);
+  await chooseWidth(420);
+  await waitFor(`${stage}.getBoundingClientRect().width < 680`);
+  await click(demo + " [data-stage-back]");
+  assert.deepEqual(await sides(), [true, false]);
+  assert.ok(await evaluate(`document.activeElement === ${get("[data-stage-demo-open]")}`));
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await command("Input.dispatchKeyEvent", { type, modifiers: 2, key: "\\", code: "Backslash", windowsVirtualKeyCode: 220 }, sessionId);
+  }
+  const next = "[data-stage-demo-open]:nth-child(2)";
+  const title = await evaluate<string>(`${get(next)}.querySelector("strong").innerText`);
+  await click(demo + " " + next);
+  assert.deepEqual(await sides(), [false, true]);
+  assert.equal(await evaluate(`${get("[data-stage-demo-bar] h1")}.innerText`), title);
+
+  // Resize the demo like its drag handle does. The frame still measures 680px with borders.
+  await evaluate(`${get("[data-stage-demo-frame]")}.style.inlineSize = "680px"`);
+  await waitFor(`${stage}.getBoundingClientRect().width < 680 && ${get("[data-stage-demo-frame]")}.getBoundingClientRect().width >= 680`);
+  await click(demo + " [data-stage-back]");
+  assert.deepEqual(await sides(), [true, false]);
+  assert.ok(await evaluate(`document.activeElement === ${get(next)}`));
+  await chooseWidth(760);
+  assert.deepEqual(await sides(), [false, true], "the wider stage is still folded");
+  assert.equal(await evaluate(`${get("[data-stage-demo-bar] h1")}.innerText`), title);
+  await click(demo + " [data-stage-back]");
+  assert.deepEqual(await sides(), [true, true]);
+  await chooseWidth(420);
+  assert.deepEqual(await sides(), [true, false]);
+  await chooseWidth(980);
+  assert.deepEqual(await sides(), [true, true], "the wider stage stays open after unfolding");
+});
+
 test("the selection bar follows the keyboard in the catalog and clearing returns to the selected row", { timeout: 60_000 }, async t => {
   const b = await openBoardBrowser(t, "empty", undefined, null);
   if (!b) return;

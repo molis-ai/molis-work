@@ -95,8 +95,11 @@ export const LIST_STAGE_STYLES = `
   }
   /* One thing a page: the list is the page until an item is opened, then the item is. A split stage keeps both. */
   .mw-stage-list-detail[data-detail-mode="focus"][data-stage-view="list"] > .mw-stage-list-detail__detail,
-  .mw-stage-list-detail[data-detail-mode="focus"][data-stage-view="detail"]:not([data-list-open]) > .mw-stage-list-detail__list,
-  .mw-stage-list-detail[data-detail-mode="split"][data-list-collapsed] > .mw-stage-list-detail__list { display: none; }
+  .mw-stage-list-detail[data-detail-mode="focus"][data-stage-view="detail"]:not([data-list-open]) > .mw-stage-list-detail__list { display: none; }
+  /* Folding the list only applies when both sides fit. A narrow stage uses its current view. */
+  @container list-stage (min-width: 680px) {
+    .mw-stage-list-detail[data-detail-mode="split"][data-list-collapsed] > .mw-stage-list-detail__list { display: none; }
+  }
   .mw-stage-list-detail[data-detail-mode="focus"][data-stage-view="list"] > .mw-stage-list-detail__list {
     flex: 1; inline-size: auto; background: var(--paper);
     > * { inline-size: min(100%, var(--measure-stage)); margin-inline: auto; }
@@ -111,7 +114,7 @@ export const LIST_STAGE_STYLES = `
     .mw-stage-list-detail[data-detail-mode="focus"] :is([data-stage-back]) { display: grid; }
     .mw-stage-list-detail[data-detail-mode="focus"] [data-stage-list-toggle] { display: none; }
   }
-  @container list-stage (max-width: 679px) {
+  @container list-stage (width < 680px) {
     .mw-stage-list-detail[data-stage-view="list"] > .mw-stage-list-detail__detail,
     .mw-stage-list-detail[data-stage-view="detail"] > .mw-stage-list-detail__list { display: none; }
     .mw-stage-list-detail[data-stage-view="list"] > .mw-stage-list-detail__list { flex: 1; inline-size: auto; background: var(--paper); }

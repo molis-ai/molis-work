@@ -199,3 +199,48 @@ test("a kept card records a delayed result only on the action the person ran, ev
   const rows = await typedActionClient(client).invoke(me, todoActions.list, { view: "all" });
   assert.deepEqual(rows.items.map((item: { title: string }) => item.title), ["准备门票"]);
 });
+
+test("identical actions on a kept card are previewed, run and marked done on the selected row only", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  if (!b) return;
+  const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
+  const me = await b.localHost!.localPersonContext(ref), client = b.localHost!.actionClient(ref);
+  const capability_id = todoActions.create.capability_id;
+  const provider_id = (await client.discover(me)).find(action => action.capability_id === capability_id)!.provider.provider_id;
+  const path = "/projects/" + project + "/api/host/surface-home";
+  const item = { kind: "action", title: "准备门票", summary: "添加一条待办", reference: { provider_id, capability_id }, input: { title: "准备门票" } };
+  await b.web.post(path, { layout: { change: "save", layout: { blocks: [{ id: "tasks", kind: "piece", piece_id: "original" }] },
+    pieces: [{ piece_id: "original", content: { kind: "card", items: [item, item] } }] } });
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project }, b.sessionId));
+  const kept = '[data-home-card-slot="tasks"]', first = kept + " .work-card__item:first-child", last = kept + " .work-card__item:last-child";
+  await b.waitFor("document.querySelector('" + last + "')?.textContent.includes('准备门票')", 25_000);
+  const asked: [string, number][] = [];
+  await b.command("Network.enable", {}, b.sessionId);
+  const off = b.on("Network.requestWillBeSent", event => {
+    const request = event.request as { url: string; postData?: string };
+    if (!request.url.endsWith(path) || !request.postData) return;
+    const body = JSON.parse(request.postData);
+    if (body.prepare) asked.push(["prepare", body.prepare.place]);
+    if (body.run) asked.push(["run", body.run.place]);
+  });
+  try {
+    await b.click(last + ' [data-work-card-act^="see:"]');
+    const run = last + ' [data-ix-action="run"]';
+    await b.waitFor("document.querySelector('" + run + "')", 15_000);
+    await b.click(run);
+    const saved = await untilSetup(async () => {
+      const page = await b.web.post<HomeLayoutState & { pieces: Record<string, HomePiece> }>(path, { layout: { change: "read" } });
+      const block = page.layout?.blocks.find(one => one.id === "tasks"), card = block?.kind === "piece" && page.pieces[block.piece_id]?.content;
+      if (!card || card.kind !== "card" || !card.items.some(row => row.kind === "action" && row.done_at)) return;
+      return card.items.map(row => row.kind === "action" && Boolean(row.done_at));
+    }, "the selected action to save its result");
+    assert.deepEqual(asked, [["prepare", 1], ["run", 1]]);
+    assert.deepEqual(saved, [false, true]);
+    assert.equal(await b.evaluate("document.querySelector('" + first + "').textContent.includes('已做')"), false);
+    assert.equal(await b.evaluate("document.querySelector('" + last + "').textContent.includes('已做')"), true);
+    assert.equal(await b.evaluate("document.querySelectorAll('" + kept + " .work-card__do:not([hidden])').length"), 0);
+    const rows = await typedActionClient(client).invoke(me, todoActions.list, { view: "all" });
+    assert.deepEqual(rows.items.map((row: { title: string }) => row.title), ["准备门票"]);
+  } finally { off(); }
+});

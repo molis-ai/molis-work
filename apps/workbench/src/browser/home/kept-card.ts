@@ -23,9 +23,19 @@ export interface KeptCardPort {
 interface Mounted { piece: string; content: Card; pressed: Map<string, Pressed>; objects?: PositionObjects; view: WorkCardView; life: AbortController }
 
 const word = (key: string) => say.text({ owner: "workbench", key });
-const actionId = (item: Extract<HomeCardItem, { kind: "action" }>) => JSON.stringify([item.reference.provider_id, item.reference.capability_id, item.title, item.input]);
-const thingOf = (item: HomeCardItem): WorkCardThing => item.kind === "action"
-  ? { kind: "action", id: actionId(item), title: item.title, summary: item.summary, off: item.off } : item;
+// Two actions on the same card can have identical inputs, titles and summaries. Follow each row through local edits,
+// never guessing which of two identical rows moved if a different device replaced the card.
+const identities = new WeakMap<Card, string[]>();
+function idsOf(content: Card): string[] {
+  const known = identities.get(content);
+  if (known) return known;
+  const names = content.items.map(item => item.kind === "action" ? JSON.stringify([item.reference.provider_id, item.reference.capability_id, item.title, item.summary, item.input]) : "");
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const ids = names.map(name => name && counts.get(name)! > 1 ? crypto.randomUUID() : name);
+  identities.set(content, ids);
+  return ids;
+}
 
 export function createKeptCards(port: KeptCardPort) {
   const cards = new Map<HTMLElement, Mounted>();
@@ -35,8 +45,13 @@ export function createKeptCards(port: KeptCardPort) {
     const life = new AbortController(), pressed = new Map<string, Pressed>();
     const card = { piece, content, pressed, life } as Mounted;
     const body = slot.ownerDocument.createElement("div"); slot.replaceChildren(body);
+    const save = (items: HomeCardItem[], ids: string[]) => {
+      const next = { ...card.content, items };
+      identities.set(next, ids);
+      port.put(block, next);
+    };
     const ask = async (id: string, run: boolean) => {
-      const place = card.content.items.findIndex(item => item.kind === "action" && actionId(item) === id), held = pressed.get(id), of = { piece_id: card.piece, place };
+      const place = idsOf(card.content).indexOf(id), held = pressed.get(id), of = { piece_id: card.piece, place };
       const preview = held?.state === "asked" ? held.card?.preview : undefined;
       if (place < 0 || run && !preview) return;
       pressed.set(id, run ? { ...held, state: "running" } : { state: "reading" }); card.view.redraw();
@@ -48,8 +63,8 @@ export function createKeptCards(port: KeptCardPort) {
           // Kept with the card, so it says so after the page was left, and on the person's other devices.
           const done_at = new Date().toISOString();
           // The person can rearrange the card while waiting. Its old position may now hold a different action.
-          const current = card.content.items.find(item => item.kind === "action" && actionId(item) === id);
-          if (current) port.put(block, { ...card.content, items: card.content.items.map(item => item === current ? { ...item, done_at } : item) });
+          const ids = idsOf(card.content), current = ids.indexOf(id);
+          if (current >= 0) save(card.content.items.map((item, index) => index === current ? { ...item, done_at } : item), ids);
         }
         else pressed.set(id, { state: "asked", card: await port.read<HomeActionCard>({ prepare: of }, life.signal) });
       } catch (error) {
@@ -65,7 +80,7 @@ export function createKeptCards(port: KeptCardPort) {
       look: (subject, trigger) => { void card.objects?.act("peek", subject, trigger).catch(port.failed); },
       figures: (figures, signal) => port.read<HomeFiguresAnswer>({ figures }, signal), address: port.address,
       stands({ id }) {
-        const at = card.content.items.find(item => item.kind === "action" && actionId(item) === id), done = at?.kind === "action" ? at.done_at : undefined;
+        const at = card.content.items[idsOf(card.content).indexOf(id)], done = at?.kind === "action" ? at.done_at : undefined;
         return { shown: false, ...(done ? { again: true, note: say.text({ owner: "workbench", key: "workbench.home.card.done-at", args: [{ name: "at", kind: "date", at: done, style: "datetime" }] }) } : {}) };
       },
       draw(action, place) {
@@ -78,7 +93,8 @@ export function createKeptCards(port: KeptCardPort) {
       closed({ id }) { const state = pressed.get(id)?.state; if (state === "failed" || state === "unsure") pressed.delete(id); },
       async arrange(order) {
         const items = order.map(({ place, off }): HomeCardItem => { const { off: _off, ...item } = card.content.items[place]!; return { ...item, ...(off ? { off: true as const } : {}) }; });
-        port.put(block, { ...card.content, items });
+        const ids = idsOf(card.content);
+        save(items, order.map(({ place }) => ids[place]!));
       },
       failed: port.failed,
     });
@@ -103,8 +119,12 @@ export function createKeptCards(port: KeptCardPort) {
         if (content?.kind !== "card") continue;
         let card = cards.get(slot);
         if (!card) { card = mount(slot, slot.dataset.homeCardSlot!, piece, content); if (!card) continue; cards.set(slot, card); }
-        if (card.piece !== piece) { card.piece = piece; card.content = content; card.objects?.invalidate(); }
-        card.view.update({ things: content.items.map(thingOf) });
+        if (card.piece !== piece || (card.content !== content && JSON.stringify(card.content) !== JSON.stringify(content))) {
+          card.piece = piece; card.content = content; card.objects?.invalidate();
+        }
+        const ids = idsOf(card.content);
+        card.view.update({ things: card.content.items.map((item, index): WorkCardThing => item.kind === "action"
+          ? { kind: "action", id: ids[index]!, title: item.title, summary: item.summary, off: item.off } : item) });
       }
     },
     refresh() { for (const card of cards.values()) card.view.refresh(); },

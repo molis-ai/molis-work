@@ -182,7 +182,8 @@ export const SHELF_STYLES = `
     }
   }
   [data-shelf-stage-shell][data-expanded=true] .shelf-row[aria-expanded=true] {
-    background: transparent; box-shadow: none; padding-right: 38px;
+    background: transparent; box-shadow: none; padding-right: 44px;
+    @media (pointer: coarse) { padding-right: 56px; }
   }
   [data-shelf-stage-shell][data-expanded=true] .shelf-row[aria-expanded=true] .shelf-name {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal;
@@ -329,7 +330,7 @@ export const SHELF_STYLES = `
     .is-detail [data-shelf-collapse] svg { transform: rotate(-90deg); }
     .is-detail [data-shelf-edit][aria-pressed=true] { margin-right: auto; }
     .plugin-stage-list:not(.is-detail) .shelf-chrome {
-      position: absolute; right: -6px; bottom: 100%; height: 55px; padding: 0; border: none; background: transparent;
+      position: absolute; right: 0; bottom: 100%; height: 55px; padding: 0; border: none; background: transparent;
     }
     .plugin-stage-list:not(.is-detail) .shelf-chrome :is(.shelf-chrome-title, .shelf-chrome-tag) { display: none; }
     .plugin-stage-list:not(.is-detail) .shelf-preview {

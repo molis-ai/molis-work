@@ -267,7 +267,11 @@ test("a presentation opens between its neighbours, remembers the slide, and reli
   const stage = el("[data-shelf-stage-workspace]");
   const isInline = `(() => {
     const [before, current, preview, after] = [${el(row(newer.item_id))}, ${el(row(deck.item_id))}, ${stage}, ${el(row(older.item_id))}].map(n => n.getBoundingClientRect());
-    return before.height > 0 && before.bottom <= current.top && current.bottom <= preview.top && preview.bottom <= after.top &&
+    const button = ${el("[data-shelf-collapse]")}, rect = button.getBoundingClientRect(), style = getComputedStyle(button);
+    const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    const name = ${el(row(deck.item_id))}.querySelector(".shelf-file").getBoundingClientRect();
+    return name.right <= rect.left - ring && rect.right + ring <= current.right &&
+      before.height > 0 && before.bottom <= current.top && current.bottom <= preview.top && preview.bottom <= after.top &&
       after.bottom <= innerHeight && preview.width > 0 && preview.left >= 0 && preview.right <= innerWidth;
   })()`;
   assert.equal(await evaluate(isInline), true);

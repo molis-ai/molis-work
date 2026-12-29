@@ -7,7 +7,7 @@ import { pageSessionScope, type AccountIdentity } from "../account-cache-key.js"
 import { accountCohort, accountFrameCohort, type AccountPreparation } from "./account-cohort.js";
 import { accountTransition } from "./account-transition.js";
 import { confirmUnsavedLeave } from "./page-dialog.js";
-import { createAccountMenuController, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
+import { createAccountMenuController, element, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
 
 interface AccountStatus {
   identity: AccountIdentity | null; space?: string; teamSpace?: boolean; configured: boolean; viewScope?: string;
@@ -29,7 +29,7 @@ const REGISTRATION_RETRY_MS = [300, 1000, 2000];
 /** The installation renders editable documents inert until their first account registration succeeds. */
 function accountRegistration(retry: () => Promise<void>) {
   let pending = document.body.hasAttribute("data-account-registering");
-  let dialog: HTMLDialogElement | undefined, retryButton: HTMLButtonElement | undefined;
+  let prompt: { dialog: HTMLDialogElement; message: HTMLParagraphElement; button: HTMLButtonElement } | undefined;
   let retries = 0, timer: ReturnType<typeof setTimeout> | undefined;
   return {
     get pending() { return pending; },
@@ -47,33 +47,35 @@ function accountRegistration(retry: () => Promise<void>) {
       clearTimeout(timer);
       document.body.removeAttribute("data-account-registering");
       document.body.inert = false;
-      dialog?.close(); dialog?.remove(); dialog = undefined; retryButton = undefined;
+      prompt?.dialog.close(); prompt?.dialog.remove(); prompt = undefined;
     },
     failure() {
       if (!pending) return;
       clearTimeout(timer);
       retries = REGISTRATION_RETRY_MS.length;
-      if (retryButton) retryButton.disabled = false;
-      if (!dialog) {
-        dialog = document.createElement("dialog");
-        dialog.className = "mw-account-popover";
+      if (!prompt) {
+        const dialog = element("dialog", "mw-account-popover");
         dialog.style.cssText = "inset:0;margin:auto";
-        dialog.setAttribute("aria-label", uiText.text("workbench.account-registration.request-failed-please-try-again"));
+        dialog.setAttribute("aria-label", uiText.text("workbench.account-registration.sign-in-status"));
         dialog.addEventListener("cancel", event => event.preventDefault());
-        const message = document.createElement("p"), button = document.createElement("button");
-        message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
-        button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text("common.control.retry");
+        const message = element("p", "");
+        const button = element("button", "mw-btn mw-btn--secondary", uiText.text("common.control.retry"));
+        message.setAttribute("role", "status");
+        button.type = "button";
         button.dataset.accountRegistrationRetry = "";
-        retryButton = button;
         button.addEventListener("click", () => {
           button.disabled = true;
+          message.textContent = uiText.text("workbench.account-registration.checking");
           retries = 0;
           void retry();
         });
+        prompt = { dialog, message, button };
         dialog.append(message, button); document.body.append(dialog);
       }
+      prompt.message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
+      prompt.button.disabled = false;
       // A modal dialog can receive input while the business document remains inert.
-      if (!dialog.open) dialog.showModal();
+      if (!prompt.dialog.open) prompt.dialog.showModal();
     },
   };
 }
@@ -88,15 +90,17 @@ function createSyncConsent() {
     try {
       const state = await molisWorkRequest<{ available: boolean; device: SyncDevicePreference }>("/api/sync");
       if (generation !== epoch || !state.available || state.device.automatic !== null) return;
-      const sheet = document.createElement("dialog"); dialog = sheet;
-      sheet.className = "mw-dialog mw-dialog--form"; sheet.dataset.syncConsent = ""; sheet.setAttribute("aria-labelledby", "sync-consent-title");
-      const shell = document.createElement("div"); shell.className = "mw-form mw-dialog__shell";
-      const header = document.createElement("header"); header.className = "mw-form__header";
-      const title = document.createElement("h2"); title.id = "sync-consent-title"; title.textContent = uiText.text("workbench.sync-consent.sync-device"); header.append(title);
-      const body = document.createElement("div"); body.className = "mw-form__body";
-      const text = document.createElement("p"); text.textContent = uiText.text("workbench.sync-consent.automatically-sync-selected-personal-space-content-local-space");
-      const error = document.createElement("p"); error.className = "settings-form-error"; error.setAttribute("role", "alert"); error.hidden = true; body.append(text, error);
-      const footer = document.createElement("footer"); footer.className = "mw-form__footer";
+      const sheet = element("dialog", "mw-dialog mw-dialog--form"); dialog = sheet;
+      sheet.dataset.syncConsent = ""; sheet.setAttribute("aria-labelledby", "sync-consent-title");
+      const shell = element("div", "mw-form mw-dialog__shell");
+      const header = element("header", "mw-form__header");
+      const title = element("h2", "", uiText.text("workbench.sync-consent.sync-device"));
+      title.id = "sync-consent-title"; header.append(title);
+      const body = element("div", "mw-form__body");
+      const text = element("p", "", uiText.text("workbench.sync-consent.automatically-sync-selected-personal-space-content-local-space"));
+      const error = element("p", "settings-form-error");
+      error.setAttribute("role", "alert"); error.hidden = true; body.append(text, error);
+      const footer = element("footer", "mw-form__footer");
       const buttons: HTMLButtonElement[] = [];
       const choose = async (automatic: boolean) => {
         if (buttons.some(button => button.disabled)) return;
@@ -108,8 +112,9 @@ function createSyncConsent() {
         finally { buttons.forEach(button => { button.disabled = false; }); }
       };
       for (const automatic of [true, false] as const) {
-        const button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--" + (automatic ? "primary" : "secondary");
-        button.textContent = automatic ? uiText.text("workbench.sync-consent.enable-auto-sync") : uiText.text("workbench.sync-consent.not-now");
+        const button = element("button", "mw-btn mw-btn--" + (automatic ? "primary" : "secondary"),
+          automatic ? uiText.text("workbench.sync-consent.enable-auto-sync") : uiText.text("workbench.sync-consent.not-now"));
+        button.type = "button";
         button.addEventListener("click", () => void choose(automatic)); buttons.push(button); footer.append(button);
       }
       sheet.addEventListener("cancel", event => { event.preventDefault(); void choose(false); });

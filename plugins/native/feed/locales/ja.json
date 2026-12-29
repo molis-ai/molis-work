@@ -470,6 +470,8 @@
     "feed.actions.rules-slots-change.title": "判断ルールの変更・収集ルールの無効化",
     "feed.actions.rules-slots-change.description": "収集ルールで使う判断ルールを変更するか、収集ルールを無効にします。既存のメッセージは再判断しません。",
     "feed.capture.title": "メッセージの選別",
+    "feed.capture.trigger": "ソースがメッセージを追加・更新したとき、または既存のメッセージを処理するとき",
+    "feed.capture.description": "収集ルールに一致するメッセージを判断し、操作を提案するか受信箱に追加します。",
     "feed.capture.rule.title": "受信箱に追加するか判断",
     "feed.capture.rule.description": "メッセージと関連資料から、受信箱に追加するかどうかを提案します。",
     "feed.actions.artifacts-preview.title": "収集したメッセージをプレビュー",

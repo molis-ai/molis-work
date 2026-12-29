@@ -112,6 +112,7 @@ const selected = "document.querySelector('.chooser').dataset.selected";
 const shown = "document.querySelector('.credit[aria-current]').dataset.id";
 const rowIds = "[...document.querySelectorAll('.credits .credit')].map(row => row.dataset.id)";
 const lineText = "document.querySelector('#chooser-line').textContent";
+const emptyProjectLines = [zh("workbench.project-line.begin"), zh("workbench.project-line.not-kept")];
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
 const find = "[data-global-search-open]";
 
@@ -296,7 +297,7 @@ test("the arrow keys bring another name into focus and the line follows; what th
   assert.equal(await evaluate(selected), projectId, "looking is not choosing");
   await press("End");
   assert.equal(await evaluate(shown), others[2]);
-  await waitFor(`/还没有事项|还没存过/.test(${lineText})`);
+  await waitFor(`${JSON.stringify(emptyProjectLines)}.includes(${lineText}.trim())`);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.credit')].map(row => [row.style.getPropertyValue('--d'), row.tabIndex])"), [["3", -1], ["3", -1], ["2", -1], ["1", -1], ["0", 0]], "the rest stand back by how far they are, and are not tab stops");
   await press("Home");
   await press("ArrowDown"); await press("ArrowDown");
@@ -360,7 +361,7 @@ test("going down the names asks the Host for nothing: each brings its line with 
     return { shown, down, back: ${lineText} };
   })()`);
   assert.equal(burst.shown, others[2], "four names down");
-  assert.match(burst.down, /还没有事项|还没存过/);
+  assert.ok(emptyProjectLines.includes(burst.down.trim()), burst.down);
   assert.ok(burst.back.includes(FRONT), "and back at the first, its own again");
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual(await evaluate<string[]>("window.__asked.filter(url => url.includes('/api/projects/'))"), []);

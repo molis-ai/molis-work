@@ -278,9 +278,9 @@ body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussi
   &:has([data-featured][data-open]){background:var(--amber-soft)}
   >ul{list-style:none;margin:0;padding:4px}
 }
-.mw-disc-decisions[hidden],:is([data-recording],[data-stepping])>.mw-disc-decisions,.mw-disc:has(>:is(.mw-disc-drawer,.mw-disc-back):not([hidden]))>.mw-disc-decisions{display:none}
+.mw-disc-decisions[hidden],:is([data-recording],[data-stepping])>.mw-disc-decisions,.mw-disc:has(>:is(.mw-disc-drawer,.mw-disc-back):not([hidden]),[data-pinned] details[open])>.mw-disc-decisions{display:none}
 /* Keep a measurable anchor in chronological order. Reveal the original for a jump or when the pin gives way. */
-.mw-disc:not([data-recording]):not(:has(:is(.mw-disc-drawer,.mw-disc-back,.mw-disc-quote-bar,.mw-disc-subjects-bar,.mw-disc-excerpts):not([hidden]))) .mw-disc-msg[data-pinned]:not([data-highlight=true],:focus-within){height:0;min-height:0;padding:0;margin:0;overflow:hidden;visibility:hidden}
+.mw-disc:not([data-recording]):not(:has(:is(.mw-disc-drawer,.mw-disc-back,.mw-disc-quote-bar,.mw-disc-subjects-bar,.mw-disc-excerpts):not([hidden]))) .mw-disc-msg[data-pinned]:not([data-highlight=true],:focus-within,:has(details[open])){height:0;min-height:0;padding:0;margin:0;overflow:hidden;visibility:hidden}
 .mw-disc-decision{
   &[data-open]>button>svg,.mw-disc-decision-open{color:var(--amber)}
   &:has(>[aria-expanded=true]){border-radius:9px;background:var(--paper)}

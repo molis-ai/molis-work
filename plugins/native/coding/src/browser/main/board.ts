@@ -81,7 +81,9 @@ function drawBoard(page: Page) {
   }
   // Work that begins while the person is here shows itself beside the conversation, once; putting the column away is theirs.
   if (view && s.board) {
-    const working = view.tasks.some(task => task.state === "running" || task.state === "waiting");
+    // Work handed to a sub-task has begun, also while that waits in line for its turn.
+    const working = view.tasks.some(task => task.state === "running" || task.state === "waiting"
+      || task.state === "queued" && task.holder?.kind === "session" && task.holder.relation === "subtask");
     if (working && s.board.quiet && !s.boardOffered.has(s.current) && root.clientWidth >= ROOM_BESIDE) {
       s.boardOffered.add(s.current);
       host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/tasks" });

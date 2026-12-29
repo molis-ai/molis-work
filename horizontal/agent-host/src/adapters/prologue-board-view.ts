@@ -7,11 +7,12 @@ import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/service
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
-import type { GoalScope } from "./prologue-goal.js";
-import { addedByPerson, boardOrder, followedJobOf, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-work-graphs.js";
+import { boardGoal, wholeGoal, type GoalScope } from "./prologue-goal.js";
+import { addedByPerson, boardOrder, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
+import { followedJobOf } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
 import { isPartStep } from "../dispatch/parts.js";
-import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
+import { planOfCell, readAsItStands, type SessionIndexStore } from "./prologue-session-index.js";
 import { isUnknownWrite, saidOfRuns } from "./prologue-unknown-writes.js";
 import type { AgentDoneCheck } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentConversationState, AgentGoalCheckInput, AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -141,7 +142,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore,
-  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "queueChanges" | "settledRuns">) {
+  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "viewChanges" | "settledRuns">) {
   // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
   const known = new Map<string, { plugin?: string; conversation: string; handed_on?: string }>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
@@ -158,8 +159,11 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const { plugin, conversation: theirs, handed_on } = known.get(who.id)!;
       others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation, part: handed_on === board.ref.id });
     }
-    return conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
+    const done_when = await boardGoal(await objectiveOf(session), board, session, index);
+    const view = conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
+    return done_when ? { ...view, done_when } : view;
   };
+  const objectiveOf = async (id: string) => { const saved = await index.read(id); return saved && readAsItStands(async () => (await runtime.sessions.open(saved.ref).catch(() => undefined))?.objective()); };
   /** Of the runs that left a step open or failed, those that ended at a write nobody knew the outcome of, and whether the person has said since. */
   const writesOf = async (board: Board) => {
     const held = new Map(board.nodes.flatMap(node => { const run = node.state === "failed" || node.state === "running" ? node.attempts.at(-1) : undefined; return run?.run && run.state === "settled" ? [[run.run.id, run.session.id]] : []; }));
@@ -185,7 +189,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const next = () => { reading = reading.then(async () => {
         if (stopped) return;
         const view = await read(session);
-        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job])]);
+        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job]), view.done_when]);
         if (!stopped && key !== sent) { sent = key; listener(view); }
       }).catch(error => { sent = undefined; if (!stopped) failed(error); }); };
       const stop = boards.watch(target => { if (target.kind === "conversation" && target.id === session) next(); });
@@ -199,11 +203,11 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
         const owner = boards.owner(event.wait.scope.board);
         if (owner?.kind === "conversation" && owner.session === session) next();
       });
-      state?.queueChanges.add(changed);
+      state?.viewChanges.add(changed);
       // What the person says of a write changes nothing on the board.
       state?.settledRuns.any.add(next);
       next();
-      return () => { stopped = true; state?.queueChanges.delete(changed); state?.settledRuns.any.delete(next); offWaits(); off(); stop(); };
+      return () => { stopped = true; state?.viewChanges.delete(changed); state?.settledRuns.any.delete(next); offWaits(); off(); stop(); };
     },
   };
 }
@@ -256,8 +260,24 @@ function ownStanding(board: Board, scope: GoalScope, session: string, run: strin
  * Where the goal's tasks stand. A task holding others is judged by them, as progress is counted everywhere else; a task another
  * conversation handed over is that conversation's. `undefined`: no task was opened for the goal.
  */
-function goalStanding(board: Board, scope: GoalScope, session: string, run: string): AgentGoalCheckResult["status"] | undefined {
+async function goalStanding(board: Board, scope: GoalScope, session: string, run: string, asked: () => boolean, theirs: () => Promise<ReadonlySet<string>>): Promise<AgentGoalCheckResult["status"] | undefined> {
   const byId = new Map(board.nodes.map(node => [node.id, node]));
+  const standing = (open: readonly Node[]) => holdsBlocked(board, run) ? "park"
+    // What is left waits for the person, a sub-task, another conversation or a condition outside: the round may end, the goal stays open.
+    : open.some(node => node.state === "failed" || isMine(node, session) && (node.state === "ready" || node.state === "running")) ? "continue" : "park";
+  if (scope.with_open_steps) {
+    const { done, open } = wholeGoal(board, scope, session);
+    if (!open.length) return done ? "met" : undefined;
+    // They asked something beside the work, after they stopped it say: answered, the round is not sent back to steps it left alone.
+    const atWork = board.nodes.some(node => !isWorkRoot(node, session) && (node.addedIn?.run === run
+      || node.attempts.some(attempt => attempt.run?.id === run) || node.reports.some(report => report.madeIn?.run === run)));
+    if (!atWork && asked()) return "park";
+    // The AI put down what it waits for, or took that off: it can go on once the AI says what it waits for now. What the person stopped is theirs to say.
+    const stopped = await theirs(), givenUp = (before?: Node) => Boolean(before?.abandoned) || before?.state === "cancelled" && !stopped.has(before.id);
+    const cutLoose = (node: Node) => isMine(node, session) && ["blocked", "not-started"].includes(node.state) && node.dependsOn.some(id => givenUp(byId.get(id)))
+      && node.dependsOn.every(id => givenUp(byId.get(id)) || (byId.get(id)?.state ?? "succeeded") === "succeeded");
+    return !holdsBlocked(board, run) && open.some(cutLoose) ? "continue" : standing(open);
+  }
   const within = (node: Node) => {
     // Another tool's session is followed for its news; the goal neither waits for it nor is met by it. The work's own root ends with the work.
     if (followedOf(node) || isWorkRoot(node, session)) return false;
@@ -269,9 +289,7 @@ function goalStanding(board: Board, scope: GoalScope, session: string, run: stri
   const tasks = board.nodes.filter(node => within(node) && !parents.has(node.id));
   const open = tasks.filter(node => !ENDED_CELL.includes(node.state) || node.state === "failed" && !node.abandoned);
   if (!open.length) return tasks.some(node => node.state === "succeeded") ? "met" : undefined;
-  if (holdsBlocked(board, run)) return "park";
-  // What is left waits for the person, a sub-task, another conversation or a condition outside: the round may end, the goal stays open.
-  return open.some(node => node.state === "failed" || isMine(node, session) && (node.state === "ready" || node.state === "running")) ? "continue" : "park";
+  return standing(open);
 }
 
 type Evidence = Parameters<Verifier>[0]["evidence"];
@@ -300,6 +318,8 @@ async function unshown({ files, checks, set_at }: GoalScope, evidence: Evidence,
 
 export function goalVerifier(deps: {
   readBoard(session: string): Promise<Board>;
+  /** The steps the person stopped (`stoppedByThem`). */
+  stopped(board: Board, session: string): Promise<ReadonlySet<string>>;
   readView(session: string): Promise<AgentGoalCheckInput["board"]>;
   readGoal(session: string): Promise<AgentConversationState["goal"]>;
   check(run: string): GoalCheck | undefined;
@@ -311,6 +331,8 @@ export function goalVerifier(deps: {
   ables(run: string): readonly GoalAsk[];
   /** The person did not let this round start its next step. */
   held(run: string): boolean;
+  /** The person's own words opened this round. */
+  asked(run: string): boolean;
   runtimeId: string;
 }): Verifier {
   return async ({ session, run, params, signal, board, evidence }) => {
@@ -321,7 +343,7 @@ export function goalVerifier(deps: {
     const check = deps.check(run.id), asks = Boolean(scope.files || scope.checks);
     // A round off the board opens no task for the goal: only what the plugin declares can say more, and without any of it the goal waits.
     if (!board && !check && !asks) return { status: "park" };
-    const standing = board ? goalStanding(await deps.readBoard(session.id), scope, session.id, run.id) : undefined;
+    const now = board && await deps.readBoard(session.id), standing = now && await goalStanding(now, scope, session.id, run.id, () => deps.asked(run.id), () => deps.stopped(now, session.id));
     // What the plugin declares comes last: only once nothing of the goal is left to do on the board. With no task to go by and nothing
     // declared, the round ends and the goal waits.
     if (standing === "continue" || standing === "park") return { status: standing };

@@ -3965,6 +3965,7 @@
     "common.recurrence.end-never": "終了なし",
     "common.recurrence.end-until": "日付まで",
     "common.recurrence.end-count": "回数を指定",
+    "common.recurrence.end-both": "日付と回数の早い方",
     "common.recurrence.end-date": "最終日",
     "common.recurrence.end-times": "回数",
     "common.recurrence.next": "今後の日付",

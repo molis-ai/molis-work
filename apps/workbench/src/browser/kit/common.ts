@@ -1,3 +1,4 @@
+import { unavailableReason } from "../skill-cards.js";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { KitEntry, KitKind } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitCatalog, KitPack } from "@molis-ai/molis-work-contracts/services/kit";
@@ -122,13 +123,8 @@ export const bothWord = (scope?: SkillScope) => {
 };
 
 const SKILL_STATE: Record<string, string> = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-picks.state-auto", manual: "workbench.skill-picks.state-manual" };
-/** An owner's own reason codes the page has words for; any other code reads 「暂时用不了」 with the owner's detail beside it. */
-const REASON: Record<string, string> = {
-  plugin_disabled: "workbench.kit.plugin-off", resource_invalid: "workbench.settings-skills.its-text-or-files-are-missing", requires_unmet: "workbench.kit.missing-capability",
-  connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only",
-};
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
-  : readText(REASON[entry.availability.reason] ? REASON[entry.availability.reason]! : "workbench.settings-skills.unavailable-for-now");
+  : unavailableReason(entry.availability.reason);
 
 /** The directory and reader show the same recorded server status. Being enabled alone does not imply connectivity. */
 export function serverMark(entry: Extract<KitEntry, { kind: "mcp" }>, plain = false): string {

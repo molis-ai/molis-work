@@ -123,7 +123,7 @@ function directoryCard(entry: KitEntry | LibraryAction, view: View, number: numb
   const label = entryLabel(entry, view);
   const status = skill && entry.availability.available ? `<span class="kit-state" data-mode="${skill.state}">${esc(readText(skill.state === "auto" ? "workbench.kit.on-demand" : skill.state === "manual" ? "workbench.skill-picks.state-manual" : "workbench.skill-picks.state-off"))}</span>` : entryMark(entry);
   const code = entry.kind === "tool" && entry.ref.tool !== entry.name ? `<code class="kit-code">${esc(entry.ref.tool)}</code>` : "";
-  const footer = picked === undefined || blocked ? status : assigning ? pickFooter(picked) : `<span>${esc(readText(picked ? "workbench.kit.selected" : "workbench.kit.select"))}</span>`;
+  const footer = picked === undefined || blocked ? status : pickFooter(picked);
   return `<li><button type="button" class="kit-row skill-tile" data-kit-act="${picked === undefined ? "item" : "pick"}" data-kit-v="${esc(entry.key)}"
     ${picked === undefined ? '' : 'aria-pressed="' + picked + '"'}${blocked ? " disabled" : ""}>${cardFace({ label, name: entry.name, summary: entry.description, footer: code + footer, number, picked })}</button></li>`;
 }

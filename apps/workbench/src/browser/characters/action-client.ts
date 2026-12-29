@@ -1,6 +1,6 @@
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { cardFace, pickable, pickFooter, selectedChips, skillFace, skillKey, skillRefOf } from "../skill-cards.js";
+import { cardFace, pickable, pickFooter, selectedChips, skillFace, skillKey, skillRefOf, unavailableReason } from "../skill-cards.js";
 import { el, type ActionRef, type CharacterRequest, type FindPart } from "./common.js";
 
 function requirePart<T extends HTMLElement = HTMLElement>(q: FindPart, name: string): T {
@@ -31,6 +31,10 @@ function catalogCheckboxRow(
   input.onchange = () => onChange(input.checked);
   label.append(input, copy);
   return label;
+}
+
+function updateChecks(container: HTMLElement, busy: boolean) {
+  container.querySelectorAll("input").forEach(input => { input.disabled = busy || (input.dataset.available !== "true" && !input.checked); });
 }
 
 function showCatalogError(status: HTMLElement, lead: string, error: unknown): void {
@@ -106,7 +110,7 @@ export function characterActionClient(host: ActionHost): ActionClient {
     busy = value;
     inherit.disabled = busy;
     refreshButton.disabled = busy || reading;
-    container.querySelectorAll("input").forEach(input => { input.disabled = busy || (input.dataset.available !== "true" && !input.checked); });
+    updateChecks(container, busy);
   };
   const list = (): void => {
     container.replaceChildren();
@@ -173,7 +177,7 @@ export function characterSkillClient(host: SkillHost): SkillClient {
 
   const controls = (value: boolean): void => {
     busy = value;
-    container.querySelectorAll("input").forEach(input => { input.disabled = busy || (input.dataset.available !== "true" && !input.checked); });
+    updateChecks(container, busy);
   };
   const list = (): void => {
     container.replaceChildren();
@@ -190,9 +194,11 @@ export function characterSkillClient(host: SkillHost): SkillClient {
       const card = document.createElement("label");
       card.className = "skill-tile";
       const available = pickable(row);
-      const summary = !available ? globalThis.t.text(row.availability.available ? "workbench.characters.skills-off" : "workbench.characters.skills-kept-unavailable") : row.description;
+      const summary = !row.availability.available ? unavailableReason(row.availability.reason)
+        : available ? row.description : globalThis.t.text("workbench.characters.skills-off");
       const label = row.pack.scope === "project" ? globalThis.t.text("workbench.characters.skills-project-pack", { pack: row.pack.title }) : skillFace(row).label;
-      card.innerHTML = cardFace({ label, name: row.name, summary, footer: pickFooter(checked), picked: checked });
+      const picked = available || checked ? checked : undefined;
+      card.innerHTML = cardFace({ label, name: row.name, summary, footer: picked === undefined ? "" : pickFooter(picked), picked });
       const input = document.createElement("input");
       input.type = "checkbox";
       input.dataset.available = String(available);

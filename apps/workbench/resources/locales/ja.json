@@ -16104,8 +16104,6 @@
     "workbench.settings-help.scenes.how": "シーンを開いてスキルを選び、保存すると次のターンから反映されます。もう一度選ぶと外せます。",
     "workbench.kit.mine": "自分のスキル",
     "workbench.kit.unpick": "「{name}」を外す",
-    "workbench.kit.equipped": "追加済み",
-    "workbench.kit.equip": "追加",
     "workbench.kit.choose-skills": "スキルを選ぶ",
     "workbench.kit.selected": "選択済み",
     "workbench.kit.select": "選択",

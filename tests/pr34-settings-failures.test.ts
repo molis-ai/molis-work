@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
+import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DecideProjectGuidanceProposalInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -3382,12 +3383,12 @@ test("Undo restores a removed role once even when neither updated roster can loa
 
 const personalReview = { source: { kind: "plugin", plugin_id: "39118601-276f-43fe-84ee-2dbb379fd92b" }, skill_id: "review" };
 const projectReview = { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, skill_id: "review" };
-const roleSkills = (project: boolean, personalEnabled = false) => ({
+const roleSkills = (project: boolean, personalEnabled = false, availability: SkillAvailability = { available: true }) => ({
   skills: [
     { ref: personalReview, name: "Review", pack: { title: "Shared", scope: "home" }, state: project && !personalEnabled ? "off" : "auto",
       settings_revision: 1, description: "Check a draft", availability: { available: true } },
     ...(project ? [{ ref: projectReview, name: "Review", pack: { title: "Team", scope: "project" }, state: "auto",
-      settings_revision: 1, description: "Read a handover", availability: { available: true } }] : []),
+      settings_revision: 1, description: "Read a handover", availability }] : []),
   ],
 });
 
@@ -3531,8 +3532,11 @@ test("Role skills for a new personal original ignore a late project directory", 
 for (const present of [false, true]) test("Role skills missing from this project require verification only when new to the original " + present, async t => {
   const missing = { ...projectReview, source: { kind: "plugin", plugin_id: "494ae48b-ae33-4c41-92a5-519d6251f06e" } };
   const page = await roleSkillPage(t, [missing], present ? [missing] : []);
-  page.list(async project => roleSkills(project, true));
+  page.list(async project => roleSkills(project, true, { available: false, reason: "connection_missing" }));
   await page.open();
+  const unavailable = page.get("[data-character-skills-list]").querySelectorAll("label")[1]!;
+  assert.ok(unavailable.textContent.includes("service isn’t connected"));
+  assert.equal(page.checks()[1]!.disabled, true);
   page.toggle(0);
   await page.where("mine");
   assert.deepEqual(page.checks().map(input => input.checked), [true, false]);

@@ -8,6 +8,13 @@ export { skillKey };
 export const skillRefOf = (entry: SkillCatalogEntry): SkillRef => ({ source: { kind: "plugin", plugin_id: entry.ref.source.plugin_id }, skill_id: entry.ref.skill_id });
 export const pickable = (entry: SkillCatalogEntry) => entry.availability.available && !(entry.state === "off" && entry.settings_revision > 0);
 
+/** An owner's own reason codes the page has words for; any other code reads 「暂时用不了」 with the owner's detail beside it. */
+const REASON: Record<string, string> = {
+  plugin_disabled: "workbench.kit.plugin-off", resource_invalid: "workbench.settings-skills.its-text-or-files-are-missing", requires_unmet: "workbench.kit.missing-capability",
+  connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only",
+};
+export const unavailableReason = (reason: string) => globalThis.t.text(REASON[reason] ?? "workbench.settings-skills.unavailable-for-now");
+
 export function skillFace(entry: SkillCatalogEntry) {
   const text = globalThis.t.text;
   if (entry.pack.authored_here) return { label: text("workbench.kit.mine") };
@@ -42,5 +49,5 @@ export function selectedChips(refs: readonly SkillRef[], names: ReadonlyMap<stri
 }
 
 export function pickFooter(checked: boolean) {
-  return `<span>${esc(globalThis.t.text(checked ? "workbench.kit.equipped" : "workbench.kit.equip"))}</span>`;
+  return `<span>${esc(globalThis.t.text(checked ? "workbench.kit.selected" : "workbench.kit.select"))}</span>`;
 }

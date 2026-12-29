@@ -16184,9 +16184,7 @@
     "workbench.settings-help.scenes.how": "打开场景，点选一项或多项技能，保存后从下一轮开始生效。再次点选可移除。",
     "workbench.kit.mine": "我创建的",
     "workbench.kit.unpick": "移除「{name}」",
-    "workbench.kit.equipped": "已装配",
-    "workbench.kit.equip": "装配",
-    "workbench.kit.choose-skills": "装配技能",
+    "workbench.kit.choose-skills": "选择技能",
     "workbench.kit.selected": "已选",
     "workbench.kit.select": "选择",
     "workbench.kit.on-demand": "按需选用",
@@ -16203,7 +16201,7 @@
     "workbench.kit.scene-saved": "场景技能已保存，下轮生效。",
     "workbench.kit.scene-conflict": "场景设置已在其他地方更改，请重新打开后再试。",
     "workbench.kit.inherit": "恢复全局设置",
-    "workbench.kit.no-assignments": "尚未关联角色或场景",
+    "workbench.kit.no-assignments": "还没有角色或场景选用这个技能。",
     "workbench.kit.all": "全部",
     "workbench.settings-help.scenes.scope": "本空间可以单独选择技能，也可以恢复使用全局设置。添加技能不会授予工具权限。"
   }

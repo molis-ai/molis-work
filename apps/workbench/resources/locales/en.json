@@ -17555,8 +17555,6 @@
     "workbench.settings-help.scenes.how": "Open a scene, choose skills and save. Changes apply from the next turn. Select a skill again to remove it.",
     "workbench.kit.mine": "Created by me",
     "workbench.kit.unpick": "Remove {name}",
-    "workbench.kit.equipped": "Added",
-    "workbench.kit.equip": "Add",
     "workbench.kit.choose-skills": "Choose skills",
     "workbench.kit.selected": "Selected",
     "workbench.kit.select": "Select",

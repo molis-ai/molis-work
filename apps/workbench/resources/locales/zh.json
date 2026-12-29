@@ -7285,7 +7285,7 @@
     "workbench.arrange.talk.more": "补充你的需求",
     "workbench.arrange.talk.send": "发送",
     "workbench.arrange.plan.preparing": "正在生成项目设置预览…",
-    "workbench.arrange.plan.failed": "无法加载项目设置预览。",
+    "workbench.arrange.plan.failed": "暂时无法预览设置。",
     "workbench.arrange.plan.gone": "此推荐方案已失效，请返回上一步重新生成。",
     "workbench.arrange.plan.here": "推荐方案",
     "workbench.arrange.plan.press": "点击带下划线的内容即可修改。",

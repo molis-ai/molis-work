@@ -21,6 +21,7 @@ const PACKS = [
 function openRound(t: test.TestContext, named = "") {
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
+  let rejectPreview = false;
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
     if (path === "/api/onboarding/context") return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
     if (path.endsWith("/library")) return { packs: PACKS };
@@ -34,6 +35,7 @@ function openRound(t: test.TestContext, named = "") {
       talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: body!.text as string, phase: "completed", turns: [], awaiting_input: [] }] };
       return host = { ...rest, phase: "arranging", arrangement: { target: "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
     }
+    if (path.endsWith("/preview") && rejectPreview) { rejectPreview = false; throw new Error("preview unavailable"); }
     if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
     if (path.endsWith("/apply")) throw new Error("not now");
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
@@ -45,7 +47,7 @@ function openRound(t: test.TestContext, named = "") {
   const globals = {
     document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
     location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
-    molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(answer(path, body)),
+    molisWorkRequest: Object.assign(async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(answer(path, body)), { text: (error: Error) => error.message }),
   };
   for (const [name, value] of Object.entries(globals)) {
     const had = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -84,10 +86,37 @@ function openRound(t: test.TestContext, named = "") {
     },
     /** The read the page had put down for later, coming back now. */
     async read() { due?.(); for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve)); },
+    refuseNextPreview() { rejectPreview = true; },
     kept: () => host,
   };
 }
 const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as ArrangementProposal["source"];
+
+test("ONB-50 changing where to apply a setup requires a new preview, even when the first read fails", async t => {
+  const round = openRound(t), { flow, selection, page, choices } = round;
+  const view = () => planView({ ...flow, selection, page, choices } as unknown as PlanHost);
+  await flow.load();
+  await flow.choosePack(CODE);
+  assert.equal(flow.preview()?.target.kind, "new_project");
+  choices.title = "我的  项目";
+  choices.firstTask = "检查 A+B";
+  for (const personal of [true, false]) {
+    round.refuseNextPreview();
+    await flow.where();
+    assert.equal(flow.personal(), personal);
+    assert.equal(round.kept().pick?.personal, personal);
+    assert.doesNotMatch(view().actions ?? "", /data-action="adopt"/u);
+    assert.match(view().actions ?? "", /data-action="plan-again"/u);
+    assert.equal(flow.preview(), null);
+    await flow.showPlan();
+    assert.equal(round.previews.at(-1)?.path, personal ? "/projects/personal/api/blueprints/preview" : "/api/blueprints/preview");
+    assert.equal(flow.preview()?.target.kind, personal ? "current_project" : "new_project");
+    assert.equal(flow.title(), "我的  项目");
+    assert.equal(flow.firstTask(), "检查 A+B");
+    assert.match(view().actions ?? "", /data-action="adopt"/u);
+    assert.equal(flow.adopting().state, "idle");
+  }
+});
 
 test("118-3 where a scene goes is its own say: the Assistant's next plan does not inherit it, and what the person pressed stays", async t => {
   const round = openRound(t), { flow, selection, previews } = round;

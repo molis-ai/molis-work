@@ -343,9 +343,25 @@ test("118-2 a ready-made scene needs no model; a sentence does, and goes on wher
   await click("[data-pack]");
   await waitFor(on("plan"));
   assert.equal(page.model.requests.length, 2, "one round for the sentence, nothing for the scene");
-  // Where it goes is one press: the person's own space or a project of its own.
-  await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
-  await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '新项目'");
+  // ONB-50 A failed preview for the new destination leaves no way to apply the previous one.
+  const before = await page.projects();
+  await evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = async (at, ...rest) => {
+      if (String(at?.url ?? at).includes("/api/blueprints/preview")) {
+        window.fetch = send;
+        throw new TypeError("preview unavailable");
+      }
+      return send(at, ...rest);
+    };
+  })()`);
+  await click("[data-where]");
+  await waitFor("!!document.querySelector('[data-action=plan-again]')");
+  assert.equal(await evaluate("!!document.querySelector('[data-action=adopt]')"), false);
+  await click("[data-action=plan-again]");
+  await waitFor("document.querySelector('[data-where]')?.textContent === '个人空间'");
+  assert.deepEqual(await page.projects(), before);
+  await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '新项目'");
   await press("Enter"); await enter(page);
   assert.ok((await page.projects()).some(project => project.name === "文档、待办与日程"));
 });
@@ -399,8 +415,8 @@ test("111-3a the personal home resumes the chosen scene after the WebView loses 
     await press("Tab");
   };
   const title = "布展交接跟踪", message = "检查  12 个展台的交货日期";
-  await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
-  await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '新项目'");
+  await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '个人空间'");
+  await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '新项目'");
   await edit("#ob-title-word", title);
   await edit("#ob-first-word", message);
   const id = await page.id();
@@ -439,9 +455,9 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   /** What a new project of it would be called; the person's own space has its name already. */
   const named = async () => {
     assert.equal(await evaluate("Boolean(document.querySelector('#ob-title-word'))"), false);
-    await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '新项目'");
+    await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '新项目'");
     const name = await evaluate(text("#ob-title-word"));
-    await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
+    await click("[data-where]"); await waitFor("document.querySelector('[data-where]')?.textContent === '个人空间'");
     return name;
   };
   await go(NEW); await waitFor(on("ask"));

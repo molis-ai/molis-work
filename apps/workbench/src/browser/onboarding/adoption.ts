@@ -180,7 +180,8 @@ export function createAdoption(ctx: AdoptionContext) {
     applyRequest = crypto.randomUUID();
   }
   async function showPlan() {
-    page.error = "";
+    // A preview belongs to one destination. Never offer the previous one while the new one is loading or unavailable.
+    page.error = ""; preview = null; render();
     try { await readPreview(); } catch (error) { page.error = keepFailure(error); }
   }
   async function openPlan() {
@@ -191,7 +192,7 @@ export function createAdoption(ctx: AdoptionContext) {
       choices.firstTask = pick?.first_task ?? null;
       if (pick) choices.personal = pick.personal ?? null;
     }
-    page.at = "plan"; planned = planAt(); preview = null; render();
+    page.at = "plan"; planned = planAt();
     await showPlan();
   }
   /** From outside every project the first answer only makes the project; the scene is then carried out inside it, by the same request. */

@@ -7890,7 +7890,7 @@
     "workbench.arrange.talk.more": "Add details about what you need",
     "workbench.arrange.talk.send": "Send",
     "workbench.arrange.plan.preparing": "Preparing project settings preview…",
-    "workbench.arrange.plan.failed": "Couldn’t load the project settings preview.",
+    "workbench.arrange.plan.failed": "Couldn’t load the settings preview.",
     "workbench.arrange.plan.gone": "This suggested setup is no longer available. Go back to generate a new one.",
     "workbench.arrange.plan.here": "Suggested setup",
     "workbench.arrange.plan.press": "Click any underlined item to edit it.",

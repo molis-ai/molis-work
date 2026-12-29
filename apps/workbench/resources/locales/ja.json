@@ -7240,7 +7240,7 @@
     "workbench.arrange.talk.more": "希望する設定を補足してください",
     "workbench.arrange.talk.send": "送信",
     "workbench.arrange.plan.preparing": "プロジェクト設定のプレビューを準備しています…",
-    "workbench.arrange.plan.failed": "プロジェクト設定のプレビューを表示できませんでした。",
+    "workbench.arrange.plan.failed": "設定のプレビューを表示できませんでした。",
     "workbench.arrange.plan.gone": "このおすすめ設定は利用できなくなりました。前の画面に戻って再度作成してください。",
     "workbench.arrange.plan.here": "おすすめ設定",
     "workbench.arrange.plan.press": "下線の付いた項目はクリックして変更できます。",

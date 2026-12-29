@@ -289,6 +289,8 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   }
   @container home-column (max-width: 559px) { .home-cell__resize { display: none; } }
   .home-cell { position: relative; }
+  /* While the page is customized the input says so in a line over it and suggests in its first line: that much more of the foot is under it. */
+  .home-scroll.home-scroll:has(.home-groups.is-editing) { padding-block-end: 136px; scroll-padding-block-end: 84px; }
   /* What is scrolled to stops under the line that stays at the top. */
   .home-groups.is-editing > :is(.home-cell, .home-add), .home-groups.is-editing :is(button, input, select, textarea) { scroll-margin-block: 72px 24px; }
   .home-cell > .home-cell__body { container-type: inline-size; min-inline-size: 0; }

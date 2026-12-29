@@ -12,14 +12,6 @@ export const SEARCH_READ_PERMISSION = "search:read";
 export const SEARCH_MANAGE_PERMISSION = "search:manage";
 export const SEARCH_PERMISSIONS = [SEARCH_READ_PERMISSION, SEARCH_MANAGE_PERMISSION] as const;
 
-/** A route resolver uses this SearchError when its provider cannot serve the request. */
-export const SEARCH_PROVIDER_UNAVAILABLE = {
-  code: "provider_unavailable",
-  retryable: false,
-  sideEffectState: "none",
-  recoveryAction: "change_provider",
-} as const;
-
 /**
  * `project` searches the caller's partition. `personal` covers accessible personal-space and Home-level sources.
  * `all` combines these scopes. A plugin stays in its own partition. Only the local person acting directly can use

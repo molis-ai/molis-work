@@ -102,7 +102,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
           <button class="mw-btn mw-btn--secondary" type="button" data-pages-import>${icon("upload")}<span>${uiText("pages.import.existing")}</span></button>
         </div>
       </div>
-      <p class="pages-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <p class="pages-search-empty" data-pages-search-empty hidden>${uiText("pages.list.no-match")}</p>
       <div data-pages-rows role="treegrid" aria-multiselectable="true" aria-label="${uiText("pages.doc.name")}"></div>
       <p class="pages-note is-error" data-pages-list-note role="alert" hidden></p>

@@ -61,8 +61,8 @@ try {
   service = await createPersonalSync(home, space, lease, catalog.withCatalog, lease.assertCurrent, async () => [registration], undefined, catalog.read);
   await service.refreshCatalog();
   const selections = service.status().collections.map(row => row.selection);
-  // 110-2: partition enablement syncs as its own projects collection; 111-1: so does publishing. The platform rows plus notes are 19.
-  assert.equal(selections.length, 19);
+  // 110-2: partition enablement syncs as its own projects collection; 111-1: so does publishing; 121-3: so does what the person put on their home. The platform rows plus notes are 20.
+  assert.equal(selections.length, 20);
   await service.save({ spaceId: space.spaceId, revision: 0, selections });
   const namespace = syncNamespace(registration.selection);
   if (process.env.MOLIS_TEST_SYNC_HTTP === '1') {

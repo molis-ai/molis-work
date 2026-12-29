@@ -530,12 +530,14 @@ test("the shipped WeCom card identifies the business account in search, app cred
       assert.equal(await text(page, `document.querySelector("${choice}").closest('[data-box-entry]').querySelector('strong')`), card.title);
       await page.click(choice);
       const form = "[data-connector-auth='wechat']";
-      await page.click(`${form} details > summary`);
-      assert.equal(await text(page, `document.querySelector("${form} details p")`), card.auth_help);
+      const help = `document.querySelector("${form} [data-credential-part]").closest("li").querySelector("p")`;
+      assert.equal(await text(page, help), card.auth_help);
       assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${form} [data-credential-part]")].map(input => [input.type, input.labels[0].textContent])`),
         card.card!.credential!.fields.map(({ type, label }) => [type, label]));
       for (const width of [1440, 1024, 390]) {
         await page.viewport(width, 960);
+        assert.equal(await page.evaluate(`(${help}).checkVisibility() && (${help}).getBoundingClientRect().bottom <= document.querySelector("${form} [data-credential-part]").getBoundingClientRect().top`),
+          true, `instructions are visible before the first field at ${locale}/${theme}/${width}`);
         assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `${locale}/${theme}/${width}`);
         if (shouldSaveReviewScreenshots()) {
           await page.evaluate(`document.querySelector("${form}").scrollIntoView({ block: 'center', behavior: 'instant' })`);

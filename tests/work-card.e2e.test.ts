@@ -151,6 +151,32 @@ test("a round puts an object, a figure and an action on one card; the card shows
   assert.equal(found.kept, undefined);
 });
 
+test("an object on a kept card uses its own peek without asking the home to open a second row", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  if (!b) return;
+  const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
+  const me = await b.localHost!.localPersonContext(ref), client = typedActionClient(b.localHost!.actionClient(ref));
+  const { item } = await client.invoke(me, todoActions.create, { title: "确认入场时间" });
+  const items = [{ kind: "object", subject: { kind: "todo_item", id: item.id } }];
+  await b.web.post("/projects/" + project + "/api/host/surface-home", { layout: { change: "save",
+    layout: { blocks: [{ id: "task", kind: "piece", piece_id: "held" }] }, pieces: [{ piece_id: "held", content: { kind: "card", items } }] } });
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project }, b.sessionId));
+  const row = '[data-home-card-slot="task"] .mw-presentation__row-title';
+  await b.waitFor("document.querySelector('" + row + "')?.textContent.includes('确认入场时间')", 25_000);
+  await b.command("Runtime.enable", {}, b.sessionId);
+  const faults: unknown[] = [];
+  const off = b.on("Runtime.exceptionThrown", (event, session) => { if (session === b.sessionId) faults.push(event.exceptionDetails); });
+  try {
+    await b.click(row);
+    await b.waitFor("document.querySelector('dialog[data-position-dialog][open] [data-position-peek]')?.textContent.includes('确认入场时间')", 15_000);
+    assert.deepEqual(faults, []);
+    assert.equal(await b.evaluate("document.querySelectorAll('dialog[open]').length"), 1);
+    await b.click("dialog[data-position-dialog][open] [data-home-control=close]");
+    await b.waitFor("!document.querySelector('dialog[data-position-dialog][open]')");
+  } finally { off(); }
+});
+
 test("a kept card records a delayed result only on the action the person ran, even after reordering", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
   if (!b) return;

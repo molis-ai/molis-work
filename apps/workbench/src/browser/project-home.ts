@@ -103,7 +103,9 @@ function bindHomeControls(root: HTMLElement, peek: HTMLDialogElement, act: (key:
     else {
       const title = event.target.closest<HTMLElement>(".mw-presentation__row-title[aria-haspopup]");
       const opens = title ? null : event.target.closest<HTMLElement>("[data-home-row-open] .mw-presentation__row-title");
-      if (title) void act(title.closest<HTMLElement>("[data-home-row-peek]")!.dataset.homeRowPeek!, title);
+      // A kept card has its own object list and handles its own peek.
+      const key = title?.closest<HTMLElement>("[data-home-row-peek]")?.dataset.homeRowPeek;
+      if (title && key) void act(key, title);
       else if (opens) void act(opens.closest<HTMLElement>("[data-home-row-open]")!.dataset.homeRowOpen!, opens);
     }
   });

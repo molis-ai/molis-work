@@ -3382,6 +3382,13 @@ test("Role skills leave no changes after cancelling a draft with a project-only 
   assert.deepEqual([...page.puts, ...page.writes], []);
 });
 
+function retryKitFailure() {
+  const retry = shownCalls.at(-1)?.steps?.retry;
+  assert.ok(typeof retry === "function");
+  retry();
+  return flush();
+}
+
 function kitDom(t: TestContext) {
   const { provide } = mockMatterDom(t);
   provide(FakeElement.prototype, {
@@ -3466,12 +3473,6 @@ async function inlineKitPrompt(t: TestContext) {
     assert.equal(get(".kit-prompt-form .mw-btn--primary").hidden, false);
     return click(".kit-prompt-form .mw-btn--primary");
   };
-  const retry = () => {
-    const action = shownCalls.at(-1)?.steps?.retry;
-    assert.ok(typeof action === "function");
-    action();
-    return flush();
-  };
   const saved = (i: number, body?: string) => {
     const call = writes[i]!;
     assert.equal(call.path, "/api/agent-definitions/prompt" + (body === undefined ? "/reset" : "") + "?key=builtin%2Fa");
@@ -3479,7 +3480,7 @@ async function inlineKitPrompt(t: TestContext) {
     return respond(call.pending, response("a", body));
   };
   const undo = () => click("[data-kit-prompt-undo]");
-  return { get, field, type, expectText, click, open, toggle, writes, lists, opened, save, saved, retry, undo, response, catalog };
+  return { get, field, type, expectText, click, open, toggle, writes, lists, opened, save, saved, retry: retryKitFailure, undo, response, catalog };
 }
 
 test("Inline kit prompt keeps edits and selection across the save reply and the later catalog refresh", async t => {
@@ -3661,7 +3662,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   const builtin = { kind: "system", title: "System", module: "team" };
   const hostRef = { source: { kind: "plugin", plugin_id: "team" }, skill_id: "review", install_id: "host:team" };
   const skill = (ref: typeof hostRef) => ({ ref, name: "Review", description: "Read", pack: { title: "Notes", plugin_id: ref.source.plugin_id, scope: "home" },
-    state: "auto", local_state: undefined as string | undefined, availability: { available: true }, applies_to: "both", tools: [], resources: [] });
+    state: "auto", settings_revision: 0, local_state: undefined as string | undefined, availability: { available: true }, applies_to: "both", tools: [], resources: [] });
   const shared = { ...common, source, key: "review", pack: "plugin:shared", kind: "skill", name: "Review", skill: skill(ref) };
   const builtInSkill = skill(hostRef);
   const duplicate = issue === "ambiguous";
@@ -3680,7 +3681,12 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   ];
   const save = Promise.withResolvers<unknown>();
   const settings: unknown[] = [];
-  let fail = false, reads = 0;
+  let fail = false, reads = 0, checks = 0;
+  const apply = (current: typeof builtInSkill, state: string) => {
+    current.local_state = state === "inherit" ? undefined : state;
+    current.state = current.local_state ?? "auto";
+    current.settings_revision = current.local_state ? current.settings_revision + 1 : 0;
+  };
   const realm = {
     ...sharedRealm, CustomEvent: FakeEvent, navigator: { platform: "" }, location: here, sessionStorage, molisWorkLoadKit: async () => {},
     DOMParser: class {
@@ -3706,16 +3712,21 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
         selected.push(...refs.map(ref => ({ ref, project })));
         return { results: [{ ok: true, body: "Review a draft" }] };
       }
+      if (path === base + "/api/skills/list") {
+        checks++;
+        if (fail) { fail = false; throw new Error("Check failed"); }
+        return { skills: structuredClone([builtInSkill, shared.skill]) };
+      }
       if (path === base + "/api/skills/set") {
         settings.push(structuredClone(init?.body));
         const { state, install_id } = init.body as { state: string; install_id: string };
         const current = install_id === hostRef.install_id ? builtInSkill : shared.skill;
-        if ((issue === "undo" && state === "inherit") || (issue === "before-write" && settings.length === 1)) await save.promise;
+        const undo = state === "inherit" && settings.length === 2;
+        if ((issue === "undo" && undo) || (issue === "before-write" && settings.length === 1)) await save.promise;
         if (fail) { fail = false; throw new Error("Save refused"); }
-        current.local_state = state === "inherit" ? undefined : state;
-        current.state = current.local_state ?? "auto";
+        apply(current, state);
         const result = structuredClone(current);
-        if (issue === "race" && settings.length === 1) await save.promise;
+        if ((issue === "race" && settings.length === 1) || (issue === "lost" && undo)) await save.promise;
         return result;
       }
       if (path === "/api/agent-definitions/prompt?key=builtin%2Finstructions") return init?.body ? save.promise :
@@ -3754,7 +3765,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   const assertWrites = (...writes: string[][]) => assert.deepEqual(settings,
     writes.map(([install_id, state]) => ({ install_id, state, skill_id: "review", scope: "project" })));
   return { open, openInstructions, directory, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, assertWrites,
-    stored: () => shared.skill.local_state, turnOffElsewhere: () => { shared.skill.local_state = shared.skill.state = "off"; }, reads: () => reads,
+    stored: () => shared.skill.local_state, elsewhere: (state: string) => apply(shared.skill, state), reads: () => reads, checks: () => checks,
     fail: () => { fail = true; } };
 }
 
@@ -3887,7 +3898,7 @@ test("Kit restores a prompt save error when returning to the same settings page"
   assert.equal(get(".kit-prompt-form .mw-btn--primary").disabled, false);
 });
 
-async function savingSkill(t: TestContext, issue: "before-write" | "race" | "undo") {
+async function savingSkill(t: TestContext, issue: "before-write" | "race" | "undo" | "lost") {
   const ui = await linkedSkillDirectory(t, "p", issue);
   await ui.open(ui.kit);
   const { click, get } = settingsControls(ui.root());
@@ -3929,10 +3940,7 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
     assert.equal(ui.selectedState(), after === "refused" ? "auto" : "manual");
     assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, "Save refused");
     if (after === "refused") {
-      const retry = shownCalls.at(-1)?.steps?.retry;
-      assert.ok(typeof retry === "function");
-      retry();
-      await flush();
+      await retryKitFailure();
       writes.push(["shared", "manual"]);
     }
   } else if (replace) {
@@ -3961,38 +3969,85 @@ for (const after of ["stay", "return", "refused", "replace", "reject replacement
   ui.assertWrites(...writes);
 });
 
-for (const after of ["late", "unknown", "check", "reload before", "reload during", "switch"]) test("Kit restores only the intended Skill and keeps a later choice: " + after, async t => {
+for (const state of ["off", "manual"]) test("Kit drops the old Undo after another window changes a Skill to " + state, async t => {
+  const ui = await savingSkill(t, "undo");
+  const stale = ui.get("[data-kit-notice] button");
+  ui.elsewhere("off");
+  if (state === "manual") ui.elsewhere(state);
+  await ui.reload();
+  await respond(ui.save, undefined);
+  await clickAndWait(stale);
+  ui.assertWrites(["shared", "manual"]);
+  assert.equal(ui.get("[data-kit-notice]").hidden, true);
+  assert.equal(ui.stored(), state);
+  assert.equal(ui.selectedState(), state);
+});
+
+test("Kit keeps a setting changed elsewhere after Undo applied but before its receipt arrived", async t => {
+  const ui = await savingSkill(t, "lost");
+  await ui.noticeAction();
+  assert.equal(ui.stored(), undefined);
+  ui.elsewhere("off");
+  await ui.reload();
+  assert.equal(ui.selectedState(), "off");
+  await respond(ui.save, undefined);
+  ui.assertWrites(["shared", "manual"], ["shared", "inherit"]);
+  assert.equal(ui.stored(), "off");
+  assert.equal(ui.selectedState(), "off");
+  assert.equal(ui.checks(), 1);
+});
+
+for (const after of ["late", "unknown", "lost", "check failed"]) test("Kit restores what actually took effect before my next choice: " + after, async t => {
+  const applied = after === "lost" || after === "check failed";
+  const ui = await savingSkill(t, applied ? "lost" : "undo");
+  await ui.noticeAction();
+  await ui.set("off");
+  assert.equal(ui.selectedState(), "off");
+  const writes = [["shared", "manual"], ["shared", "inherit"]];
+  ui.assertWrites(...writes);
+  if (after === "check failed") ui.fail();
+  if (after === "late") await respond(ui.save, undefined);
+  else await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
+  if (after === "check failed") {
+    ui.assertWrites(...writes);
+    assert.equal(ui.get("[data-kit-skill] [role=alert]").textContent, "Check failed");
+    await retryKitFailure();
+  }
+  assert.equal(ui.get("[data-kit-notice] button").textContent, "Undo");
+  assert.equal(ui.reads(), 1);
+  assert.equal(ui.stored(), "off");
+  assert.equal(ui.selectedState(), "off");
+  ui.assertWrites(...writes, ["shared", "off"]);
+  await ui.noticeAction();
+  const manual = after === "unknown";
+  ui.assertWrites(...writes, ["shared", "off"], ["shared", manual ? "manual" : "inherit"]);
+  assert.equal(ui.stored(), manual ? "manual" : undefined);
+  assert.equal(ui.selectedState(), manual ? "manual" : "auto");
+  assert.equal(ui.checks(), after === "late" ? 0 : after === "check failed" ? 2 : 1);
+});
+
+for (const after of ["check", "reload before", "reload during", "switch"]) test("Kit restores only the intended Skill: " + after, async t => {
   const ui = await savingSkill(t, "undo");
   if (after === "reload before") await ui.reload();
   await ui.noticeAction();
   if (after === "reload during") await ui.reload();
   if (after === "switch") { await ui.second(); await ui.first(); }
-  const changed = after === "late" || after === "unknown";
-  if (changed) {
-    await ui.set("off");
-    assert.equal(ui.selectedState(), "off");
-    ui.assertWrites(["shared", "manual"], ["shared", "inherit"]);
-  }
-  if (after === "unknown" || after === "check") await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
-  else await respond(ui.save, undefined);
-  if (changed) {
-    assert.equal(ui.get("[data-kit-notice] button").textContent, "Undo");
-    assert.equal(ui.reads(), 1);
-    assert.equal(ui.stored(), "off");
-  } else if (after === "check") {
+  if (after === "check") {
+    await refuse(ui.save, Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
     assert.ok(ui.get("[data-kit-notice]").textContent.includes("Undo status unknown"));
-    ui.turnOffElsewhere();
+    ui.elsewhere("off");
     ui.fail();
     await ui.noticeAction();
     assert.equal(ui.reads(), 2);
     await clickAndWait(ui.get("[data-kit-act=retry]"));
     assert.equal(ui.reads(), 3);
   } else {
+    await respond(ui.save, undefined);
     assert.equal(ui.stored(), undefined);
     assert.equal(ui.get("[data-kit-notice]").hidden, true);
   }
-  assert.equal(ui.selectedState(), changed || after === "check" ? "off" : "auto");
-  ui.assertWrites(["shared", "manual"], ["shared", "inherit"], ...(changed ? [["shared", "off"]] : []));
+  assert.equal(ui.selectedState(), after === "check" ? "off" : "auto");
+  ui.assertWrites(["shared", "manual"], ["shared", "inherit"]);
 });
 
 async function sceneDraftPage(t: TestContext, locale = "en", value: unknown = "Before a", fromDraft = false) {

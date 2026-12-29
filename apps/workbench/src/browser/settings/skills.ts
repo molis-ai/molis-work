@@ -9,6 +9,7 @@ import type {
   SkillState,
   SkillUnavailableReason,
 } from "@molis-ai/molis-work-contracts/services/skills";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { readMarkdown } from "./markdown.js";
 import { actionButton, element as el } from "./elements.js";
@@ -106,26 +107,50 @@ interface SettingChange {
   failed(cause: unknown): void;
 }
 const settingId = (project: string, { ref }: SkillCatalogEntry) => JSON.stringify([project, ref.install_id, ref.skill_id]);
+const undoVersion = (skill: SkillCatalogEntry) => JSON.stringify([skillKey(skill), skill.settings_revision, skill.local_state]);
+const unconfirmed = new WeakSet<SkillCatalogEntry>();
 const pendingSettings = new Map<string, SettingChange & { skill: SkillCatalogEntry; done: Promise<void> }>();
 
 // Saving and undoing change the same setting. Only the last press owns the controls,
 // but every successful write supplies the state the next press can restore.
 const writeSetting = (project: string, skill: SkillCatalogEntry, request: SettingChange) => {
   const id = settingId(project, skill);
+  const undoFrom = request.key ? undefined : undoVersion(skill);
+  const latest = () => pendingSettings.get(id)!;
+  const accept = (next: SkillCatalogEntry) => {
+    const target = latest().skill;
+    Object.assign(target, next, { enabled: next.enabled, local_state: next.local_state });
+    unconfirmed.delete(target);
+  };
+  const verify = async () => {
+    const target = latest().skill;
+    unconfirmed.add(target);
+    const current = (await api(project, "list")).skills.find(item => settingId(project, item) === id);
+    if (!current) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
+    if (target === latest().skill) accept(current);
+  };
   const save = async (): Promise<void> => {
-    const restore = pendingSettings.get(id)!.skill.local_state ?? "inherit";
+    let restore: Restore;
     try {
-      const next = await api(project, "set", {
-        scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: request.state,
-      }, request.key);
-      const latest = pendingSettings.get(id)!;
-      Object.assign(latest.skill, next, { enabled: next.enabled, local_state: next.local_state });
-      if (latest !== change) return;
+      // A missing receipt can mean either outcome. Read this scope before the next requested change.
+      if (unconfirmed.has(latest().skill)) await verify();
+      restore = latest().skill.local_state ?? "inherit";
+      if (!undoFrom || undoFrom === undoVersion(latest().skill)) {
+        const next = await api(project, "set", {
+          scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: request.state,
+        }, request.key);
+        // A reload during Undo can see a third choice made after it took effect.
+        const visible = latest().skill;
+        if (undoFrom && undoFrom !== undoVersion(visible) && undoVersion(next) !== undoVersion(visible)) await verify();
+        else accept(next);
+      }
+      if (latest() !== change) return;
     } catch (cause) {
-      if (pendingSettings.get(id) === change) change.failed(cause);
+      if (stepOf(cause) === "check_result") unconfirmed.add(latest().skill);
+      if (latest() === change) change.failed(cause);
       return;
     } finally {
-      if (pendingSettings.get(id) === change) pendingSettings.delete(id);
+      if (latest() === change) pendingSettings.delete(id);
     }
     change.saved(restore);
   };
@@ -492,6 +517,7 @@ const showSavedNotice = (
       },
     });
   });
+  undo.dataset.skillUndo = undoVersion(skill);
   const actions = el("div", "mw-alert__actions");
   actions.append(undo);
   notice.append(actions);
@@ -539,6 +565,8 @@ export const detail = (
     hooks.redraw();
     if (restore) showSavedNotice(hooks, skill, project, restore);
   };
+  const undo = hooks.notice.querySelector<HTMLElement>("[data-skill-undo]");
+  if (undo && undo.dataset.skillUndo !== undoVersion(skill)) hooks.notice.hidden = true;
   shownSkill.set(hooks.notice, { skill, changed });
   usage.append(
     el("span", "", readText("workbench.settings-skills.usage"), { ariaHidden: "true" }),

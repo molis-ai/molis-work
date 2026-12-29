@@ -97,7 +97,7 @@ test("IM-09 selected words go to an open discussion and from the Shelf to the sa
   await carry(start, b.box);
   const target = await b.place("discussion");
   await carry(b.box, target);
-  await waitFor("document.querySelector('[data-carry-place=discussion][data-dropping]')?.checkVisibility()");
+  await waitFor("document.querySelector('[data-carry-place=discussion][data-dropping]:not([data-refused])')?.checkVisibility()");
   assert.ok(await evaluate(`document.querySelector('${OWNER}').checkVisibility()`));
   assert.equal(await evaluate(`document.querySelectorAll('${draft}').length`), 0);
   await mouse("mouseReleased", target.x, target.y);

@@ -1174,18 +1174,19 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await preview();
   const mouse = (type: string, at: { x: number; y: number }) => page.command("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
   const middle = (node: string) => page.evaluate<{ x: number; y: number }>(`(() => { const box = ${node}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-  /** Selects "Doors open" where it is shown, presses on it and carries it over `to`. A preview drawn again meanwhile has lost what was selected in it. */
+  const select = () => page.wait(`(() => {
+    const shown = ${line}, chosen = getSelection();
+    if (!shown) return false;
+    if (!chosen.isCollapsed && shown.contains(chosen.anchorNode)) return Boolean(document.querySelector('.mw-ctx:not([hidden]) button[data-key]'));
+    const words = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT).nextNode();
+    // Selecting by hand leaves the box that was being written in.
+    document.activeElement?.blur();
+    chosen.removeAllRanges(); chosen.setBaseAndExtent(words, 0, words, 10);
+    return false;
+  })()`);
+  /** Select "Doors open" where it is shown and carry it to the discussion. */
   const carry = async () => {
-    await page.wait(`(() => {
-      const shown = ${line}, chosen = getSelection();
-      if (!shown) return false;
-      if (!chosen.isCollapsed && shown.contains(chosen.anchorNode)) return Boolean(document.querySelector('.mw-ctx:not([hidden]) button[data-key]'));
-      const words = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT).nextNode();
-      // Selecting by hand leaves the box that was being written in.
-      document.activeElement?.blur();
-      chosen.removeAllRanges(); chosen.setBaseAndExtent(words, 0, words, 10);
-      return false;
-    })()`);
+    await select();
     const start = await page.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     await mouse("mousePressed", start);
     await holdWords();
@@ -1198,6 +1199,36 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
     return end;
   };
   const says = (key: string) => page.wait(`document.querySelector('.mw-carry')?.textContent.includes(t.text('workbench.carry.${key}', { name: molisWorkDiscussion.activeTitle() }))`);
+
+  // The discussion remains out of the way on cancellation and on a refusal, even one first seen on release.
+  const unchanged = async () => {
+    assert.ok(await page.evaluate(`Boolean(${line}) && !document.querySelector('${railInput}').checkVisibility()`));
+    assert.deepEqual(await drafts("[data-discussion-form]"), []);
+    assert.equal(await count(), 0);
+  };
+  const cancel = await carry();
+  await says("to-receiver");
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await page.wait("!document.querySelector('.mw-carry')");
+  await mouse("mouseReleased", cancel);
+  await unchanged();
+
+  const checked = await carry();
+  await says("to-receiver");
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path === roomPath + '/surfaces' && options?.body?.sources) return { sources: [{ state: "unread" }] };
+    return imRequest(path, options);
+  }, imRequest)`);
+  await mouse("mouseReleased", checked);
+  await page.wait("document.querySelector('.placement-toast')?.textContent.includes(t.text('workbench.carry.source-unread'))");
+  await unchanged();
+  await page.evaluate("getSelection().removeAllRanges()");
+  const denied = await carry();
+  await says("source-unread");
+  assert.ok(await page.evaluate(`${target}.hasAttribute('data-refused')`));
+  await mouse("mouseReleased", denied);
+  await unchanged();
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; getSelection().removeAllRanges()");
 
   const right = await carry();
   await says("to-receiver");
@@ -1212,6 +1243,24 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
   await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
   assert.equal(await count(), 0, "put there and taken back, nothing was sent");
+
+  // The same reference can be made and undone with the keyboard alone.
+  await preview();
+  await page.evaluate("getSelection().removeAllRanges()");
+  await select();
+  await page.evaluate("document.querySelector('.mw-ctx:not([hidden]) button[data-key]').focus()");
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 });
+  const way = "[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === t.text('workbench.carry.give-to', { name: molisWorkDiscussion.activeTitle() }))";
+  await page.wait(way);
+  await unchanged();
+  await page.evaluate(`${way}.focus()`);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')?.checkVisibility()`);
+  assert.deepEqual(await drafts("[data-discussion-form]"), ["Doors open | " + from]);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "");
+  await page.evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
+  await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
+  assert.equal(await count(), 0);
 
   // Its words can go without any of the person's own. Let go of once, what is still selected has no bar any more: it is selected again.
   const carried = "[data-discussion-form]";

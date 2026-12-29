@@ -6,6 +6,7 @@ import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { MiniElement as CardElement } from "./fixtures/mini-element.js";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { runInNewContext } from "node:vm";
 import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
@@ -1033,33 +1034,52 @@ test("an ordinary conversation result opens in its own space before a same-ID lo
   assert.equal(visited.length, 1);
 });
 
-test("a card with the same words uses the new revision on the next click", async () => {
-  const thread = new MiniElement("div"), input = new MiniElement("textarea");
+for (const failed of [false, true]) test("a card with the same words uses the new revision on the next click without stealing focus on " + (failed ? "failure" : "success"), async () => {
+  const thread = new CardElement("div"), input = new CardElement("textarea");
   const work = { ...assistantWorkFixture, work_id: "card-owner" };
-  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [], objects: [], cards: [], reviews: [] } };
-  const globals = {
-    document: Object.assign(new EventTarget(), { activeElement: null, body: new MiniElement("body"), createElement: (tag: string) => new MiniElement(tag) }),
-    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, window: listener, HTMLElement: MiniElement, Element: MiniElement, AbortController, CustomEvent, crypto, location: new URL("http://localhost/"), t,
-  };
-  const attempts: number[] = [];
-  let run: (id: string, button: MiniElement) => Promise<void> = async () => assert.fail("the card must be mounted");
-  const conv = assistantModule("conversation", globals).createConversation({
-    paintJump: noop, reaskQuestion: noop, showError: noop, reviews: {}, adoptView: () => true, poll: noop, render: noop, reload: noop, input,
-    showWorkError: (_work: string, error: unknown) => { throw error; }, connection: { connectionCard: noop },
-    api: async (_url: string, _method: string, body: { revision: number }) => { attempts.push(body.revision); return { card_id: "one", status: "failed" }; },
+  const card = (revision: number) => ({ card_id: "one", revision, html: '<button data-ix-action="run">Retry</button>', status: "failed" });
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [], objects: [], cards: [card(2)], reviews: [] } };
+  const doc = Object.assign(new EventTarget(), { activeElement: null as CardElement | null, body: new CardElement("body"), createElement: (tag: string) => new CardElement(tag) });
+  doc.body.append(thread, input);
+  const attempts: number[] = [], errors: unknown[] = [], offline = new Error("offline");
+  let run!: (id: string, button: CardElement) => Promise<void>;
+  const conv = assistantModule("conversation", {
+    document: doc, window: new EventTarget(), HTMLElement: CardElement, Element: CardElement, AbortController, CustomEvent, crypto, t,
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  }).createConversation({
+    paintJump: noop, reaskQuestion: noop, showError: noop, reviews: {}, adoptView: () => true, poll: noop, render: () => draw(session.view.cards[0]!), reload: noop, input,
+    showWorkError: (_work: string, error: unknown) => errors.push(error), connection: { connectionCard: noop },
+    api: async (_url: string, _method: string, body: { revision: number }) => {
+      attempts.push(body.revision);
+      if (failed) throw offline;
+      return { card_id: "one", status: "done", revision: body.revision + 1, html: '<article data-ix-operation tabindex="-1">Saved</article>' };
+    },
     readText: t.text, redoWithSkills: noop, when: noop, getWork: () => work, receipts: {}, thread,
-    host: { route: String, interaction: (_node: MiniElement, options: { onAction: typeof run }) => {
+    host: { route: String, interaction: (_node: CardElement, options: { onAction: typeof run }) => {
       run = options.onAction;
       return { read: () => ({}), destroy: noop };
     } },
-    kit: { glyph: () => new MiniElement("svg") }, session, reading: noop,
+    kit: {}, session, reading: noop,
   });
-  const draw = (revision: number) => conv.placeCard(thread, work, { card_id: "one", revision, html: "<button>Retry</button>", status: "failed" }, (node: MiniElement) => thread.append(node));
-  draw(2);
-  await run("run", new MiniElement("button"));
-  draw(4);
-  await run("run", new MiniElement("button"));
+  function draw(one: ReturnType<typeof card>) {
+    conv.placeCard(thread, work, one, (node: CardElement) => thread.append(node));
+    const control = thread.querySelector("[data-ix-action], [data-ix-operation]")!;
+    control.focus = () => { doc.activeElement = control; };
+    return control;
+  }
+  for (const revision of [2, 4]) {
+    const button = draw(card(revision));
+    button.focus();
+    const pending = run("run", button);
+    assert.ok(button.disabled);
+    doc.activeElement = revision === 2 ? input : doc.body;
+    await pending;
+    if (failed) assert.ok(!button.disabled);
+    if (revision === 2) assert.ok(doc.activeElement === input, "the person continued typing");
+    else assert.ok(doc.activeElement === thread.querySelector(failed ? "button" : "article"), "restore keyboard focus if the card lost it");
+  }
   assert.deepEqual(attempts, [2, 4]);
+  assert.deepEqual(errors, failed ? [offline, offline] : []);
 });
 
 test("91-3: conversation re-render keeps the fold button right after its user supplement bubble, before the receipt", () => {

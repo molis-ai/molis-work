@@ -302,6 +302,7 @@ function createCardRenderer(
       const run = id === "run" || id === "confirm-adoption";
       if (id === "confirm-adoption" && approved) host.records?.cardChoice(work.work_id, card.card_id, card.revision, (approved.adopt as string[]) || []);
       const hadFocus = node.contains(document.activeElement), neighbour = node.nextElementSibling || node.previousElementSibling;
+      const restoreFocus = () => hadFocus && session.curId === work.work_id && !session.signal.aborted && document.activeElement === document.body;
       const lock = (on: boolean) => node.querySelectorAll<HTMLButtonElement>("[data-ix-action]").forEach((one) => { one.disabled = on; });
       lock(true);
       try {
@@ -312,10 +313,10 @@ function createCardRenderer(
         if (run && next.status === "done" && next.effect === "read" && next.presentation?.link) { location.assign(next.presentation.link.href); return; }
         if (next.status === "done") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: next.capability_id } }));
         if (session.curId === work.work_id) { render(); void reload(); }
-        const to = hadFocus && session.curId === work.work_id ? (node.isConnected ? node.querySelector<HTMLElement>("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input) : null;
+        const to = restoreFocus() ? (node.isConnected ? node.querySelector<HTMLElement>("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input) : null;
         if (to && thread.contains(to)) { releaseScroll(); to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); }
         else to?.focus();
-      } catch (error) { showWorkError(work.work_id, error); lock(false); if (hadFocus && button.isConnected) button.focus(); }
+      } catch (error) { showWorkError(work.work_id, error); lock(false); if (button.isConnected && restoreFocus()) button.focus({ preventScroll: true }); }
     } }, JSON.stringify([work.work_id, card.card_id, card.revision, card.html]));
     if (node.querySelector<HTMLElement>("[data-assistant-adoption-confirm]")) host.records?.watchCard(node, work.work_id, card.card_id, card.revision);
     const pending = node.querySelector<HTMLElement>("[data-assistant-connection]");

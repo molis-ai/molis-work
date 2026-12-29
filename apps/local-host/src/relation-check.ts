@@ -36,14 +36,15 @@ export interface RelationCheckPorts { readonly home: string; readonly items: Mai
 /** The same call as the Assistant's own: never more than the person's. Each reading stands for itself, so that it is kept as one of AI's. */
 const asAssistant = ({ user_action: _press, current_action: _check, ...caller }: ActionExecutionContext) => ({ ...caller, audience: "agent", principal: { kind: "assistant" }, for_model: true }) as ActionExecutionContext;
 const forbidden = () => new ActionError("actions.forbidden", "The person does not let their Assistant read this", { text_key: "common.error.forbidden" });
-/** What the person refused the Assistant one by one, the reading for it is refused as well. */
-const asItsClient = (client: ActionClient, refused: RelationCheckPorts["refusedAssistant"]): ActionClient => {
+/** What the person refused the Assistant one by one, the reading for it is refused as well. `used`: whether what was read with is refused by now. */
+const asItsClient = (client: ActionClient, refused: RelationCheckPorts["refusedAssistant"], used: Map<string, () => boolean>): ActionClient => {
   const known = new Map<string, ActionView>(), keyOf = (provider: string | undefined, capability: string) => JSON.stringify([provider, capability]);
   return { discoverOne: (caller, reference) => client.discoverOne(caller, reference),
     discover: async caller => { const views = await client.discover(caller); for (const view of views) known.set(keyOf(view.provider.provider_id, view.capability_id), view); return views; },
     invoke: async (caller, reference, input) => {
       const view = known.get(keyOf(reference.provider_id, reference.capability_id)) ?? await client.discoverOne(caller, reference);
       if (view && refused(caller, view)) throw forbidden();
+      if (view) used.set(JSON.stringify([caller.project_id, reference.provider_id, reference.capability_id]), () => refused(caller, view));
       return client.invoke(caller, reference, input);
     } };
 };
@@ -91,11 +92,11 @@ export function relationCheck({ home, items, relations, keptFromAi, refusedAssis
       const generate = generation();
       if (!generate) throw textModelRequired();
       const kept = (project: RelationProject | undefined, subject: ActionSubject) => keptFromAi(project?.project_id ?? caller.project_id!, subject), withholds = (reader: ActionExecutionContext) => refusedAssistant(reader, READS_MATTERS);
-      const own = { project: undefined, caller: asAssistant(caller), client: asItsClient(client, refusedAssistant) };
+      const used = new Map<string, () => boolean>(), own = { project: undefined, caller: asAssistant(caller), client: asItsClient(client, refusedAssistant, used) };
       if (withholds(own.caller)) throw forbidden();
       const read = async (joined?: JoinedProjects): Promise<RelationsCheckResult> => {
         const refused = [...joined?.refused ?? []], left = (project: RelationProject) => { caller.signal?.throwIfAborted(); refused.push(project); };
-        const theirs = (joined?.open ?? []).map(one => ({ project: one.project, caller: asAssistant(one.caller), client: asItsClient(one.client, refusedAssistant) })), let_in = theirs.filter(one => !withholds(one.caller));
+        const theirs = (joined?.open ?? []).map(one => ({ project: one.project, caller: asAssistant(one.caller), client: asItsClient(one.client, refusedAssistant, used) })), let_in = theirs.filter(one => !withholds(one.caller));
         const withheld = [...joined?.withheld ?? [], ...theirs.flatMap(one => let_in.includes(one) ? [] : [one.project])], places = [own, ...let_in];
         // One that does not answer, or closes meanwhile, is said to be so and takes nothing else with it.
         const readers = (await Promise.all(places.map(async place => {
@@ -121,7 +122,7 @@ export function relationCheck({ home, items, relations, keptFromAi, refusedAssis
         if (sides.size < 2 && readable.filter(({ project }) => !project).length < 2) { if (joined) await assertStillJoined(joined); return { ...result, compared: false, found: 0 }; }
         caller.on_progress?.({ stage: RELATIONS_COMPARING, progress: 1 });
         // Also what the person refused their Assistant since: asked before it is sent, and again before anything is kept.
-        const allowed = () => { if (places.some(place => withholds(place.caller))) throw forbidden(); };
+        const allowed = () => { if (places.some(place => withholds(place.caller)) || [...used.values()].some(refused => refused())) throw forbidden(); };
         const found = await compare(home, generate, readable, kept, async () => { if (joined) await assertStillJoined(joined); allowed(); }, caller);
         requireSynchronous(caller.assert_authority_current?.());
         return { ...result, compared: true, found: await keepRead(caller, client, items, relations, readable, found, joined, allowed) };

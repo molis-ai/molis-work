@@ -165,28 +165,31 @@ export const asleepWords = (found: RelationsFindResult | undefined): string[] =>
 /** What is in other projects is read again as the person this often while the page is before them, and otherwise only when they press for something (S-mainline-own-line). */
 const ACROSS_EVERY_MS = 60_000;
 /**
- * `also`: those drawn by their id, wherever they are: they are read whatever else is told between the same two. `others`: other projects' matters are on
- * the page as well, so one of its own is enough. `shown`: that page is before the person: nowhere else is anything told of another project.
+ * `also`: those drawn by their id, wherever they are: they are read whatever else is told between the same two. `others`: the other projects whose matters
+ * are on the page as well, so that one of its own is enough; empty without any. `shown`: that page is there: nowhere else is anything told of another project.
  */
-export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void, also: () => readonly string[] = () => [], others: () => boolean = () => false, shown: () => boolean = () => false) {
+export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void, also: () => readonly string[] = () => [], others: () => string = () => "", shown: () => boolean = () => false) {
   let found: RelationsFindResult | undefined, failed = false, timer = 0, reading: Promise<void> | undefined, next: Promise<void> | undefined;
-  /** Those with a matter of another project as they were last read, and whether it is time to read them again. */
-  let beyond: RelationsFindResult["across"], due = true, every = 0;
+  /** Those with a matter of another project as they were last read, of which projects, whether it is time to read them again, and whether the last try failed. */
+  let beyond: RelationsFindResult["across"], joined = "", due = true, every = 0, missed = false;
   /** One matter has nothing to do with another, but for the order it still stands in. */
-  const several = () => { const { groups, orders } = host.view.read().mainline; return others() || orders.length > 0 || groups.reduce((sum, group) => sum + group.items.length, 0) > 1; };
+  const several = () => { const { groups, orders } = host.view.read().mainline; return others() !== "" || orders.length > 0 || groups.reduce((sum, group) => sum + group.items.length, 0) > 1; };
   const once = async () => {
     let read: RelationsFindResult | undefined, broke = false;
-    const ids = also(), here = others() && shown() && !document.hidden, across = here && due, what = (one: RelationsFindResult | undefined) => JSON.stringify([one?.relations, one?.missing, one?.also, one?.free]);
+    const ids = also(), theirs = others(), here = theirs !== "" && shown();
+    // The person joined one, or took one out.
+    if (theirs !== joined) { joined = theirs; due = true; }
+    const across = here && due && !document.hidden, what = (one: RelationsFindResult | undefined) => JSON.stringify([one?.relations, one?.missing, one?.also, one?.free]);
     if (across) { due = false; clearTimeout(every); every = window.setTimeout(() => { due = true; later(); }, ACROSS_EVERY_MS); }
     if (ids.length || several()) try {
       read = await host.call<RelationsFindResult>("/api/mainline/relations/find", { ...(ids.length ? { also: ids } : {}), ...(across ? { across } : {}) });
-      if (across) beyond = read.across;
+      if (across) { beyond = read.across; missed = false; }
       if (here && beyond) read = { ...read, relations: [...read.relations, ...beyond.relations], missing: [...read.missing, ...beyond.missing] };
-    } catch { broke = true; }
-    const same = broke ? failed : !failed && what(read) === what(found);
+    } catch { broke = true; missed ||= across; }
+    const fails = broke || here && missed, same = fails === failed && (broke || what(read) === what(found));
     // What was read before stands until it is known better: a read that failed takes nothing off the page that a press may be on its way to.
     if (!broke) found = read;
-    failed = broke;
+    failed = fails;
     if (!same) changed();
   };
   /** Answers once a read that began after it was asked for is through, however much changes meanwhile. */
@@ -198,8 +201,6 @@ export function createRelationReader(host: Pick<MattersHost, "call" | "view">, i
   const later = (): void => { if (inView() && !document.hidden) timer ||= window.setTimeout(() => { timer = 0; if (inView()) void now(); }, SETTLES_MS); };
   return {
     read: () => ({ found, failed }), now, later,
-    /** The person changed what there is to tell: the next read is of other projects too. */
-    stale(): void { due = true; },
     /** They pressed for it: other projects are read again as well. */
     fresh(): Promise<void> { due = true; return now(); },
     of: (id: string): Relation | undefined => [...found?.relations ?? [], ...found?.also ?? []].find(relation => relation.relation_id === id),

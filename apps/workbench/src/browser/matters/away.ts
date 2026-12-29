@@ -124,6 +124,8 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     tell(relation: Relation | undefined, face: "line" | "all"): readonly { readonly key: string; readonly title: string }[] { besides = new Map((relation ? told(relation, joined(), known, away => face === "all" || reasonOf(away.step) !== undefined || comesOf(away) !== undefined) : []).map(away => [away.key, away])); return [...besides.values()].map(({ key, step }) => ({ key, title: step.title })); },
     /** Two of them, or one and a matter of this space's own, have something to be compared. */
     count: (): number => joined().length,
+    /** Which are joined, to tell when that changed. */
+    which: (): string => joined().map(({ project_id }) => project_id).sort().join(" "),
     /** The joined projects, by whether they are open. */
     joinedBy: (live: boolean): string[] => joined().filter(project => project.live === live).map(({ title }) => title),
     /** The joined projects on the face that lists every matter, one group each. */

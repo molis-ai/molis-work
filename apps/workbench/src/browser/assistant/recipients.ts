@@ -1,15 +1,13 @@
-import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { createChoosers } from "./choosers.js";
 import type { createComposer } from "./composer.js";
 import type { createHead } from "./head.js";
 import type { createMaterials } from "./materials.js";
 import { attr, el, moveFocusByArrow, typeableOrCap } from "./stage.js";
-import type { Editor, Host, Problem, ReadText, Session } from "./types.js";
+import type { Editor, Host, ReadText, Session } from "./types.js";
 
 interface Options {
-  island: HTMLElement; compose: HTMLElement; host: Host; choices: ReturnType<typeof createChoosers>;
+  island: HTMLElement; compose: HTMLElement; host: Host;
   WORK_KIND: string; heading: ReturnType<typeof createHead>; switchTo: (id: string | null) => Promise<void>;
   setPanel: (open: boolean) => void; editorState: Editor; session: Session;
   readText: ReadText; composer: ReturnType<typeof createComposer>; materials: ReturnType<typeof createMaterials>;
@@ -25,7 +23,6 @@ export const pageGlyph = (glyphSprite: HTMLTemplateElement | null, name?: string
 };
 
 const glyphOf = (html: string) => { const shell = document.createElement("template"); shell.innerHTML = html; return shell.content.firstElementChild!; };
-const whoMark = (name: string) => { const mark = el("span", "work-reply-who", Array.from(name)[0] || ""); mark.setAttribute("aria-hidden", "true"); return mark; };
 const sendToGroup = (label: string, items: HTMLElement[]) => {
   const group = el("div", "mw-menu__group"), head = el("div", "mw-menu__label", label);
   attr(group, "role", "group"); attr(group, "aria-label", label); attr(head, "aria-hidden", "true");
@@ -39,7 +36,7 @@ const formatAgo = (iso: string) => {
 };
 
 function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean) => void) {
-  const { session, readText, choices, input } = opts;
+  const { session, input } = opts;
   const sendToGlyphs = { sparkles: icon("sparkles"), check: icon("check") };
   const sendToItem = (mark: Element | null, label: string, detail: string, on: boolean, pick: () => void) => {
     const item = el("button", "mw-menu__item mw-menu__item--described"); item.type = "button";
@@ -50,29 +47,11 @@ function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean)
     item.addEventListener("click", () => { closeSendTo(false); pick(); typeableOrCap(input, session.signal); });
     return item;
   };
-  const addRoles = (group: HTMLElement, selected: AssistantCharacter | null, talk: (ref: AssistantCharacter | null) => () => void, signal: AbortSignal) => {
-    const status = el("div", "mw-menu__label", readText("workbench.characters.loading")); status.setAttribute("role", "status"); group.append(status);
-    const read = async () => {
-      const here = () => !signal.aborted && !session.signal.aborted && group.isConnected;
-      try {
-        const available = await choices.characterChoices(signal);
-        if (!here()) return;
-        status.replaceWith(...available.map(one => sendToItem(whoMark(one.title), one.title, "", !!selected && choices.roleKey(selected.ref) === choices.roleKey(one.ref), talk(one))));
-      } catch (error) {
-        if (!here()) return;
-        if ((error as Problem).status === 403) { const line = el("div", "mw-menu__label", readText("workbench.assistant-choosers.roles-denied")); line.setAttribute("role", "status"); status.replaceWith(line); return; }
-        const retry = el("button", "mw-menu__item", readText("workbench.assistant-choosers.roles-failed") + " · " + readText("common.control.retry"));
-        retry.type = "button"; retry.setAttribute("role", "menuitem"); status.replaceWith(retry);
-        retry.addEventListener("click", () => { if (document.activeElement === retry) group.querySelector("button")?.focus({ preventScroll: true }); retry.replaceWith(status); void read(); });
-      }
-    };
-    void read();
-  };
-  return { sendToGlyphs, sendToItem, addRoles };
+  return { sendToGlyphs, sendToItem };
 }
 
 export function createRecipients(options: Options) {
-  const { island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, session, readText, composer, materials, input } = options;
+  const { island, compose, host, WORK_KIND, heading, switchTo, setPanel, editorState, session, readText, composer, materials, input } = options;
   const glyphSprite = island.querySelector<HTMLTemplateElement>("[data-assistant-glyphs]");
   const sendTo = el("div", "mw-menu assistant-send-to"); sendTo.dataset.assistantSendTo = ""; attr(sendTo, "role", "menu"); attr(sendTo, "aria-label", readText("workbench.assistant-composer.send-to"));
   if (typeof sendTo.showPopover === "function") sendTo.popover = "manual";
@@ -80,13 +59,12 @@ export function createRecipients(options: Options) {
   const sendToOpen = () => sendTo.matches(":popover-open");
   const receiverTag = () => compose.querySelector<HTMLElement>("[data-composer-receiver]");
   const sendToTag = () => receiverTag() ?? compose.querySelector<HTMLElement>("[data-composer-add]");
-  let roles: AbortController | undefined;
   const closeSendTo = (back?: boolean) => {
     if (!sendToOpen()) return;
-    roles?.abort(); roles = undefined; sendTo.hidePopover(); sendTo.replaceChildren(); attr(sendToTag(), "aria-expanded", "false");
+    sendTo.hidePopover(); sendTo.replaceChildren(); attr(sendToTag(), "aria-expanded", "false");
     if (back) (materials.visible(sendToTag()) ? sendToTag() : input)?.focus();
   };
-  const { sendToGlyphs, sendToItem, addRoles } = createRecipientMenuHelpers(options, closeSendTo);
+  const { sendToGlyphs, sendToItem } = createRecipientMenuHelpers(options, closeSendTo);
   const paintSendTo = () => {
     const page = globalThis.molisBarReceivers?.front() || null, named = (page?.options as Extract<ComposerOptions, { kind: "ai" }> | undefined)?.receiver?.() || null;
     const line = session.project && host.lineEvents ? host.lineEvents() : null;
@@ -105,10 +83,8 @@ export function createRecipients(options: Options) {
     const othersGroup = named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => named.choose?.(one.id))))] : [];
     if (line) {
       const leave = () => { if (page) editorState.declined = page; };
-      const now = !onPage && !session.curEvent, to = now ? choices.chosenCharacter() : null;
-      const talk = (ref: AssistantCharacter | null) => () => { leave(); void heading.talkTo(ref).then(composer.syncComposer); };
-      const assistants = sendToGroup(readText("workbench.work-line.now"), [sendToItem(spark, readText("workbench.common.assistant"), "", now && !to && choices.allowsCharacter(), talk(null))]);
-      roles = new AbortController(); addRoles(assistants, to ?? null, talk, roles.signal);
+      const toAssistant = () => { leave(); composer.syncComposer(); if (session.curEvent) void switchTo(null); };
+      const assistants = sendToGroup(readText("workbench.work-line.now"), [sendToItem(spark, readText("workbench.common.assistant"), "", !onPage && !session.curEvent, toAssistant)]);
       sendTo.replaceChildren(...pageGroup, assistants,
         ...(line.length ? [sendToGroup(readText("workbench.work-line.events-on-line"), line.map((event) => sendToItem(glyphOf(event.mark), event.title, "", !onPage && (session.curEvent ? session.curEvent === heading.eventKey(event.subject) : event.subject.kind === WORK_KIND && event.subject.id === session.curId), () => { leave(); void heading.openEvent(event); composer.syncComposer(); })))] : []),
         ...othersGroup);

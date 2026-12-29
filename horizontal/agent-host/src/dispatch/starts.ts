@@ -27,7 +27,7 @@ export async function handoutPermits(scene: DispatchScene, parent: DispatchConve
       if (!issuer.stoppedByPerson()) { issuer.assertCurrent(); issuer.assertSettled?.(); }
     } else { also?.(); for (const one of [issuer, recipient]) { one?.assertCurrent(); one?.assertSettled?.(); } }
     const current = scene.conversation(part.id), origin = scene.conversation(parent.id), handout = handoutOf(boards, origin, part);
-    if (scene.slots.closed || !origin || !current || !handout || origin.gone || current.gone || current.taken_back || origin.session_id !== parent.session_id
+    if (scene.slots.closed || !origin || !current || !handout || origin.archived || current.archived || current.taken_back || origin.session_id !== parent.session_id
       || current.handed_on !== origin.board || part.session_id && part.session_id !== current.session_id || origin.space !== current.space
       || handout.parent_version !== issuer.version || recipient && (renewed ?? handout.child_version) !== recipient.version) throw changed();
   };

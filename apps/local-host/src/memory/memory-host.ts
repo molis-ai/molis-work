@@ -308,7 +308,7 @@ async function datedCaller(
   if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
   const adapter = ports.agentHost.adapter(RUNTIME);
   const heard: { text: string; occurred_at_ms: number }[] = [];
-  // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: a handover or another AI may repeat there what was said in 无痕.
+  // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: another AI may repeat there what was said in 无痕.
   for (const session_id of new Set([who.session_id, ...(answersTo(who.session_id) ?? []).flat()])) {
     const runs = await adapter.readSession({ runtime_id: RUNTIME, session_id }).then(one => one.runs, error => { if (sessionGone(error)) return []; throw error; });
     const typed = memoryInputSnapshots(who.actor_id, await Promise.all(runs.map(run => adapter.read(run))));

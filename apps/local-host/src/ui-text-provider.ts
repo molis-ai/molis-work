@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextArg, TextRef, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentReviewRequest, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -13,7 +13,7 @@ import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hasPackage } from "./installed-release.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import type { PluginDeclaration } from "./effective-plugin-manifests.js";
-import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, providerTextOwner, resolveManifestText, say, SHARED_OWNER, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, WORKBENCH_LANGUAGES, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { providePlatformText, hostLog, activeLocale, readErrorWord, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -281,6 +281,12 @@ export function actionProviderReaders(
     readers.set(owner, reader);
     return reader;
   };
+}
+
+/** A word of a provider's declaration as a person reads it: a plugin's from its own package (`readers`), the platform's from the Workbench's. */
+export function providerWord(readers: (owner: string) => PluginTextReader | null, provider: ActionProvider, original: string, ref: TextRef | undefined): string {
+  const system = provider.kind === "system", reader = system ? workbenchPlatformText : readers(provider.plugin_id ?? provider.provider_id);
+  return resolveManifestText(system ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(provider), original, ref, manifestWordResolver(reader));
 }
 
 /**

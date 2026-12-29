@@ -275,3 +275,27 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     assert.equal(await page.evaluate("molisWorkRequest(document.body.dataset.routePrefix + '/api/attention?surface=').then(({ notifications }) => notifications.put_off.length)"), 0, "the Host let go of both: the one that changed, and the one taken back");
   });
 });
+
+test("the system notification lookup uses the person's earlier list even past its first page", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), project = await home.createProject("Reports");
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Page.navigate", { url: `${home.origin}/projects/${project.project_id}/` });
+  await page.wait("document.readyState === 'complete' && typeof molisWorkRequest === 'function'");
+  withPersonNotices(home.home, true, notices => {
+    for (let i = 0; i < 32; i++) notices.raise("done", null, { text: { literal: "Review " + i } }, "report:" + i);
+    for (const row of notices.all.current()) notices.settle({ notice_id: row.notification_id }, "seen");
+  });
+  type Page = { items: { notification_id: string; text: { literal: string } }[]; next_cursor: string | null };
+  const read = (query = "") => page.evaluate<Page>(`molisWorkRequest(${JSON.stringify("/api/notifications" + query)})`);
+  const first = await read();
+  assert.ok(first.next_cursor);
+  const second = await read("?cursor=" + encodeURIComponent(first.next_cursor));
+  const older = second.items[0]!;
+  const lookup = () => read("?notification_id=" + encodeURIComponent(older.notification_id));
+  assert.deepEqual(await lookup(), { items: [older], next_cursor: null });
+  await page.evaluate(`molisWorkRequest("/api/notifications", { body: { state: "removed", notification_id: ${JSON.stringify(older.notification_id)} } })`);
+  assert.deepEqual((await lookup()).items, []);
+  assert.deepEqual((await read()).items, first.items);
+});

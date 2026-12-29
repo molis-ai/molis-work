@@ -263,22 +263,3 @@ test("what a plugin said is not shown while it is turned off in that project, or
   await putAway(false);
   assert.deepEqual(texts(), all);
 });
-
-test("the system notification lookup uses the person's earlier list even past its first page", async t => {
-  const home = await openTestHome(t);
-  withPersonNotices(home.home, true, notices => {
-    for (let i = 0; i < 32; i++) notices.raise("done", null, { text: { literal: "Review " + i } }, "report:" + i);
-    for (const row of notices.all.current()) notices.settle({ notice_id: row.notification_id }, "seen");
-  });
-  type Page = { items: { notification_id: string; text: { literal: string } }[]; next_cursor: string | null };
-  const read = (query = "") => home.web.get<Page>("/api/notifications" + query);
-  const first = await read();
-  assert.ok(first.next_cursor);
-  const second = await read("?cursor=" + encodeURIComponent(first.next_cursor));
-  const older = second.items[0]!;
-  const lookup = () => read("?notification_id=" + encodeURIComponent(older.notification_id));
-  assert.deepEqual(await lookup(), { items: [older], next_cursor: null });
-  await home.web.post("/api/notifications", { state: "removed", notification_id: older.notification_id });
-  assert.deepEqual((await lookup()).items, []);
-  assert.deepEqual((await read()).items, first.items);
-});

@@ -372,7 +372,7 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
   // the conversation's and are kept there, not a second time here; `empty` says there was nothing to read. The provider is the Host's own, so no plugin can claim the rule.
   const contextRead = action.provider_id === PLUGIN_CONTEXT_PROVIDER_ID, reader = contextRead && context.principal.kind === "plugin" ? context.principal.plugin_uuid : undefined;
   if (contextRead && outcome === "succeeded" && (observation.result as { value?: unknown } | undefined)?.value === null) detail.empty = true;
-  const contentless = context.person_only === true || context.audience === "user" && (action.draft === true || action.definition?.action?.person_only === true);
+  const contentless = context.person_only === true || context.audience === "user" && (action.draft === true || !action.plugin && action.definition?.action?.person_only === true);
   const evidence: PendingEvidence[] = outcome === "succeeded" && contentless
     ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }]
     : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead || contextRead)]

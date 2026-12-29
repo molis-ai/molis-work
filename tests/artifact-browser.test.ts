@@ -15,10 +15,10 @@ import type { ArtifactJsonValue } from "@molis-ai/molis-work-contracts/modules/a
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host/testing";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
@@ -27,6 +27,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -247,6 +248,67 @@ test("Artifact empty, unavailable, archived and embedded views reflect Module st
   assert.match(archived, /data-dimmed[^>]*>[\s\S]*?已归档/);
   assert.doesNotMatch(archived, /mw-status--attention/);
   assert.equal(query.getArtifactVersion(DEMO_PROJECT_ID, reference)?.lifecycle_state, "archived");
+});
+
+test("Artifact availability messages explain omitted bodies in details and Goal inputs and outputs without rewriting their codes", async t => {
+  const { surface, library, store, origin } = await fixture(t);
+  const ledger = createContextLedger(store.db, { authorize: () => true });
+  const scope = { kind: "personal" as const, id: DEMO_PROJECT_ID };
+  const access = { actor_id: "fixture-goal-owner", scope };
+  const omitted = [
+    ["bundle_full", "workbench.artifacts.reason.bundle-full", "goal.input"],
+    ["too_large", "workbench.artifacts.reason.too-large", "goal.output"],
+    ["unavailable", "workbench.artifacts.reason.unreadable-at-export", "goal.output.proposal"],
+  ] as const;
+  const versions = omitted.map(([reason, textKey, type]) => {
+    const version_uuid = crypto.randomUUID();
+    const { payload: _body, ...fields } = registration({ artifact_id: version_uuid });
+    library.artifacts.commands.registerVersion({ ...fields, version_uuid, content: {
+      kind: "reference", content_ref: "unavailable://" + version_uuid, digest: "sha256:" + "a".repeat(64), size_bytes: 20, available: false,
+    } });
+    library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: fields.actor_id, version_uuid, reason });
+    ledger.commands.put(access, { key: version_uuid, type, cause: "Fixed version brought without a body",
+      source: { module: "plugins", plugin_id: builtinPluginUuid("goals"), object_type: "goal", id: "V1", version: null, scope },
+      target: { module: "artifacts", id: version_uuid, version: null, scope } });
+    return { version_uuid, reason, textKey };
+  });
+  for (const language of ["zh", "en", "ja"]) {
+    const goal = await readGoalDocument(origin, "", "V1", language);
+    for (const { version_uuid, reason, textKey } of versions) {
+      const response = await surface(exactPath(version_uuid), language);
+      assert.equal(response.status, 200);
+      const detail = await response.text();
+      const words = escapeHtml(readWorkbenchText(textKey, language));
+      assert.ok(words && words !== textKey && detail.includes(words), language + " detail " + reason);
+      assert.ok(goal.includes(words), language + " goal " + reason);
+      assert.ok(!detail.includes(">" + reason + "<") && !goal.includes(">" + reason + "<"));
+      assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid })?.unavailable_reason, reason);
+    }
+  }
+});
+
+test("Artifact availability messages follow the language when the plugin keeping a fixed version leaves the project", async t => {
+  const { home, host, createProject, origin, withCatalog } = await openTestHome(t);
+  const plugin_id = builtinPluginUuid("pages");
+  const { project_id, reference } = await createProject("Kept versions", [plugin_id]);
+  const person = await host.localPersonContext(reference);
+  const client = bindActionClient(host.actionClient(reference), () => person);
+  const { document } = await client.invoke(pagesActions.create, { title: "Report", markdown: "First edition" });
+  const { artifact } = await client.invoke(pagesActions.artifactPin, { subject_id: document.id });
+  const url = origin + "/projects/" + project_id + exactPath(artifact.version_uuid);
+  const detail = async (language: string) => {
+    const response = await fetch(url, { headers: { "accept-language": language, "x-molis-work-fragment": "artifact-workbench" } });
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  assert.ok((await detail("en")).includes("First edition"));
+  await withCatalog({ homeDirectory: home }, catalog => catalog.removeProjectPlugin({ project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID }));
+  await host.closeProject(reference);
+  for (const language of ["zh", "en", "ja"]) {
+    const html = await detail(language);
+    assert.ok(html.includes(escapeHtml(readWorkbenchText("workbench.artifacts.error.owner-unavailable", language))), language);
+    assert.ok(!html.includes("owner_unavailable") && !html.includes("First edition"));
+  }
 });
 
 test("Artifact navigation and export retain the selected catalog Project", async (t) => {

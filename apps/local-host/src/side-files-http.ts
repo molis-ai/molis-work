@@ -21,7 +21,7 @@ import { subjectContextAction, subjectContextInput, subjectContextText } from "@
 import { pluginTextOwner, safeExternalHref, say, t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { promptOverrideActions } from "./agent-definitions/kit-report.js";
-import { artifactProducerSources, declaredArtifactTypes, importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-type-registry.js";
+import { artifactProducerSources, artifactReasonText, declaredArtifactTypes, importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-type-registry.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { matchingActions } from "./local-host-project-line.js";
@@ -611,7 +611,8 @@ export function stageArtifact(view: SubjectArtifactEmbed["view"], typeTitle?: st
     : document ? t.text("workbench.browser-ui.document-version-saved-import-later-changes-source-not")
     : reason === "consumer_missing" ? t.text("workbench.browser-ui.no-compatible-plugin-open-version-inspect-its-information")
     : t.text("workbench.browser-ui.pinned-version-later-changes-original-do-not-change");
-  const { artifact_id, title, version, created_at, unavailable_reason } = selected;
+  const { artifact_id, title, version, created_at } = selected;
+  const unavailable_reason = artifactReasonText(selected);
   return {
     version_uuid,
     selected: {
@@ -635,7 +636,7 @@ function stageArtifactLink({ view, proposal }: SubjectArtifactEmbed): UiStageArt
     version: selected?.version ?? null,
     title: selected?.title ?? null,
     state: !selected ? "missing" : selected.availability !== "available" ? "unavailable" : selected.lifecycle_state === "archived" ? "archived" : "available",
-    reason: selected?.unavailable_reason ?? null,
+    reason: selected ? artifactReasonText(selected) : null,
   };
 }
 

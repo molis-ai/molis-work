@@ -12,7 +12,7 @@ import {
   type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
-import { artifactProducerSources, artifactContinuers, continuerReadsFile, importedDocumentWarnings, type ArtifactTypeDeclaration, type ReadArtifactDisplay } from "./artifact-type-registry.js";
+import { artifactProducerSources, artifactReasonText, artifactContinuers, continuerReadsFile, importedDocumentWarnings, type ArtifactTypeDeclaration, type ReadArtifactDisplay } from "./artifact-type-registry.js";
 import { renderFilePreviewHtml } from "@molis-ai/molis-work-design-system";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile, isImportedDocumentVersion, type ArtifactReference, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionProgressEvent, ArtifactCompareResult, ArtifactContinueResult, ArtifactReferrersResult, FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -371,7 +371,8 @@ export function createLocalArtifactHttp() {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-molis-work-fragment",
         "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff",
       });
-      response.end(artifactWorkbench.fragments({ view, routePrefix: context.routePrefix, primitives, presentation, importedDocumentWarnings, ...(links ? { links } : {}), ...(attachTarget ? {} : { attachTarget }), continuers, handoffExecutors, pluginInputs,
+      const display = selected?.unavailable_reason ? { ...view, selected: { ...selected, unavailable_reason: artifactReasonText(selected) } } : view;
+      response.end(artifactWorkbench.fragments({ view: display, routePrefix: context.routePrefix, primitives, presentation, importedDocumentWarnings, ...(links ? { links } : {}), ...(attachTarget ? {} : { attachTarget }), continuers, handoffExecutors, pluginInputs,
         languagePreview, typeTitle: version => words(version)?.title }, compact ? "frame-block" : "detail", currentLocale()));
       return true;
     } catch (error) {

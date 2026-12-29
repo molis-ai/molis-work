@@ -2,7 +2,7 @@ import { isImportedDocumentVersion, type ArtifactConsumerType, type ArtifactVers
 import { intakeMaterial, isArtifactLinkSubjectsAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactFileDeclaration, PluginConsumableVersion, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, isOwnerKeptVersion, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
 import { pluginTextOwner, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
@@ -201,6 +201,21 @@ const typeKey = (version: ArtifactDisplayIdentity) => JSON.stringify([version.pr
 
 function hostImportedVersion(version: ArtifactDisplayIdentity): boolean {
   return version.producer_plugin_id === ARTIFACT_PRODUCER.plugin_id && isImportedDocumentVersion(version);
+}
+
+/** Only the owner index and missing bundle bodies use these codes. Other explanations are the source's own words. */
+export function artifactReasonText(version: ArtifactVersionRecord): string | null {
+  const reason = version.unavailable_reason;
+  if (isOwnerKeptVersion(version)) {
+    if (reason === "owner_unavailable") return t.text("workbench.artifacts.error.owner-unavailable");
+    if (reason === "owner_unreadable") return t.text("workbench.kept-version.error.unreadable");
+  }
+  if (version.content_ref?.startsWith("unavailable://")) {
+    if (reason === "too_large") return t.text("workbench.artifacts.reason.too-large");
+    if (reason === "bundle_full") return t.text("workbench.artifacts.reason.bundle-full");
+    if (reason === "unavailable") return t.text("workbench.artifacts.reason.unreadable-at-export");
+  }
+  return reason;
 }
 
 /** Imports bind their own text keys. */

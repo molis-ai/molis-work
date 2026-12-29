@@ -140,9 +140,10 @@ test("P2-02: /api/browser/sites and /api/browser/ai preserve 413/400/500 statuse
 });
 
 /** The real browser host and page on a protocol peer, and the uploads and downloads of its temporary Home. */
-async function privateCopies(t: test.TestContext) {
+async function privateCopies(t: test.TestContext, onBodyEnd?: () => void) {
   const f = await browserTransport(t), uploads = f.host.uploadsRoot, downloads = path.join(path.dirname(uploads), "downloads");
   const server = http.createServer((request, response) => {
+    if (onBodyEnd) request.once("end", onBodyEnd);
     void handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), { browsers: () => f.host, projectExists: async () => true });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -167,6 +168,19 @@ async function privateCopies(t: test.TestContext) {
   return { ...f, uploads, downloads, until, ask, upload, given };
 }
 const contract = [{ name: "合同.txt", data: Buffer.from("私人文件").toString("base64") }];
+
+test("the original file choice expires if its page changes as the upload arrives", async t => {
+  let changePage = () => {};
+  const f = await privateCopies(t, () => changePage());
+  const owner = await f.page.ensure();
+  const chooser = await f.ask();
+  changePage = () => f.page.targetInfo({ targetId: owner.targetId, title: "New page", url: "https://new.example/" });
+  assert.equal(await f.upload(chooser, contract), 409);
+  assert.equal(f.page.snapshot().file_chooser, null);
+  assert.equal(f.frames.some(frame => frame.method === "DOM.setFileInputFiles"), false);
+  assert.deepEqual(readdirSync(f.uploads), []);
+  assert.equal(await f.upload(await f.ask(), contract), 200, "a new request from the visible page still works");
+});
 
 test("F4: a copy the page does not take is removed at once, for a changed chooser and for an upload over the limit", { timeout: 60_000 }, async t => {
   const f = await privateCopies(t), chooser = await f.ask();

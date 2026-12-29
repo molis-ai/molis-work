@@ -42,6 +42,32 @@ test("APR-07/08: a refused file handoff preserves the original chooser for a lat
   assert.deepEqual(f.frames.filter(frame => frame.method === "DOM.setFileInputFiles").map(frame => frame.params.files), [[]]);
 });
 
+test("a file choice belongs only to the page the person sees", { timeout: 15_000 }, async t => {
+  const f = await browserTransport(t), parent = await f.page.ensure();
+  await f.page.adoptPopup("foreground");
+  const foreground = await f.page.ensure();
+  f.page.targetInfo({ targetId: foreground.targetId, url: "https://shown.example/", title: "Shown" });
+  await f.chooser();
+  const visible = f.page.snapshot().file_chooser;
+  assert.ok(visible);
+  await f.event("Page.fileChooserOpened", { backendNodeId: 11, mode: "selectMultiple" }, parent.sessionId);
+  assert.deepEqual(f.page.snapshot().file_chooser, visible, "an event from a background tab must not replace the visible choice");
+  await f.page.chooseFiles(visible.id, []);
+  const sent = f.frames.filter(frame => frame.method === "DOM.setFileInputFiles");
+  assert.deepEqual(sent.map(frame => [frame.sessionId, frame.params.backendNodeId]), [[foreground.sessionId, 9]]);
+});
+
+test("a chooser is retired together with its target, even for the person's own upload", { timeout: 15_000 }, async t => {
+  const f = await browserTransport(t), owner = await f.page.ensure();
+  await f.chooser();
+  const choice = f.page.snapshot().file_chooser;
+  assert.ok(choice);
+  f.page.targetGone(owner.targetId, false);
+  await assert.rejects(f.page.chooseFiles(choice.id, []), { code: "browser.load_failed" });
+  assert.equal(f.page.snapshot().file_chooser, null);
+  assert.equal(f.frames.some(frame => frame.method === "DOM.setFileInputFiles"), false);
+});
+
 test("APR-07/08: restarting a page cannot send its retained address after the original round is revoked", { timeout: 15_000 }, async t => {
   const f = await browserTransport(t); await f.page.navigate("https://previous.example/"); await f.host.restart();
   const barrier = f.holdNext("Page.enable"), denial = new Error("round ended during restart"); let current = true;

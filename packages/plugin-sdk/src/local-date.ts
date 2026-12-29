@@ -12,6 +12,24 @@ import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-d
  */
 export const localDate = formatLocalDate;
 
+/** More names than Intl knows zones; a plugin's own spellings of them (any case, any offset) can still be more, so the set starts over when full. */
+const KNOWN_ZONES_LIMIT = 1_024;
+const knownZones = new Set<string>();
+
+/**
+ * A zone accepted by this runtime's Intl implementation. The caller decides how to handle missing input. Building a formatter is the only way to
+ * ask and is slow, and the answer never changes while the process runs, so accepted names are remembered; a refused one is asked again.
+ */
+export function isTimeZone(value: unknown): boolean {
+  if (typeof value !== "string" || !value.length) return false;
+  if (knownZones.has(value)) return true;
+  try { new Intl.DateTimeFormat(undefined, { timeZone: value }); }
+  catch { return false; }
+  if (knownZones.size >= KNOWN_ZONES_LIMIT) knownZones.clear();
+  knownZones.add(value);
+  return true;
+}
+
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 

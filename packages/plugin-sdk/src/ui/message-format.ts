@@ -1,4 +1,5 @@
 import { type TextArg, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isTimeZone, localDate } from "../local-date.js";
 import { fillMessage } from "../json-value.js";
 
 // One sentence, formatted (specs/font-and-skin-system/a-section-contract.md §3.5). The plural form is chosen and the values are written with
@@ -12,13 +13,6 @@ export interface MessageFormatOptions {
 }
 
 type Locale = string | undefined;
-
-/** Intl is the authority on the zones this runtime can actually display. */
-export function isTextTimeZone(value: unknown): value is string {
-  if (typeof value !== "string" || !value.length) return false;
-  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-  catch { return false; }
-}
 
 const NUMBER_OPTIONS: Readonly<Record<TextNumberStyle, Intl.NumberFormatOptions>> = {
   decimal: {},
@@ -61,11 +55,8 @@ function momentOf(at: string): Moment | null {
 }
 
 function todayUtcDay(now: number, timeZone?: string): number {
-  const today = new Date(now);
-  if (!timeZone) return Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(today);
-  const part = (type: string) => Number(parts.find(item => item.type === type)?.value);
-  return Date.UTC(part("year"), part("month") - 1, part("day"));
+  // A bare ISO calendar date parses at UTC midnight, so DST never shortens or lengthens the comparison day.
+  return Date.parse(localDate(new Date(now), timeZone));
 }
 
 function relativeText(moment: Moment, locale: Locale, now: number, timeZone?: string): string {
@@ -88,7 +79,7 @@ function dateText(moment: Moment, style: TextDateStyle, locale: Locale, now: num
 /** A date in the language. A value that cannot be read is shown as written and reported: one bad row does not fail a whole render. */
 export function formatDate(at: string, style: TextDateStyle, locale: Locale, options: MessageFormatOptions & TextDateOptions = {}): string {
   const timeZone = options.time_zone;
-  if (timeZone !== undefined && !isTextTimeZone(timeZone)) { options.problem?.("ui.text_bad_time_zone"); return at; }
+  if (timeZone !== undefined && !isTimeZone(timeZone)) { options.problem?.("ui.text_bad_time_zone"); return at; }
   try {
     const moment = momentOf(at);
     // With an explicit zone, a time must be an instant, not an unqualified local wall time.

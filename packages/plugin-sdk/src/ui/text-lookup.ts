@@ -1,7 +1,8 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type UiLocalePack, type UiProjectedLocalePack, TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, type OwnedTextRef, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef, type UiMessage, type UiSayOptions, type UiTextProvider, type UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
-import { isTextTimeZone, formatMessage } from "./message-format.js";
+import { isTimeZone } from "../local-date.js";
+import { formatMessage } from "./message-format.js";
 import { escapeHtml } from "./html.js";
 
 /** The failures of the text tools. Only a binding, a wrong installation and a development path raise them: reading words in production never throws. */
@@ -204,7 +205,7 @@ function argValueProblem(arg: Record<string, unknown>, kind: keyof typeof ARG_VA
     return arg.style === undefined || (TEXT_NUMBER_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} is a number, so style must be one of ${TEXT_NUMBER_STYLES.join(", ")}`;
   }
   if (!isText(arg.at)) return `${at}: at must be a non-empty date`;
-  if (arg.time_zone !== undefined && !isTextTimeZone(arg.time_zone)) return `${at}: time_zone must be a supported time zone`;
+  if (arg.time_zone !== undefined && !isTimeZone(arg.time_zone)) return `${at}: time_zone must be a supported time zone`;
   return (TEXT_DATE_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} is a date, so style must be one of ${TEXT_DATE_STYLES.join(", ")}`;
 }
 

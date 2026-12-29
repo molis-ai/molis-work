@@ -1,4 +1,4 @@
-import { localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { isTimeZone, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { DatabaseSync } from "node:sqlite";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -324,9 +324,8 @@ function dayOf(timeZone: string | undefined): (at: unknown) => string {
 }
 
 function checkedTimeZone(timeZone: string | undefined): string | undefined {
-  if (timeZone === undefined) return undefined;
-  try { new Intl.DateTimeFormat("en", { timeZone }); return timeZone; }
-  catch { throw observationErrors.invalid_query("Unknown time zone", { key: "workbench.observation.error.time-invalid", args: { value: timeZone } }); }
+  if (timeZone === undefined || isTimeZone(timeZone)) return timeZone;
+  throw observationErrors.invalid_query("Unknown time zone", { key: "workbench.observation.error.time-invalid", args: { value: timeZone } });
 }
 
 /**

@@ -6,7 +6,7 @@ export interface MadeReport {
   readonly title: string;
   readonly detail: string;
   readonly made: readonly MadeOne[];
-  /** Opens the panel again on the same words, to put them somewhere else instead; `unused` when it is put away with nothing made. Absent for what was added to an existing object. */
+  /** Opens the panel again on the same words, to put them somewhere else instead; `unused` when it is put away without completing the move. Absent for what was added to an existing object. */
   readonly elsewhere?: (unused: () => void) => void;
 }
 
@@ -26,9 +26,9 @@ export interface MakeRequest {
   failed(title: string, why: unknown): void;
   readonly from: { readonly focus: SurfaceFocus; readonly landing?: SurfaceLanding; readonly key: string }
     | { readonly plugin_id: string; readonly intake_id: string; readonly text: string };
-  /** What this replaces (「改放到」): taken back once the new one is made. */
+  /** What this replaces (「改放到」): taken back once every selected replacement is made. */
   readonly instead?: readonly string[];
-  /** Put away with nothing made: what it would have replaced stands, with its own undo. */
+  /** Put away without completing the move: what it would have replaced stands, with its own undo. */
   unused?(): void;
   readonly wrote?: Wrote;
 }

@@ -7576,6 +7576,8 @@
     "workbench.make.find-hint": "Appends to the end without changing existing content.",
     "workbench.make.find-none": "No matching items found",
     "workbench.make.find-indexing": "Updating search index—matches will appear here shortly",
+    "workbench.make.move-progress": "{made} confirmed, {left} remaining. The original stays until all are created.",
+    "workbench.make.move-kept": "The original was kept.",
     "workbench.make.first-stays": "Couldn’t undo the original creation. Check the original item.",
     "workbench.make.not-made": "Couldn’t create: {what}",
     "workbench.make.pick": "Choose",

@@ -81,6 +81,7 @@ export interface MakeViewSnapshot {
   readonly said: string;
   readonly rows: readonly MakeRow[];
   readonly several: boolean;
+  readonly moveMade?: number;
   readonly drafting: boolean;
   readonly destinations: readonly Destination[];
   readonly off: readonly OffPluginEntry[];
@@ -216,9 +217,9 @@ function renderOne(row: MakeRow): string {
   return `${lead ? fieldMarkup(row, 0, lead, true) : ""}${needs.length ? `<h3>${uiText("workbench.make.needs")}</h3>${needs.map(item => fieldMarkup(row, 0, item, false)).join("")}` : ""}${row.error ? note(escapeHtml(row.error), "error") : ""}`;
 }
 
-function renderMany(rows: readonly MakeRow[]): string {
+function renderMany(rows: readonly MakeRow[], heading: string): string {
   const needsInput = (item: ContextualDraftField) => item.state === "missing" || unshown(item);
-  return `<h3>${uiText("workbench.make.found-n", { n: rows.length })}</h3><div class="mw-make__items">${rows.map((row, at) => {
+  return `<h3>${heading}</h3><div class="mw-make__items">${rows.map((row, at) => {
     const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && !needsInput(item) && row.values[item.field]);
     return `<div class="mw-make__item"><input type="checkbox" data-row="${at}" data-keep${row.keep ? " checked" : ""} aria-label="${uiText("workbench.make.include")}">${
       lead ? `<input class="mw-input" data-row="${at}" data-field="${escapeHtml(lead.field)}" aria-label="${escapeHtml(lead.label)}" value="${escapeHtml(row.values[lead.field] ?? "")}">` : ""}${
@@ -260,7 +261,11 @@ function renderBody(view: MakeViewSnapshot): string {
   const write = page ? `<input class="mw-input mw-make__say" data-make-say aria-label="${uiText("workbench.make.say")}" placeholder="${uiText("workbench.make.say")}" value="${escapeHtml(said)}">` : "";
   if (!rows.length) return write + (drafting ? `<div class="mw-make__wait" aria-busy="true" aria-label="${uiText("workbench.make.drafting")}"><span class="mw-skeleton"></span><span class="mw-skeleton"></span></div>`
     : failure ? note(escapeHtml(failure), "error") : "");
-  return write + (rows.length > 1 ? renderMany(rows) : renderOne(rows[0]!)) + renderStatus(view);
+  const partial = view.moveMade !== undefined && !saving ? uiText("workbench.make.move-progress", { made: view.moveMade, left: rows.length }) : "";
+  const fields = rows.length > 1 || !rows[0]!.keep
+    ? renderMany(rows, partial || uiText("workbench.make.found-n", { n: rows.length }))
+    : (partial && note(partial)) + renderOne(rows[0]!);
+  return write + fields + renderStatus(view);
 }
 
 export function renderMakeFoot(view: MakeViewSnapshot): string {

@@ -4,24 +4,26 @@ import { setImmediate as settle } from "node:timers/promises";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
-async function panel(t: TestContext) {
+async function panel(t: TestContext, request: object = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   class Control {
     value = "";
     focused = false;
     readonly dataset: Record<string, string>;
     constructor(dataset: Record<string, string>) { this.dataset = dataset; }
-    matches(selector: string) { return selector === "[data-make-find]" || selector === "input:not([type=checkbox])"; }
-    closest() { return this; }
+    matches(selector: string) { return selector === "[data-make-find]" && this.dataset.find !== undefined || selector === "input:not([type=checkbox])"; }
+    closest(selector: string) { return selector === "[data-make]" ? this : null; }
     focus() { this.focused = true; }
   }
-  const field = new Control({}), take = new Control({ make: "take", at: "0" });
-  const list = { innerHTML: "" };
+  const field = new Control({ find: "" }), take = new Control({ make: "take", at: "0" });
+  const list = { innerHTML: "" }, foot = { innerHTML: "" };
+  const document = new EventTarget();
   const handlers = new Map<string, (event: unknown) => void>();
   const root = {
     style: {}, offsetHeight: 150, innerHTML: "",
     setAttribute() {}, contains: () => false, remove() {}, querySelectorAll: () => [],
     querySelector(selector: string) {
+      if (selector === "footer") return foot;
       if (selector === "[data-make-targets]") return list;
       if (selector === "[data-make-find]") return field;
       if (selector === "[data-make=take]" && list.innerHTML.includes("<button")) return take;
@@ -33,7 +35,8 @@ async function panel(t: TestContext) {
   const realm = {
     Element: Control, HTMLInputElement: Control, window: new EventTarget(), AbortController, crypto, setTimeout, clearTimeout,
     matchMedia: () => ({ matches: false }), t: Object.assign(text, { text }), molisWorkRequest: { text: (error: Error) => error.message },
-    document: { createElement: () => root, body: { dataset: {}, append() {} }, adoptedStyleSheets: [], addEventListener() {} },
+    document: Object.assign(document, { createElement: () => root, body: { dataset: {}, append() {} }, adoptedStyleSheets: [] }),
+    listArg: (items: string[]) => items.join("、"),
     addEventListener() {}, innerWidth: 1200, innerHeight: 800, CSSStyleSheet: class { replaceSync() {} },
     molisWorkMake: undefined as { open(options: object): void } | undefined,
   };
@@ -57,17 +60,199 @@ async function panel(t: TestContext) {
       put: async (_focus: unknown, target: { subject: { id: string } }) => { added.push(target.subject.id); return {}; },
       make: async (_draft: unknown, rows: { link: string }[]) => { made.push(rows[0]!.link); return { made: [{}] }; },
     },
+    ...request,
   });
   await settle();
-  const click = (make: string) => handlers.get("click")!({ target: make === "take" ? take : new Control({ make, row: "0", field: "link" }) });
+  const click = (make: string, key = "") => handlers.get("click")!({ target: make === "take" ? take : new Control({ make, key, row: "0", field: "link" }) });
   const type = (text: string) => { field.value = text; handlers.get("input")!({ target: field }); };
   const enter = () => handlers.get("keydown")!({ key: "Enter", target: field, preventDefault() {} });
   const reply = async (query: string) => {
     searches.get(query)!.resolve({ targets: [{ subject: { id: query }, title: query, plugin_title: "文档", verb: "添加" }] });
     await settle();
   };
-  return { list, added, made, searches, take, click, type, enter, reply };
+  const escape = () => handlers.get("keydown")!({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+  const leave = () => document.dispatchEvent(new Event("molis-work:place-changed"));
+  const keep = (at: number, checked: boolean) => handlers.get("input")!({ target: Object.assign(new Control({ row: String(at), keep: "" }), { checked }) });
+  const edit = (at: number, value: string) => handlers.get("input")!({ target: Object.assign(new Control({ row: String(at), field: "title" }), { value }) });
+  return { list, added, made, searches, take, click, type, enter, reply, root, keep, edit, escape, leave };
 }
+
+type Entry = { title: string; request_id: string };
+type Card = { title: string; detail: string; actions: { label: string; run(): Promise<void> }[]; dismiss?(): void };
+
+async function splitMove(t: TestContext, onlySecond = false) {
+  const cards: Card[] = [], attempts: Entry[][] = [], undos: string[] = [], dismissed: string[] = [];
+  const text = pageTextForPacks("zh", chinesePagePacks());
+  const card = (title: string, detail: string, actions: Card["actions"], _tone: string, dismiss?: () => void) => cards.push({ title, detail, actions, dismiss });
+  const { createCards } = browserModule("contextual/choices", { t: { text }, molisPlacement: { card } });
+  const lives = new Set<string>(), refused = new Set(["乙", "丙"]);
+  const gate = Promise.withResolvers<void>();
+  const original = "甲与乙与丙";
+  const draft = (title: string) => ({
+    title: "记下", provider_title: "随手记", input: { title, request_id: crypto.randomUUID() },
+    form: [{ field: "title", value: title, label: "标题", kind: "line", state: "ready" }], multiple: true,
+    destinations: [{ key: "test", title: "记下", plugin_title: "随手记", multiple: true }, { key: "other", title: "添加", plugin_title: "待办" }],
+  });
+  const state = { changed: false, wait: false, offline: false };
+  const api = {
+    draft: async ({ several, key }: { several?: boolean; key: string }) => several
+      ? { ...draft(original), items: ["甲", "乙", "丙", "不选择"].map(draft) } : draft(key === "other" ? "另一处" : original),
+    make: async (_: unknown, rows: Entry[]) => {
+      attempts.push(Array.from(rows));
+      if (state.wait) await gate.promise;
+      if (state.offline) throw new Error("读取失败");
+      if (rows.length === 1 && refused.has(rows[0]!.title)) throw new Error("未能创建");
+      return { made: rows.map(({ title }) => {
+        if (refused.has(title)) return { error: "未能创建" };
+        lives.add(title);
+        return { subject: { kind: "note", id: title }, undo_token: title };
+      }) };
+    },
+    undo: async (token: string) => {
+      undos.push(token);
+      if (state.changed && token === original || !lives.delete(token)) throw new Error("已修改");
+    },
+    dismissUndo: async (token: string) => { dismissed.push(token); },
+  };
+  const { finished, failed } = createCards(api, {}, assert.fail);
+  const page = await panel(t, { api, done: finished, failed });
+  const run = async (entry: Card, key: string) => {
+    const action = entry.actions.find(item => item.label === text(key));
+    assert.ok(action);
+    await action.run();
+    entry.dismiss?.();
+    await settle();
+  };
+  const make = async () => { page.click("make"); await settle(); };
+  await make();
+  await run(cards.pop()!, "workbench.make.move");
+  page.click("split");
+  await settle();
+  page.keep(3, false);
+  if (onlySecond) { page.keep(0, false); page.keep(2, false); }
+  await make();
+  return { ...page, cards, text, run, make, lives, refused, attempts, gate, state, original, undos, dismissed };
+}
+
+test("moving a split waits for every originally checked row and retries only outstanding choices", async t => {
+  const p = await splitMove(t);
+  assert.deepEqual([...p.lives], [p.original, "甲"]);
+  assert.deepEqual(p.undos, []);
+  assert.ok(p.root.innerHTML.includes(p.text("workbench.make.move-progress", { made: 1, left: 2 })));
+  assert.ok(!p.root.innerHTML.includes("不选择"));
+  p.keep(1, false);
+  p.state.offline = true;
+  await p.make();
+  assert.ok(p.root.innerHTML.includes("读取失败"));
+  p.state.offline = false;
+  p.refused.clear();
+  await p.make();
+  assert.deepEqual([...p.lives], [p.original, "甲", "乙"]);
+  assert.ok(p.root.innerHTML.includes(p.text("workbench.make.move-progress", { made: 2, left: 1 })));
+  assert.ok(p.root.innerHTML.includes("data-keep") && !p.root.innerHTML.includes("data-keep checked"));
+  await p.make();
+  assert.equal(p.attempts.length, 4);
+  p.keep(0, true);
+  await p.make();
+  assert.deepEqual(p.attempts.map(rows => rows.map(row => row.title)), [[p.original], ["甲", "乙", "丙"], ["乙"], ["乙"], ["丙"]]);
+  assert.equal(new Set([p.attempts[1]![1]!, p.attempts[2]![0]!, p.attempts[3]![0]!].map(row => row.request_id)).size, 1);
+  assert.deepEqual(p.undos, [p.original]);
+  assert.deepEqual([...p.lives], ["甲", "乙", "丙"]);
+  const created = p.cards.at(-1)!;
+  assert.equal(created.title, p.text("workbench.make.made-n", { n: 3 }));
+  await p.run(created, "workbench.context-bus.undo");
+  assert.deepEqual([...p.lives], []);
+  assert.deepEqual(p.undos, [p.original, "甲", "乙", "丙"]);
+  assert.deepEqual(p.dismissed, []);
+});
+
+test("a split with just one choice keeps that choice on a refused write", async t => {
+  const p = await splitMove(t, true);
+  assert.deepEqual(p.undos, []);
+  assert.ok(p.root.innerHTML.includes("乙") && !p.root.innerHTML.includes("甲") && !p.root.innerHTML.includes("丙"));
+  p.refused.clear();
+  await p.make();
+  assert.deepEqual(p.attempts.map(rows => rows.map(row => row.title)), [[p.original], ["乙"], ["乙"]]);
+  assert.deepEqual([...p.lives], ["乙"]);
+  assert.deepEqual(p.undos, [p.original]);
+});
+
+test("leaving a partial move returns separate receipts for the original and what was actually made", async t => {
+  const p = await splitMove(t);
+  p.escape();
+  assert.deepEqual([...p.lives], [p.original, "甲"]);
+  assert.equal(p.cards.length, 2);
+  const first = p.cards.find(item => item.detail.startsWith(p.original))!;
+  const partial = p.cards.find(item => item !== first)!;
+  assert.ok(partial.detail.includes(p.text("workbench.make.move-kept")));
+  await p.run(partial, "workbench.context-bus.undo");
+  assert.deepEqual([...p.lives], [p.original]);
+  assert.deepEqual(p.undos, ["甲"]);
+  await p.run(first, "workbench.context-bus.undo");
+  assert.deepEqual(p.undos, ["甲", p.original]);
+  assert.deepEqual(p.dismissed, []);
+});
+
+test("a late successful retry after leaving the page does not remove the original or lose the new receipts", async t => {
+  const p = await splitMove(t);
+  p.refused.clear();
+  p.state.wait = true;
+  p.click("make");
+  p.leave();
+  p.gate.resolve();
+  await settle();
+  assert.deepEqual([...p.lives], [p.original, "甲", "乙", "丙"]);
+  assert.deepEqual(p.undos, []);
+  assert.equal(p.cards.length, 2);
+  await p.run(p.cards.find(item => !item.detail.startsWith(p.original))!, "workbench.context-bus.undo");
+  assert.deepEqual([...p.lives], [p.original]);
+});
+
+test("a changed original is kept with a clear result and its undo is tried only once after the split is complete", async t => {
+  const p = await splitMove(t);
+  p.state.changed = true;
+  await p.make();
+  assert.deepEqual(p.undos, []);
+  p.refused.clear();
+  await p.make();
+  assert.deepEqual(p.undos, [p.original]);
+  assert.deepEqual([...p.lives], [p.original, "甲", "乙", "丙"]);
+  const created = p.cards.at(-1)!;
+  assert.ok(created.detail.includes(p.text("workbench.make.first-stays")));
+  await p.run(created, "workbench.context-bus.undo");
+  assert.deepEqual([...p.lives], [p.original]);
+  assert.deepEqual(p.undos, [p.original, "甲", "乙", "丙"]);
+});
+
+test("changing destinations after partial success ends the unfinished move and returns both undo choices", async t => {
+  const p = await splitMove(t);
+  p.click("to", "other");
+  await settle();
+  assert.deepEqual([...p.lives], [p.original, "甲"]);
+  assert.equal(p.cards.length, 2);
+  await p.make();
+  assert.deepEqual([...p.lives], [p.original, "甲", "另一处"]);
+  assert.deepEqual(p.undos, []);
+  assert.equal(p.cards.length, 3);
+  for (const card of p.cards) card.dismiss?.();
+  assert.deepEqual(p.dismissed.sort(), [p.original, "甲", "另一处"].sort());
+});
+
+test("a retry can be edited without resending confirmed entries or removing the original on a lost response", async t => {
+  const p = await splitMove(t);
+  p.edit(0, "乙  确认时间");
+  p.refused.clear();
+  p.state.offline = true;
+  await p.make();
+  assert.deepEqual(p.undos, []);
+  assert.ok(p.root.innerHTML.includes("乙  确认时间"));
+  p.state.offline = false;
+  await p.make();
+  assert.deepEqual([...p.lives], ["甲", "乙  确认时间", "丙"]);
+  assert.notEqual(p.attempts[1]![1]!.request_id, p.attempts[2]![0]!.request_id);
+  assert.equal(p.attempts[2]![0]!.request_id, p.attempts[3]![0]!.request_id);
+  assert.deepEqual(p.undos, [p.original]);
+});
 
 for (const entry of ["attach", "pick"]) test(`contextual ${entry} keeps the selection tied to the current search`, async t => {
   const page = await panel(t);

@@ -170,6 +170,37 @@ test("selected words open what will be made, with what it needs; made on one pre
   await waitFor(`${CARD}?.textContent.includes('已撤销')`);
   assert.equal(todos().length, 0);
 
+  // Move one entry into two. The actual owner refuses the second write, then accepts just that item on retry.
+  await select(true);
+  const initial = "志愿者两项安排";
+  await evaluate(`(() => { const field = ${lead}; field.value = ${JSON.stringify(initial)}; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await act("make");
+  await waitFor(`${CARD}?.textContent.includes(${JSON.stringify(initial)})`);
+  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '移动到…').click()`);
+  await waitFor(lead);
+  await act("split");
+  await waitFor(`${dates}.length === 2`);
+  await evaluate(`{ const send = window.fetch;
+    window.__attempts = [];
+    window.fetch = (input, init) => {
+      if (!String(input?.url ?? input).includes("/api/contextual/make")) return send(input, init);
+      const body = JSON.parse(init.body);
+      window.__attempts.push(body.inputs.map(row => row.title));
+      if (window.__attempts.length === 1) delete body.inputs[1].title;
+      return send(input, { ...init, body: JSON.stringify(body) });
+    }; }`);
+  await act("make");
+  await waitFor(`${lead}?.value === ${JSON.stringify(LINES[1])} && ${PANEL}.innerText.includes(${JSON.stringify(pageText("zh")("workbench.make.move-progress", { made: 1, left: 1 }))})`);
+  assert.deepEqual(todos().map(item => item.title).sort(), [initial, LINES[0]].sort());
+  await clean("one left to create on a move");
+  await act("make");
+  await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`);
+  assert.deepEqual(await evaluate("window.__attempts"), [LINES, [LINES[1]]]);
+  assert.deepEqual(todos().map(item => item.title).sort(), [...LINES].sort());
+  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '撤销').click()`);
+  await waitFor(`${CARD}?.textContent.includes('已撤销')`);
+  assert.equal(todos().length, 0);
+
   // One line the model finds two things in is split even after it was edited; put together again, the edit is back.
   await select(false);
   await evaluate(`(() => { const field = ${due}; field.value = "2026-12-25"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);

@@ -6945,6 +6945,8 @@
     "workbench.make.find-hint": "末尾に追加します。元の内容は変更されません。",
     "workbench.make.find-none": "一致する項目が見つかりません",
     "workbench.make.find-indexing": "検索インデックスを更新中です。見つかり次第表示します",
+    "workbench.make.move-progress": "{made} 件の作成を確認しました。残り {left} 件ができるまで元の項目は残ります。",
+    "workbench.make.move-kept": "元の項目は残っています。",
     "workbench.make.first-stays": "元の項目の作成を取り消せませんでした。元の項目を確認してください。",
     "workbench.make.not-made": "作成できませんでした：{what}",
     "workbench.make.pick": "選択",

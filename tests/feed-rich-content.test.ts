@@ -120,12 +120,17 @@ test("opening a Feed message shows a repeated title only once and keeps an infor
 
 test("a web search label and personal tags survive a repeated Feed title", () => {
   const title = "週末の展示", tags = ["web_query", "現地  確認"];
-  const entry = feedItem({ title, summary: `**${title}**`, body: "19 時に閉場", source_kind: "web_query", tags });
+  const entry = feedItem({ title, summary: `**${title}**`, body: "19 時に閉場", source_kind: "web_query", source_label: "地元の展示情報", tags });
   for (const locale of ["zh", "en", "ja"] as const) {
     const html = runWithLocale(locale, () => renderPersistedFeedItemDetail(entry));
-    const header = html.slice(0, html.indexOf("</header>"));
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
     assert.equal(header.split(title).length - 1, 1);
-    assert.ok(header.includes(pageText(locale, "feed")("feed.sources.web-search")));
+    assert.ok(html.includes(`data-feed-item-title="${title}"`), "the ignore action keeps the same title");
+    assert.ok(header.includes(entry.source_label));
+    const kind = pageText(locale, "feed")("feed.sources.web-search");
+    assert.ok(header.includes(kind));
+    const same = runWithLocale(locale, () => renderPersistedFeedItemDetail({ ...entry, source_label: kind }));
+    assert.equal(same.slice(same.indexOf("<header"), same.indexOf("</header>")).split(kind).length - 1, 1);
     assert.ok(!header.includes(tags[0]!));
     const labels = html.slice(html.indexOf('class="feed-detail-tags"'));
     for (const tag of tags) assert.ok(labels.includes(`<span>${tag}</span>`));

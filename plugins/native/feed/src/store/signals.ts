@@ -84,7 +84,7 @@ export const SIGNALS_SCHEMA_SQL = `
       at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS signal_events_project_source_idx
-      ON signal_events(source_id, at, event_id);
+      ON signal_events(source_id, at, revision, event_id);
 `;
 
 const signalPageParams = (page: SignalPage): [number, number] => [
@@ -183,9 +183,10 @@ export class SignalsModule implements SignalsApi {
 
   private listEvents(projectId: string, sourceId?: string, page: SignalPage = {}): SignalEvent[] {
     const [limit, offset] = signalPageParams(page);
+    // An edit can share its millisecond with the first delivery. Its random id must not put it ahead of that delivery.
     const rows = sourceId == null
-      ? this.db.all("SELECT * FROM signal_events ORDER BY at, event_id LIMIT ? OFFSET ?", limit, offset)
-      : this.db.all("SELECT * FROM signal_events WHERE source_id = ? ORDER BY at, event_id LIMIT ? OFFSET ?", sourceId, limit, offset);
+      ? this.db.all("SELECT * FROM signal_events ORDER BY at, revision, event_id LIMIT ? OFFSET ?", limit, offset)
+      : this.db.all("SELECT * FROM signal_events WHERE source_id = ? ORDER BY at, revision, event_id LIMIT ? OFFSET ?", sourceId, limit, offset);
     return (rows as Row[]).map((row) => ({
       event_id: asText(row.event_id),
       project_id: projectId,

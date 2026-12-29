@@ -645,10 +645,15 @@ test("Raw Event becomes one durable Signal and resumes after adapter failure wit
         .find((signal) => signal.provider_dedupe_id === "two");
       assert.equal(revised?.revision, 2);
       assert.equal(restartedSignals.query.list(DEMO_PROJECT_ID, sourceId).length, 2);
+      // A clock tick can cover both the original and its edit. Give the edit the lowest id to force the tie.
+      store.db.prepare("UPDATE signal_events SET at = ?, event_id = CASE WHEN revision = 2 THEN 'first-id' ELSE event_id END WHERE source_id = ?")
+        .run("2026-01-01T00:00:00.000Z", sourceId);
       assert.deepEqual(
         restartedSignals.events.list(DEMO_PROJECT_ID, sourceId).map((event) => event.type),
         ["signal.accepted", "signal.accepted", "signal.changed"],
       );
+      assert.equal(restartedSignals.events.list(DEMO_PROJECT_ID, sourceId, { offset: 2, limit: 1 })[0]?.signal_id, revised?.signal_id);
+      assert.equal(restartedSignals.events.list(DEMO_PROJECT_ID, undefined, { offset: 2, limit: 1 })[0]?.revision, 2);
       assert.deepEqual(revisionListener.checkpoint(DEMO_PROJECT_ID, sourceId).cursor, { page: 3 });
 
       const sourceColumns = (store.db.pragma("table_info(feed_sources)") as Array<{ name: string }>).map((column) => column.name);

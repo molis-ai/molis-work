@@ -95,11 +95,13 @@ function renderMeta(model: PersistedFeedDetailModel): string {
   const { item, primitives: p } = model;
   const itemUrl = p.safeExternalHref(item.url);
   const sourceTime = item.source_updated_at ?? item.source_created_at ?? item.imported_at;
-  const source = p.escape(item.source_label) || (item.source_kind === "web_query" ? p.escape(feedSourceKindName(item.source_kind)) : "");
+  const kind = item.source_kind === "web_query" ? feedSourceKindName(item.source_kind) : "";
+  const source = p.escape(item.source_label || kind);
   const mark = p.icon(sourceIconName(item.provider));
   const state = item.disposition === "inbox" ? "feed" : item.disposition;
   return `<div class="feed-detail-meta" data-destination-state="${p.escape(model.inbox_active ? "inbox" : state)}">
     ${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}" title="${uiText("feed.ui.view-source")}">${mark}${source || uiText("feed.ui.view-source")}</button>` : source ? `<span>${mark}${source}</span>` : ""}
+    ${kind && item.source_label && item.source_label !== kind ? `<span>${p.escape(kind)}</span>` : ""}
     ${item.author ? `<span>${p.escape(item.author)}</span>` : ""}
     <time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>
     ${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}

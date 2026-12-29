@@ -1,4 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
 import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
@@ -752,7 +754,23 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.ok(script.includes("connectionSlot") && script.includes("[data-plugin-record-slot-account]"), "the actual Feed owner reads and chooses through the Host's record-slot port");
     const bridge = await fetch(`${origin}/assets/molis-work-plugin-frame.js`);
     assert.equal(bridge.status, 200);
-    assert.ok((await bridge.text()).includes("/api/host/plugin-page-slot"), "the trusted bridge binds through the current page's record-slot path");
+    assert.ok((await bridge.text()) === renderPluginFrameClientScript(), "the host serves the built frame");
+    // Exercise the request, even when the bundler shares an address prefix between methods.
+    const requests: unknown[] = [];
+    const { pageConnectionSlot } = browserModule("plugin-frame/connection-need", {
+      MutationObserver: class {}, HTMLElement: class {}, document: { activeElement: null }, AbortController,
+      async molisWorkRequest(path: string, options: { body: unknown }) {
+        requests.push({ path, body: structuredClone(options.body) });
+        return { service_id: "gmail", connection: null };
+      },
+    });
+    const slot = { slot_id: "gmail", record_key: "example-source" };
+    const receive = pageConnectionSlot({ postMessage() {} }, {
+      alive: true, visible: true, own() {}, whenVisible() {}, observe() {}, assertCurrent() {},
+    }, { hidden: false }, "example-page", (path: string) => prefix + path);
+    receive.project({ data: { connection_slots: [slot] } });
+    await receive({ type: "connection-slot", mode: "read", id: 1, ...slot });
+    assert.deepEqual(requests, [{ path: prefix + "/api/host/plugin-page-slot", body: { ...slot, mode: "read" } }]);
     assert.ok(!script.includes('data-source-config-field="connection_id"'), "and no longer saves an account with the source");
     assert.doesNotMatch(page, /data-feed-connector-token/);
     assert.doesNotMatch(page, /不会迁移账号凭据/);

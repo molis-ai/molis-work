@@ -84,7 +84,7 @@
     "dataset.help.advanced-summary": "Fixed versions and version history",
     "dataset.help.example-1": "Import a CSV file, add columns and filter rows by text",
     "dataset.help.example-2": "Save a fixed version to Artifacts so other plugins can use it",
-    "dataset.help.scope": "Importing a CSV replaces all rows and columns and keeps the title and description. You can undo the replacement or restore the previous table from version history.",
+    "dataset.help.scope": "Importing a CSV replaces all rows and columns and keeps the title and description. If the table had any rows or columns, you can undo the import from the confirmation message or restore the previous contents from version history. After another edit, use version history to restore the table.",
     "dataset.help.title": "Dataset",
     "dataset.help.what": "Create tables in Personal Space or a project, import or export CSV files, filter rows by text, and save fixed versions.",
     "dataset.import.choose-file": "Choose CSV file…",

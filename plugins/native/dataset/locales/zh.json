@@ -78,7 +78,7 @@
     "dataset.help.advanced-summary": "历史版本与固定版本",
     "dataset.help.example-1": "导入 CSV，添加列，再按内容筛选行",
     "dataset.help.example-2": "整理完成后「保存为固定版本」，供其他插件继续分析",
-    "dataset.help.scope": "导入 CSV 会替换所有行和列，标题和说明不变。可撤销替换，也可从历史版本恢复原表。",
+    "dataset.help.scope": "导入 CSV 会替换所有行和列，标题和说明不变。若原表有行或列，可在导入成功的提示中撤销，也可从历史版本恢复。再次修改表格后，只能从历史版本恢复。",
     "dataset.help.title": "数据表",
     "dataset.help.what": "在个人空间或项目中创建数据表，导入和导出 CSV，按内容筛选行，并将定稿保存为固定版本。",
     "dataset.import.choose-file": "选择 CSV 文件…",

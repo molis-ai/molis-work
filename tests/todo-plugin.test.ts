@@ -592,6 +592,33 @@ function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
     todoBrowser, NodeStub, host, word, shownFailures, queried, cssEscape, winListeners, controller, timers, cleanups, loads: () => loads };
 }
 
+test("Todo shows the title that Apply will use and unlocks the draft if the write is refused", async () => {
+  const { page, el, state, todoBrowser, shownFailures } = todoBrowserPage();
+  const candidate = { candidate_id: "a", title: "Estimate", selected: true, kind: "request", owner: {}, evidence: [], uncertain: [] };
+  state.view = "review";
+  state.batches = [{ batch_id: "batch", candidates: [candidate], materials: [], notes: [], reference_only: [], created_at: "2026-12-01" }];
+  (page.renderReview as () => void)();
+  const get = (selector: string) => { const node = el.reviewEl.querySelectorAll(selector)[0]; assert.ok(node, selector); return node; };
+  const edit = () => todoBrowser.runCommand(page, get("[data-todo-candidate-edit-toggle]"));
+  const title = () => get("[data-todo-candidate-field=title]");
+  await edit();
+  title().value = "   ";
+  title().dispatchEvent({ type: "input" });
+  await edit();
+  const preview = get(".todo-candidate-head strong").textContent;
+  await edit();
+  assert.equal(title().value, "   ");
+  const posted = Promise.withResolvers<unknown>(), result = Promise.withResolvers<void>(), refusal = new Error("refused");
+  page.request = (_method: string, _path: string, body: unknown) => { posted.resolve(body); return result.promise; };
+  const submit = todoBrowser.runCommand(page, get("[data-todo-apply]"));
+  assert.deepEqual(structuredClone(await posted.promise), { decisions: [{ candidate_id: "a", action: "add" }] });
+  const waiting = [title().disabled, get("[data-todo-apply]").disabled];
+  result.reject(refusal);
+  await submit;
+  assert.deepEqual([preview, ...waiting, title().disabled, title().value], ["Estimate", true, true, false, "   "]);
+  assert.deepEqual(shownFailures, [refusal]);
+});
+
 test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async t => {
   const { page, state, el, todoBrowser, NodeStub, host, word, shownFailures, queried, cssEscape, winListeners, controller, timers, cleanups, loads } = todoBrowserPage();
   // 1. AbortError must never reveal note / detailNote or add .is-error.

@@ -301,17 +301,17 @@ async function todoUser(t: TestContext, answer?: string) {
   return { user, open };
 }
 
-/** Hold the write or let it through and fail the next list read. Release restores the original client. */
-function interceptTodo(write: "/delete" | "/batch" | "/apply", mode: "hold" | { failRead: "/items" | "/organize" }) {
+/** Hold the write, fail the list read, or do both. Release restores the original client. */
+function interceptTodo(write: "/delete" | "/batch" | "/apply", mode: "hold" | { failRead: "/items" | "/organize"; hold?: true }) {
   return `(() => {
     const request = window.molisWorkRequest, list = ${JSON.stringify(mode === "hold" ? null : mode.failRead)};
     const state = window.todoRequests = { writes: 0, readFailed: false };
-    const held = new Promise(resolve => { state.release = () => { window.molisWorkRequest = request; resolve(); }; });
+    const held = new Promise(resolve => { state.send = resolve; state.release = () => { window.molisWorkRequest = request; resolve(); }; });
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const path = String(url).split("?")[0];
       if (init.method === "POST" && path.endsWith("${write}")) {
         state.writes++;
-        if (!list) await held;
+        if (${mode === "hold" || Boolean(mode.hold)}) await held;
       }
       if (list && init.method === "GET" && path.endsWith(list)) {
         // Do not let a background refresh repair the list during this check.
@@ -735,22 +735,30 @@ test("Todo keeps a confirmed review and its undo when reloading the list fails",
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 2");
   const pending = '[data-todo-candidate="' + batch.candidates[1]!.candidate_id + '"]';
-  await click(pending + " [data-todo-candidate-edit-toggle]");
-  const field = "document.querySelector(" + JSON.stringify(pending + " [data-todo-candidate-field=title]") + ")";
-  await waitFor(field);
-  await evaluate(enterText(pending + " [data-todo-candidate-field=title]", "Send final report"));
-  await evaluate(interceptTodo("/apply", { failRead: "/organize" }));
+  const title = "[data-todo-candidate-field=title]", other = pending + " " + title;
+  await click("[data-todo-candidate-edit-toggle]");
+  await waitFor("document.querySelector('[data-todo-candidate-field=title]')");
+  await evaluate(enterText(title, "Check final totals"));
+  await evaluate(enterText("[data-todo-candidate-field=due_date]", "2030-05-03"));
+  await evaluate(interceptTodo("/apply", { hold: true, failRead: "/organize" }));
   await click("[data-todo-apply]");
+  await waitFor("window.todoRequests.writes === 1");
+  await click(pending + " [data-todo-candidate-edit-toggle]");
+  await waitFor(`document.querySelector(${JSON.stringify(other)})`);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-candidate-field=title]')].map(field => field.disabled)"), [true, false]);
+  await evaluate(enterText(other, "Send final report"));
+  await evaluate("window.todoRequests.send()");
   await waitFor("window.todoRequests.readFailed && !document.querySelector('[data-todo-note]').hidden");
-  const tasks = async () => (await project.user.invoke(todoActions.list, { view: "all" })).items.map(item => item.title);
-  assert.deepEqual(await tasks(), ["Check totals"]);
+  const tasks = async () => (await project.user.invoke(todoActions.list, { view: "all" })).items.map(item => [item.title, item.due_date]);
+  assert.deepEqual(await tasks(), [["Check final totals", "2030-05-03"]]);
   assert.equal(await evaluate("window.todoRequests.writes"), 1);
   const selected = "document.querySelector('[data-todo-pick-candidate]').disabled";
   assert.equal(await evaluate("document.querySelector('[data-todo-undo]').hidden"), false);
   assert.equal(await evaluate("document.querySelector('[data-todo-note-text]').textContent"), pageText("zh", "todo")("todo.note.review-refresh-failed"));
   assert.equal(await evaluate(selected), true);
   assert.equal(await evaluate("document.querySelector('[data-todo-apply]').disabled"), true);
-  assert.equal(await evaluate(field + ".value"), "Send final report");
+  const edits = () => evaluate("[...document.querySelectorAll('[data-todo-candidate-field=title]')].map(field => field.value)");
+  assert.deepEqual(await edits(), ["Send final report"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-ignore-rest]').hidden"), false);
   assert.equal(await evaluate("document.querySelectorAll('[data-todo-candidate-ignore]:enabled').length"), 1);
   await click(pending + " [data-todo-pick-candidate]");
@@ -761,7 +769,8 @@ test("Todo keeps a confirmed review and its undo when reloading the list fails",
   await click("[data-todo-undo]");
   await waitFor("!document.querySelector('[data-todo-apply]').disabled && !" + selected);
   assert.deepEqual(await tasks(), []);
-  assert.equal(await evaluate(field + ".value"), "Send final report");
+  assert.deepEqual(await edits(), ["Check final totals", "Send final report"]);
+  assert.equal(await evaluate("document.querySelector('[data-todo-candidate-field=due_date]').value"), "2030-05-03");
   const current = (await project.user.invoke(todoOrganizeActions.get, { id: batch.batch_id })).batch;
   assert.ok(current.candidates.every(candidate => !candidate.decision));
 });

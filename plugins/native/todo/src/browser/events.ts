@@ -54,7 +54,7 @@ export function listen(page: TodoPage): void {
   }, { signal });
   const editCandidate = (event: Event) => {
     const field = targetElement(event)?.closest<HTMLInputElement | HTMLTextAreaElement>("[data-todo-candidate-field]");
-    if (!field) return;
+    if (!field || field.disabled) return;
     const found = page.candidateOf(field, field.dataset.candidate ?? "");
     if (!found) return;
     const { edits } = choiceFor(page, found.batch, found.candidate), key = field.dataset.todoCandidateField!;

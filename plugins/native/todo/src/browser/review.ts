@@ -42,8 +42,8 @@ export function keptDecisions(page: TodoPage, batch: TodoBatch): CandidateDecisi
   return batch.candidates.filter(candidate => !candidate.decision && choiceFor(page, batch, candidate).picked).map(candidate => {
     const choice = choiceFor(page, batch, candidate);
     const decision: CandidateDecision = { candidate_id: candidate.candidate_id, action: actionFor(candidate) };
-    const edits = { ...choice.edits };
-    if (edits.title?.trim()) edits.title = edits.title.trim();
+    const edits = { ...choice.edits }, title = edits.title?.trim();
+    if (title) edits.title = title;
     else delete edits.title;
     if (Object.keys(edits).length) decision.edits = edits;
     if (choice.accept.size) decision.accept_protected = [...choice.accept];
@@ -89,7 +89,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   };
   const choice = choiceFor(page, batch, candidate), row = make("article", "todo-candidate");
   row.dataset.todoCandidate = candidate.candidate_id;
-  if (candidate.decision) row.setAttribute("data-dimmed", "");
+  if (candidate.decision || choice.submitting) row.setAttribute("data-dimmed", "");
   const pick = make("input", "mw-check");
   pick.type = "checkbox";
   pick.dataset.todoPickCandidate = candidate.candidate_id;
@@ -97,7 +97,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   pick.disabled = Boolean(candidate.decision);
   pick.setAttribute("aria-label", uiText.text("todo.row.select", { title: candidate.title }));
   const body = make("div", "todo-candidate-body"), head = make("div", "todo-candidate-head");
-  head.append(make("span", `todo-candidate-kind todo-candidate-kind--${candidate.kind}`, kindNames[candidate.kind]), make("strong", "", choice.edits.title || candidate.title));
+  head.append(make("span", `todo-candidate-kind todo-candidate-kind--${candidate.kind}`, kindNames[candidate.kind]), make("strong", "", choice.edits.title?.trim() || candidate.title));
   if (candidate.unverified) head.append(make("span", "todo-candidate-unverified", uiText.text("todo.review.unverified")));
   body.append(head);
   const facts = make("div", "todo-meta"), due = choice.edits.due_date !== undefined ? choice.edits.due_date : candidate.due_date;
@@ -164,15 +164,17 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
     actions.append(ignore);
   }
   row.append(pick, body, actions);
+  if (choice.submitting) row.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>("input,textarea,button").forEach(control => { control.disabled = true; });
   return row;
 }
 
 function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   const section = make("section", "todo-batch-review"), head = make("header", "todo-batch-head");
   section.dataset.todoBatchReview = batch.batch_id;
-  const open = batch.candidates.filter(candidate => !candidate.decision).length;
+  const open = batch.candidates.filter(candidate => !candidate.decision).map(candidate => choiceFor(page, batch, candidate));
+  const submitting = open.filter(choice => choice.submitting);
   head.append(make("h2", "", batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length })),
-    make("small", "", `${uiText.text("todo.review.open-count", { count: open })} · ${page.timeLabel(batch.created_at)}`));
+    make("small", "", `${uiText.text("todo.review.open-count", { count: open.length })} · ${page.timeLabel(batch.created_at)}`));
   section.append(head);
   const noteLines = batch.note_entries
     ? batch.note_entries.map(entry => globalThis.say.text({ owner: TODO_PLUGIN_ID, ...batchNoteRef(entry, entry.kind === "material_unreadable" ? uiText.text("todo.batch.material-fallback", { n: entry.index }) : undefined) }))
@@ -205,15 +207,17 @@ function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   const apply = make("button", "mw-btn mw-btn--primary", label || uiText.text("todo.review.pick-first"));
   apply.type = "button";
   apply.dataset.todoApply = batch.batch_id;
-  apply.disabled = !label;
-  const rest = batch.candidates.filter(candidate => !candidate.decision && !choiceFor(page, batch, candidate).picked).length;
+  apply.disabled = !label || submitting.some(choice => choice.picked);
+  const rest = open.filter(choice => !choice.picked).length;
   const ignoreRest = make("button", "mw-btn mw-btn--ghost", uiText.text("todo.review.ignore-rest", { count: rest }));
   ignoreRest.type = "button";
   ignoreRest.dataset.todoIgnoreRest = batch.batch_id;
   ignoreRest.hidden = rest === 0;
+  ignoreRest.disabled = submitting.some(choice => !choice.picked);
   const close = make("button", "mw-btn mw-btn--ghost", uiText.text("todo.review.put-away"));
   close.type = "button";
   close.dataset.todoCloseBatch = batch.batch_id;
+  close.disabled = submitting.length > 0;
   foot.append(apply, ignoreRest, close);
   section.append(foot);
   return section;

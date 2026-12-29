@@ -7,9 +7,21 @@ import { applyLabel, choiceFor, choiceKey, keptDecisions, showAppliedBatch } fro
 const uiText = globalThis.t;
 
 async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDecision[], text: string): Promise<void> {
-  const payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions });
+  // Review commands always read each choice before submitting it. A redraw may replace the controls while we wait.
+  const choices = decisions.map(decision => page.state.choices.get(choiceKey(batch, decision.candidate_id))!);
+  if (!choices.length || choices.some(choice => choice.submitting)) return;
+  for (const choice of choices) choice.submitting = true;
+  page.renderReview();
+  let payload: ApplyPayload;
+  try { payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions }); }
+  catch (error) {
+    for (const choice of choices) choice.submitting = false;
+    if (page.host.scope.alive) page.renderReview();
+    throw error;
+  }
   if (!page.host.scope.alive) return;
-  for (const decision of decisions) page.state.choices.delete(choiceKey(batch, decision.candidate_id));
+  // Keep the person's draft for Undo, never an earlier acceptance of a protected change.
+  for (const choice of choices) { choice.submitting = false; choice.accept.clear(); }
   const undo = { batch_id: payload.change_batch_id };
   page.showNote(text, { undo });
   showAppliedBatch(page, payload.batch);
@@ -80,6 +92,7 @@ const reviewControls: Command = async (page, button) => {
   const owner = candidateId ? page.candidateOf(button, candidateId) : null;
   if (owner && candidateId) {
     const { batch, candidate } = owner, choice = choiceFor(page, batch, candidate);
+    if (choice.submitting) return true;
     if (data.todoCandidateIgnore) { await decide(page, batch, [{ candidate_id: candidateId, action: "ignore" }], uiText.text("todo.note.ignored-one", { title: candidate.title })); return true; }
     if (data.todoCandidateEditToggle) { choice.editing = !choice.editing; page.renderReview(); return true; }
     if (data.todoCandidateSuggest) { choice.edits.planned_date = candidate.suggested_date; page.renderReview(); return true; }

@@ -28,7 +28,7 @@ export interface AssistantWork {
 export type UndoTarget = { change_id: string } | { batch_id: string };
 interface NoteView { readonly key: string; readonly id: string }
 export interface NoteOptions { failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
-export interface CandidateChoice { picked: boolean; editing: boolean; edits: Record<string, string | null | undefined>; accept: Set<string> }
+export interface CandidateChoice { picked: boolean; editing: boolean; submitting?: boolean; edits: Record<string, string | null | undefined>; accept: Set<string> }
 export interface CandidateDecision { candidate_id: string; action: string; edits?: Record<string, string | null | undefined>; accept_protected?: string[] }
 export interface ApplyPayload { readonly batch: TodoBatch; readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
 

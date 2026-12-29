@@ -492,7 +492,7 @@ function wireStyle(root: HTMLElement): void {
     for (const other of all(group, "[data-choice]")) press(other, other === choice);
     canvas.dataset[property] = value;
     if (property === "corner") canvas.style.setProperty("--curve", value + "px");
-    if (property === "emphasis") canvas.style.setProperty("--pigment", choice.querySelector("i")!.style.getPropertyValue("--pigment"));
+    if (property === "emphasis") canvas.style.setProperty("--category", choice.style.getPropertyValue("--category"));
   };
   const buttons = all(root, "[data-local-save],[data-local-toggle]");
   const initialLabels = new Map(buttons.map(button => [button, button.querySelector("[data-slot=button-label]")!.textContent]));

@@ -2,6 +2,10 @@ import { PAGE_CONTROL_INSETS } from "./page-column.js";
 
 const BASE_SHELL_STYLES = `
   * { box-sizing: border-box; }
+  /* One row for the window buttons, 48px through 760px and 52px above it.
+     Use the live viewport width because WebKit can keep the old media query
+     value after the standalone settings window is narrowed. */
+  :root { --window-titlebar-height: calc(48px + 4px * max(0, sign(100vw - 760px))); }
   html { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
   body { width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: none; }
   button, input, textarea, select { font: inherit; }
@@ -156,7 +160,7 @@ export const MORE_STYLES = `
   [aria-invalid="true"] { border-color: var(--red) !important; outline: 1px solid var(--red); outline-offset: -1px; }
   .fact-row { display: flex; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .fact-row:last-child { border-bottom: 0; }
-  .fact-icon { flex: 0 0 auto; margin-top: 4px; color: var(--blue); }
+  .fact-icon { flex: 0 0 auto; margin-top: 4px; color: var(--accent-strong); }
   .fact-row > span:last-child { min-width: 0; display: grid; }
   .fact-row small { color: var(--muted); overflow-wrap: anywhere; }
   .history-list { list-style: none; margin: 0; padding: 0; }

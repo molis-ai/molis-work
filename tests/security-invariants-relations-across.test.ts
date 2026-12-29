@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import type { ActionClient, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
+import { decideRelation, findRelations, type JoinedProjects, keepRead, MAINLINE_HOME_TABLES, type MatterText, type RelationPorts } from "@molis-ai/molis-work-service-mainline";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
+import { relationsRig } from "./fixtures/relations-rig.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+
+/*
+ * What is kept and told of matters of two projects (122-3 ⑥, specs/work-mainline/contract-design.md §14), where the other project goes away, does not
+ * answer or is taken out at the worst moment. Which projects are joined is the test's own to say; reading them for a model is in the security tests.
+ */
+const MINE = "周六 15:00 开会，需要投影仪。", THEIRS = "周六 14:00–18:00 使用投影仪。";
+async function across(t: TestContext) {
+  const f = await relationsRig(t), there = f.project("B"), theirs = typedActionClient(f.host.actionClient(there)), them = { ...f.person, project_id: there.project_id }, project = { project_id: there.project_id, title: "河岸开放日" };
+  const own = await f.matter("召开验收会"), mine = f.note("mine", MINE), other = f.note("theirs", THEIRS); await f.put(mine, own);
+  const its = (await theirs.invoke(them, mainlineItemActions.create, { name: "布置放映区" })).item.item_id; await theirs.invoke(them, mainlineItemActions.holdsBind, { subject: other, target: { kind: WORK_ITEM_KIND, id: its } });
+  const state = { joined: true, client: theirs as ActionClient, signal: undefined as AbortSignal | undefined }, items = { homeDirectory: f.home, declarations: async () => [] };
+  const open = (): JoinedProjects => ({ open: state.joined ? [{ project, client: state.client, caller: { ...them, query_only: true, beforeEffect: async () => {}, ...(state.signal ? { signal: state.signal } : {}) } as ActionExecutionContext }] : [], asleep: [], refused: [], withheld: [], still: async () => new Set(state.joined ? [project.project_id] : []) });
+  const ports: RelationPorts = { ...relationPorts({ observation: f.host.observation!, agents: async () => undefined, manifests: async () => [f.notes.definition.manifest] }), joined: (_caller, _reading, work) => work(open()) };
+  const me = (more: Partial<ActionExecutionContext> = {}) => ({ ...f.person, beforeEffect: async () => {}, ...more }) as ActionExecutionContext;
+  const text = (item_id: string, title: string, id: string, content: string, more: Partial<MatterText> = {}): MatterText => ({ item_id, title, unread: false, things: [{ subject: { kind: "note", id }, title: id, content }], ...more });
+  const texts = [text(own, "召开验收会", "mine", MINE), text(its, "布置放映区", "theirs", THEIRS, { project })];
+  const overlap: RelationSuggestRequest = { kind: "contention", words: "投影仪的使用时间重叠", a: { item_id: own, subject: mine, quote: MINE, mark: "15:00" }, b: { item_id: its, subject: other, quote: THEIRS, mark: "14:00–18:00" } };
+  /** Another matter of this space, with something the first one is told to differ from. */
+  const poster = async () => { const id = await f.matter("更新海报"); await f.put(f.note("poster", "海报写周六 16:00 开会。"), id); texts.push(text(id, "更新海报", "poster", "海报写周六 16:00 开会。")); return { kind: "affected", words: "开会时间不一致", a: overlap.a, b: { item_id: id, subject: { kind: "note", id: "poster" }, quote: "海报写周六 16:00 开会。", mark: "16:00" } } satisfies RelationSuggestRequest; };
+  return { ...f, own, its, state, theirs, me, overlap, poster,
+    keep: (found: RelationSuggestRequest[] = [overlap], more?: Partial<ActionExecutionContext>) => keepRead(me(more), f.client, items, ports, texts, found, open()),
+    told: async (more?: Partial<ActionExecutionContext>) => findRelations(me(more), f.client, items, ports, {}), answer: (relation_id: string, more: Partial<ActionExecutionContext>, choice: "first" | "dismiss" = "dismiss") => decideRelation(me(more), f.client, items, ports, { relation_id, choice, ...(choice === "first" ? { first: own } : {}) }),
+    /** Reading what is theirs goes this way from now on. */
+    reads: (how: () => Promise<never>) => { state.client = { discover: caller => theirs.discover(caller), discoverOne: (caller, ref) => theirs.discoverOne(caller, ref), invoke: (caller, ref, input) => JSON.stringify(input).includes("theirs") ? how() : theirs.invoke(caller, ref, input) }; },
+    kept: () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => writer.prepare("SELECT said FROM mainline_suggestions").all() as { said: string }[]) ?? [] };
+}
+
+test("122-3 a project that closes or does not answer while it is read leaves out what is of it, and nothing of this space's own", { timeout: 90_000 }, async t => {
+  for (const how of ["closes", "is silent"] as const) await t.test(how, async t => {
+    const f = await across(t), differ = await f.poster();
+    assert.equal(await f.keep([f.overlap, differ]), 2);
+    const gone = new AbortController(); f.state.signal = gone.signal;
+    f.reads(() => { gone.abort(new Error("project closing")); return how === "closes" ? Promise.reject(new Error("project closing")) : new Promise<never>(() => {}); });
+    const { relations, missing } = await f.told();
+    assert.deepEqual([relations.map(({ reason }) => reason.words), missing.map(({ code }) => code)], [["开会时间不一致"], ["unread"]]);
+    // The same while what a check found is being kept.
+    assert.equal(await f.keep([{ ...differ, words: "两处的开会时间不同" }]), 1);
+    assert.equal(f.kept().length, 2, "what could not be looked at stays as it was");
+  });
+});
+
+test("C-09 a project taken out while the last thing is asked leaves nothing of the check, and is not told of", { timeout: 90_000 }, async t => {
+  const f = await across(t);
+  await assert.rejects(f.keep([f.overlap, await f.poster()], { beforeEffect: async () => { f.state.joined = false; } }), { code: "mainline.relation_changed" });
+  assert.deepEqual(f.kept(), [], "neither of what else it found");
+  f.state.joined = true; await f.keep();
+  assert.equal((await f.told()).relations.length, 1);
+  // Taken out while it is read to be told: it is asked again before anything is said, though both sentences are still there.
+  f.state.client = { discover: caller => f.theirs.discover(caller), discoverOne: (caller, ref) => f.theirs.discoverOne(caller, ref), invoke: async (caller, ref, input) => { const answer = await f.theirs.invoke(caller, ref, input); f.state.joined = false; return answer; } };
+  assert.deepEqual((await f.told()).relations, []);
+});
+
+test("122-3 the next check takes away what was kept of a project that is not joined any more, also when it finds nothing", { timeout: 90_000 }, async t => {
+  const f = await across(t); await f.keep(); f.state.joined = false;
+  assert.equal(await f.keep([]), 0);
+  assert.deepEqual(f.kept(), []);
+});
+
+test("S-mainline-own-line whoever is not told of a relation between projects learns nothing by its id", { timeout: 90_000 }, async t => {
+  const f = await across(t); await f.keep();
+  const [one] = (await f.told()).relations, assistant = { audience: "agent", principal: { kind: "assistant" } } as const;
+  for (const choice of ["first", "dismiss"] as const) for (const id of [one!.relation_id, "nothing"]) await assert.rejects(f.answer(id, assistant, choice), { code: "mainline.relation_changed" }, `${choice} ${id}`);
+  await assert.rejects(f.answer(one!.relation_id, {}, "first"), { code: "actions.input_invalid" });
+  assert.equal((await f.answer(one!.relation_id, {})).state, "dismissed");
+});

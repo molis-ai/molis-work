@@ -1,3 +1,4 @@
+import { createKeyedQueue, type KeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -70,7 +71,7 @@ export interface WorkDelegationStorage {
 interface DelegationStoreBox {
   readonly storage: WorkDelegationStorage;
   readonly states: Map<string, StoredDelegationState | undefined>;
-  readonly queues: Map<string, Promise<unknown>>;
+  readonly queues: KeyedQueue;
   readonly blocked: Set<string>;
   readonly unreadable: Set<string>;
   readonly uncertain: Map<string, { next: StoredDelegationState; reopens: boolean; receipts: WorkDelegationCancellation[] }>;
@@ -97,11 +98,7 @@ function assertDelegationExecuting(box: DelegationStoreBox, key: string, state: 
 
 function serializeDelegation<T>(box: DelegationStoreBox, key: string, operation: () => Promise<T>): Promise<T> {
   if (box.closed) return Promise.reject(agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }));
-  const previous = box.queues.get(key) ?? Promise.resolve();
-  const run = () => { if (box.closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }); return operation(); };
-  const next = previous.then(run, run); box.queues.set(key, next);
-  void next.finally(() => { if (box.queues.get(key) === next) box.queues.delete(key); }).catch(() => undefined);
-  return next;
+  return box.queues.run(key, () => { if (box.closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }); return operation(); });
 }
 
 async function loadDelegation(box: DelegationStoreBox, key: string, subject?: AgentDelegationSubject, fresh = false): Promise<StoredDelegationState | undefined> {
@@ -192,7 +189,7 @@ export class WorkDelegationStore {
   constructor(readonly storage: WorkDelegationStorage, readonly now: () => number = Date.now, readonly permissions: UnifiedPermissionService) {
     if (!permissions) throw new Error("WorkDelegationStore requires UnifiedPermissionService");
     this.#box = {
-      storage, states: new Map(), queues: new Map(), blocked: new Set(), unreadable: new Set(), uncertain: new Map(),
+      storage, states: new Map(), queues: createKeyedQueue(), blocked: new Set(), unreadable: new Set(), uncertain: new Map(),
       changing: new Set(), invalid: new Map(), endAttempts: new Map(), fences: new Map(), listeners: new Set(),
       cancellations: createDelegationCancellations(), lists: new Set(), closed: false,
     };
@@ -433,7 +430,7 @@ export class WorkDelegationStore {
   async close(): Promise<void> {
     this.#box.closed = true;
     this.#unwatchPermissions();
-    await Promise.allSettled([...this.#box.queues.values(), ...this.#box.lists]); await this.#box.cancellations.close();
+    await Promise.allSettled([this.#box.queues.settled(), ...this.#box.lists]); await this.#box.cancellations.close();
     this.#box.listeners.clear(); this.#box.states.clear(); this.#box.invalid.clear(); this.#box.blocked.clear(); this.#box.endAttempts.clear(); this.#box.fences.clear(); this.#box.unreadable.clear(); this.#box.uncertain.clear(); this.#box.changing.clear();
   }
 }

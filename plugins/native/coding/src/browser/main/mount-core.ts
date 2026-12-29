@@ -35,14 +35,14 @@ function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundS
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, taskPress: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, unsettledWrite: false, answeredAfter: "", checkpointKey: "", checkpointLoading: false,
     choiceDialogs: ["workspace", "goal", "worktrees", "method", "mcp", "character"], composerDrawn: "", composerSendingSessions: new Set(),
-    configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
+    configurations: new Map(), creating: false, current: "", dialogueOffset: 0,
     homeFold: null, archived: null, earlierFingerprint: "", earlierRuns: [],
     freshRuns: new Set(), memoryFollowed: "", freshSentText: new Set(),
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
     indexSignature: "", intent: "execute", writes: null, indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
     materialSelections: new Map(), materialTicket: 0, mcpSourceChoices: [], mcpSourceSelections: new Map(),
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(), drawn: "",
-    olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, planEntries: [],
+    olderPlanEntries: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
     records: [], record: "", stepWork: null, talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
     reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, read: null, reviewsOf: "",
@@ -76,7 +76,6 @@ export function createPage(host: CodingHost): Page | null {
   root.classList.add("mw-layout-primitives");
   root.dataset.workSurfaceLabel = uiText.text("coding.directory.name");
   root.dataset.codingWorkbench = "";
-  root.dataset.characterRunTarget = "";
   root.dataset.codingPrefix = host.route("");
   root.innerHTML = renderCodingContent({
     project_id: host.projectId(), workspace_settings_href: host.route("/settings/workspaces"),

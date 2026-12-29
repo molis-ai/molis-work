@@ -95,12 +95,12 @@ async function openSurface(surface: SurfaceCase): Promise<ChromePage> {
   const file = join(directory, `focus-${pageIndex++}-${surface.name}.html`);
   await writeFile(
     file,
-    `<!doctype html><html lang="zh" data-theme="light" data-resolved-theme="light" data-ui-skin="pure-studio"><head><meta charset="utf-8"><style>${css}
+    `<!doctype html><html lang="zh" data-theme="light" data-resolved-theme="light" data-ui-skin="garden-pottery@1"><head><meta charset="utf-8"><style>${css}
       html, body { margin: 0; padding: 16px; display: block; }
       .probe-red { outline: 2px solid var(--red); }
       .probe-ring { border: 1px solid var(--control-ring); }
       .probe-highlight { outline: 2px solid Highlight; }
-    </style></head><body class="${surface.bodyClass}" data-ui-skin="pure-studio">
+    </style></head><body class="${surface.bodyClass}" data-ui-skin="garden-pottery@1">
       <span id="probe-red" class="probe-red"></span>
       <span id="probe-ring" class="probe-ring"></span>
       <span id="probe-highlight" class="probe-highlight"></span>

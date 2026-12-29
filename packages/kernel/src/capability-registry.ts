@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -342,7 +343,7 @@ export async function discoveredActionViewsAsync(
         return view;
       };
       pending.push(
-        typeof (availability as PromiseLike<ActionAvailability>).then === "function"
+        isThenable(availability)
           ? (availability as Promise<ActionAvailability>).then(finalize)
           : finalize(availability as ActionAvailability),
       );

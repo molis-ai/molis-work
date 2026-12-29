@@ -4,6 +4,8 @@
 
 ## 交付与证据
 
+第八轮在真实设置页复查损包卸载。安装清单不可读时，折叠行只显示一串 UUID，用户无法确认那是插件编号。此时由设置页说明名称不可用、标出原插件 ID，详情和卸载确认使用同一名称。仍只依赖可信安装行，保留可读清单的本地化名称，不改变卸载对象、数据选择或恢复规则。用 `tests/security-invariants-package-install-sheet.e2e.test.ts` 检查两种行和操作对象，在隔离项目移走包入口后核对中英文窄窗和键盘卸载后保留的数据。
+
 按第 27 批原交付要求实施并验收两项。Home 和项目从真实设置入口完成损包卸载、数据保留反馈和失败重试。沙箱生图在现行通道边界下交付真实尺寸，授权失效时撤销交付和释放暂存。 [第 27 批第 4 项](../../../post-anticorruption-roadmap/reference/batches/27.md#batch-27-item-4)、[完整 Goal](../../../post-anticorruption-roadmap/reference/batches/27.md#goal-prompt)
 
 | 证据 | 本稿状态与最终门槛 |

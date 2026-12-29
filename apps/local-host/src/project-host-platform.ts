@@ -1,3 +1,4 @@
+import { assistantRefused } from "./assistant/assistant-round-actions.js";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { spaceName } from "./personal-space.js";
 import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
@@ -200,7 +201,8 @@ export function buildHostPlatformProviders(parts: {
     browserSettingsProvider(), computerSettingsProvider(), voiceSettingsProvider(), promptsActionProvider(), connectorWebDoorProvider(), modelWebSettingsProvider(),
     pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins),
-      keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false }, {
+      keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
+      refusedAssistant: (caller, view) => assistantRefused(assistantStore?.().disabledActions(LOCAL_PERSON_ACTOR_ID), localHost.permissions?.service, view, caller) }, {
       home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home), host: () => localHost,
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
     }) : undefined, taskReviews),

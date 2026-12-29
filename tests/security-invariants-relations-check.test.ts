@@ -8,6 +8,7 @@ import type { Relation, RelationsCheckResult, RelationsFindResult } from "@molis
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { joinedProjects } from "../apps/local-host/dist/joined-projects.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
@@ -183,4 +184,62 @@ test("122-3 two matters of one other project are for a check there: the personal
   await f.matter(PERSONAL, "Acceptance meeting", NEEDS);
   const { compared: now, found } = await f.check();
   assert.deepEqual([now, found, f.asked.length, f.rows()], [true, 0, 1, []]);
+});
+
+test("122-3 what the person refused their Assistant one by one is not read for the check either, nor are the work items where it may not read those", { timeout: 180_000 }, async t => {
+  const f = await checked(t, async () => FOUND), project_id = f.project.project_id, reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project_id }), client = f.host.actionClient(reference), me = () => f.host.localPersonContext(reference);
+  const refuse = (id: string) => f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: { kind: "partition", partitionId: project_id }, subjectKey: "assistant", capability: capability.action(id), origin: "explicit_grant", effect: "deny", source: "ui_toggle" });
+  for (const [title, text] of [["Guide", OPENS], ["Signup", ENTERS]] as const) {
+    const { document } = await client.invoke(await me(), pagesActions.create, { title, body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] } }) as { document: { id: string } };
+    await f.matter(title, { kind: "pages_document", id: document.id });
+  }
+  await refuse("pages.subject.read");
+  const { result } = await f.check();
+  assert.deepEqual([result?.compared, result?.unread.length, f.asked.length], [false, 2, 0], "told as not read, and no model is asked");
+  await refuse("mainline.read");
+  assert.equal((await f.check()).type, "error");
+  assert.equal(f.asked.length, 0);
+});
+
+test("S-mainline-own-line each joined project is read by its own rules: a credential file, what is kept from AI there and what the Assistant is refused there are not sent", { timeout: 240_000 }, async t => {
+  const f = await spaces(t, async () => ({ relations: [] })), day = f.project.project_id, me = () => f.host.localPersonContext(f.ref(f.project)), client = () => f.host.actionClient(f.ref(f.project));
+  await f.matter(PERSONAL, "Acceptance meeting", NEEDS); await f.matter(PERSONAL, "Poster", "The poster is green.");
+  const area = await f.matter(day, "Screening area", BUSY), floor = await f.matter(day, "Sponsors", "The floor price is 90k.");
+  await writeFile(join(f.directory, ".env"), "INTERNAL_NOTE=the launch codename is BLUEFIN\n");
+  const { item } = await f.at<{ item: { item_id: string } }>(day, "items/create", { name: "Secrets" }); await f.at(day, "holds/bind", { subject: { kind: "workspace_file", id: `${f.workspaceId}:.env` }, target: { kind: "work_item", id: item.item_id } });
+  await f.use({ join: day });
+  const subjects = [area, floor].map(({ document }) => ({ kind: "pages_document", id: document.id })), waited = Date.now() + 20_000;
+  while ((await client().invoke(await me(), knowledgeManageActions.cards, { subjects }) as { cards: unknown[] }).cards.length < 2) { assert.ok(Date.now() < waited, "the documents have no knowledge card"); await new Promise(done => setTimeout(done, 50)); }
+  await client().invoke(await me(), knowledgeManageActions.exclude, { subject: subjects[1]!, excluded: true });
+  const project = { project_id: day, title: f.project.display_name }, receipts = async () => (await client().invoke(await me(), knowledgeManageActions.receipts, { subject: subjects[0]! }) as { total: number }).total, before = await receipts();
+  const { projects, unread } = await f.check();
+  assert.deepEqual([projects, unread], [[project], [{ item_id: item.item_id, title: "Secrets", project }]]);
+  for (const [word, sent] of [[BUSY, true], ["90k", false], ["BLUEFIN", false]] as const) assert.equal(f.asked.at(-1)!.includes(word), sent, word);
+  assert.equal(await receipts(), before + 1, "read by the AI there, and kept as such; the person's own look is not");
+  await f.find(); assert.equal(await receipts(), before + 1);
+
+  const refuse = (id: string, effect: "deny" | "allow" = "deny") => f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: day }, { scope: { kind: "partition", partitionId: day }, subjectKey: "assistant", capability: capability.action(id), origin: "explicit_grant", effect, source: "ui_toggle" });
+  await refuse("pages.subject.read");
+  assert.deepEqual((await f.check()).unread.length, 2);
+  assert.ok(!f.asked.at(-1)!.includes(BUSY));
+  for (const whole of ["mainline.read", "mainline.elsewhere.read"]) {
+    await refuse(whole);
+    const { withheld, projects: none, checked: own } = await f.check();
+    assert.deepEqual([withheld, none, own], [[project], undefined, 2], whole);
+    assert.ok(!f.asked.at(-1)!.includes("Screening area"), whole);
+    await refuse(whole, "allow");
+  }
+});
+
+test("S-mainline-own-line deleting a project takes along what the personal space kept of its work items, and what the person answered to it", { timeout: 180_000 }, async t => {
+  const f = await spaces(t, async () => OVERLAP), day = f.project.project_id;
+  await f.matter(PERSONAL, "Acceptance meeting", NEEDS); await f.matter(day, "Screening area", BUSY);
+  await f.use({ join: day }); assert.equal((await f.check()).found, 1);
+  await f.at(PERSONAL, "relations/decide", { relation_id: (await f.find()).relations[0]!.relation_id, choice: "dismiss" });
+  const left = () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => (writer.prepare("SELECT (SELECT count(*) FROM mainline_suggestions) AS said, (SELECT count(*) FROM mainline_links) AS answered").get()));
+  assert.deepEqual({ ...left() }, { said: 1, answered: 1 });
+  withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => { MAINLINE_HOME_TABLES.forgetProject!.forget(writer, f.other.project_id); });
+  assert.deepEqual({ ...left() }, { said: 1, answered: 1 }, "another project's is not touched");
+  withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => { MAINLINE_HOME_TABLES.forgetProject!.forget(writer, day); });
+  assert.deepEqual({ ...left() }, { said: 0, answered: 0 });
 });

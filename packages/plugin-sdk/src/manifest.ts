@@ -441,7 +441,7 @@ function isWebOrigin(value: unknown): boolean {
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid(`${label} must be an object`);
+  if (!isRecord(value)) invalid(`${label} must be an object`);
   return value as Record<string, unknown>;
 }
 

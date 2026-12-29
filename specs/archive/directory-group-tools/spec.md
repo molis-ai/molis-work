@@ -1,6 +1,6 @@
 # 统一目录里的组内操作
 
-> 2026-12-27 归档。**已实现，待本人试用**。[#4183](https://github.com/molis-ai/molis-work/pull/4183)、[#4187](https://github.com/molis-ai/molis-work/pull/4187)、[#4188](https://github.com/molis-ai/molis-work/pull/4188) 已交付公共目录和首批两个插件。[#4233](https://github.com/molis-ai/molis-work/pull/4233) 和 [#4234](https://github.com/molis-ai/molis-work/pull/4234) 补齐公共状态与历史消息，Inbox 的搜索和失败恢复随本次归档复验。本人试用步骤见 [BL-directory-group-tools-acceptance](../../backlog/BL-directory-group-tools-acceptance.md)。
+> 2026-12-27 归档。**已实现，已通过委托验收**。[#4183](https://github.com/molis-ai/molis-work/pull/4183)、[#4187](https://github.com/molis-ai/molis-work/pull/4187)、[#4188](https://github.com/molis-ai/molis-work/pull/4188) 已交付公共目录和首批两个插件。[#4233](https://github.com/molis-ai/molis-work/pull/4233) 和 [#4234](https://github.com/molis-ai/molis-work/pull/4234) 补齐公共状态与历史消息，Inbox 的搜索和失败恢复随本次归档复验。委托验收结果见 [BL-directory-group-tools-acceptance](../../../docs/qa/2026-12-27/eighth-pass.md)。
 
 一骏已确认工作台整窗样例，首批为 Feed 和 Inbox。两者已通过目录查询提供标题，但 Feed 原来只列每来源五篇，Inbox 只列待办，目录里无法查找或换范围。Feed 在宽屏读正文时还会自画一列。
 
@@ -24,6 +24,8 @@
 基于 `61970b5e8a` 复查 #4183、#4187、#4188。按三个独立改动交付。平台一起维护共享目录合同和渲染，Feed 可独立验证，Inbox 接入等平台合同。无需另拆类型包。按 T0 定向复验、T1 合入前检查，留意同期三语词典和 Inbox 浏览器用例的改动。
 
 ## 整改验收标准
+
+2026-12-28 依照 [#4549](https://github.com/molis-ai/molis-work/pull/4549) 补验订阅正文时，直接写入的网页搜索消息把 `web_query` 显示成了标签。新消息和刷新已有消息时，网页搜索、工作流交付和其他应用转入的内部来源类型都不自动成为标签。保留明确传入的标签，包括与内部名称相同的文字，其他来源的默认标签保持原状。在写入处统一处理，不回写历史内容。用 `tests/feed-item-tags.test.ts`、`tests/feed-runtime-plugin.test.ts` 及目录内打开消息复核。
 
 - **DGT-01** 平台允许只读结果声明部分可用。能读的行仍可打开，提示重试，不能把已读出的行数当成总数，也不能给出确定空态。重试成功后恢复计数。保持原来的纯列表返回方式。用首页简报等纯列表调用方核对现行标题、顺序和待处理标记。
 - **DGT-02** 搜索刷新保留选区及方向，不抢回已移走的焦点。重选同值或重新聚焦搜索不释放正在阅读的结果。多项筛选摘要按当前语言显示。

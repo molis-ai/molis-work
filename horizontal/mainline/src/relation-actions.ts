@@ -121,8 +121,8 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
     return [];
   }));
   const wanted = new Set(request.also), also = (await Promise.all(all.filter(({ relation_id }) => wanted.has(relation_id)).map(one => tell(one, open, names)))).flatMap(one => one ?? []);
-  // Asked before a change, and nothing is in its way now: whoever is in the way of it would stop it again. Where a part of the records is not there, that is not known.
-  const over = missing.length ? [] : asked.filter(({ relation_id }) => wanted.has(relation_id) && !past.has(relation_id) && !all.some(one => one.relation_id === relation_id)), { found: whose } = over.length ? await relations.conversations(caller, over.map(({ session }) => session)) : { found: new Map<string, readonly RelationPlaces[]>() };
+  // Asked before a change, and nothing is in its way now: whoever is in the way of it would stop it again. Where a part of the records since it was asked is not there, that is not known.
+  const over = asked.filter(({ relation_id, at }) => wanted.has(relation_id) && missing.every(({ to }) => to !== undefined && to <= at) && !past.has(relation_id) && !all.some(one => one.relation_id === relation_id)), { found: whose } = over.length ? await relations.conversations(caller, over.map(({ session }) => session)) : { found: new Map<string, readonly RelationPlaces[]>() };
   const free = (await Promise.all(over.map(async one => {
     const by = whose.get(one.session)?.find(at => at.session === one.session)?.conversation;
     return by && (caller.principal?.kind === "human" || await names.quietly(by)) && !await standsInTheWay(caller, client, ports, relations, since, one) ? [{ relation_id: one.relation_id, by }] : [];

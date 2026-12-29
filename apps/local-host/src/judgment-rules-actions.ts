@@ -3,7 +3,7 @@ import { judgmentConnection } from "@molis-ai/molis-work-service-models";
 import { isDeepStrictEqual } from "node:util";
 import { AGENT_MCP_DESTINATION_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
-  ActionError, bindActionHandler, retainActionAuthority,
+  ActionError, bindActionHandler, modelReadsAction, retainActionAuthority,
   type ActionCallContext, type ActionProvider, type ActionRegistryPort, type JudgmentUse, type JudgmentUseReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -163,7 +163,7 @@ export class SystemFunctionsActions {
         }),
         bindActionHandler(functionContextActions.catalog, async (_input, caller) => {
           const { actions, uses } = context(caller);
-          return { catalog: liveHostJudgmentRuleAuthoringCatalog(await actions.discover(caller), uses, this.home, caller.audience === "user") };
+          return { catalog: liveHostJudgmentRuleAuthoringCatalog(await actions.discover(caller), uses, this.home, !modelReadsAction(caller)) };
         }),
       ],
     });

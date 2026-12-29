@@ -1,5 +1,5 @@
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -67,7 +67,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
     opened = work.work_id;
     work = await request.prepare?.(work) ?? work;
     const result = await ports.start(work, request.text, request.materials ?? [], request.context, { ...request.intent, handed: () => { handed = true; } },
-      { beforeStart: async () => { await caller.beforeEffect(); }, assertBeforeStart: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); } });
+      { beforeStart: async () => { await caller.beforeEffect(); }, assertBeforeStart: () => { assertCallerCurrent(caller); } });
     store.requests.finishRequest(actorId, key, result);
     return { work_id: work.work_id };
   } catch (error) {
@@ -220,7 +220,7 @@ export function hostedPlace(ports: HostedPlacePorts, holdFolder: HoldFolder): Ho
         mark: { handed_by: plugin_id, ...(pieces_of_work?.length ? { handed_for: pieces_of_work } : {}), ...(caller_tells?.length ? { caller_tells } : {}) },
         materials: materials.map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),
         intent: { byHost: true, ...(held ? { folder: held } : { no_folder: { default: true } }) },
-        prepare: work => ports.asRole(work, role, () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }) }, caller);
+        prepare: work => ports.asRole(work, role, () => { assertCallerCurrent(caller); }) }, caller);
       const session_id = there(work_id)?.session_id, run_id = store.rounds(work_id)[0]?.run_id;
       if (!session_id || !run_id) throw assistantErrors.state("The conversation has no round", { key: "common.error.conflict" });
       return { work_id, session_id, run_id };

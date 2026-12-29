@@ -12,27 +12,14 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 /** The page's one request helper (packages/ui-host request-client): control headers, one origin, plain Errors with `code`. */
 export const pageRequest = (): UiRequest => molisWorkRequest;
 
-/** Both task pickers read the role's actual ceiling with this scope's live catalog. */
-export function taskRoles(projectId: string, workId: string | undefined, signal: AbortSignal) {
-  const route = "/projects/" + encodeURIComponent(projectId) + "/api/assistant/characters" + (workId ? "?work=" + encodeURIComponent(workId) : "");
-  return pageRequest()<{ catalog: CharacterRoleCatalog | null; role_tools: readonly string[] }>(route, {
-    signal, fallback: globalThis.t.text("workbench.characters.request-failed"),
-  });
-}
-
 /**
  * What a task can choose from: this project's members (the person's originals in personal work), then the roles its plugins bring.
  * A plugin's role carries its plugin's name, which tells it apart from a copy of the same name.
  */
 export function roleRows(catalog: CharacterRoleCatalog, layer: "project" | "personal") {
   const own = layer === "project" ? catalog.members.map(entry => ({ ...entry, ref: entry.role.current })) : catalog.originals;
-  return [...own, ...catalog.plugin_roles].map(entry => ({ ref: stableRefOf(entry.ref), character_id: characterIdOf(entry.ref), title: entry.title,
-    plugin_title: "plugin_title" in entry ? entry.plugin_title : "", availability: entry.availability, host_tools: entry.host_tools }));
+  return [...own, ...catalog.plugin_roles].map(entry => ({ ref: stableRefOf(entry.ref), character_id: characterIdOf(entry.ref), title: entry.title }));
 }
-
-/** The tools a role asks for that this work has not, which it is refused for. A plugin's role is not: it holds here what of its tools this work has too. */
-export const missingTools = ({ ref, host_tools }: Pick<ReturnType<typeof roleRows>[number], "ref" | "host_tools">, roleTools: readonly string[]): string[] =>
-  ref.kind === "plugin" ? [] : host_tools?.filter(tool => !roleTools.includes(tool)) ?? [];
 
 export type Method = "GET" | "POST" | "PUT";
 /** One Characters request: the page's API prefix is already applied; a failure says `角色请求失败` unless the answer explains itself. */

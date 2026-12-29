@@ -1,4 +1,4 @@
-import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { isExactAction, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { undoReader } from "./plugin-changes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderMcpAccessRows, type CapabilitiesView, type CapabilitySection, type McpAccessEntry, type McpAccessModel, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
@@ -342,7 +342,7 @@ export async function handleMcpActionSettingsHttp(request: IncomingMessage, resp
     let scopeMissing = false;
     const project = () => projectId ? withCatalog({ homeDirectory }, catalog => {
       try { const record = catalog.getProject(projectId); return molisWorkHostProjectReference({ projectId, databasePath: record.database_path }); }
-      catch (error) { if (request.method === "GET" && (error as { code?: string }).code === "catalog.project_not_found") { scopeMissing = true; return undefined; } throw error; }
+      catch (error) { if (request.method === "GET" && errorCode(error) === "catalog.project_not_found") { scopeMissing = true; return undefined; } throw error; }
     }) : Promise.resolve(undefined);
     if (request.method === "GET") {
       const reference = await project();

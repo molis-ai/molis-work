@@ -423,7 +423,7 @@ export const STAGE_BOARD_STYLES = `
   .mw-window-demo__tab { padding: 6px 12px; border-radius: 8px 8px 0 0; color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; }
   .mw-window-demo__tab.is-current { background: var(--paper); color: var(--ink); box-shadow: inset 0 2px 0 var(--accent); }
   .mw-window-demo__body { display: grid; gap: 10px; padding: 16px; font-size: 13px; line-height: 20px; color: var(--ink); }
-  .mw-window-demo__link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; justify-self: start; }
+  .mw-window-demo__link { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; justify-self: start; }
   .mw-window-demo__line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
   .mw-window-demo__line > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mw-reflow-demo { display: grid; gap: 12px; inline-size: min(100%, 520px); }

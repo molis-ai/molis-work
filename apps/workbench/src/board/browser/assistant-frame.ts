@@ -126,10 +126,7 @@ const answerQuestion = (id: string, body: string | null) => new Promise<Response
 }, ANSWER_MS));
 
 const READS: Record<string, () => unknown> = {
-  works: () => ({ items: copy(S.works), next_cursor: null }), characters: () => ({ characters: [] }),
-  executors: () => ({ executors: S.executors.map(offer => ({ ...offer, modes: offer.modes.map(mode => ({
-    ...mode, title: document.querySelector(`[data-asst-mode-word="${CSS.escape(offer.plugin_id + "/" + mode.id)}"]`)?.textContent ?? mode.title,
-  })) })) }),
+  works: () => ({ items: copy(S.works), next_cursor: null }), characters: () => ({ catalog: null, role_tools: [] }), names: () => [],
   capabilities: () => ({ capabilities: [] }), methods: () => ({ methods: [] }), "surface-kinds": () => ({ kinds: [] }),
 };
 function answer(url: URL, method: string, body: string | null, signal?: AbortSignal | null): Response | Promise<Response> {

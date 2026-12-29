@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ACTION_ERROR_CODE, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, type ActionCallContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderItem, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationAccountPresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { SOURCE_PULL_EVIDENCE_KEY_MISSING, type ConnectorSourceCatalogEntry, type PluginSourcePullClient, type SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -180,7 +180,7 @@ export function terminalErrorCode(result: SourcePullResult): string | null {
 }
 
 export function safeErrorCode(error: unknown): string {
-  const code = error && typeof error === "object" && "code" in error ? (error as { code?: unknown }).code : undefined;
+  const code = errorCode(error);
   return isSafeCode(code) ? code : "feed.provider_interrupted";
 }
 

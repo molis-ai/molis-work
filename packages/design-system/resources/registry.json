@@ -10,6 +10,14 @@
       "load": "startup"
     },
     {
+      "id": "skin.garden-pottery",
+      "kind": "skin",
+      "owner": "design-system",
+      "package": "@molis-ai/molis-work-design-system",
+      "path": "resources/skins/garden-pottery.json",
+      "load": "startup"
+    },
+    {
       "id": "skin.pure-studio",
       "kind": "skin",
       "owner": "design-system",

@@ -4,7 +4,7 @@ import { resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog
 
 // The catalog board's composed patterns: button groups, tag input, drop zone, stat tiles, item and settings rows, and the data
 // table. They live on the board first: the styles below are the board's own (not in the served sheets), read the interface's semantic
-// tokens with Pure Studio (`pure-studio@1`) values as fallbacks, and move into the page sheets with the first product page that uses them.
+// tokens with Garden & Pottery (`garden-pottery@1`) values as fallbacks, and move into the page sheets with the first product page that uses them.
 
 const SURFACE = "border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper)";
 const RADIUS = "var(--r-control)";

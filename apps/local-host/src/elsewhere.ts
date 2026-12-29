@@ -45,7 +45,8 @@ export async function joinedNow(ports: JoinedPorts, caller: ActionCallContext, r
   const settings = await readPersonalCrossSpaceSettings(service, await ports.partitions());
   const mayRead = (project_id: string) => reader === "person" || service.check({ scope: { kind: "partition", partitionId: project_id }, subject: { kind: "assistant" }, effect: "read", capability: capability.action(elsewhereActions.read.capability_id),
     caller: { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID, call_id: caller.call_id } }).verdict === "allow";
-  return { settings, joined: new Set(settings.enabled ? settings.projects.flatMap(({ project_id, enabled }) => (enabled || settings.all_projects) && mayRead(project_id) ? [project_id] : []) : []) };
+  const chosen = settings.enabled ? settings.projects.flatMap(({ project_id, enabled }) => enabled || settings.all_projects ? [project_id] : []) : [];
+  return { settings, joined: new Set(chosen.filter(mayRead)), withheld: new Set(chosen.filter(id => !mayRead(id))) };
 }
 
 export async function readElsewhere(ports: ElsewherePorts, caller: ActionCallContext, request: ElsewhereReadRequest): Promise<ElsewhereReadResult> {

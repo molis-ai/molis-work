@@ -12,14 +12,15 @@ import type { HostPersonEntry } from "./project-host-ports.js";
  */
 export interface JoinedProjectsPorts extends JoinedPorts { readonly host: () => Pick<HostPersonEntry, "projects" | "quietly" | "observeProjectActivity" | "actionClient" | "localPersonContext"> }
 
-const NONE: JoinedProjects = { open: [], asleep: [], refused: [], still: async () => new Set() };
+const NONE: JoinedProjects = { open: [], asleep: [], refused: [], withheld: [], still: async () => new Set() };
 
 export const joinedProjects = (ports: JoinedProjectsPorts): NonNullable<RelationPorts["joined"]> => async (caller, { only, model }, work) => {
   // The person themself, in their personal space, and never for a model unless they pressed for that.
   if (caller.project_id !== PERSONAL_SPACE_PROJECT_ID || readerOf(caller) !== "person" || answersModel(caller)) return work(NONE);
-  const host = ports.host(), now = () => joinedNow(ports, caller, model ? "assistant" : "person"), { settings, joined } = await now();
-  const these = settings.projects.filter(({ project_id }) => joined.has(project_id) && (!only || only.has(project_id))).map(({ project_id, display_name }): RelationProject => ({ project_id, title: display_name }));
-  if (!these.length) return work({ ...NONE, still: async () => (await now()).joined });
+  const host = ports.host(), now = () => joinedNow(ports, caller, model ? "assistant" : "person"), { settings, joined, withheld: kept } = await now();
+  const among = (ids: ReadonlySet<string>) => settings.projects.filter(({ project_id }) => ids.has(project_id) && (!only || only.has(project_id))).map(({ project_id, display_name }): RelationProject => ({ project_id, title: display_name }));
+  const these = among(joined), withheld = among(kept);
+  if (!these.length) return work({ ...NONE, withheld, still: async () => (await now()).joined });
   return host.quietly(async () => {
     const hold = new AbortController(), open: MatterProject[] = [], asleep: RelationProject[] = [], refused: RelationProject[] = [];
     try {
@@ -33,7 +34,7 @@ export const joinedProjects = (ports: JoinedProjectsPorts): NonNullable<Relation
           open.push({ project, client: host.actionClient(reference), caller: { ...there, query_only: true, allowed_effects: ["read"], beforeEffect: caller.beforeEffect } as ActionExecutionContext });
         } catch { caller.signal?.throwIfAborted(); refused.push(project); }
       }));
-      return await work({ open, asleep, refused, still: async () => (await now()).joined });
+      return await work({ open, asleep, refused, withheld, still: async () => (await now()).joined });
     } finally { hold.abort(); }
   });
 };

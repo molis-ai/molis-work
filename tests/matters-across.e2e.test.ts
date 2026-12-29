@@ -78,7 +78,7 @@ test("122-3 matters of two joined projects: checked when the person presses, dra
     await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-name')].find(one => one.textContent.includes('召开验收会')).click()`);
     await waitFor(`${FRONT}?.acts[0] === '去「船库改建」处理'`);
     await click(`${SCENE} [data-mt-scene=pass]`);
-    await waitFor(`document.querySelector('${SCENE} .mt-scene-title')?.textContent === '不再提示' && !document.querySelector('${SCENE}[data-calm]')`);
+    await waitFor(`document.querySelector('${SCENE} .mt-scene-title')?.textContent === '已设为不再提示' && !document.querySelector('${SCENE}[data-calm]')`);
     await click(`${SCENE} [data-mt-scene=unset]`);
     await waitFor(`!document.querySelector('${LINK} [data-mt-link-undo]') && document.querySelector('${LINK}')?.textContent === '${WORDS}'`);
     assert.equal((await relations()).relations.length, 1);

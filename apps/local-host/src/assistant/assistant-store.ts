@@ -1,7 +1,7 @@
 import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageCursor, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sqliteTableExists, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { workPartition, workReference } from "./assistant-service-shared.js";
 import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "../change-undos.js";
 import path from "node:path";
@@ -46,7 +46,7 @@ export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 type HandoffCheck = { effect_id: string; title: string };
 
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
-export interface StoredWork extends Omit<AssistantWork, "state" | "pending_control" | "delegated_by" | "character_selection_required"> {
+export interface StoredWork extends Omit<AssistantWork, "state" | "pending_control" | "delegated_by"> {
   handoff?: { source: string; session_id: string; key: string; facts: AssistantHandoffFact[]; checks: HandoffCheck[] };
   /** Preserve the original positions of optional facts and the titles of operations until Work records the SDK handoff. */
   handoff_preview?: { preview: AssistantHandoffPreview; checks: HandoffCheck[] };
@@ -54,8 +54,6 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   thread_round?: AssistantThreadRound;
   /** Set only at Host creation. While waiting for the first round's receipts, keep its captions and dedupe keys, never its materials. */
   report?: { pending?: import("./assistant-task-reports.js").ReportNotice[] };
-  /** The next plugin round needs the handover. Read it with that send's current access, never cache document contents here. */
-  pending_handover?: true;
   /** The plugin whose time opened this conversation (`assistant.scheduled.run`): only that plugin may ask how it went. */
   scheduled_by?: string;
   /** That plugin's own kinds for how the round it asked for ends: the first. What the person starts there afterwards is told as in any conversation. */
@@ -99,6 +97,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   continuation_hold?: "input" | "paused" | "stopped";
   /** 「每步先问我」 turned on before the work had a conversation: its next round puts it on that one, which keeps it from then on (`step_pause_mode`). */
   ask_each_step?: true;
+  /** 「完成条件」 written before the work had a conversation: its next round puts it on that one, which keeps it from then on. */
+  done_when?: string;
   /** 无痕 (116-3) of a work with no conversation of its own to keep it on: not started yet, or carried in a plugin's. */
   remembering?: MemoryConversationState;
   /** Work items created by this conversation via `assistant.work-item.join`, until undone. */
@@ -120,8 +120,6 @@ export interface StoredRound {
   delivered_cards?: Pick<StoredCard, "card_id" | "revision">[];
   delivered_takebacks?: string[];
   run_id: string;
-  /** This run received a separate handover material; its first user turn displays `text`. */
-  handover?: true;
   /** Set for a round run in the work's plugin session; the others ran in the Assistant's own session. */
   executor?: "plugin";
   /** The Character that carried it, as frozen at its start. */
@@ -531,7 +529,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -838,7 +836,7 @@ export function createQuestionDrafts(store: Pick<AssistantStore, "get" | "update
   return {
     read,
     save(workId: string, pendingId: string, values: unknown): void {
-      if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
+      if (!/^[\w:.-]{1,200}$/.test(pendingId) || !isRecord(values)) {
         throw assistantErrors.invalid("Invalid question draft.", { key: "common.conversation.draft-unsaved" });
       }
       const work = store.get(actorId, workId);

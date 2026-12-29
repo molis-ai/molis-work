@@ -54,6 +54,9 @@ export interface LoopbackOptions {
   readonly numeric?: boolean;
 }
 
+/** `URL.hostname` without the brackets it keeps round an IPv6 address: what a resolver, a socket and `isIP` take. */
+export const bareHostname = (hostname: string): string => hostname.replace(/^\[|\]$/gu, "");
+
 /**
  * Whether a hostname is a loopback address. Takes the spelling of `URL.hostname` (an IPv6 address keeps its brackets) and
  * the bare IPv6 form that people write in configuration. Nothing else counts: not 127.0.0.2, not 0.0.0.0, not

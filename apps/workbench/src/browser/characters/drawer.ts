@@ -1,3 +1,6 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
+import type { AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
   CharacterMemberEntry,
   CharacterRole,
@@ -27,9 +30,9 @@ const say = (key: string, values?: Record<string, string | number>): string => g
 interface StoredDraft { content: CharacterRoleContent }
 
 function isStoredDraft(value: unknown): value is StoredDraft {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   const content = (value as Record<string, unknown>).content;
-  if (typeof content !== "object" || content === null || Array.isArray(content)) return false;
+  if (!isRecord(content)) return false;
   const draft = content as Record<string, unknown>;
   return typeof draft.title === "string" && typeof draft.instructions === "string"
     && (draft.host_tools === null || Array.isArray(draft.host_tools) && draft.host_tools.every(tool => typeof tool === "string"));
@@ -39,7 +42,7 @@ function createWindowDrafts(key: string) {
   const all = (): Record<string, StoredDraft> => {
     try {
       const stored: unknown = JSON.parse(sessionStorage.getItem(key) || "{}");
-      if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return {};
+      if (!isRecord(stored)) return {};
       return Object.fromEntries(Object.entries(stored).filter(([, value]) => isStoredDraft(value))) as Record<string, StoredDraft>;
     } catch {
       return {};
@@ -77,8 +80,8 @@ export interface DrawerHost {
   note(text: string): void;
   failure(error: unknown): void;
   landed(rowKey: string): void;
-  returnToPicker?(): void;
-  imported(record: CharacterRecord | null, runnable: boolean): void;
+  /** `name`: what @ calls it here. */
+  imported(record: CharacterRecord | null, runnable: boolean, name?: AssistantNamed & { personal?: true }): void;
 }
 
 const button = (options: MwButtonOptions): string => renderButton({ size: "sm", variant: "secondary", ...options });
@@ -116,8 +119,7 @@ class RoleDrawerState {
   protected readonly drafts: WindowDrafts;
   constructor(protected readonly host: DrawerHost) {
     this.panel = host.q("drawer");
-    // Settings can stay open behind the task picker. Each restores and clears only its own drafts.
-    this.drafts = createWindowDrafts("molis.characters.drafts:" + (host.returnToPicker ? "task:" : "") + host.api);
+    this.drafts = createWindowDrafts("molis.characters.drafts:" + host.api);
     this.editor = new RoleEditor(host.q);
   }
 
@@ -213,7 +215,7 @@ class RoleDrawerView extends RoleDrawerState {
       ? { ...content, action_tools: (content.action_tools ?? null) as ActionRef[] | null, character_id: entry.ref.character_id, state: entry.state,
         import_snapshot: content.import_snapshot as CharacterRecord["import_snapshot"] } : null;
     const runnable = Boolean(record && this.host.scope === "project" && entry?.state === "active" && !(this.target.kind === "member" && this.dirty()));
-    this.host.imported(record, runnable);
+    this.host.imported(record, runnable, record ? member ? { id: characterRefKey(member.role.current), title: member.title } : { id: characterRefKey(entry!.ref), title: record.title, personal: true } : undefined);
   }
   protected render(): void {
     if (!this.target) return;
@@ -283,7 +285,7 @@ class RoleDrawerView extends RoleDrawerState {
   }
 }
 
-/** The same editor replaces the roster in Settings or the choices in the task picker. */
+/** The editor replaces the roster in Settings. */
 export class RoleDrawer extends RoleDrawerView {
   private pendingOriginal: { id: string; content: string } | null = null;
   private listScroll = 0;
@@ -314,7 +316,7 @@ export class RoleDrawer extends RoleDrawerView {
     if (scroller) scroller.scrollTop = 0;
     if (kept) this.showNote(say("workbench.characters.draft-restored"));
     // Copy and import can finish after focus has left the role page.
-    const surface = this.panel.closest("[data-characters], [data-task-role-picker]");
+    const surface = this.panel.closest("[data-characters]");
     const back = this.part("back");
     if (this.canRestoreFocus(surface ?? this.panel)) back.focus({ preventScroll: true });
     if (target.kind !== "new") await this.loadContent(seq, true);
@@ -469,7 +471,6 @@ export class RoleDrawer extends RoleDrawerView {
     this.host.imported(null, false);
     const created = this.editor.receipt;
     this.editor.stop();
-    if (this.host.returnToPicker) return this.host.returnToPicker();
     const scroller = this.panel.closest(".settings-content");
     if (scroller) scroller.scrollTop = this.listScroll;
     if (!restoreFocus) return;

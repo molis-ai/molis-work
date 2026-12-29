@@ -16,6 +16,7 @@ import {
 
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import { eventDeliveryFailure } from "./events.js";
+import { drainWork } from "./lifecycle.js";
 
 /** The installation a host event is addressed to: the one that asked for what the event reports. */
 export interface HostEventRecipient {
@@ -150,9 +151,7 @@ export class PluginHostEvents {
 
   /** Wait for queued deliveries and active handlers unwinding after abort. Test and shutdown seam, not a Plugin API. */
   async drain(): Promise<void> {
-    for (let guard = 0; (this.#tails.size > 0 || this.#settling.size > 0) && guard < 1000; guard += 1) {
-      await Promise.all([...this.#tails.values(), ...this.#settling]);
-    }
+    await drainWork(() => [...this.#tails.values(), ...this.#settling]);
   }
 
   observeFailures(listener: (failure: PluginEventDeliveryFailure) => void): () => void {

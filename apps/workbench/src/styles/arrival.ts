@@ -59,10 +59,10 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-chip > button:hover { background: var(--nav-press); color: var(--ink); }
   .ob-chip > button svg { width: 11px; height: 11px; }
   .ob-chip.is-gone { opacity: .5; text-decoration: line-through; }
-  .ob-chip.is-new { background: var(--accent-soft); color: var(--accent); }
+  .ob-chip.is-new { background: var(--accent-soft); color: var(--accent-strong); }
   .ob-token { display: inline; min-width: 0; padding: 0 1px; border: 0; border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 2px; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
   .ob-token:hover { border-color: var(--accent); background: var(--accent-soft); }
-  .ob-token.is-editable { cursor: text; } [inert] .ob-token { border-color: transparent; }
+  .ob-token.is-editable { cursor: text; white-space: pre-wrap; } [inert] .ob-token { border-color: transparent; }
   .ob-page-text { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-card, 12px); background: var(--surface-soft); }
   .ob-page-text > .mw-btn { justify-self: start; }
   .ob-count { display: grid; gap: 8px; justify-items: start; max-width: 420px; }
@@ -74,7 +74,7 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-pack { display: grid; grid-template-columns: 38px minmax(0, 1fr) 16px; align-items: center; gap: 14px; min-height: 68px; padding: 12px 16px; border: 0; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--lift-1); font: inherit; text-align: start; cursor: pointer; }
   .ob-pack:hover { background: var(--surface-soft); }
   .ob-pack > svg { width: 16px; height: 16px; color: var(--faint); }
-  .ob-pack__mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); }
+  .ob-pack__mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent-strong); }
   .ob-pack__mark svg { width: 18px; height: 18px; }
   .ob-pack strong { display: block; font-size: 15px; font-weight: var(--weight-title, 600); line-height: 20px; }
   .ob-pack small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
@@ -155,7 +155,8 @@ export const ARRIVAL_STYLES = String.raw`
   /* A heading focused by the program (a new screen) is not a control; it shows no ring. */
   body.immersive-workbench.arrival-page .arrival [tabindex="-1"]:focus-visible { outline: none; }
   .arrival-titlebar { grid-row: 1; position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 0 12px 0 20px; }
-  html[data-native-desktop="true"] .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
+  html[data-native-desktop="true"] body.arrival-page { --arrival-titlebar-h: var(--window-titlebar-height); }
+  html[data-native-desktop="true"] body.arrival-page .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
   .arrival-stage { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   .arrival .arrival-bar { grid-row: 3; }
   /* The right column stands between the titlebar and the bar, and the stage gives way to it; a phone has it over the stage's foot. */
@@ -163,6 +164,9 @@ export const ARRIVAL_STYLES = String.raw`
   @media (max-width: 760px) { body.arrival-page { --side-sheet-h: min(52dvh, 420px); --side-top: auto; } body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: 0; } }
   .stage-single { height: 100%; padding: 0 var(--sheet-inset, 14px); }
   .stage-single > .stage-sheet { height: 100%; }
+  @media (max-width: 760px), (pointer: coarse) {
+    .arrival[data-screen="unavailable"] .mw-btn { min-width: 44px; min-height: 44px; }
+  }
   .stage-sheet { position: relative; min-width: 0; min-height: 0; overflow: auto; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow); }
   /* A sheet or pane that scrolls takes the keyboard's focus when it has nothing to focus inside; its ring sits inside, where the stage's edge cannot cut it. */
   body.arrival-page .stage-sheet[tabindex="0"]:focus-visible { outline-offset: -2px; }
@@ -373,7 +377,7 @@ export const ARRIVAL_STYLES = String.raw`
   body[data-onboarding-mode] .stage-single { padding: 0; }
   body[data-onboarding-mode] .stage-sheet { border-radius: 0; background: none; box-shadow: none; }
   body[data-onboarding-mode] :is(.arrival-titlebar, .arrival-bar, .opening, .welcome) { padding-inline: var(--guide-edge); }
-  html[data-native-desktop="true"] body[data-onboarding-mode] .arrival-titlebar { padding-left: max(var(--desktop-window-safe-inline-start, 88px), var(--guide-edge)); }
+  html[data-native-fullscreen="true"] body[data-onboarding-mode] .arrival-titlebar { padding-left: var(--guide-edge); }
   body[data-onboarding-mode] .welcome:not(.onboard) .welcome-q { padding-inline: 0; }
   @media (min-width: 901px) {
     body[data-onboarding-mode] .arrival-bar { align-items: center; padding-block: 0 14px; }
@@ -591,7 +595,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-form p { overflow-wrap: anywhere; }
 .login-sheet .account-form input[name="code"] { font-variant-numeric: tabular-nums; letter-spacing: .34em; }
 .login-sheet .account-form input[type="checkbox"] { accent-color: var(--action); margin: 0 8px 0 0; vertical-align: middle; }
-.login-sheet .account-form a { color: var(--accent); white-space: nowrap; }
+.login-sheet .account-form a { color: var(--accent-strong); white-space: nowrap; }
 @media (max-width: 760px) {
   .arrival.login-page { padding-bottom: 0; }
   .login-page .login-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(112px, 23dvh, 185px) minmax(max-content, 1fr); }

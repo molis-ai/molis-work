@@ -18,9 +18,11 @@
 一骏确认订阅样稿后开工。只改 `plugins/native/feed` 的消息列表、阅读和对应测试。全局目录、来源设置、捕捉规则的实现、其他插件和工作台不动。保留原有授权和[附件读取决定](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-5-attachments)。
 
 - 列表按来源、状态、时间与标题识别消息，搜索、来源和筛选仍可用。全局目录直达、列表点入、阅读中刷新与返回保留各自的条件、焦点和位置。
+- 在“已保存”与状态筛选之间切换时，按本人最近一次选择显示勾选和查询结果。刷新、重试和重开页面保持一致，保留搜索词、来源、时间及排序。各筛选组沿用工作台单选键盘操作，方向键移动焦点，回车或空格选择。“加入收件箱”从窄窗菜单移回宽窗工具栏时，仍能用 Tab 键到达。
+- 从文章返回普通列表后，已发出的保存、加入收件箱和忽略继续执行，结果或失败原因在当前界面可见。保留已有撤销和新目标回执。迟到的关联目标或附件不再打开，已开始的列表刷新仍能完成。
 - 原文的可用操作取自阅读查询，左上返回，右上常用操作和更多。按空间收纳，保留手动加入、目标可用性、转为其他类型、忽略和撤销。已完成的去向留在标题下，可查看说明。读长文时仍能操作和跳转章节，失败能原地重试。
 - 正文、摘要和关联资料不重复展示同一段引言。正文为主时，附件按行显示可打开的文件名、大小和可用的提问入口。没有独立正文时突出文件，缺失、失败、不可打开和不可提问按附件实际状态展示。阅读查询没有可靠的语义主次或 PDF 预览数据，不按词语或字数猜测，不预读原件。由本人点击文件名后使用既有预览或桌面打开。样稿中直接展开 PDF 的前提是有可用且获准的预览。
-- 验收执行 `pnpm --filter @molis-ai/molis-work-plugin-feed run build`，`pnpm test:run tests/feed-native-plugin.test.ts tests/feed-stage-races.test.ts tests/feed-attachments.test.ts`。独立测试浏览器复验 `feed-source-menu-refresh`、`feed-convert` 与 `feed-attachments` 的端到端用例，覆盖 390px、600px、宽窗、长文、键盘、菜单、失败和恢复。按插件单独验收。
+- 验收执行 `pnpm --filter @molis-ai/molis-work-plugin-feed run build`，`pnpm test:run tests/feed-native-plugin.test.ts tests/feed-stage-races.test.ts tests/feed-attachments.test.ts tests/feed-page-writes.test.ts`。独立测试浏览器复验 `feed-source-menu-refresh`、`feed-convert` 与 `feed-attachments` 的端到端用例，覆盖 390px、600px、宽窗、长文、键盘、菜单、失败和恢复。按插件单独验收。
 
 ## 1. 目标与边界分工
 

@@ -38,6 +38,15 @@ type StageSelect = (id: string, read?: boolean, kept?: FeedScrollState, reloadDe
 export const shownFeedRow = (row: HTMLElement) => !row.hidden && !row.closest<HTMLElement>("[data-feed-item-wrap]")?.hidden;
 const rowOf = (page: FeedPage, itemId: string) => page.all(ENTRY).find(node => (node.dataset.feedItemId || node.dataset.feedEntryId) === itemId);
 
+/** Ordinary Back keeps the list (and any list read) alive. Only the article's effects have ended. */
+function readerGuard(page: FeedPage, state: FeedStageState) {
+  const check = page.guard(), id = state.selected;
+  return () => {
+    check();
+    if (id !== state.selected) throw new DOMException("Reader closed", "AbortError");
+  };
+}
+
 /** The row leaves the list in place: its neighbours close up and the keyboard moves to the row that took its place. */
 async function stepOutRow(page: FeedPage, collapse: () => boolean, filter: () => void, row: HTMLElement): Promise<void> {
   const rows = page.all(ENTRY).filter(shownFeedRow);
@@ -107,14 +116,15 @@ async function ignoreItem(
   const detail = action.closest<HTMLElement>("[data-feed-detail]");
   const title = action.dataset.feedItemTitle ?? "";
   const panel = page.panel, selection = page.selection;
-  const check = page.guard();
+  const check = readerGuard(page, state);
   try { check(); } catch { return; }
   action.disabled = true;
   const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
   try {
     await page.api("/items/" + encodeURIComponent(itemId) + "/archive", "POST", {});
   } catch (error) {
-    if (host.scope.alive) page.failed(check, error, () => { release(); page.error(error, q("[data-feed-action-status]", detail || host.root)); });
+    release();
+    if (host.scope.alive) page.failed(check, error, () => page.error(error, q("[data-feed-action-status]", detail || host.root)));
     return;
   }
   if (!host.scope.alive) return;
@@ -128,7 +138,7 @@ async function ignoreItem(
     page.change();
     view = page.guard();
     // The list may have been drawn again while Feed answered: the row is the one on the page now.
-    const status = state.quick === "saved" ? "saved" : value("status-filter", "active");
+    const status = value("status-filter", "active");
     const current = rowOf(page, itemId);
     if (current && shownFeedRow(current) && (!state.focusedItem || state.quick === "unread") && status !== "all" && status !== "archived") await stepOutRow(page, collapse, filter, current);
     if (!host.scope.alive) return;
@@ -146,14 +156,14 @@ async function ignoreItem(
  * is not here yet. 「打开」 fetches it first, then shows it beside the page or in the computer's own program. The shell opens a program only
  * within a few seconds of a press, so after a longer download the person is told that the file is here and presses once more.
  */
-async function useAttachment(page: FeedPage, button: HTMLButtonElement): Promise<void> {
+async function useAttachment(page: FeedPage, state: FeedStageState, button: HTMLButtonElement): Promise<void> {
   const { host, q } = page;
   const row = button.closest<HTMLElement>("[data-feed-attachment]");
   if (!row || button.disabled) return;
   const { feedAttachment, feedItemId, feedSubject, feedName, feedFile, feedOpens, feedState } = row.dataset as Record<string, string>;
   const pressed = performance.now();
   const asks = button.dataset.feedAttachmentAction === "ask";
-  const check = page.guard();
+  const check = readerGuard(page, state);
   const subject = { kind: "feed_attachment", id: feedSubject! };
   if (asks) document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { materials: [{ title: feedName, subject }], open: false, ask: true } }));
   const status = q("[data-feed-action-status]", row.closest("[data-feed-detail]") || host.root);
@@ -194,7 +204,7 @@ async function runItemAction(
   const { host, q } = page;
   if (action.disabled) return;
   if (action.dataset.feedAction === "archive") { await ignoreItem(page, state, value, collapse, filter, unignoring, action); return; }
-  const check = page.guard();
+  const check = readerGuard(page, state);
   action.disabled = true;
   const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
   const itemId = action.dataset.feedItemId!, name = action.dataset.feedAction!;
@@ -219,7 +229,7 @@ async function runItemAction(
   } catch (error) {
     page.failed(check, error, () => page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root)));
   } finally {
-    if (page.holds(check)) release();
+    release();
   }
 }
 
@@ -301,7 +311,7 @@ export function createStageActions(
       return;
     }
     const attachment = target.closest<HTMLButtonElement>("[data-feed-attachment-action]");
-    if (attachment) { await useAttachment(page, attachment); return; }
+    if (attachment) { await useAttachment(page, state, attachment); return; }
     const pager = target.closest<HTMLButtonElement>("[data-feed-page],[data-feed-retry-list]");
     if (pager) {
       const retry = pager.hasAttribute("data-feed-retry-list");
@@ -326,11 +336,21 @@ export function createStageActions(
     }
     if (target.closest("[data-retry-feed-detail]")) { if (state.selected) await select(state.selected, true); return; }
     const quickButton = target.closest<HTMLElement>("[data-feed-quick]");
-    if (quickButton) { state.quick = quickButton.dataset.feedQuick || "all"; reload(); return; }
+    if (quickButton) {
+      const next = quickButton.dataset.feedQuick || "all";
+      const status = q<HTMLSelectElement>("[data-feed-status-filter]");
+      if (status && (next === "saved" || state.quick === "saved")) status.value = next === "saved" ? "saved" : "active";
+      state.quick = next;
+      reload();
+      return;
+    }
     const option = target.closest<HTMLElement>("[data-feed-filter-option]");
     if (option) {
       const control = q<HTMLSelectElement>("[data-feed-" + (option.dataset.feedFilterOption === "sort" ? "sort" : option.dataset.feedFilterOption + "-filter") + "]");
-      if (control) control.value = option.dataset.feedFilterValue || "";
+      if (control) {
+        control.value = option.dataset.feedFilterValue || "";
+        if (option.dataset.feedFilterOption === "status" && state.quick !== "unread") state.quick = control.value === "saved" ? "saved" : "all";
+      }
       reload();
       return;
     }

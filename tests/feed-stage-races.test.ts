@@ -679,3 +679,79 @@ test("opening a message and moving on before it is marked read still reads the l
   assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
   assert.equal(h.row1.dataset.feedReadPending, undefined, "the row can be marked read again later");
 });
+
+for (const action of ["save", "inbox", "promote", "archive", "failed save"] as const) {
+  test("ordinary Back keeps late reader results on the list: " + action, async t => {
+    const response = deferred<Record<string, unknown>>();
+    const h = await createStageHarness(t, { apiImpl: () => response.promise });
+    let opened = 0;
+    h.page.host.surfaceFor = () => "goals";
+    h.page.host.openItem = () => { opened++; };
+    const click = (target: ClickTarget) => h.stage.click(target, { preventDefault() {} });
+    await click(clickTarget("[data-feed-entry-id]", h.row1));
+    assert.equal(h.root.dataset.expanded, "true");
+    const button = createArchiveAction("item-1");
+    button.dataset.feedAction = action === "failed save" ? "save" : action;
+    const pending = click(button);
+    assert.equal(h.apiCalls.length, 1);
+    await click(clickTarget("[data-feed-collapse]", {}));
+    assert.equal(h.root.dataset.expanded, "false");
+    assert.equal(h.row1.focused, 1);
+    if (action === "failed save") response.reject(new Error("offline"));
+    else response.resolve(action === "promote" ? { goal_id: "existing", created: false } : {});
+    await pending;
+    assert.equal(opened, 0);
+    assert.equal(h.root.dataset.expanded, "false");
+    assert.equal(h.row1.focused, 1, "late ignore cannot move focus to another row");
+    assert.equal(button.disabled, false);
+    assert.deepEqual(h.errorCalls, [], "the reader is no longer visible");
+    if (action === "archive") assert.equal(typeof h.toasts[0]?.undo, "function");
+    else assert.deepEqual(h.toasts.map(item => item.message), action === "promote" ? [] :
+      [action === "failed save" ? "offline" : action === "save" ? "feed.ui.saved-material" : "feed.ui.added-inbox"]);
+    if (action !== "failed save") assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
+  });
+}
+
+test("ordinary Back while the saved list is being read leaves that read in place", async t => {
+  const read = deferred<void>();
+  const h = await createStageHarness(t, { refreshSubjectImpl: () => read.promise });
+  const click = (target: ClickTarget) => h.stage.click(target, { preventDefault() {} });
+  await click(clickTarget("[data-feed-entry-id]", h.row1));
+  const button = createArchiveAction("item-1");
+  button.dataset.feedAction = "save";
+  const pending = click(button);
+  await flushMicrotasks();
+  assert.equal(h.refreshCalls.length, 1);
+  const signal = h.page.signal();
+  await click(clickTarget("[data-feed-collapse]", {}));
+  assert.equal(signal.aborted, false);
+  read.resolve();
+  await pending;
+  assert.deepEqual(h.toasts.map(item => item.message), ["feed.ui.saved-material"]);
+});
+
+test("ordinary Back lets an attachment finish saving without opening it over the list", async t => {
+  const h = await createStageHarness(t);
+  const saved = deferred<void>();
+  const files: string[] = [];
+  let saves = 0;
+  Object.assign(h.page.host, {
+    invokeAction: () => { saves++; return saved.promise; },
+    nativeFiles: { open: (file: string) => { files.push(file); } },
+  });
+  const click = (target: ClickTarget) => h.stage.click(target, { preventDefault() {} });
+  const row = {
+    dataset: { feedItemId: "item-1", feedAttachment: "a", feedSubject: "s", feedName: "notes", feedOpens: "native", feedFile: "notes.txt", feedState: "away" },
+    setAttribute() {}, removeAttribute() {}, closest: () => null,
+  };
+  const button = { disabled: false, isConnected: true, dataset: { feedAttachmentAction: "open" }, ...clickTarget("[data-feed-attachment]", row) };
+  await click(clickTarget("[data-feed-entry-id]", h.row1));
+  const pending = click(clickTarget("[data-feed-attachment-action]", button));
+  assert.equal(saves, 1);
+  await click(clickTarget("[data-feed-collapse]", {}));
+  saved.resolve();
+  await pending;
+  assert.equal(row.dataset.feedState, "here");
+  assert.deepEqual(files, []);
+  assert.equal(button.disabled, false);
+});

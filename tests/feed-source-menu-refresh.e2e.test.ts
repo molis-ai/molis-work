@@ -335,6 +335,19 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
     return option === document.activeElement && option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   })()`), true);
   await b.setViewport(1680, 960, false);
+  // Within this group the arrows move focus; only pressing the option changes the query.
+  const previousSort = '[data-feed-filter-option=sort][data-feed-filter-value=source]';
+  for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", {
+    type, key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37,
+  }, b.sessionId);
+  await left.waitFor(`document.activeElement === document.querySelector('${previousSort}')`);
+  assert.ok(await left.evaluate(`document.querySelector('${byTitle}').ariaChecked === 'true'`));
+  const readsBeforeEnter = await left.evaluate<number>("t403Reads.total");
+  for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", {
+    type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}),
+  }, b.sessionId);
+  await left.waitFor(`t403Reads.total > ${readsBeforeEnter} && t403Reads.pending === 0 &&
+    document.activeElement === document.querySelector('${previousSort}') && document.activeElement.ariaChecked === 'true'`);
   // Reset disables itself. After the asynchronous redraw the open panel must still handle Escape.
   await left.click('[data-feed-filter-value=github]');
   await left.waitFor("document.querySelector('[data-feed-filter-value=github]')?.ariaChecked === 'true' && t403Reads.pending === 0");
@@ -359,6 +372,7 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
   await right.clientReady();
   await right.click('[data-feed-quick=unread]');
   await right.waitFor("t403Reads.pending === 0 && document.querySelector('[data-feed-quick=unread]').getAttribute('aria-pressed') === 'true'");
+  await right.waitFor("document.activeElement?.dataset.feedQuick === 'unread'");
   await search(right, 'oranges');
   await expectList(right, 'oranges', orange!, 'unread');
   await search(left, 'lemons');
@@ -618,6 +632,20 @@ test("Feed keeps actions above a long read, and moves one command into More when
   const article = `[data-feed-detail="${item.item_id}"]`, find = (selector: string) => `document.querySelector('${article} ${selector}')`;
   const more = "[data-feed-more] > summary", save = "[data-feed-action=save]", inbox = "[data-feed-action=inbox]";
   await view.waitFor(`t403Reads.pending===0 && document.querySelector('${article}')?.dataset.feedDetailRead==='read' && ${find(inbox)}?.checkVisibility() && ${find(".mw-reading-index__toggle")}?.checkVisibility()`);
+  // A command moved out of a menu must also leave that menu's single Tab stop behind.
+  await b.setViewport(390, 760, false);
+  await view.waitFor(`${find(inbox)}.closest('[data-feed-more]')`);
+  await view.click(`${article} ${more}`);
+  await view.waitFor(`${find("[data-feed-action=archive]")}?.checkVisibility()`);
+  for (const [key, windowsVirtualKeyCode] of [["End", 35], ["Escape", 27]] as const) {
+    for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }, b.sessionId);
+    if (key === "End") await view.waitFor(`document.activeElement === ${find("[data-feed-action=archive]")}`);
+  }
+  await b.setViewport(1440, 880, false);
+  await view.waitFor(`${find(inbox)}?.checkVisibility() && !${find(inbox)}.closest('[data-feed-more]')`);
+  await view.evaluate(`${find(".mw-reading-index__toggle")}.focus({preventScroll:true})`);
+  for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, b.sessionId);
+  await view.waitFor(`document.activeElement === ${find(inbox)}`);
   await view.click(`${article} .mw-reading-index__toggle`);
   await view.click(`${article} .mw-reading-index__list button:nth-child(3)`);
   await view.waitFor(`document.activeElement.textContent === '装卸' && document.activeElement.closest('[data-feed-item-slot]').scrollTop > 0`);

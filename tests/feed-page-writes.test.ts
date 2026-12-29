@@ -948,3 +948,48 @@ test("a source opened from a notification, the search or the running panel is ch
   assert.equal(page.root.dataset.selectedSource, "all");
   assert.equal(page.named.length, 1);
 });
+
+test("the latest Saved or status choice controls the list through a failure, retry and reopening", async t => {
+  const controls = () => {
+    const quick = (value: string) => new Node("button", { "data-feed-quick": value });
+    const option = (kind: string, value: string) => new Node("button", { "data-feed-filter-option": kind, "data-feed-filter-value": value });
+    const status = new SelectNode({ "data-feed-status-filter": "" }, ["active", "archived", "saved"], "active");
+    const sort = new SelectNode({ "data-feed-sort": "" }, ["newest", "title"], "newest");
+    const search = new Node("input", { "data-feed-search": "" });
+    const saved = quick("saved"), all = quick("all"), unread = quick("unread"), ignored = option("status", "archived"), byTitle = option("sort", "title");
+    const retry = new Node("button", { "data-feed-retry-list": "" });
+    const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [new Node("span", { "data-feed-read-reason": "" }), retry]);
+    const list = new Node("div", { "data-feed-list": "" }, [search, saved, all, unread, status, sort, ignored, byTitle, error]);
+    return { list, search, saved, all, unread, ignored, byTitle, retry, error };
+  };
+  const first = controls(), page = await feedPage(t, [first.list]);
+  first.search.value = "orchard";
+  await page.click(first.byTitle);
+  await page.click(first.saved);
+  const expect = (status: string, unread = false) => assert.deepEqual(JSON.parse(page.reads.filters.at(-1)!), { status, search: "orchard", sort: "title", ...(unread ? { unread: "true" } : {}) });
+  expect("saved");
+  page.reads.failures = 1;
+  await page.click(first.ignored);
+  expect("archived");
+  assert.equal(first.error.hidden, false);
+  await page.click(first.retry);
+  expect("archived");
+  assert.equal(first.error.hidden, true);
+  assert.equal(first.saved.getAttribute("aria-pressed"), "false");
+  assert.equal(first.ignored.getAttribute("aria-checked"), "true");
+  await page.click(first.unread);
+  expect("archived", true);
+  await page.click(first.saved);
+  expect("saved");
+  assert.equal(first.ignored.getAttribute("aria-checked"), "false");
+  const second = controls();
+  const reads = page.reads.count;
+  page.remount([second.list]);
+  await settle();
+  assert.ok(page.reads.count > reads);
+  expect("saved");
+  assert.equal(second.saved.getAttribute("aria-pressed"), "true");
+  assert.equal(second.ignored.getAttribute("aria-checked"), "false");
+  assert.equal(second.search.value, "orchard");
+  assert.deepEqual(page.sent, []);
+});

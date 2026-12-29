@@ -12,7 +12,7 @@ import { createStageActions, ENTRY, shownFeedRow, type FeedScrollState, type Fee
 
 const uiText = globalThis.t;
 
-const CONTROL_KEYS = ["data-feed-view", "data-feed-filter-trigger", "data-feed-filter-reset", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
+const CONTROL_KEYS = ["data-feed-quick", "data-feed-view", "data-feed-filter-trigger", "data-feed-filter-reset", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
   "data-feed-action", "data-open-source-record", "data-retry-feed-detail"] as const;
 
 /** Find the same reading control after a refresh or a language change. */
@@ -139,7 +139,7 @@ function applyStageFilter(
     const match = state.focusedItem ? data.feedEntryId === state.focusedItem : q("[data-feed-page]") ? true : (page.selection === "all" || (data.feedEntryTask || data.feedEntrySourceId) === page.selection) && (source === "all" || data.feedEntrySource === source) && (provider === "all" || data.feedEntryProvider === provider)
       && (time === "all" || age >= 0 && age <= ({ day: 1, week: 7, month: 30 }[time] ?? 0) * 86400000)
       && (status === "all" || status === "active" ? status === "all" || data.feedEntryStatus !== "archived" : data.feedEntryStatus === status)
-      && (!query || (data.feedEntrySearch || "").includes(query)) && (state.quick === "unread" ? data.feedEntryRead !== "read" : state.quick === "saved" ? data.feedEntryStatus === "saved" : true);
+      && (!query || (data.feedEntrySearch || "").includes(query)) && (state.quick !== "unread" || data.feedEntryRead !== "read");
     (row.closest<HTMLElement>("[data-feed-item-wrap]") || row).hidden = !match;
     return match;
   });
@@ -171,7 +171,7 @@ function applyStageFilter(
 
 function buildStageQueryInput(page: FeedPage, state: FeedStageState, value: (name: string, fallback: string) => string): Record<string, string> {
   if (state.focusedItem) return { filter: JSON.stringify({ item_id: state.focusedItem, status: "all" }) };
-  const input: Record<string, string> = { status: state.quick === "saved" ? "saved" : value("status-filter", "active"), sort: value("sort", "newest") };
+  const input: Record<string, string> = { status: value("status-filter", "active"), sort: value("sort", "newest") };
   if (page.selection !== "all") input.source_id = page.selection;
   const search = value("search", "").trim();
   if (search) input.search = search;
@@ -287,7 +287,7 @@ export function feedStage(page: FeedPage) {
     state.quick = saved?.quick === "unread" || saved?.quick === "saved" ? saved.quick : "all";
     for (const [name, initial] of Object.entries(FILTER_DEFAULTS)) {
       const field = q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]");
-      const value = saved?.fields?.[name];
+      const value = name === "status-filter" && state.quick === "saved" ? "saved" : saved?.fields?.[name];
       if (field) field.value = typeof value === "string" ? value : initial;
     }
   };

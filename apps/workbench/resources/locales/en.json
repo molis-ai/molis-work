@@ -11901,7 +11901,7 @@
     "workbench.side-panel-files.imported-files-documents-saved-project-where-its-agents": "Imported files are saved in this project for AI search and reference. Text is extracted from documents and images. Audio and video are stored as files only. Your originals are unchanged.",
     "workbench.side-panel-files.kept-agents": "Block AI access",
     "workbench.side-panel-files.keyword": "Keyword",
-    "workbench.side-panel-files.kind-file-type-cannot-be-previewed-here-can": "This kind of file ({type}) cannot be previewed here. You can open it in its plugin.",
+    "workbench.side-panel-files.format-unavailable": "Preview is unavailable for {format} files.",
     "workbench.side-panel-files.load-more": "Load more",
     "workbench.side-panel-files.loading-materials": "Loading materials…",
     "workbench.side-panel-files.local-file": "Local file",

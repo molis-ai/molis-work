@@ -63,7 +63,11 @@ class Body extends Element {
       this.forms.set(kind, form);
       for (const [, input, area, text] of contents!.matchAll(/<input\b([^>]*)>|<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gu)) {
         const name = attr(input ?? area!, "name");
-        if (name) form.fields.set(name, new Field(form, name, decode(text ?? attr(input!, "value")), input ? "INPUT" : "TEXTAREA"));
+        if (name) {
+          const value = input ? decode(attr(input, "value")).replaceAll("\n", "").replaceAll("\r", "")
+            : decode(text!).replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+          form.fields.set(name, new Field(form, name, value, input ? "INPUT" : "TEXTAREA"));
+        }
       }
     }
   }
@@ -140,9 +144,9 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
     }],
   });
   const store = new RiskStore(db);
-  async function create(title: string) {
+  async function create(title: string, statement = "Original") {
     return (await boundActions.invoke(riskActions.create,
-      { title, statement: "Original", impact: "medium", likelihood: "low" })).risk.risk_id;
+      { title, statement, impact: "medium", likelihood: "low" })).risk.risk_id;
   }
   const root = new Element(), body = new Body(), ctrl = new AbortController();
   t.after(() => ctrl.abort());
@@ -151,12 +155,13 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   t.after(() => assert.deepEqual(failures, []));
   let retry: (() => void) | undefined;
   const toasts: { message: string; undo?: () => void; tone: string }[] = [];
+  const prompts = { count: 0, accept: true };
   let waitFor = "", failNext = "";
   let failureStatus = 0;
   const release = Promise.withResolvers<void>();
   const host = {
     root, side: false,
-    async confirm() { if (waitFor === "confirm") await release.promise; return true; },
+    async confirm() { prompts.count++; if (waitFor === "confirm") await release.promise; return prompts.accept; },
     mountPluginClient: () => ({
       alive: true, signal: ctrl.signal, own() {},
       listen: (el: Element, name: string, fn: EventListener) => el.addEventListener(name, fn, { signal: ctrl.signal }),
@@ -193,14 +198,43 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   const script = pageTextScriptForPacks(locale, packs) + "\n" + pageClientScript("risk");
   runInNewContext(script, context)(host);
   await settle();
-  return { body, store, create, calls, drafts, failures, toasts, review: () => review, text: pageTextForPacks(locale, packs),
+  return { body, store, create, calls, drafts, failures, toasts, prompts, review: () => review, text: pageTextForPacks(locale, packs),
     async retry() { assert.ok(retry); retry(); await settle(); },
     hold(capability: string) { waitFor = capability; },
     fail(capability: string, status = 0) { failNext = capability; failureStatus = status; },
     async release() { release.resolve(); await settle(); assert.deepEqual(failures, []); },
-    async select(itemId: string) { root.emit("molis-work:select-item", { detail: { itemId } }); await settle(); },
+    async select(itemId: string, quiet = false) { root.emit("molis-work:select-item", { detail: { itemId, quiet } }); await settle(); },
   };
 }
+
+for (const [kind, name] of [["note", "note"], ["review", "focus"], ["review", "time"]] as const) {
+  test("P2-9 Risk UI: quiet restore, cancel and explicit switch with an unsaved " + name, async t => {
+    const p = await mount(t), other = await p.create("Second"), value = name === "time" ? "16:35" : "Keep this";
+    await p.select(await p.create("First"));
+    if (kind === "review") await p.body.click("pop", "review");
+    await p.body.type(kind, name, value);
+    const reads = () => p.calls.filter(call => call === "risk.get").length;
+    await p.select(other, true);
+    assert.deepEqual([reads(), p.prompts.count], [1, 0]);
+    p.prompts.accept = false;
+    await p.select(other);
+    assert.deepEqual([reads(), p.prompts.count, p.body.field(kind, name).value], [1, 1, value]);
+    p.prompts.accept = true;
+    await p.select(other);
+    assert.deepEqual([reads(), p.prompts.count], [2, 2]);
+    assert.ok(p.body.innerHTML.includes("Second"));
+  });
+}
+
+test("RISK-06 editing treatment keeps multiline text from another entry point intact", async t => {
+  const p = await mount(t), title = "First\nline", statement = "Keep\r\nthis";
+  await p.select(await p.create(title, statement));
+  await p.body.click("edit");
+  await p.body.type("edit", "treatment", "Review on Tuesday");
+  await p.body.submit("edit");
+  const saved = p.store.all()[0]!;
+  assert.deepEqual([saved.title, saved.statement, saved.treatment], [title, statement, "Review on Tuesday"]);
+});
 
 async function submitRisk(t: TestContext, mode: "new" | "edit") {
   const p = await mount(t), b = p.body, other = await p.create("Second");

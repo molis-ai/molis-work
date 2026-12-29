@@ -211,7 +211,14 @@ export const draftOf = (risk: RiskRecord): RiskDraft => ({ title: risk.title, st
 
 /** Reads the form's fields into this page's draft; the level choices are kept as they are pressed. */
 export function readDraft(page: RiskPage, form: HTMLFormElement): RiskDraft {
-  const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null)?.value ?? "";
+  const value = (name: "title" | "statement" | "treatment" | "owner_name") => {
+    const before = page.draft[name];
+    const field = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null;
+    // Single-line inputs strip newlines, textareas display them as LF. Opening the form is not an edit.
+    const shown = name === "title" || name === "owner_name" ? before.replaceAll("\r", "").replaceAll("\n", "")
+      : before.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+    return !field || field.value === shown ? before : field.value;
+  };
   page.draft = { ...page.draft, title: value("title"), statement: value("statement"), treatment: value("treatment"), owner_name: value("owner_name") };
   return page.draft;
 }

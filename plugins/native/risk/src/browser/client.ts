@@ -465,6 +465,9 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   await refresh(answer.risk);
 }
 
+const reviewChanged = (pick: ReviewPick, before: Partial<ReviewPick>) =>
+  pick.day !== before.day || pick.time !== before.time || pick.focus !== before.focus;
+
 async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLElement | null): Promise<void> {
   const risk = page.state.record?.risk;
   if (!risk) return;
@@ -484,7 +487,7 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
   if (!answer) return;
   page.state.review = { state: "ok", review: answer.review };
   const later = pick && page.state.reviewPick === pick && page.state.pop === "review"
-    && (pick.day !== selected.day || pick.time !== selected.time || pick.focus !== selected.focus);
+    && reviewChanged(pick, selected);
   if (!later) { page.state.pop = ""; page.state.reviewPick = null; }
   const saved = answer.review;
   page.toast(later ? globalThis.t.text("risk.review.further-edits")
@@ -768,6 +771,7 @@ function hasUnsavedEdit(page: RiskPage): boolean {
     return Object.keys(changes(state.record.risk, page.draft)).length > 0;
   }
   if (state.view === "record") {
+    if (state.pop === "review" && state.reviewPick && reviewChanged(state.reviewPick, reviewPick(state.review?.review ?? null))) return true;
     const note = page.body.querySelector<HTMLInputElement | HTMLTextAreaElement>('form[data-rk-form="note"] [name="note"]');
     if ((note?.value ?? state.noteDraft).trim()) return true;
   }
@@ -844,22 +848,23 @@ function bindEvents(page: RiskPage): void {
     else if (kind === "review" && target.name === "focus" && page.state.reviewPick) page.state.reviewPick.focus = target.value;
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
+  let lastSelection = 0;
   scope.listen(root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | undefined>).detail;
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
     const { state } = page, itemId = detail.itemId, quiet = detail.quiet === true;
-    if (state.busy) return;
     const same = state.view === "record" && state.recordId === itemId;
     const activeLayer = state.editing || state.view === "new" || Boolean(state.pop);
-    if ((quiet || same) && (activeLayer || hasUnsavedEdit(page))) return;
+    if ((quiet || same) && (state.busy || activeLayer || hasUnsavedEdit(page))) return;
+    const selection = ++lastSelection;
     page.run(async () => {
       if (hasUnsavedEdit(page)) {
         const leave = await confirmDanger(page, globalThis.t.text("risk.leave.confirm-title"),
           globalThis.t.text("risk.leave.confirm-body"), globalThis.t.text("risk.leave.confirm-action"));
-        if (!leave || !page.scope.alive || state.busy) return;
+        if (!leave) return;
       }
-      await openRecord(page, itemId, { quiet });
+      if (selection === lastSelection && page.scope.alive) await openRecord(page, itemId, { quiet });
     });
   });
 }

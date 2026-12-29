@@ -201,7 +201,7 @@ export function buildHostPlatformProviders(parts: {
     pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins),
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false }, {
-      home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home),
+      home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home), host: () => localHost,
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
     }) : undefined, taskReviews),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),

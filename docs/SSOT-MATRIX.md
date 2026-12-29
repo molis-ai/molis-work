@@ -240,7 +240,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 一件工作的各项要求、每次交付的版本、逐项如实记录的核对结果（验收证据不分档，如实展示谁报的、跑了什么、结果如何）、用户本人的认可与退回（平台能力，Goals 与助理后台任务均消费） | `modules/acceptance` | 项目库内的五张认可表，与可信决定同库同事务，除对象表外只追加；每项此刻的状态由 `acceptance.read` 从记录现算，不另存；对象归它的插件，证据正文归成果库与 Agent Host，这里只存引用 |
 | 事项和事项的关联：哪两件、哪一种、依据什么 | `horizontal/mainline`（`relationsAmong`） | 平台找到的不存，`relations.find` 每次从工作记录、任务板和装进关系现算；助理提的存在主线库的 `mainline_suggestions`，只有它写的原因和两处原文的位置与校验值，原文每次从对象现读；本人的答复存在 `mainline_links`，停下来等本人定先后的改动存在 `mainline_intents` |
 | 事项页那条线的先后：现在先做哪件、哪些到时会来找人 | `workPathOf`（`packages/contracts/src/services/work-line.ts`） | 不存任何东西；页面和主线服务用同一个函数，从读到的事件、任务、排列、本人排的先后（`mainline.read` 的 `orders`，存在 `mainline_links`）和放一放的记录算出来 |
-| 个人空间里看到的各项目的事项 | 各项目自己的事项线；给外面看的那一份由 `apps/local-host/src/project-lines.ts` 读 | 与项目列表同一份（`project-arrival` 里的 `ProjectLine`），`mainline.elsewhere.read` 只读；哪些项目只看「跨空间使用」的设置 |
+| 个人空间里看到的各项目的事项 | 各项目自己的事项线；给外面看的那一份由 `apps/local-host/src/project-lines.ts` 读 | 与项目列表同一份（`project-arrival` 里的 `ProjectLine`），`mainline.elsewhere.read` 只读；哪些项目只看「跨空间使用」的设置。不同项目之间的关联由本人按下检查才找，只存在个人空间（`mainline_suggestions`），显示前现读原文 |
 | 本人在助理对话里定过的事、助理补的一句 | `apps/local-host/src/assistant`（`StoredRound.path`） | 随那一轮对话存；作为 `along_the_way` 事件报给事项线，只有本人读得到 |
 | 打开的页面上「什么在等你」 | `apps/workbench/src/browser/attention-store.ts` | 每次 `/api/attention` 的回答留一份，底栏、事项页、通知清单和右侧的批准卡都从这里读 |
 | 任务为哪个事件办 | 任务的主人（用 `defineTaskServesAction` 写的部分，`placement_relation` 关联 `serves`） | 主人自己的记录。带 `to` 时 `mainline.place` 只按声明找到主人并让它记下，自己不记；带 `item` 时主线库写自己的装进关系 |

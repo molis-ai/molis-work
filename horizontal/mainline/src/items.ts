@@ -42,6 +42,8 @@ ${LINKS_SCHEMA}${SUGGESTIONS_SCHEMA}${INTENTS_SCHEMA}`,
 
 function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
   for (const table of ["mainline_intents", "mainline_suggestions", "mainline_links", "mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
+  // What the personal space keeps of this project's matters goes with them.
+  db.prepare("DELETE FROM mainline_suggestions WHERE EXISTS (SELECT 1 FROM json_each(said, '$.parts') part WHERE json_extract(part.value, '$.project') = ?)").run(projectId);
 }
 
 interface Arrangement {

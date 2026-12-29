@@ -1,5 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { ElsewhereLine, ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
+import type { Relation } from "@molis-ai/molis-work-contracts/services/relations";
 import { mergeInOrder, reasonOrder, wayOrder, type WorkPath, type WorkPathAhead, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "@molis-ai/molis-work-contracts/services/work-line";
 import { format, listArg, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hrefFor } from "../../arrival/project-line.js";
@@ -23,6 +24,13 @@ const comesOf = ({ project, step }: Away): WorkPathAhead["way"] | undefined => "
 const stepsOf = (project: ElsewhereProject): Away[] => (project.line ? [...(project.line.now ? [project.line.now] : []), ...project.line.rows] : [])
   .map(step => ({ key: JSON.stringify([AWAY, project.project_id, ...step.subjects.slice(0, 1).flatMap(({ kind, id }) => [kind, id])]), project, step }));
 
+/** One that is told of with another matter and is on no row here: it gets one, and opens what was read in it. `onRow`: whether the page has a row for a step. */
+const told = ({ a, b, read }: Relation, projects: readonly ElsewhereProject[], known: ReadonlyMap<string, Away>, onRow: (away: Away) => boolean): Away[] => [a, b].flatMap(({ item_id, title, project: its }) => {
+  const project = its && projects.find(one => one.project_id === its.project_id), open = read?.parts.find(part => part.item_id === item_id), steps = [...known.values()].filter(({ step }) => step.item_id === item_id);
+  if (!project || steps.some(onRow)) return [];
+  return steps.length ? steps.slice(0, 1) : [{ key: JSON.stringify([AWAY, project.project_id, "work_item", item_id]), project, step: { title, subjects: [{ kind: "work_item", id: item_id }], way: { code: "resting" }, open: open?.open ? { ...open.open, title: open.subject.title } : null, item_id } }];
+});
+
 /** Why there is less of a project than there is, or how old it is: none was ever kept, it does not answer now, or what stands is from before. */
 type Standing = "unread" | "reading" | "failed" | "stale" | "kept" | "now";
 const standingOf = ({ line, live, unread }: ElsewhereProject): Standing => line ? unread ? "stale" : live ? "now" : "kept" : !live ? "unread" : unread ? "failed" : "reading";
@@ -34,7 +42,7 @@ const standingWords = (project: ElsewhereProject): string[] => { const its = sta
 /** `choosing`: the person has every project before them, not only those that are joined. */
 export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
   const personal = host.projectId === PERSONAL_SPACE_PROJECT_ID;
-  let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), every = 0, turn = 0, latest: Promise<boolean> = Promise.resolve(false), ready = !personal, opening = false;
+  let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), besides = new Map<string, Away>(), every = 0, turn = 0, latest: Promise<boolean> = Promise.resolve(false), ready = !personal, opening = false;
   /** What the person went past here, and what it said then: it stands behind the rest until it says something else. Only this window's. */
   const passed = new Map<string, string>(), said = ({ step }: Away) => JSON.stringify([step.title, reasonOf(step)]);
   const joined = () => read?.projects.filter(project => project.joined) ?? [];
@@ -67,7 +75,7 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
   const again = () => { if (inView() && !document.hidden) void now(); };
   // The switch is the settings' own: whatever is allowed or taken back there holds here at once, also while the settings cover the page.
   if (personal) window.addEventListener("molis:authorization-changed", () => { if (turn) void now(); });
-  const href = (key: string) => { const away = known.get(key); return away && hrefFor(away.project.project_id, away.step.open); };
+  const at = (key: string) => known.get(key) ?? besides.get(key), href = (key: string) => { const away = at(key); return away && hrefFor(away.project.project_id, away.step.open); };
 
   return {
     personal, now, again,
@@ -103,14 +111,24 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     },
     /** What a row of the line says of one: its project, and what it waits for. */
     row(key: string): Pick<PathRowView, "of"> & { readonly note?: string } | undefined {
-      const away = known.get(key);
+      const away = at(key);
       if (!away) return undefined;
       const { step, project } = away;
       return { of: project.title, ...("way" in step && step.way.code === "after" ? { note: step.other ? t.text("workbench.matters.waits-for", { name: step.other }) : "" } : {}) };
     },
+    /** The matter a row is of. */
+    matterOf: (key: string): string | undefined => at(key)?.step.item_id,
+    /** Which project's one is, by the name it has there; only of those that are on the page. */
+    nameOf(id: string): { readonly title: string; readonly project: string } | undefined { const away = [...known.values(), ...besides.values()].find(({ step }) => step.item_id === id); return away && { title: away.step.matter ?? away.step.title, project: away.project.title }; },
+    /** The relation that is drawn now. Those of its two that are on no row get one: the face that lists every matter has all that is known, the line only what comes to the person or goes on. */
+    tell(relation: Relation | undefined, face: "line" | "all"): readonly { readonly key: string; readonly title: string }[] { besides = new Map((relation ? told(relation, joined(), known, away => face === "all" || reasonOf(away.step) !== undefined || comesOf(away) !== undefined) : []).map(away => [away.key, away])); return [...besides.values()].map(({ key, step }) => ({ key, title: step.title })); },
+    /** Two of them, or one and a matter of this space's own, have something to be compared. */
+    count: (): number => joined().length,
+    /** The joined projects, by whether they are open. */
+    joinedBy: (live: boolean): string[] => joined().filter(project => project.live === live).map(({ title }) => title),
     /** The joined projects on the face that lists every matter, one group each. */
     groups: (): AwayGroupView[] => joined().map(project => {
-      const { line, title } = project, rows = stepsOf(project).map((away): AwayRowView => {
+      const { line, title } = project, rows = [...stepsOf(project), ...[...besides.values()].filter(away => away.project.project_id === project.project_id && !known.has(away.key))].map((away): AwayRowView => {
         const { key, step } = away, reason = reasonOf(step), way = comesOf(away), own = reason && ownReason(reason);
         return { key, title: reason ? step.matter ?? step.title : step.title, note: reason ? step.matter ? step.title : "" : way?.code === "after" && step.other ? t.text("workbench.matters.waits-for", { name: step.other }) : "",
           state: reason ? "you" : way?.code === "running" ? "running" : "", meta: reason ? own && "at" in own ? dayWords(own.at) : leadOf(reason) : way?.code === "running" ? way.who : way && "at" in way && way.at ? dayWords(way.at) : "" };

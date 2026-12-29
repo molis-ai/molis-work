@@ -1,4 +1,4 @@
-import type { Relation, RelationEvidence, RelationKind, RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
+import type { Relation, RelationEvidence, RelationKind, RelationMatter, RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { format, localDate, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MatterKinView, type MatterLinkView, type MatterSceneView, renderMatterKin, renderSceneChoice } from "../../matters-parts.js";
 import { dayWords } from "../../matters-words.js";
@@ -16,6 +16,11 @@ const asLinked = (relation: Relation, passed = false): Linked => {
   const { a, b, kind, evidence } = relation, [first] = kind === "contention" ? evidence : [], began = first?.item_id === b.item_id ? [b, a] as const : [a, b] as const;
   return { relation, a: began[0].item_id, b: began[1].item_id, ...(passed ? { passed: true as const } : {}) };
 };
+/** The two are not of one project: here they are only looked at, and what is done about one is done in its own. */
+export const isAcross = ({ a, b }: Relation): boolean => a.project !== undefined || b.project !== undefined;
+const sideOf = ({ a, b }: Relation, id: string): RelationMatter => a.item_id === id ? a : b;
+/** What the page calls the two: its own by the names it has, another project's by the one that came with it. */
+export const namesIn = (relation: Relation, nameOf: NameOf): NameOf => id => [relation.a, relation.b].find(one => one.item_id === id && one.project)?.title ?? nameOf(id);
 export const otherOf = ({ a, b }: Linked, id: string): string => a === id ? b : a;
 /** The same two as they stand once the person said who goes first, before the service has answered. */
 export const asOrdered = ({ relation }: Linked, first: string): Linked => {
@@ -27,7 +32,8 @@ export const asOrdered = ({ relation }: Linked, first: string): Linked => {
 /** The one the page draws: the one the person asked for or just put away, else what is for them to settle, else the order they gave last. Both matters have to be open. */
 export const asksPerson = ({ kind, state }: Relation): boolean => state === "open" && (kind === "contention" || kind === "affected" || kind === "order");
 export function linkedNow(found: RelationsFindResult | undefined, view: MainlineViewResponse, wanted: string, passed: Relation | undefined): Linked | undefined {
-  const open = new Set(view.mainline.groups.flatMap(group => group.items.map(({ item_id }) => item_id))), shows = ({ a, b }: Relation) => open.has(a.item_id) && open.has(b.item_id);
+  // One of another project is told only while it is open there.
+  const open = new Set(view.mainline.groups.flatMap(group => group.items.map(({ item_id }) => item_id))), shows = ({ a, b }: Relation) => [a, b].every(one => one.project || open.has(one.item_id));
   const all = (found?.relations ?? []).filter(shows);
   const one = all.find(({ relation_id }) => relation_id === wanted);
   if (one) return asLinked(one);
@@ -45,6 +51,7 @@ export function linkView({ relation, a, passed }: Linked, nameOf: NameOf): Matte
   const { relation_id: id, kind, reason } = relation, thing = reason.subject?.title ?? "";
   // The conversation that stopped for it is on its way again: there is nothing to take back.
   if (passed && wanted(relation)) return { id, words: around(t.text("workbench.matters.link-goes-on", { name: SLOT }), nameOf(wantsOf(relation)!.item_id)), settled: true };
+  if (passed && isAcross(relation)) return { id, undo: true, words: [t.text("workbench.matters.across-dismissed"), "", ""] };
   if (passed) return { id, undo: true, words: [t.text(kind === "affected" ? "workbench.matters.link-checked" : "workbench.matters.link-none"), "", ""] };
   if (relation.read) return { id, suggested: true, words: ["", "", reason.words ?? ""] };
   if (kind === "order") return { id, order: true, words: around(t.text("workbench.matters.link-first", { name: SLOT }), nameOf(a)) };
@@ -85,8 +92,19 @@ function readView(linked: Linked, read: NonNullable<Relation["read"]>, on: strin
       : primary(t.text("workbench.matters.link-first", { name: nameOf(on) }), "choose") + renderSceneChoice("pass", t.text("workbench.matters.link-no-order")) };
 }
 
+/** Of two projects: each with the project and the thing it stands in. Who goes first is said within one project, so there is only to go there, or to have seen it. */
+function acrossView(linked: Linked, read: NonNullable<Relation["read"]>, on: string, nameOf: NameOf): MatterSceneView {
+  const { relation, a, b, passed } = linked, parts = new Map(read.parts.map(part => [part.item_id, part])), project = (id: string) => sideOf(relation, id).project, both = [a, b].every(project), said = { words: relation.reason.words ?? "" };
+  const names = [a, b].map(id => { const thing = parts.get(id)!.subject.title, its = project(id); return { id, name: nameOf(id), mark: its ? t.text("workbench.matters.across-in", { project: its.title, thing }) : t.text("workbench.matters.read-in", { thing }), on: id === on }; });
+  if (passed) return { label: linkView(linked, nameOf).words.join(""), names, caption: "", title: t.text("workbench.matters.across-dismissed"), says: [{ id: "", lines: [t.text("workbench.matters.read-settled")] }], actions: renderSceneChoice("unset", t.text("workbench.mainline.undo")) };
+  const caption = t.text(both ? "workbench.matters.across-why" : "workbench.matters.read-why", said), its = project(on);
+  return { label: caption, names, caption, reads: [a, b].map(id => { const { quote, mark } = parts.get(id)!; return { id, quote, mark }; }), says: [{ id: "", lines: [t.text(both ? "workbench.matters.across-goes" : "workbench.matters.read-goes")] }],
+    actions: primary(its ? t.text("workbench.matters.away-go", { project: its.title }) : t.text("workbench.matters.link-open", { thing: parts.get(on)!.subject.title }), "thing") + renderSceneChoice("pass", t.text("workbench.matters.across-dismiss")) };
+}
+
 /** The two matters side by side and what the person can do about them. `on`: the one that is looked at. */
 export function sceneView(linked: Linked, on: string, nameOf: NameOf): MatterSceneView {
+  if (linked.relation.read && isAcross(linked.relation)) return acrossView(linked, linked.relation.read, on, nameOf);
   if (linked.relation.read) return readView(linked, linked.relation.read, on, nameOf);
   const { relation: { kind, reason, evidence }, a, b } = linked, order = kind === "order", clash = kind === "contention", thing = reason.subject?.title, said = new Map(evidence.map(one => [one.item_id, one]));
   const mark = (id: string) => { const one = said.get(id); return order ? id === a ? t.text("workbench.matters.link-goes-first") : t.text("workbench.matters.when-after") : one ? markOf(one) : ""; };
@@ -107,7 +125,7 @@ export function sceneView(linked: Linked, on: string, nameOf: NameOf): MatterSce
 const KIND = { order: "workbench.matters.rel-order", contention: "workbench.matters.rel-contention", affected: "workbench.matters.rel-affected", together: "workbench.matters.rel-together", related: "workbench.matters.rel-related" } as const satisfies Record<RelationKind, string>;
 
 function kinRow(relation: Relation, id: string): MatterKinView["rows"][number] {
-  const { kind, state, a, b, first_done } = relation, other = a.item_id === id ? b : a, name = other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
+  const { kind, state, a, b, first_done } = relation, other = a.item_id === id ? b : a, name = other.project ? t.text("workbench.matters.across-named", { project: other.project.title, name: other.title }) : other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
   const words = relation.read ? t.text("workbench.matters.rel-read", { name, words: relation.reason.words ?? "" }) : kind === "order" ? first && !first_done ? t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
     : kind === "contention" ? t.text("workbench.matters.rel-both", { other: name, thing })
     : kind === "affected" ? first ? t.text("workbench.matters.rel-basis-other", { name, thing }) : t.text("workbench.matters.rel-basis", { thing }) : t.text("workbench.matters.rel-uses", { name, thing });
@@ -119,7 +137,8 @@ const act = (label: string, attrs: Record<string, string>) => renderButton({ var
 function kinNote(found: RelationsFindResult | undefined, failed: boolean): MatterKinView["note"] {
   const again = () => act(t.text("common.control.retry"), { "data-mt-rel-retry": "" });
   if (failed) return { words: t.text("workbench.matters.rel-failed"), action: again() };
-  const codes = new Map((found?.missing ?? []).map(one => [one.code, one]));
+  // What is of a project that is not open is said once, at the end of the page.
+  const codes = new Map((found?.missing ?? []).filter(({ code }) => code !== "asleep").map(one => [one.code, one]));
   if (codes.has("off")) return { words: t.text("workbench.matters.rel-off"), action: act(t.text("workbench.matters.rel-turn-on"), { "data-mt-records": "" }) };
   if (codes.has("unread")) return { words: t.text("workbench.matters.rel-unread"), action: again() };
   const until = codes.get("expired")?.to ?? codes.get("lost")?.to;
@@ -141,11 +160,13 @@ export const stoppedFor = (relation: Relation): string | undefined => { const by
 /** Lets a burst of changes end first; what is in the way of the person is said soon enough. */
 const SETTLES_MS = 700;
 /** Reads them for a page in view, again after anything changed, one read at a time. */
-/** `also`: those drawn by their id, wherever they are: they are read whatever else is told between the same two. */
-export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void, also: () => readonly string[] = () => []) {
+/** What was found with a matter of a project that is not open now: whether it still stands is not known. */
+export const asleepWords = (found: RelationsFindResult | undefined): string[] => (found?.missing ?? []).flatMap(({ code, projects = [] }) => code === "asleep" ? projects.map(({ title }) => t.text("workbench.matters.across-asleep", { project: title })) : []);
+/** `others`: other projects' matters are on the page as well, so one of its own is enough. `also`: those drawn by their id, wherever they are: they are read whatever else is told between the same two. */
+export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void, also: () => readonly string[] = () => [], others: () => boolean = () => false) {
   let found: RelationsFindResult | undefined, failed = false, timer = 0, reading: Promise<void> | undefined, next: Promise<void> | undefined;
   /** One matter has nothing to do with another, but for the order it still stands in. */
-  const several = () => { const { groups, orders } = host.view.read().mainline; return orders.length > 0 || groups.reduce((sum, group) => sum + group.items.length, 0) > 1; };
+  const several = () => { const { groups, orders } = host.view.read().mainline; return others() || orders.length > 0 || groups.reduce((sum, group) => sum + group.items.length, 0) > 1; };
   const once = async () => {
     let read: RelationsFindResult | undefined, broke = false;
     const ids = also(), what = (one: RelationsFindResult | undefined) => JSON.stringify([one?.relations, one?.missing, one?.also, one?.free]);

@@ -46,6 +46,12 @@ export function renderMattersSection(say: CatalogSay): string {
   const site = say("workbench.catalog.matters.project"), other = say("workbench.catalog.matters.project-other"), kept = { project: other, when: "12-23" };
   const away: PathView = { ...line, earlier: [], settled: [], next: [{ key: "n1", title: say("workbench.catalog.matters.packages"), of: other }, line.next[1]!], ahead: [line.ahead[0]!], idle: [],
     now: { ...now, project: site, canPutOff: false, after: undefined, actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.away-go", { project: site }) }) + renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.next-one") }) } };
+  const overlap = say("workbench.catalog.matters.overlap"), between: MatterLinkView = { id: "r4", suggested: true, words: ["", "", overlap] }, idle = t.text("workbench.matters.not-moving");
+  const across: PathView = { ...line, earlier: [], settled: [], now: undefined, next: [], idle: [], ahead: [{ key: "x1", when: idle, title: guide, of: site, pair: "first", matter_id: "guide", link: between }, { key: "x2", when: idle, title: form, of: other, pair: "later", matter_id: "form", link: between }] };
+  const inProject = (project: string, thing: string) => t.text("workbench.matters.across-in", { project, thing }), acrossOpen = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: inProject(site, letter), on: true }, { id: "form", name: form, mark: inProject(other, form), on: false }], caption: t.text("workbench.matters.across-why", { words: overlap }),
+    reads: [{ id: "guide", quote: say("workbench.catalog.matters.quote-opens"), mark: "18:30" }, { id: "form", quote: say("workbench.catalog.matters.quote-enters"), mark: "18:00" }], says: [{ id: "", lines: [t.text("workbench.matters.across-goes")] }],
+    actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.away-go", { project: site }) }) + renderSceneChoice("pass", t.text("workbench.matters.across-dismiss")) });
+  const acrossCheck = renderMatterCheck({ state: "done", words: t.text("workbench.matters.check-found", { when: "10:24", n: 6, found: 1 }), more: t.text("workbench.matters.across-asleep-then", { projects: t.text("workbench.matters.away-title", { title: other }) }), action: again });
   const groups = renderAwayGroups([{ id: "site", name: site, rows: [{ key: "g1", title: guide, note: say("workbench.catalog.matters.ask-gate"), state: "you", meta: t.text("workbench.matters.lead-decide") }, { key: "g2", title: form, note: "", state: "running", meta: say("workbench.catalog.matters.developer") }], notes: [t.text("workbench.matters.away-more", { n: 2, project: site })] },
     { id: "other", name: other, rows: [], notes: [t.text("workbench.matters.away-unread")] }]);
   const chooser = renderAwayScene({ names: [{ id: "site", name: site, mark: t.text("workbench.matters.away-is-joined"), on: false, joined: true }, { id: "other", name: other, mark: t.text("workbench.matters.away-yours", { n: 1 }), on: true, joined: false }],
@@ -67,6 +73,8 @@ export function renderMattersSection(say: CatalogSay): string {
     ${figure(say("workbench.catalog.matters.relation-card"), `<div class="mt-card-slot">${cards}</div>`)}
     ${figure(say("workbench.catalog.matters.away"), renderPath(away) + renderAwayFoot(t.text("workbench.matters.away-joined", { projects: listArg([site, other]) }), [t.text("workbench.matters.away-kept-named", kept)]))}
     ${figure(say("workbench.catalog.matters.away-all"), groups)}
+    ${figure(say("workbench.catalog.matters.across"), renderPath(across) + acrossCheck)}
+    ${figure(say("workbench.catalog.matters.across-open"), `<div class="mt-scene" data-shape="reads">${acrossOpen}</div>`)}
     ${figure(say("workbench.catalog.matters.away-choose"), `<div class="mt-scene" data-away>${chooser}</div>`)}
     ${figure(say("workbench.catalog.matters.start"), renderMatterStart("dinner") + renderMatterDay("dinner", "event", [{ date: "2026-12-24", label: t.text("workbench.matters.today") }, { date: "2026-12-25", label: t.text("workbench.matters.tomorrow") }], false))}
     ${figure(say("workbench.catalog.matters.empty"), renderMattersEmpty())}

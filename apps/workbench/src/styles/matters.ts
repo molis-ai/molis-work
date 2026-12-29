@@ -46,7 +46,7 @@ button.mt-link{cursor:pointer}.mt-link b{color:var(--ink-soft);font-weight:var(-
 @container matters (min-width:760px){
   .mt-link[data-at=first]{display:none}.mt-link[data-at=later]{display:block}
   .mt-stop>div:has(>.mt-link[data-at=later]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px}.mt-stop>div>.mt-row:has(+.mt-link[data-at=later]){width:auto;margin-right:0}.mt-stop>div:has(>.mt-link[data-at=later])>.mt-inside{grid-column:1/-1}.mt-stop>div>.mt-link[data-at=later]{max-width:220px}
-  .mt-item-head>.mt-link{margin-inline-start:24px}.mt-item-head:has(>.mt-link[data-at=later]) .mt-item-meta{display:none}
+  .mt-item-head>.mt-link{margin-inline-start:24px}[data-mt-project] .mt-item-head{padding-right:12px}.mt-item-head:has(>.mt-link[data-at=later]) .mt-item-meta{display:none}
   /* Its paperclip and what can be done with it stay beside the name, so the threads run from there and over neither. */
   .mt-stop:is([data-lane],[data-mt-pair=later])>div>.mt-ref-line{width:fit-content;max-width:calc(100% + 10px)}.mt-stop[data-lane]>div>.mt-ref-line{max-width:calc(100% + 10px - var(--mt-lane,0px))}.mt-stop[data-lane] .mt-ref-line .mt-row small{min-width:0}
   /* The threads run down past the rows between the two: those keep what they say clear of them. */
@@ -86,7 +86,7 @@ button.mt-link{cursor:pointer}.mt-link b{color:var(--ink-soft);font-weight:var(-
 .mt-card-over button{min-height:24px;margin-inline-start:12px;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.mt-card-over button:focus-visible{outline:var(--focus-stroke);outline-offset:3px;border-radius:6px}
 .assistant-relation{max-width:560px;margin:14px 0 4px}.assistant-relation .mt-card>span{font-size:14px}.assistant-relation .mt-card-over{font-size:14px}@media (max-width:640px){.mt-card{grid-template-columns:minmax(0,auto) 44px minmax(0,1fr)}.mt-card>svg{width:44px}.mt-card>span{max-width:104px}}
 .mt-check{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:22px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.mt-group~.mt-check{margin-left:138px}.mt-check+.mt-away,.mt-check+.mt-away-note{margin-top:6px}
-.mt-check>span{min-width:0;overflow-wrap:anywhere}.mt-check b{color:var(--ink);font-weight:var(--weight-control,500)}.mt-check>button{min-height:28px;padding:0;border:0;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}.mt-check>button:hover{color:var(--ink)}.mt-check>button:focus-visible{outline:var(--focus-stroke);outline-offset:4px;border-radius:6px}
+.mt-check>span{min-width:0;overflow-wrap:anywhere}.mt-check>small{flex-basis:100%;min-width:0;font-size:inherit;overflow-wrap:anywhere}.mt-check b{color:var(--ink);font-weight:var(--weight-control,500)}.mt-check>button{min-height:28px;padding:0;border:0;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}.mt-check>button:hover{color:var(--ink)}.mt-check>button:focus-visible{outline:var(--focus-stroke);outline-offset:4px;border-radius:6px}
 [data-mt-reading] .mt-face :is(.mt-stop:not([data-stop=now]),.mt-item):not([data-mt-read]){opacity:.5}
 .mt-away-note{margin:14px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.mt-group .mt-away-note{margin:4px 0 0 26px}.mt-group .mt-away-note:first-child{margin-top:13px}
 .mt-away{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:20px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.mt-group~.mt-away{margin-left:138px}.mt-empty>.mt-away{margin-left:0}

@@ -17,7 +17,8 @@ import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type
 import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
-export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, readMatterTexts, suggestRelation, undoRelation, withdrawRelation, type RelationPlaces, type MatterText, type RelationPorts } from "./relation-actions.js";
+export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, suggestRelation, undoRelation, withdrawRelation } from "./relation-actions.js";
+export { matterReader, type JoinedProjects, type MatterProject, type MatterText, type RelationPlaces, type RelationPorts } from "./matter-text.js";
 export { pluginBehind } from "./links.js";
 export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, createMainlineService, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
   moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";

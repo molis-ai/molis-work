@@ -408,6 +408,8 @@ export function createLinkScene(ports: LinkScenePorts) {
     page.toggleAttribute("data-mt-reading", reading !== undefined);
     for (const one of page.querySelectorAll<HTMLElement>(".mt-face [data-mt-matter]")) one.toggleAttribute("data-mt-read", one.dataset.mtMatter === reading);
     const its = reading === undefined ? null : matterRow(reading), first = page.querySelector(".mt-face [data-mt-matter]");
+    // One that is on no row of the page leaves the threads where they are: the words at the end say which it is.
+    if (reading !== undefined && !its) return;
     if (!its || !first) { draw({}, LOOK_MS); return; }
     const goal = tailOf(its), begin = tailOf(first), target = { x: goal.x, y: goal.y - begin.y };
     if (now[ON] < .01) { now.x = begin.x; now.y = 0; }

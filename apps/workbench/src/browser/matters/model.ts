@@ -11,7 +11,7 @@ import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AwayMatters } from "./away.js";
 import type { MattersLine } from "./ports.js";
-import { type Linked, linkView } from "./relations.js";
+import { type Linked, linkView, namesIn } from "./relations.js";
 
 export { placeOf, titleOf };
 export const EARLIER = 3;
@@ -95,14 +95,14 @@ function standing(path: WorkPath, view: MainlineViewResponse): Map<string, Pick<
   return found;
 }
 
-export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arranged, ui: { open: string; editing: string; selected?: ReadonlySet<string>; plugin(surface: string): string; under(id: string): string | undefined; linked?: Linked | undefined; waits?(id: string): string | undefined }): MatterGroupView[] {
+export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arranged, ui: { open: string; editing: string; selected?: ReadonlySet<string>; plugin(surface: string): string; under(id: string): string | undefined; linked?: Linked | undefined; waits?(id: string): string | undefined; /** The matters listed after these. */ after?: readonly (string | undefined)[] }): MatterGroupView[] {
   const stands = standing(path, view);
   const row = (id: string, pinned: boolean): MatterRowView => {
     const item = view.resolved[id], stand = stands.get(id), gone = (item?.state ?? "ok") !== "ok", under = ui.under(id), waits = stand?.state === "you" ? undefined : ui.waits?.(id);
     return { id, title: itemName(view, id), gone, pinned, state: gone ? "" : stand?.state ?? "", note: waits !== undefined ? t.text("workbench.matters.waits-for", { name: waits }) : stand && stand.note !== itemName(view, id) ? stand.note : "", meta: stand?.meta ?? "",
       kind: item?.open && ui.plugin(item.open.surface) || item?.plugin_title || "", open: ui.open === id, ...(ui.selected ? { selected: ui.selected.has(id) } : {}), ...(under ? { under } : {}) };
   };
-  const join = (groups: MatterGroupView[]): MatterGroupView[] => { const pair = pairing(ui.linked, view, groups.flatMap(group => group.rows.map(({ id }) => id))); return groups.map(group => ({ ...group, rows: group.rows.map(one => { const its = pair(one.id); return { ...one, ...its, ...(saysOrder(view, its) ? { note: "" } : {}) }; }) })); };
+  const join = (groups: MatterGroupView[]): MatterGroupView[] => { const pair = pairing(ui.linked, view, [...groups.flatMap(group => group.rows.map(({ id }) => id)), ...ui.after ?? []]); return groups.map(group => ({ ...group, rows: group.rows.map(one => { const its = pair(one.id); return { ...one, ...its, ...(saysOrder(view, its) ? { note: "" } : {}) }; }) })); };
   if (by === "group") return join(view.mainline.groups.map(group => ({ id: group.group_id, name: groupDisplayName(group), own: true, editing: ui.editing === group.group_id, rows: group.items.map(entry => row(entry.item_id, entry.pinned)) })));
   const all = view.mainline.groups.flatMap(group => group.items), buckets = new Map<string, MatterRowView[]>();
   const me = t.text("workbench.matters.me"), states = { you: t.text("workbench.mainline.section-you"), running: t.text("workbench.mainline.section-now"), "": t.text("workbench.matters.not-moving") };
@@ -118,8 +118,8 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
 const saysOrder = (view: MainlineViewResponse, { pair, matter_id, link }: Linkable) => pair === "later" && link?.order === true && !view.mainline.orders.some(({ then, first_unread }) => then === matter_id && first_unread);
 
 /** Which row stands for each matter, the first one it has on the page, and which are the two that are drawn together. With one of them not there, neither is. */
-function pairing(linked: Linked | undefined, view: MainlineViewResponse, matters: readonly (string | undefined)[]): (matter: string | undefined) => Linkable {
-  const at = linked ? [linked.a, linked.b].map(id => matters.indexOf(id)) : [], link = linked && linkView(linked, id => itemName(view, id)), taken = new Set<string>();
+export function pairing(linked: Linked | undefined, view: MainlineViewResponse, matters: readonly (string | undefined)[]): (matter: string | undefined) => Linkable {
+  const at = linked ? [linked.a, linked.b].map(id => matters.indexOf(id)) : [], link = linked && linkView(linked, namesIn(linked.relation, id => itemName(view, id))), taken = new Set<string>();
   const first = linked && at.every(one => one >= 0) ? at[0]! < at[1]! ? linked.a : linked.b : undefined;
   return matter => {
     if (matter === undefined || taken.has(matter)) return {};
@@ -206,7 +206,7 @@ export interface PathProjectionInput {
   /** The two matters the page draws together. */
   readonly linked: Linked | undefined;
   /** Another project's, on the personal space's line. */
-  readonly away?: Pick<AwayMatters, "stage" | "row">;
+  readonly away?: Pick<AwayMatters, "stage" | "row" | "matterOf" | "tell">;
 }
 
 function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowView {
@@ -266,13 +266,15 @@ export function buildPathView(input: PathProjectionInput): PathView {
   const quiet = read.idle.filter(id => id !== starting), still = [true, false].map(begun => quiet.filter(id => begunBefore(view, id) === begun));
   // A matter behind another one is one row, whatever is asked in it: it comes up as a whole.
   const waits = new Set<string>(), coming = read.ahead.filter(({ way, key, item_id = key }) => way.code !== "after" || !waits.has(item_id) && Boolean(waits.add(item_id)));
-  const pair = pairing(input.linked, view, [stage?.item_id, ...rest.map(step => step.item_id), ...coming.map(step => step.item_id), ...still.flat()]);
+  // One of another project that is on no row of its own stands with what comes later: it is told of here.
+  const besides = input.away?.tell(input.linked?.relation, "line") ?? [], idOf = (step: Pick<WorkPathNow, "key" | "item_id"> | undefined) => step && (step.item_id ?? input.away?.matterOf(step.key));
+  const pair = pairing(input.linked, view, [idOf(stage), ...rest.map(idOf), ...coming.map(idOf), ...besides.map(idOf), ...still.flat()]);
   const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.pair === undefined || it.matter_id === undefined ? "" : itemName(view, it.matter_id); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
-  const nowPaired = now && stage ? pair(stage.item_id) : {};
+  const nowPaired = now && stage ? pair(idOf(stage)) : {};
   // One whose turn has come says so where it stands, though something else is before the person.
-  const next = rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}), ...input.away?.row(step.key) }));
+  const next = rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step), ...paired(idOf(step), titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}), ...input.away?.row(step.key) }));
   const ahead = coming.map(step => {
-    const { note, ...row } = aheadRow(step, view), its = paired(step.item_id, row.title);
+    const { note, ...row } = aheadRow(step, view), its = paired(idOf(step), row.title);
     // The words at its end say what it waits for.
     return { ...row, ...its, note: saysOrder(view, its) ? "" : note ?? "", ...input.away?.row(step.key), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: detail(step.item_id, false, false) } : {}) };
   });
@@ -287,7 +289,7 @@ export function buildPathView(input: PathProjectionInput): PathView {
     ...(now ? { now: { ...now, ...nowPaired } } : {}),
     next,
     clear: clearWords(read, view),
-    ahead,
+    ahead: [...ahead, ...besides.map(one => ({ key: one.key, title: one.title, when: t.text("workbench.matters.not-moving"), ...paired(idOf(one), one.title), ...input.away?.row(one.key) }))],
     resting: resting(still[0]!),
     idle: resting(still[1]!),
   };

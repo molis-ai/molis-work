@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionClient, type ActionExecutionContext, type ActionSubject, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionClient, type ActionExecutionContext, type ActionSubject, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { mainlineErrors } from "@molis-ai/molis-work-contracts/services/mainline";
-import { RELATION_WORDS_CHARS, RELATIONS_COMPARING, type RelationsCheckResult, type RelationSuggestRequest, SUGGESTED_KINDS } from "@molis-ai/molis-work-contracts/services/relations";
+import { RELATION_WORDS_CHARS, RELATIONS_COMPARING, type RelationProject, type RelationsCheckResult, type RelationSuggestRequest, SUGGESTED_KINDS } from "@molis-ai/molis-work-contracts/services/relations";
 import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { keepRead, type MainlineItemPorts, type MatterText, readMatterTexts, type RelationPorts } from "@molis-ai/molis-work-service-mainline";
+import { type JoinedProjects, keepRead, type MainlineItemPorts, matterReader, type MatterText, type RelationPorts } from "@molis-ai/molis-work-service-mainline";
 import { hostTextGeneration, textModelAvailability, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { RELATIONS_CHECK } from "./agent-definitions/system-prompts.js";
@@ -18,6 +18,9 @@ import { draftMaterials } from "./model-draft.js";
  *
  * The person asks, and a model is given what is read: so it is read as the Assistant would read it, not as the person may open it. What no model may
  * be given (C-03), what the person keeps from AI and what they have not let the project's AI read stay out, and the reading is kept with the others.
+ *
+ * In the personal space the open projects joined to it are read as well, each by its own rules, and only to hold a matter against one that is not of
+ * the same project. Whatever is taken out of the personal space while it goes on is not sent, not kept and not told (C-09, S-mainline-own-line).
  */
 const text = { type: "string" } as const, side = { type: "object", additionalProperties: false, required: ["thing", "quote", "mark"], properties: {
   thing: { ...text, description: "A ref from the material" }, quote: { ...text, description: "One sentence of that thing, copied word for word" }, mark: { ...text, description: "The few words inside quote that matter, copied word for word" } } } as const;
@@ -32,20 +35,22 @@ export interface RelationCheckPorts { readonly home: string; readonly items: Mai
 const asAssistant = ({ user_action: _press, current_action: _check, ...caller }: ActionExecutionContext) => ({ ...caller, audience: "agent", principal: { kind: "assistant" }, for_model: true }) as ActionExecutionContext;
 const screened = (text: string): string => screenModelMaterial(text).text;
 
-async function compare(home: string, generate: HostTextGeneration, matters: readonly MatterText[], keptFromAi: (subject: ActionSubject) => boolean, caller: ActionExecutionContext): Promise<RelationSuggestRequest[]> {
-  const drafts = draftMaterials(), things = new Map<string, { item_id: string; subject: ActionSubject }>();
-  const material = matters.map((matter, at) => ({ work_item: screened(matter.title ?? ""), things: matter.things.map(({ subject, title: name, content }, index) => {
+async function compare(home: string, generate: HostTextGeneration, matters: readonly MatterText[], keptFromAi: (project: RelationProject | undefined, subject: ActionSubject) => boolean, still: (() => Promise<ReadonlySet<string>>) | undefined, caller: ActionExecutionContext): Promise<RelationSuggestRequest[]> {
+  const drafts = draftMaterials(), things = new Map<string, { item_id: string; subject: ActionSubject; project: RelationProject | undefined }>();
+  const material = matters.map((matter, at) => ({ ...(matter.project ? { project: screened(matter.project.title) } : {}), work_item: screened(matter.title ?? ""), things: matter.things.map(({ subject, title: name, content }, index) => {
     const thing = `${at + 1}.${index + 1}`, title = screened(name);
-    things.set(thing, { item_id: matter.item_id, subject });
+    things.set(thing, { item_id: matter.item_id, subject, project: matter.project });
     return { thing, title, content: drafts.deliver(screened(content), title) };
   }) }));
   const prompt = preparePrompt(home, { ...RELATIONS_CHECK, data: fencedMaterials({ work_items: material }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
   const reply = await generate(prompt.user, promptRequest(prompt, { structured: { name: "work_item_relations", schema: CHECK_SCHEMA as never }, maxOutputTokens: "model-window",
     ...(drafts.materials.length ? { text_materials: drafts.materials } : {}), ...(caller.signal ? { signal: caller.signal } : {}),
     async beforeDispatch() {
+      const joined = await still?.();
       await caller.beforeEffect(); requireSynchronous(caller.assert_authority_current?.());
-      // The person may have put something away from AI since it was read (C-09).
-      if ([...things.values()].some(({ subject }) => keptFromAi(subject))) throw mainlineErrors.relation_changed("Something that was read is kept from AI now", { key: "workbench.mainline.error.check-kept" });
+      // The person may have taken a project out, or put something away from AI, since it was read (C-09).
+      if (matters.some(({ project }) => project && !joined?.has(project.project_id))) throw mainlineErrors.relation_changed("A project that was read is not joined any more", { key: "workbench.mainline.error.check-left" });
+      if ([...things.values()].some(({ project, subject }) => keptFromAi(project, subject))) throw mainlineErrors.relation_changed("Something that was read is kept from AI now", { key: "workbench.mainline.error.check-kept" });
     } }));
   // A withdrawn model or connection, or the person's stop, drops the answer (C-09).
   reply.validateResult();
@@ -53,7 +58,7 @@ async function compare(home: string, generate: HostTextGeneration, matters: read
   catch { throw new ActionError("actions.output_invalid", "The model's answer cannot be used", { text_key: "workbench.mainline.error.check-unusable" }); }
   return (reply.structured as unknown as Answer).relations.flatMap(({ kind, words, a, b }): RelationSuggestRequest[] => {
     const [one, other] = [things.get(a.thing), things.get(b.thing)];
-    return one && other && words.trim().length <= RELATION_WORDS_CHARS ? [{ kind, words, a: { ...one, quote: a.quote, mark: a.mark }, b: { ...other, quote: b.quote, mark: b.mark } }] : [];
+    return one && other && words.trim().length <= RELATION_WORDS_CHARS ? [{ kind, words, a: { item_id: one.item_id, subject: one.subject, quote: a.quote, mark: a.mark }, b: { item_id: other.item_id, subject: other.subject, quote: b.quote, mark: b.mark } }] : [];
   });
 }
 
@@ -63,15 +68,33 @@ export function relationCheck({ home, items, relations, keptFromAi }: RelationCh
     async run(caller: ActionExecutionContext, client: ActionClient): Promise<RelationsCheckResult> {
       const generate = generation();
       if (!generate) throw textModelRequired();
-      // Of n matters the i-th is told as i/(n+1): the last step is the model's.
-      const kept = (subject: ActionSubject) => keptFromAi(caller.project_id!, subject);
-      const matters = await readMatterTexts(asAssistant(caller), client, items, relations, kept, (item_id, at, of) => caller.on_progress?.({ stage: item_id, progress: (at + 1) / (of + 1) }));
-      const readable = matters.filter(matter => matter.title !== undefined && matter.things.length), result = { checked: matters.filter(({ title }) => title !== undefined).length, unread: matters.flatMap(({ item_id, title, unread }) => unread ? [{ item_id, ...(title === undefined ? {} : { title }) }] : []) };
-      if (readable.length < 2) return { ...result, compared: false, found: 0 };
-      caller.on_progress?.({ stage: RELATIONS_COMPARING, progress: 1 });
-      const found = await compare(home, generate, readable, kept, caller);
-      requireSynchronous(caller.assert_authority_current?.());
-      return { ...result, compared: true, found: await keepRead(caller, client, items, relations, readable, found) };
+      const kept = (project: RelationProject | undefined, subject: ActionSubject) => keptFromAi(project?.project_id ?? caller.project_id!, subject);
+      const read = async (joined?: JoinedProjects): Promise<RelationsCheckResult> => {
+        const refused = [...joined?.refused ?? []], left = (project: RelationProject) => { caller.signal?.throwIfAborted(); refused.push(project); };
+        // One that does not answer, or closes meanwhile, is said to be so and takes nothing else with it.
+        const readers = [{ project: undefined, reader: await matterReader(asAssistant(caller), client, items, relations, subject => kept(undefined, subject)) },
+          ...(await Promise.all(joined?.open.map(async ({ project, caller: there, client: its }) => { try { return [{ project, reader: await matterReader(asAssistant(there), its, items, relations, subject => kept(project, subject), project) }]; } catch { left(project); return []; } }) ?? [])).flat()];
+        // Of n matters the i-th is told as i/(n+1): the last step is the model's.
+        const of = readers.reduce((sum, { reader }) => sum + reader.item_ids.length, 0), all: MatterText[] = [];
+        let at = 0;
+        for (const { project, reader } of readers) for (const item_id of reader.item_ids) {
+          at += 1;
+          if (project && refused.includes(project)) continue;
+          caller.on_progress?.({ stage: item_id, progress: at / (of + 1) });
+          try { const text = await reader.read(item_id); if (text) all.push(text); } catch (error) { if (!project) throw error; left(project); }
+        }
+        const matters = all.filter(({ project }) => !project || !refused.includes(project)), readable = matters.filter(matter => matter.title !== undefined && matter.things.length), sides = new Set(readable.map(({ project }) => project?.project_id));
+        const projects = joined?.open.flatMap(({ project }) => refused.includes(project) ? [] : [project]) ?? [];
+        const result = { checked: matters.filter(({ title }) => title !== undefined).length, unread: matters.flatMap(({ item_id, title, project, unread }) => unread ? [{ item_id, ...(title === undefined ? {} : { title }), ...(project ? { project } : {}) }] : []),
+          ...(projects.length ? { projects } : {}), ...(joined?.asleep.length ? { asleep: [...joined.asleep] } : {}), ...(refused.length ? { refused } : {}) };
+        // Two of one other project are for a check there.
+        if (sides.size < 2 && readable.filter(({ project }) => !project).length < 2) return { ...result, compared: false, found: 0 };
+        caller.on_progress?.({ stage: RELATIONS_COMPARING, progress: 1 });
+        const found = await compare(home, generate, readable, kept, joined?.still, caller);
+        requireSynchronous(caller.assert_authority_current?.());
+        return { ...result, compared: true, found: await keepRead(caller, client, items, relations, readable, found, joined) };
+      };
+      return relations.joined && caller.project_id === PERSONAL_SPACE_PROJECT_ID ? relations.joined(caller, { model: true }, read) : read();
     },
   };
 }

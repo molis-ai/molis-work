@@ -1,7 +1,7 @@
 import { executorProviders } from "./work-executor.js";
 import { characterRefKey, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { CHARACTER_PLUGIN_ID, characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { invalidActionInput as invalid, ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, permissionScopeKey, subjectKeyOf, unattendedWorkId, type EffectClass } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UnattendedCoverage, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -22,7 +22,6 @@ import type { WebRequestContext } from "./web-routing.js";
 // written here once the command succeeded. The page names its own command and the request that waits, and never sees or says what is granted.
 
 const FIELDS = { read: ["action", "request_id"], allow: ["action", "request_id", "shown", "request_key"] } as const;
-const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 const same = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
 /** Read, change on this computer: what the person can let run. Anything else stops there for them. */
 const RUNS: ReadonlySet<EffectClass> = new Set(["read", "local_write"]);

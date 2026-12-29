@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { isNonEmptyString } from "@molis-ai/molis-work-contracts/platform/json";
 import { requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type {
@@ -187,13 +188,12 @@ interface PluginLearningPorts {
 }
 
 const asObject = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-const shortString = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 const onlyKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key));
 const OWNER_KEYS = ["actor_id", "project_id", "plugin_id", "install_id", "installation_generation"];
 const keyForPluginLearning = (payload: Pick<PluginLearningPayload, "owner" | "session_id" | "run_id">) =>
   "memory-learn:plugin:" + JSON.stringify([payload.owner.install_id, payload.owner.installation_generation, payload.session_id, payload.run_id]);
 const isLearningRunCapabilityId = (value: unknown): value is string =>
-  shortString(value) && (value === memoryLearningActions.run.capability_id || value.endsWith("." + memoryLearningActions.run.capability_id));
+  isNonEmptyString(value, 200) && (value === memoryLearningActions.run.capability_id || value.endsWith("." + memoryLearningActions.run.capability_id));
 
 function isMemoryLearningRunAction(action: ActionDefinition): boolean {
   const base = memoryLearningActions.run;
@@ -213,8 +213,8 @@ function isMemoryLearningRunAction(action: ActionDefinition): boolean {
 function parsePluginLearningPayload(task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">): PluginLearningPayload {
   const body = asObject(task.payload), owner = asObject(body?.owner), action = asObject(body?.owner_action);
   if (!body || !onlyKeys(body, ["source_kind", "owner", "owner_action", "session_id", "run_id", "sources"]) || body.source_kind !== "plugin-run"
-    || !owner || !onlyKeys(owner, OWNER_KEYS) || !OWNER_KEYS.every(key => shortString(owner[key]))
-    || !action || !onlyKeys(action, ["capability_id", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id) || !shortString(action.provider_id) || !shortString(body.session_id) || !shortString(body.run_id) || body.session_id !== task.session_id
+    || !owner || !onlyKeys(owner, OWNER_KEYS) || !OWNER_KEYS.every(key => isNonEmptyString(owner[key], 200))
+    || !action || !onlyKeys(action, ["capability_id", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id) || !isNonEmptyString(action.provider_id, 200) || !isNonEmptyString(body.session_id, 200) || !isNonEmptyString(body.run_id, 200) || body.session_id !== task.session_id
     || !Array.isArray(body.sources) || !body.sources.length || body.sources.some(raw => {
       const ref = asObject(raw); return !ref || !onlyKeys(ref, ["event_id", "version"]) || typeof ref.event_id !== "string" || !ref.event_id || ref.event_id.length > 1000 || ref.version !== "1";
     })) throw memoryErrors.invalid("Invalid learning task source or installation reference", { key: "common.error.invalid" });

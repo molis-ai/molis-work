@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isNonEmptyString as nonEmptyText } from "@molis-ai/molis-work-contracts/platform/json";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -29,7 +30,6 @@ type Control = { beforeEffect(): void | Promise<void>; assertCurrent(): void };
 const sameSubject = (a: Subject, b: Subject) => a.actor === b.actor && a.project === b.project && a.incarnation === b.incarnation;
 const ID_HEX = /^[a-f0-9]{64}$/;
 const NAME = /^[A-Za-z0-9._:-]{1,200}$/;
-const nonEmptyText = (value: unknown, max?: number): value is string => typeof value === "string" && value.length > 0 && (max === undefined || value.length <= max);
 
 function openConfigDocument(home: string, relativePath: string, onUnsafe: () => Error) {
   const directory = join(home, "config"), homePath = realpathSync(home);

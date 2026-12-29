@@ -887,6 +887,10 @@ const INPUT_MISMATCH_KEYS = {
 
 export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT_MISMATCH_KEYS[rule];
 
+export function invalidActionInput(message: string): ActionError {
+  return new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
+}
+
 /**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
  * (`common.error.<kind>`), the judgment-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a

@@ -1,7 +1,7 @@
 import { type ActionCallContext, type ActionMetadata, actionReachesAudience, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type EffectClass, type PermissionRevokedEvent, permissionScopeForProject, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_SIDE_PANEL_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -363,7 +363,6 @@ interface RunningAllow {
 
 const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
 // The space the call works in, as the Host's service answers ask it (`servicePermission`): the personal owner is the personal space.
-const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
 const subjectCapKey = (subjectKey: string, capabilityName: string) => JSON.stringify([subjectKey, capabilityName]);
 
 export function createStoredServiceAllows(service: UnifiedPermissionService): StoredServiceAllows {
@@ -389,7 +388,7 @@ export function createStoredServiceAllows(service: UnifiedPermissionService): St
       assert(pluginUuid, projectId, permission, effect);
       const space = projectId || null;
       const entry: RunningAllow = {
-        scopeKey: permissionScopeKey(callScope(projectId)),
+        scopeKey: permissionScopeKey(permissionScopeForProject(projectId)),
         pluginUuid,
         space,
         permission,

@@ -233,6 +233,8 @@ function applyColors(page: PptPage, record: Ppt): void {
 function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   const { el, s } = page;
   const before = page.liveRecord(), next = afterSave(read, sent, before, saved);
+  // Pictures and charts can be saved without first editing a text field.
+  el.bench.removeAttribute("data-stage-new");
   // What the save kept from elsewhere reaches the fields the person is not typing in.
   if (next.title !== before.title) el.titleInput.value = next.title;
   if (next.description !== before.description) { el.descriptionInput.value = next.description; window.molisFit?.(el.descriptionInput); }
@@ -356,6 +358,7 @@ export function installEditor(page: PptPage): void {
   };
 
   page.fillEditor = (record) => {
+    page.el.bench.removeAttribute("data-stage-new");
     resetEditorState(page);
     s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
@@ -384,6 +387,7 @@ export function installEditor(page: PptPage): void {
     s.autosave = null;
     s.slideKey = "";
     el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", true);
+    el.bench.removeAttribute("data-stage-new");
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     page.markSelected("");
@@ -402,6 +406,7 @@ export function installEditor(page: PptPage): void {
     const seq = s.editorSeq;
     // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
     if (s.saveError) s.saveError = null;
+    page.el.bench.removeAttribute("data-stage-new");
     s.editRev += 1;
     saveWatcher.markDirty();
     if (s.selected) page.paintStatus(s.selected);

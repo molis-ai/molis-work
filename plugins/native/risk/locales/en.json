@@ -167,6 +167,8 @@
     "risk.review.unavailable": "Reviews are currently unavailable",
     "risk.review.unavailable-body": "Can’t confirm whether a review is scheduled. Check that Schedule is enabled and that you have access.",
     "risk.review.when": "Schedule at {time} local time",
+    "risk.side.assign": "Assign owner",
+    "risk.side.plan": "Add a plan",
     "risk.side.idle": "Risk details",
     "risk.side.idle-body": "When you open a risk from elsewhere, its details appear here first.",
     "risk.status.accepted": "Accepted",

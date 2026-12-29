@@ -161,6 +161,8 @@
     "risk.review.unavailable": "复查功能暂不可用",
     "risk.review.unavailable-body": "无法确认是否已有复查计划。请检查「自动」是否已启用，以及你是否有使用权限。",
     "risk.review.when": "快捷安排（当地时间 {time}）",
+    "risk.side.assign": "指定负责人",
+    "risk.side.plan": "添加处置计划",
     "risk.side.idle": "风险详情",
     "risk.side.idle-body": "从其他页面打开风险时，详情会先在此处显示。",
     "risk.status.accepted": "已接受",

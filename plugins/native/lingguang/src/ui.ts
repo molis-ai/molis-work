@@ -135,11 +135,45 @@ export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
       }
     }
   }
+  [data-lingguang-side] [data-lingguang-stage-workspace] {
+    :is(.mw-btn,.mw-toggle,.plugin-stage-back,summary) { --control-h:var(--compact-h); min-height:var(--compact-h); }
+    .lingguang-heading { display:grid; grid-template-columns:auto minmax(0,1fr); gap:3px 6px; align-items:center; padding:6px 14px 0; }
+    .lingguang-heading .plugin-stage-back { margin-left:-6px; width:var(--compact-h); height:var(--compact-h); }
+    .lingguang-title { font-size:19px; font-weight:var(--weight-title); padding-inline:0; min-width:0; width:100%; }
+    .lingguang-title:not(:focus) { border-color:transparent; background:transparent; box-shadow:none; }
+    .lingguang-title::placeholder { font-size:15px; font-weight:var(--weight-body); color:var(--muted); }
+    .plugin-stage-about { display:flex; grid-column:1/-1; gap:6px; min-width:0; flex-wrap:wrap; align-items:center; color:var(--muted); font-size:12px; }
+    [data-placement-slot] { order:-1; min-width:0; max-width:100%; }
+    .placement-bar { min-height:var(--compact-h); border:0; padding:0; }
+    .placement-bar > .placement-bar-where { max-width:none; padding:0; color:var(--muted); }
+    [data-lingguang-save-status]:empty, [data-lingguang-editor-title] { display:none; }
+    &:has([data-lingguang-pane=chat]:not([hidden])) {
+      .lingguang-title { display:none; }
+      .plugin-stage-about { grid-column:2; }
+      [data-lingguang-editor-title] { display:block; width:100%; margin:0; font-size:15px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    }
+    .lingguang-editor { padding-block:8px 16px; }
+    .lingguang-editor .lingguang-body { padding-top:6px; font-size:15px; }
+    > .plugin-stage-detail-bar {
+      order:2; flex:none; padding:10px 0; margin:0 12px; border-top:1px solid var(--line); gap:4px; box-shadow:none;
+      > .lingguang-views { padding:0; border:0; background:none; box-shadow:none; order:0; }
+      .mw-toggle, > [data-lingguang-ask-toggle], > details > summary { min-height:var(--compact-h); padding:0 6px; box-shadow:none; background:none; border:0; }
+      .mw-toggle svg { height:15px; width:15px; margin-right:4px; }
+      .mw-toggle.is-current, > [data-lingguang-ask-toggle] > span { display:none; }
+      > [data-lingguang-ask-toggle] { order:1; margin-left:auto; width:var(--compact-h); }
+      > .plugin-stage-more { order:3; position:static; }
+      > [data-lingguang-keep-group] { order:2; }
+      > .plugin-stage-more > .plugin-stage-more-actions { top:auto; bottom:calc(100% + 4px); right:0; max-height:max(52px,100dvh - 100% - 16px); }
+      :is(.mw-toggle, .mw-btn, summary):hover { background:var(--nav-hover); }
+      &:not(:has([data-lingguang-one]:not([hidden]))) { display:none; }
+    }
+    .lingguang-ask { order:1; }
+  }
   @container plugin-stage (max-width: 760px) {
     .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: 16px; }
     .lingguang-editor .lingguang-title { font-size: 20px; }
     .lingguang-editor .lingguang-body, .lingguang-chat-form .mw-textarea, .lingguang-ask .mw-textarea { font-size: 16px; }
-    .lingguang-chat-form { .mw-textarea { min-height: 44px; padding-block: 11px; } .mw-btn { min-height: 44px; } }
+    .lingguang-chat-form { .mw-textarea { min-height: 44px; padding-block: 11px; } }
     .lingguang-ask { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); > .mw-textarea { grid-column: 1 / -1; } }
   }
 `;

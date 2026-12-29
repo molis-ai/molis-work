@@ -7,7 +7,14 @@ import { createPage, type LingguangHost, type Spark } from "./page.js";
 
 const uiText = globalThis.t;
 
-function mountLingguangWorkbench(root: HTMLElement): void {
+function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
+  const back = `<button class="plugin-stage-back" type="button" data-lingguang-back aria-label="${uiText("lingguang.editor.back")}" title="${uiText("lingguang.editor.back")}">${icon("chevron-right")}</button>`;
+  const title = `<textarea class="mw-textarea lingguang-title" data-lingguang-title data-fit rows="1" autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}"></textarea>`;
+  const about = `<div class="plugin-stage-about">
+    <h1 data-lingguang-editor-title>${uiText("lingguang.page.title")}</h1>
+    <span data-lingguang-save-status role="status" aria-live="polite"></span>
+    <span data-placement-slot data-placement-saved="off"></span>
+  </div>`;
   mountPluginStage(root, {
     label: uiText.text("lingguang.page.title"),
     dataset: "lingguang",
@@ -35,18 +42,14 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         ].join("") })}
     </div>
     <div class="plugin-stage-workspace" data-lingguang-stage-workspace hidden>
+      ${side ? `<div class="lingguang-heading">${back}${title}${about}</div>` : ""}
       <div class="plugin-stage-detail-bar">
-        <button class="plugin-stage-back" type="button" data-lingguang-back aria-label="${uiText("lingguang.editor.back")}" title="${uiText("lingguang.editor.back")}">${icon("chevron-right")}</button>
-        <div class="plugin-stage-about">
-          <h1 data-lingguang-editor-title>${uiText("lingguang.page.title")}</h1>
-          <span data-lingguang-save-status role="status" aria-live="polite"></span>
-          <span data-placement-slot data-placement-saved="off"></span>
-        </div>
+        ${side ? "" : back + about}
         <div class="mw-toggle-group mw-stage-tabs lingguang-views" data-slot="toggle-group" role="tablist" aria-label="${uiText("lingguang.view.label")}" data-lingguang-views data-lingguang-one>
           <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-lingguang-text>${uiText("lingguang.editor.body-label")}</button>
-          <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-lingguang-brainstorm-current>${uiText("lingguang.action.brainstorm")}</button>
+          <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-lingguang-brainstorm-current>${side ? icon("sparkles") : ""}${uiText("lingguang.action.brainstorm")}</button>
         </div>
-        <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-ask-toggle data-lingguang-one aria-expanded="false" aria-controls="lingguang-ask" aria-label="${uiText("lingguang.assistant.hand")}">${icon("sparkles")}<span>${uiText("lingguang.assistant.hand")}</span></button>
+        <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-ask-toggle data-lingguang-one aria-expanded="false" aria-controls="lingguang-ask" aria-label="${uiText("lingguang.assistant.hand")}">${icon(side ? "send" : "sparkles")}<span>${uiText("lingguang.assistant.hand")}</span></button>
         <details class="plugin-stage-more" name="lingguang-bar-menu" data-lingguang-keep-group data-lingguang-one>
           <summary class="mw-btn mw-btn--secondary"><span>${uiText("lingguang.convert.menu")}</span>${icon("chevron-down")}</summary>
           <div class="plugin-stage-more-actions">
@@ -71,7 +74,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         <p class="lingguang-hint">${uiText("lingguang.assistant.note", { limit: HANDOVER_MESSAGE_LIMIT })}</p>
       </form>
       <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
-        <textarea class="mw-textarea lingguang-title" data-lingguang-title data-fit rows="1" autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}"></textarea>
+        ${side ? "" : title}
         <textarea class="mw-textarea lingguang-body" data-lingguang-body data-fit rows="12" aria-label="${uiText("lingguang.editor.body-label")}" placeholder="${uiText("lingguang.editor.body-placeholder")}"></textarea>
       </div>
       <div class="lingguang-chat" data-lingguang-pane="chat" hidden>
@@ -125,7 +128,7 @@ export default function mountLingguang(host: LingguangHost): void {
   const life = host.mountPluginClient(workbench);
   if (!life) return;
   workbench.toggleAttribute("data-lingguang-side", host.side);
-  mountLingguangWorkbench(workbench);
+  mountLingguangWorkbench(workbench, host.side);
   const page = createPage(host, life, workbench);
   if (typeof host.surfaceFor === "function" && !host.surfaceFor("goal")) {
     const goalButton = workbench.querySelector<HTMLElement>("[data-lingguang-to-goal]");

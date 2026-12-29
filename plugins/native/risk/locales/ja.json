@@ -161,6 +161,8 @@
     "risk.review.unavailable": "見直し機能は現在利用できません",
     "risk.review.unavailable-body": "見直しの予定があるか確認できません。「Schedule」が有効になっているか、利用権限があるかを確認してください。",
     "risk.review.when": "現地時刻 {time} に設定",
+    "risk.side.assign": "担当者を指定",
+    "risk.side.plan": "対応策を追加",
     "risk.side.idle": "リスクの詳細",
     "risk.side.idle-body": "他の画面からリスクを開くと、まずここに詳細が表示されます。",
     "risk.status.accepted": "受容済み",

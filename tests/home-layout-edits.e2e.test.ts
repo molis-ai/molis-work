@@ -173,7 +173,7 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
     assert.equal(await b.evaluate("document.querySelector('[data-home-status] button').dataset.homeControl"), "layout:retry");
     await b.click(ctl("layout:retry"));
     await b.waitFor("!document.querySelector('[data-home-adjust-bar]') && changes.includes('save')");
-    const calls = await b.evaluate<string[]>("changes");
+    const calls: string[] = await b.evaluate<string[]>("changes");
     assert.deepEqual(calls.slice(0, 3), [action, "read", "save"]);
     assert.equal(calls.filter(call => call === "undo" || call === "reset").length, action === "read" ? 0 : 1);
     assert.equal(await b.evaluate("document.querySelector('.home-text-block p')?.textContent"), draft);
@@ -271,7 +271,7 @@ test("retrying a save preserves concurrent changes and never repeats an acknowle
       await b.click(ctl("layout:save-new"));
     }
     await b.waitFor("!document.querySelector('[data-home-adjust-bar]')");
-    const changes = await b.evaluate<string[]>("requests");
+    const changes: string[] = await b.evaluate<string[]>("requests");
     assert.deepEqual(changes.slice(0, 2), ["save", "read"]);
     assert.equal(changes.filter(change => change === "save").length, mode === "applied" ? 1 : 2);
     await navigate();

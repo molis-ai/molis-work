@@ -18,6 +18,7 @@ interface Entry extends PackageInstallView {
   line?: keyof typeof LINE;
   id: number;
   readonly bundle: object;
+  readonly trial?: { readonly ref: string };
   readonly area: FramedArea;
   width: number;
   code: string;
@@ -25,13 +26,16 @@ interface Entry extends PackageInstallView {
   surface?: string;
 }
 
-const bundleOf = (value: unknown): object | null => {
-  const target = (isRecord(value) ? value : {}) as Record<string, unknown>, bundle = target.bundle;
-  return Object.keys(target).join() === "bundle" && isRecord(bundle) ? bundle : null;
+interface Offered { readonly bundle: object; readonly trial?: { readonly ref: string } }
+const offeredOf = (value: unknown): Offered | null => {
+  const target = (isRecord(value) ? value : {}) as Record<string, unknown>, { bundle, trial } = target;
+  if (!isRecord(bundle) || !Object.keys(target).every(key => key === "bundle" || key === "trial")) return null;
+  if (trial === undefined) return { bundle };
+  return isRecord(trial) && Object.keys(trial).join() === "ref" && typeof trial.ref === "string" && trial.ref ? { bundle, trial: { ref: trial.ref } } : null;
 };
 
-export function offeredBundle(message: Extract<PackageInstallUp, { type: "package-install-open" }>) {
-  return Object.keys(message).length === 3 ? bundleOf(message.target) : null;
+export function offeredPackage(message: Extract<PackageInstallUp, { type: "package-install-open" }>) {
+  return Object.keys(message).length === 3 ? offeredOf(message.target) : null;
 }
 
 const FAILURE_WORD = {
@@ -99,7 +103,7 @@ function createInstallFlow(
     Object.assign(entry, { stage: "loading", sheet: null, note: "", code: "unknown", error: undefined, busy: true });
     draw(entry, true);
     try {
-      const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle });
+      const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle, ...(entry.trial ? { trial: entry.trial } : {}) });
       if (!isLive(entry)) return;
       entry.sheet = sheet;
       if (sheet.already_installed) { entry.stage = "done"; answer(entry, { status: "installed", plugin_id: sheet.plugin_id }); }
@@ -167,8 +171,8 @@ export function pagePackageInstall(
   scope.own(close);
   const flow = createInstallFlow(scope, pageId, route, translate, owner, open, settings, send, entry => scope.alive && current === entry);
   const start = (message: Extract<PackageInstallUp, { type: "package-install-open" }>) => {
-    const bundle = offeredBundle(message);
-    if (!bundle || current?.id === message.id || !scope.visible) { send("done", message.id, { error: PACKAGE_INSTALL_UNAVAILABLE }); return; }
+    const offered = offeredPackage(message);
+    if (!offered || current?.id === message.id || !scope.visible) { send("done", message.id, { error: PACKAGE_INSTALL_UNAVAILABLE }); return; }
     if (current) { if (!current.answered) send("done", current.id, { error: "AbortError" }); close(); }
     const held: { entry: Entry | null } = { entry: null };
     const heights = {
@@ -184,7 +188,7 @@ export function pagePackageInstall(
         flow.draw(entry);
       },
     });
-    const entry: Entry = (held.entry = current = { id: message.id, bundle, area, stage: "loading", sheet: null, step: 0, note: "", busy: true, answered: false, code: "unknown", width: 0 });
+    const entry: Entry = (held.entry = current = { id: message.id, ...offered, area, stage: "loading", sheet: null, step: 0, note: "", busy: true, answered: false, code: "unknown", width: 0 });
     send("shown", entry.id); void flow.read(entry);
   };
   return (message: PackageInstallUp) => {
@@ -208,7 +212,7 @@ export function childPackageInstall(port: MessagePort, scope: FrameScope): Child
   if (made) return made;
   const ask = childFramedAreaRequest<UiPackageInstallTarget, UiPackageInstallOutcome, PackageInstallUp, PackageInstallDown>(port, scope, {
     prefix: "package-install-", unavailable: PACKAGE_INSTALL_UNAVAILABLE, closedMessage: "Sheet closed", replaceAll: true,
-    makeOpen: (id, target) => ({ type: "package-install-open", id, target: { bundle: target?.bundle } }),
+    makeOpen: (id, target) => ({ type: "package-install-open", id, target: { bundle: target?.bundle, ...(target?.trial ? { trial: { ref: target.trial.ref } } : {}) } }),
     makeLayout: (id, box) => ({ type: "package-install-layout", id, box }),
     makeClose: id => ({ type: "package-install-close", id }),
     onShown: element => {

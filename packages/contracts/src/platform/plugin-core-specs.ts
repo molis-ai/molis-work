@@ -61,6 +61,10 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   stop_timeout: "timeout",
   storage_denied: "forbidden",
   storage_input_invalid: "invalid",
+  /** Something only a plugin the person has kept can do (join a project), asked of one they are still trying (batch 114-2). */
+  trial_only: "conflict",
+  /** The person did not agree, or no longer agrees, to have better versions of what they are trying put in place by themselves. */
+  trial_renewal_denied: "forbidden",
   /** An uninstall stopped the installation and wrote its tombstone but did not finish the Host's cleanup (BL-915): kept on the row, listed, retried with the first data choice; nothing installs, enables or upgrades over it. */
   uninstall_cleanup_pending: "unavailable",
   upgrade_required: "invalid",

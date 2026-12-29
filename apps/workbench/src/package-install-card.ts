@@ -55,6 +55,18 @@ export interface PackageInstallSheet extends PluginInstallDetails {
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** What the person had turned off for this plugin: agreeing turns it on again, so each one is marked. */
   closed_permissions?: readonly ClosedPluginPermission[];
+  /** What agreeing does to a trial: starts one, carries it on (`renews`: later versions come by themselves), or ends the one that stands. */
+  trial?: { state: "starts" | "goes_on"; renews: boolean } | { state: "ends" };
+}
+
+/** What the sheet says about the trial, and the words its two buttons and its result take. */
+function trialWords(sheet: PackageInstallSheet): { note?: string; agree?: string; later?: string; done?: string; doneText?: string } {
+  const { trial } = sheet;
+  if (!trial) return {};
+  if (trial.state === "ends") return { note: "workbench.package-install-card.trial-ends" };
+  const note = trial.renews ? { note: "workbench.package-install-card.trial-renews" } : {};
+  return trial.state === "goes_on" ? note : { ...note, agree: "workbench.package-install-card.agree-and-try", later: "workbench.package-install-card.not-trying-now",
+    done: "workbench.package-install-card.trial-started", doneText: "workbench.package-install-card.trial-started-note" };
 }
 
 /**
@@ -211,13 +223,14 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
     + (tiles.length ? gap + (wide ? 36 : 54) : 0);
   const news = sheet.replacing && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   const personalSpaceWarn = sheet.runtime_scope === "home" ? (wide ? 48 : 60) : 0;
+  const trial = trialWords(sheet).note ? (wide ? 48 : 78) : 0;
   const predecessorNotice = sheet.predecessor ? (wide ? 84 : 120) + (sheet.predecessor.can_inherit_grants ? (wide ? 44 : 62) : 0) : 0;
   // The handover and uninstall lines wrap independently: at the narrow step the longest language (English, Japanese) takes three and four.
   // Leave a separate line for a changed author.
   const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
   const replacement = sheet.replacing ? ((wide ? 4 : 7) + author) * 18 + gap
     : left ? ((left.data_kept ? (wide ? 2 : 3) : 0) + (left.agreements_kept ? (wide ? 2 : 3) : 0) + author) * 18 + gap : 0;
-  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + personalSpaceWarn + predecessorNotice + news + replacement + body + pad + foot);
+  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + personalSpaceWarn + trial + predecessorNotice + news + replacement + body + pad + foot);
 }
 
 /** 同意后可以用 3 项权限 (one for each tile: the sites it reaches are one): the foot's one line, and 不需要额外权限 for a package that asks for none. */
@@ -268,8 +281,9 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     button("dismiss", t("workbench.package-install-card.got-it")) + button("retry", t("workbench.package-install-card.try-again"), "primary"));
   if (view.stage === "done") {
     const chips = chip("shield", packageInstallSummary(t, view));
-    return result("ok", upgrade ? t("workbench.package-install-card.replaced") : t("workbench.package-install-card.installed"),
-      upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
+    const tried = trialWords(sheet);
+    return result("ok", tried.done ? t(tried.done) : upgrade ? t("workbench.package-install-card.replaced") : t("workbench.package-install-card.installed"),
+      tried.doneText ? t(tried.doneText) : upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
       `<div class="${PART}chips" data-center>${chips}</div>`,
       (sheet.already_installed && sheet.runtime_scope === "project" ? button("change", t("workbench.install-review.change")) : "")
         + button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
@@ -294,6 +308,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const personalSpaceWarning = sheet.runtime_scope === "home"
     ? `<p class="${PART}news" data-personal-space-warning>${icon("alert-triangle")}<span>${escape(t("workbench.plugins.install.personal-space-scope-warning"))}</span></p>`
     : "";
+  const onTrial = trialWords(sheet);
+  const trialNote = onTrial.note ? `<p class="${PART}news" data-install-trial="${sheet.trial!.state}">${icon("refresh")}<span>${escape(t(onTrial.note))}</span></p>` : "";
   const predecessorNotice = sheet.predecessor
     ? `<div class="${PART}news" data-predecessor-notice="${escape(sheet.predecessor.plugin_id)}">${icon("database")}<span>${escape(sheet.predecessor.name
       ? t("workbench.plugins.install.predecessor-read-notice", { name: sheet.predecessor.name })
@@ -363,7 +379,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   }
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
-    : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
-      + `${button("confirm", upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
-  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${personalSpaceWarning}${predecessorNotice}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
+    : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", onTrial.later ? t(onTrial.later) : upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
+      + `${button("confirm", onTrial.agree ? t(onTrial.agree) : upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
+  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${personalSpaceWarning}${trialNote}${predecessorNotice}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
 }

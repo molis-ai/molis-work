@@ -300,6 +300,7 @@ export class ProjectService {
     return this.repository.transaction(() => {
       const at = this.now();
       for (const pluginId of [input.plugin_id, ...this.plugins.companions(input.plugin_id)]) {
+        this.plugins.assertMayJoin?.(pluginId, project.project_id);
         if (this.repository.projects.addProjectPlugin(project.project_id, pluginId, at, actor)) {
           this.appendEvent(project.project_id, "project.plugin_added", actor, { plugin_id: pluginId });
         }

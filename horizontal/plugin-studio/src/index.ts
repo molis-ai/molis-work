@@ -1,7 +1,10 @@
 export * from './manifest.js';
 export * from './workbench.js';
 export { buildDraft, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
-export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, StudioDrafts, type StudioDraft } from './drafts.js';
+export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, StudioDrafts, type StudioDraft, type StudioKeptBuild } from './drafts.js';
+export {
+  StudioPlans, type StudioPlan, type StudioPlanChoice, type StudioPlanContent, type StudioPlanOption, type StudioPlanPage, type StudioPlanRule, type StudioPlanState, type StudioPlanStep, type StudioPlanUse,
+} from './plan.js';
 export {
   effectiveStudioSettings, readStudioSettings, renderStudioStandardsPrompt, resetStudioSettings, saveStudioSettings, studioStandardsText, STUDIO_STANDARD_GROUPS,
   STUDIO_STANDARDS,
@@ -16,7 +19,7 @@ export {
   PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_BASE_PROMPT_ID, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_QA_ROLE_ID, PLUGIN_STUDIO_ROLE_ID,
   PLUGIN_STUDIO_STANDARDS_PROMPT_ID, STUDIO_LEAD, STUDIO_MEMBERS, studioMember, type StudioMember,
 } from './team.js';
-export { StudioQa, studioQaVerdict, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
+export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type SandboxPreviewSrcdocOptions } from './preview-html.js';
 export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,

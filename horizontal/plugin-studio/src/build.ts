@@ -18,6 +18,12 @@ export const studioErrors = defineErrorCodes("plugin_builder", {
   /** A file in the draft could not be read (permissions and the like); named inside the draft, never by an absolute path. */
   build_draft_unreadable: "invalid",
   draft_missing: "not_found",
+  /** An earlier build the draft does not have, or no longer. */
+  build_missing: "not_found",
+  /** A file the draft's source does not have. */
+  file_missing: "not_found",
+  /** The person can only pick what the plan offers, as it is now. */
+  plan_changed: "conflict",
   /** There is no build to package yet, or it has no Manifest or no plugin entry: build the draft first. */
   package_unbuilt: "not_found",
   /** A build replaced the one being packaged; packaging again reads the new one. */
@@ -64,6 +70,8 @@ export interface StudioBuildInput {
   /** The calling action's `beforeEffect()`: awaited last, right before the result replaces `out`; a cancelled or revoked call throws here and
    * `out` stays as it was (an action that waits on the build declares `scheduling: "concurrent"`). */
   beforeEffect?: () => void | Promise<void>;
+  /** A build that worked, before it replaces `out`: the very copy of the draft it was made from and what came of it, both gone once this returns. */
+  keep?: (made: { source: string; build: string; version: string }) => Promise<void>;
 }
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
@@ -264,6 +272,7 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
     // The last point a cancelled or revoked call stops at: past it the build replaces `out`.
     signal?.throwIfAborted();
     await input.beforeEffect?.();
+    if (result.ok) await input.keep?.({ source: root, build: stage, version: result.version });
     await replaceOutput(out, stage);
     if (failure) throw failure;
     return result;

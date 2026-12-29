@@ -5,7 +5,7 @@ import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type
 import { type ActionCallContext, ActionError, type ActionReference, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
@@ -53,6 +53,10 @@ interface Bound {
   session_id: string | null;
   /** The language of the person's latest message, which the team answers in. */
   locale: string | null;
+  /** The latest message itself: what the team works on now is for it. */
+  said: string | null;
+  /** While above zero nobody of the team may do anything: the draft's folder is being swapped (`whileStill`). */
+  still: number;
   /** Members whose end is being waited for, by their conversation. */
   readonly watched: Map<string, () => void>;
 }
@@ -101,6 +105,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     await this.ports.ready();
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
+    bound.said = round.task;
     const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, call: round });
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
@@ -132,6 +137,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     // It works on the message that opened it: the round that was cut off may have been one the team went on with, so resuming never unlocks requirements.save.
     const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text ?? last.original_input?.text;
     if (!words) return { session_id, run_id: null };
+    bound.said ??= words;
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, words), continued_from: last.ref, resume: "from-stop" },
       this.#authority(bound, { words, mayEditRequirements: false, call }));
     return { session_id, run_id: ref.run_id };
@@ -202,6 +208,31 @@ export class PluginStudioRounds implements StudioAgentPort {
     await conversation.setGoal({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { description });
   }
 
+  lastSaid(buildUuid: string): string | null { return this.#bound.get(buildUuid)?.said ?? null; }
+
+  async whileStill<T>(buildUuid: string, sessionId: string | null, work: () => Promise<T>): Promise<T> {
+    const bound = this.#bound.get(buildUuid), session = sessionId ?? bound?.session_id;
+    // Unbound, nothing of the draft runs by itself (`resume`).
+    if (!bound || !session) return work();
+    bound.still++;
+    try {
+      const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID), handouts = adapter.collaboration?.boards?.handouts;
+      await handouts?.load(session);
+      // From here on none of them starts another round or passes another check; what is under way is stopped and waited for.
+      await Promise.all([session, ...(handouts?.of(session) ?? []).map(({ part_id }) => part_id)].map(async session_id => {
+        const { latest_run } = await adapter.readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
+        if (!latest_run || agentRoundOver(latest_run)) return;
+        const over = new Promise<void>(resolve => {
+          const stop = adapter.observe(latest_run.ref, view => { if (agentRoundOver(view)) { queueMicrotask(() => stop()); resolve(); } });
+        });
+        await adapter.control(latest_run.ref, { kind: "stop" });
+        await over;
+      }));
+      bound.said = null;
+      return await work();
+    } finally { bound.still--; }
+  }
+
   async end(buildUuid: string, sessionId: string | null): Promise<void> {
     const bound = this.#bound.get(buildUuid), session = sessionId ?? bound?.session_id;
     const told: string[] = session ? [session] : [];
@@ -243,9 +274,10 @@ export class PluginStudioRounds implements StudioAgentPort {
   }
 
   /** Asked inside the Home's transactions as well, so it reads no table: deleting a draft ends its work first (`end`). */
-  #assertActive({ draft, revoked }: Pick<Bound, "draft" | "revoked">): void {
+  #assertActive({ draft, revoked, still }: Pick<Bound, "draft" | "revoked" | "still">): void {
     if (this.ports.lifecycle() !== "running") throw closed();
     if (revoked.signal.aborted) throw gone(draft.build_uuid);
+    if (still > 0) throw new ActionError("actions.cancelled", "The draft is being put back to an earlier build", { text_key: "common.error.cancelled" });
   }
 
   /** From here on what the draft's team has waiting goes on by itself. Asked again, it is the same one. */
@@ -254,7 +286,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     if (known) { known.session_id ??= session_id; return known; }
     const { agentHost, hands, continuations, homeDirectory } = this.ports;
     const owner = { ...STUDIO, install_id: studioDraftInstallId(draft.build_uuid), actor_id: LOCAL_PERSON_ACTOR_ID };
-    const bound: Bound = { draft, owner, revoked: new AbortController(), over: new AbortController(), session_id, locale: null, watched: new Map() };
+    const bound: Bound = { draft, owner, revoked: new AbortController(), over: new AbortController(), session_id, locale: null, said: null, still: 0, watched: new Map() };
     this.#bound.set(draft.build_uuid, bound);
     // A runtime that keeps no task graph has nothing to hand out on: the creation assistant works alone there.
     if (!agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.boards) return bound;

@@ -64,6 +64,13 @@ export interface StudioAgentPort {
   control(run: { session_id: string; run_id: string }, control: AgentRunControl, call?: Pick<StudioCall, "beforeEffect" | "signal">): Promise<void>;
   /** Which round the action that runs now was called in: the Host's own record of the call, never a session the caller names. */
   speaker(): StudioSpeaker | undefined;
+  /** What the person said last to this draft's team, which what the team makes now is for; null when nothing they said is under way. */
+  lastSaid(buildUuid: string): string | null;
+  /**
+   * Stops every round of the draft's team, waits until each is over, and lets none begin until `work` is done: for as long as it runs nobody of
+   * the team writes in the draft's folder. The conversation stays; the person's next message goes on with it.
+   */
+  whileStill<T>(buildUuid: string, sessionId: string | null, work: () => Promise<T>): Promise<T>;
   /** What the draft's conversation works towards, until the check of `team.ts` says it is reached. */
   setGoal(sessionId: string, description: string): Promise<void>;
   /** Ends a draft's work for good: what it may do goes first, then its rounds and its members' stop and their conversations are put away. */

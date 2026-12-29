@@ -16,6 +16,10 @@ export interface StudioRequirement {
 export const STUDIO_QA_RESULTS = ["passed", "failed", "unverifiable"] as const;
 export type StudioQaResult = (typeof STUDIO_QA_RESULTS)[number];
 
+/** What the person found when they tried it themselves. It is their own word, never QA's. */
+export const STUDIO_PERSON_RESULTS = ["right", "wrong"] as const;
+export interface StudioPersonFinding { readonly requirement_id: string; readonly result: (typeof STUDIO_PERSON_RESULTS)[number]; readonly note?: string }
+
 export interface StudioQaFinding {
   readonly requirement_id: string;
   readonly result: StudioQaResult;
@@ -29,6 +33,8 @@ export interface StudioRequirementState extends StudioRequirement {
   readonly result: StudioQaResult | null;
   readonly evidence?: string;
   readonly carried_from?: string;
+  /** What the person last said of it, and on which build. */
+  readonly person?: Omit<StudioPersonFinding, "requirement_id"> & { readonly version: string };
 }
 
 /** The whole list on the latest build. `version` is null while the draft has no build that worked. */
@@ -104,13 +110,27 @@ export class StudioQa {
     });
   }
 
+  /** Records what the person found on one build, beside what QA recorded. */
+  said(buildUuid: string, version: string, { requirement_id, result, note }: StudioPersonFinding, assertCurrent: () => void = () => {}): void {
+    this.db(({ writer }) => {
+      assertCurrent();
+      writer.prepare(`INSERT INTO plugin_studio_person_records (build_uuid, requirement_id, version, result, note, created_at)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM plugin_studio_requirements WHERE build_uuid = ?1 AND requirement_id = ?2)
+        ON CONFLICT(build_uuid, requirement_id) DO UPDATE SET version = excluded.version, result = excluded.result, note = excluded.note, created_at = excluded.created_at`)
+        .run(buildUuid, requirement_id, version, result, note ?? null, this.now().toISOString());
+    });
+  }
+
   state(buildUuid: string, version: string | null): StudioQaState {
     const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from FROM plugin_studio_qa_records
       WHERE build_uuid = ? AND version = ? ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
     const last = new Map(found.map(row => [row.requirement_id, row]));
+    const said = new Map((this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result, note FROM plugin_studio_person_records WHERE build_uuid = ?").all(buildUuid)) as
+      { requirement_id: string; version: string; result: StudioPersonFinding["result"]; note: string | null }[]).map(row => [row.requirement_id, row]));
     return { version, requirements: this.requirements(buildUuid).map(requirement => {
-      const row = last.get(requirement.requirement_id);
-      return { ...requirement, result: row?.result ?? null, ...(row ? { evidence: row.evidence } : {}), ...(row?.carried_from ? { carried_from: row.carried_from } : {}) };
+      const row = last.get(requirement.requirement_id), person = said.get(requirement.requirement_id);
+      return { ...requirement, result: row?.result ?? null, ...(row ? { evidence: row.evidence } : {}), ...(row?.carried_from ? { carried_from: row.carried_from } : {}),
+        ...(person ? { person: { result: person.result, version: person.version, ...(person.note === null ? {} : { note: person.note }) } } : {}) };
     }) };
   }
 }

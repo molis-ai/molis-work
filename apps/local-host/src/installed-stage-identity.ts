@@ -315,7 +315,7 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
       ...(mark_uri ? { mark_uri } : service ? { service_id: service.service_id, ui_kind: service.ui_kind } : {}),
       permissions: manifest ? permissionViews(manifest, resolve) : [], artifact_reads: manifest ? artifactReadViews(manifest) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error, ...(holder ? { recovery_holder: holder } : {}),
-      ...uninstallFields(record),
+      ...uninstallFields(record), ...(record.trial ? { trial: { since: record.trial.since } } : {}),
     };
   });
 }

@@ -406,6 +406,11 @@ export interface UiHelpDeclaration {
  */
 export interface UiPackageInstallTarget {
   readonly bundle: unknown;
+  /**
+   * The page's plugin made it and the person is to try it first (batch 114-2): it is installed in the personal space, marked as on trial, and
+   * `ref` is the plugin's own name for this piece of work, so its Host part can later put a better version in place. Whose work it is, the Host proves.
+   */
+  readonly trial?: { readonly ref: string };
 }
 
 /**

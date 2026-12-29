@@ -26,9 +26,10 @@ import { activePermissionService, closedPluginPermissions, closePluginPermission
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
+import { trialConsent } from "./plugin-trial.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
-import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
+import { controlPackageInProject, endTrialInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
@@ -123,11 +124,21 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
   };
 }
 
+const renewals = new WeakMap<object, PluginInstallService["renewTrial"]>();
+
+/** Renewing a trial for the Host part of the plugin that made it (S-plugin-trial). Held for Host composition alone: no action, route or plugin service names it. */
+export function pluginTrialRenewalOf(localHost: object): PluginInstallService["renewTrial"] {
+  const renew = renewals.get(localHost);
+  if (!renew) throw new ActionError("actions.service_unavailable", "Plugin installation is not composed for this Host", { text_key: "common.error.unavailable" });
+  return renew;
+}
+
 /** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. */
 export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
   completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
   permissions: LocalPermissionService): ActionProviderRegistration {
   const service = pluginInstallServiceFor(home, source, permissions);
+  if (source.localHost) renewals.set(source.localHost, input => service.renewTrial(input));
   const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion, permissions));
   // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
   return { ...provider, definitions: [...provider.definitions, pluginsKitReport, pluginPackageExport],
@@ -148,7 +159,9 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       return { name, can_inherit_grants };
     },
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
-    installInProject: (projectId, release, check, complete, beforeInstall) => installPackageInProject(source, projectId, release, check, complete, beforeInstall),
+    installInProject: (projectId, release, check, complete, beforeInstall, trial) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial),
+    trials: trialConsent(permissions),
+    endTrial: (projectId, record, check) => endTrialInProject(source, projectId, record, check),
     reloadInstalled: async (projectId, pluginId, everywhere) => {
       await reloadInstalledPackageInProject(source, projectId, pluginId);
       // One project that cannot start it again does not keep the others on what they held before.

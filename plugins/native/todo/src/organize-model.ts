@@ -335,6 +335,8 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
         const dueField = field === "due_date" || field === "due_time";
         if (dueField ? !dueDate : !match.changes || !(field in match.changes)) continue;
         const next = dueField ? field === "due_date" ? dueDate : dueTime : match.changes?.[field];
+        // The model can leave text null. Only date and time fields accept null as an edit.
+        if (next === null && (field === "title" || field === "notes")) continue;
         const valid = next === null || (field.endsWith("date") ? isTodoDate(next) : field === "due_time" ? isTodoTime(next) : typeof next === "string" && next.trim().length > 0);
         if (!valid && field === "planned_date" && cleanText(next)) { unread = true; uncertain.push(todoNote("todo.organize.day-unread", { phrase: cleanText(next) })); }
         if (!valid || JSON.stringify(item[field]) === JSON.stringify(next)) continue;

@@ -137,6 +137,31 @@ test("Repeated titles keep only the sourced draft, in either call order, and mix
   }
 });
 
+test("Todo suggestions never replace a title or notes with JSON null, but keep literal text", async t => {
+  for (const mode of ["original", "manually edited", "literal"] as const) {
+    let answer = "";
+    const f = fixture(t, () => answer);
+    const { item } = await f.me.invoke(todoActions.create, { title: "Check totals", notes: "Use  June\\nFigures" });
+    const prior = mode === "manually edited"
+      ? (await f.me.invoke(todoActions.update, { id: item.id, title: "Check expenses", notes: "Keep  this" })).item : item;
+    const value = mode === "literal" ? "null" : null;
+    const date = "2026-10-02";
+    const text = "Check expenses on " + date + (value ? " using the label null" : "");
+    answer = JSON.stringify({ reference_only: [], candidates: [{
+      kind: "request", title: "Check expenses", owner: { who: "Lee", stated: true }, evidence: [{ material: 1, excerpt: text }],
+      existing: { id: prior.id, relation: "update", changes: { title: value, notes: value, planned_date: date } },
+    }] });
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text }] });
+    const suggestion = batch.candidates[0]!;
+    assert.equal(suggestion.selected, true);
+    await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: suggestion.candidate_id, action: "update" }] });
+    const saved = (await f.me.invoke(todoActions.get, { id: prior.id })).item;
+    assert.deepEqual([saved.title, saved.notes, saved.planned_date], [value ?? prior.title, value ?? prior.notes, date], mode);
+    assert.deepEqual(suggestion.existing?.protected, [], mode);
+    assert.deepEqual(suggestion.existing?.changes, value ? { title: value, notes: value, planned_date: date } : { planned_date: date }, mode);
+  }
+});
+
 test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and time despite contradictory model dates", async t => {
   for (const mode of ["new", "existing", "protected", "accepted"] as const) {
     let answer = "";

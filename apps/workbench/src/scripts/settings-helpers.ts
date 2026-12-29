@@ -100,7 +100,6 @@ export function createConnectorAuthorizationMonitor(ports: {
     async check() {
       if (stopped || checking || !ports.alive()) return;
       if (timer !== undefined) ports.unschedule(timer);
-      if (ports.now() > ports.expires) { controller.stop(); ports.ended("expired"); return; }
       checking = true;
       let status: Awaited<ReturnType<typeof ports.read>> = "pending";
       try { status = await ports.read(); }
@@ -113,6 +112,8 @@ export function createConnectorAuthorizationMonitor(ports: {
         return;
       }
       if (status !== "pending") { controller.stop(); ports.ended(status); return; }
+      // The tab may have been suspended after the service recorded a result but before we read it.
+      if (ports.now() > ports.expires) { controller.stop(); ports.ended("expired"); return; }
       timer = ports.schedule(() => { void controller.check(); }, 1800);
     },
   };

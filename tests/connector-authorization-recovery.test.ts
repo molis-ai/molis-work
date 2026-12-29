@@ -31,17 +31,45 @@ test("authorization receipts survive polling, distinguish denial and expiry, and
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-function harness(read: () => Promise<"pending" | "connected" | "cancelled">, connected = async () => {}) {
+function harness(read: () => Promise<"pending" | "connected" | "cancelled">, connected = async () => {}, now = () => 1) {
   const events: string[] = [];
   const scheduled = new Map<number, () => void>(); let sequence = 0;
   const browserController = runInNewContext("(" + createConnectorAuthorizationMonitor.toString() + ")") as typeof createConnectorAuthorizationMonitor;
   const monitor = browserController({ read, connected, ended: state => events.push(state), refreshFailed: () => events.push("refresh-failed"), alive: () => true,
-    now: () => 1, expires: 100,
+    now, expires: 100,
     schedule: fn => { scheduled.set(++sequence, fn); return sequence as unknown as ReturnType<typeof setTimeout>; },
     unschedule: timer => { scheduled.delete(timer as unknown as number); },
   });
   return { monitor, scheduled, events };
 }
+test("a suspended window checks the final authorization receipt before declaring a timeout", async () => {
+  for (const result of ["connected", "cancelled", "pending", "offline"] as const) {
+    let now = 1, reads = 0;
+    const h = harness(async () => {
+      if (++reads === 1) return "pending";
+      if (result === "offline") throw new Error("offline");
+      return result;
+    }, async () => { h.events.push("connected"); }, () => now);
+    await h.monitor.check();
+    assert.equal(h.scheduled.size, 1);
+    now = 101;
+    await h.monitor.check();
+    await h.monitor.check();
+    assert.equal(reads, 2);
+    assert.equal(h.scheduled.size, 0);
+    assert.deepEqual(h.events, [result === "pending" || result === "offline" ? "expired" : result]);
+  }
+});
+test("closing the window while checking the last receipt suppresses late results", async () => {
+  const receipt = Promise.withResolvers<"connected">();
+  const h = harness(() => receipt.promise, async () => { h.events.push("connected"); }, () => 101);
+  const pending = h.monitor.check();
+  h.monitor.stop();
+  receipt.resolve("connected");
+  await pending;
+  assert.deepEqual(h.events, []);
+  assert.equal(h.scheduled.size, 0);
+});
 test("successful authorization with failed HTML reload ends polling and exposes refresh recovery", async () => {
   let reads = 0;
   const h = harness(async () => { reads++; return "connected"; }, async () => { throw new Error("offline"); });

@@ -896,7 +896,8 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal(poll.url, `/api/settings/connectors/authorizations/${AUTHORIZATION}`);
   answer(poll, { status: "cancelled" });
   await page.wait(`${progress}?.dataset.state === 'cancelled'`);
-  assert.match(await text(page, "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-protocol-result]\")"), /未连接。登录页已关闭，或你在服务页面取消了登录。已有连接未更改/);
+  assert.equal(await text(page, "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-protocol-result]\")"),
+    word("zh", "workbench.connectors-settings.not-connected-sign-page-was-closed-cancelled-service"));
 
   // Return from the OAuth tab as a person does; background Chrome pages may suspend the click helper's animation frames.
   await page.command("Page.bringToFront");

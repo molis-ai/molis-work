@@ -19,10 +19,15 @@ export function installRows(page: DatasetPage): void {
     return { ...dataset, rows: items, at };
   };
 
-  // With room for the rows removed and not confirmed: whether they are still there is part of the answer.
-  page.readAgain = (signal) => {
-    const { id, at, rows } = s.selected!;
-    return page.readRows(id, { cursor: at.cursor, size: Math.max(PAGE_ROWS, rows.length + s.removedRows.size) }, s.query, signal);
+  page.readAgain = async (signal, sent) => {
+    const { id, at: { cursor }, rows } = s.selected!;
+    const size = Math.max(PAGE_ROWS, rows.length + s.removedRows.size);
+    if (!sent) return page.readRows(id, { cursor, size }, s.query, signal);
+    // A write may move a row past the cursor or out of the filter. Check its id with the same read.
+    const check_ids = [...sent.rows.map(row => row.id), ...s.removedRows];
+    const { dataset, items, outside, ...at } = await page.host.invokeAction<DatasetRowsPage & { dataset: DatasetTable; outside: DatasetRowsPage["items"] }>(
+      { capability_id: "dataset.rows.list" }, { id, cursor, page_size: size, query: s.query, check_ids });
+    return { ...dataset, rows: items, outside, at };
   };
 
   page.turnTo = async (place, query = s.query) => {

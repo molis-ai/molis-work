@@ -1015,7 +1015,8 @@ async function mountDatasetClient(
   const toasts: Array<{ text: string; undo?: () => void }> = [];
   const drafts = new Map<string, string>();
   const factory = vm.runInContext(pageClientScript("dataset"), ctx) as (host: unknown) => void;
-  const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}`;
+  const api = `/projects/${encodeURIComponent(project.project_id)}/api`;
+  let pageId: string | undefined;
   factory({
     root: bench,
     pluginId: DATASET_PLUGIN_ID,
@@ -1029,7 +1030,11 @@ async function mountDatasetClient(
       },
     },
     projectId: () => project.project_id,
-    pluginRoute: (path: string) => prefix + path,
+    pluginRoute: (path: string) => api + "/plugins/" + DATASET_PLUGIN_ID + path,
+    invokeAction: async (reference: object, input: object) => {
+      pageId ??= (await testHome.web.post<{ page_id: string }>(api + "/host/plugin-pages", { plugin_id: DATASET_PLUGIN_ID })).page_id;
+      return molisWorkRequest(api + "/host/plugin-page-actions", { method: "POST", headers: { "x-molis-plugin-page": pageId }, body: { reference, input } });
+    },
     route: (path: string) => path,
     readRefusal: () => null,
     showToast: (text: string, options?: { undo?: () => void }) => { toasts.push({ text, ...(options?.undo ? { undo: options.undo } : {}) }); },
@@ -1949,6 +1954,63 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
   });
 }
 
+for (const change of ["saved", "delete", "revert", "confirmed"] as const) {
+  test(`DPRV-06 save when the row leaves the filter: ${change}`, async t => {
+    const first = holdPageRequest(t);
+    let saves = 0, failedCheck = false;
+    const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+      const path = new URL(url, "http://localhost").pathname;
+      if (init.method === "POST" && path.endsWith("/datasets/" + f.a.id) && ++saves === 1) {
+        const reply = change === "delete" ? null : await next();
+        await first.wait();
+        if (change === "confirmed") return reply;
+        throw Object.assign(new Error("no answer"), { recovery: "check_result" });
+      }
+      if (change === "saved" && saves && !failedCheck && path.endsWith("/plugin-page-actions")) {
+        failedCheck = true;
+        throw new Error("check offline");
+      }
+      return next();
+    } });
+    const table = f.elsewhere(db => db.importCsv(f.a.id, "City,Note\nNorth,Old" + "\nWest,Stay".repeat(7)));
+    const [city, note] = table.columns.map(item => item.id) as [string, string], row = table.rows[0]!;
+    const otherEdit = (cells: Record<string, string>) => f.elsewhere(db => db.edit(table.id, {
+      read_version: table.version, rows: [{ id: row.id, cells }] }));
+    await f.open();
+    typeValue(f.find("filter"), "North");
+    await f.wait(() => f.rows().length === 1, "filtered row");
+    const field = f.rows()[0]!.querySelector("[data-cell]")!;
+    if (change === "confirmed") otherEdit({ [note]: "New" });
+    if (change === "delete") f.bench.querySelector("[data-row-remove]")!.click();
+    else typeValue(field, "South");
+    await f.wait(first.waiting, "first save held");
+    if (change === "confirmed") typeValue(field, "North");
+    else otherEdit({ ...(change === "delete" ? { [city]: "South" } : {}), [note]: "New" });
+    first.release();
+    if (change !== "confirmed") {
+      const check = () => f.find("editor-status").querySelector("[data-save-retry]");
+      await f.wait(() => !!check(), "save check offered");
+      if (change === "saved") {
+        check()!.click();
+        await f.wait(() => failedCheck && !!check(), "check can be retried");
+        assert.equal(field.value, "South");
+        assert.equal(saves, 1);
+      }
+      if (change === "revert") typeValue(field, "North");
+      else check()!.click();
+    }
+    await f.wait(f.saved, "save confirmed");
+    const expected = change === "delete" ? [] : [change === "saved" ? "South" : "North", "New"];
+    const stored = f.readStored(table.id);
+    assert.deepEqual(stored.rows.filter(item => item.id === row.id).flatMap(item => Object.values(item.cells)), expected);
+    assert.equal(saves, change === "saved" ? 1 : 2);
+    assert.deepEqual(stored.rows.slice(expected.length ? 1 : 0), table.rows.slice(1));
+    await f.open(f.b);
+    await f.open();
+    assert.deepEqual(f.bench.querySelectorAll(`[data-row-id="${row.id}"] [data-cell]`).map(item => item.value), expected);
+  });
+}
+
 async function openWithSharedRowAndColumnId(t: test.TestContext) {
   const f = await mountDatasetClient(t);
   const { elsewhere } = f;
@@ -1995,9 +2057,9 @@ test("DPRV-02 a save in flight keeps incoming cells and columns while a person e
   const saves: { removed_columns?: string[]; edited_cells?: unknown[] }[] = [];
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
     const path = new URL(url, "http://localhost").pathname;
-    if (init.method === "POST") saves.push(init.body as typeof saves[number]);
+    if (init.method === "POST" && path.endsWith("/datasets/" + f.a.id)) saves.push(init.body as typeof saves[number]);
     const answer = await next();
-    if (saves.length && !refresh.waiting() && path.endsWith("/rows")) {
+    if (saves.length && !refresh.waiting() && path.endsWith("/plugin-page-actions")) {
       await refresh.wait();
       // The remote writer started with a lower counter than this page, as in the two-library test.
       const reply = answer as { dataset: DatasetTable; items: DatasetRow[] };
@@ -2028,47 +2090,28 @@ test("DPRV-02 a save in flight keeps incoming cells and columns while a person e
 });
 
 test("123-2: a save that finds another writer's change takes away only the row the person removed, never one that moved up onto the page", { timeout: 45_000 }, async t => {
-  const answers: Array<{ entered: () => void; release: Promise<void> }> = [];
+  const refresh = holdPageRequest(t);
   const saves: Array<{ removed_rows?: string[] }> = [];
-  let targetId = "";
-  const f = await mountDatasetClient(t, {
-    intercept: async (url, init, next) => {
-      const path = new URL(url, "http://localhost").pathname;
-      if (init.method === "POST" && path.endsWith(`/datasets/${targetId}`)) saves.push(init.body as { removed_rows?: string[] });
-      const result = await next();
-      // The page is read again after a save that was not alone: that answer is held while the person types on.
-      if (init.method !== "POST" && saves.length && path.endsWith(`/datasets/${targetId}/rows`)) { const held = answers.shift(); if (held) { held.entered(); await held.release; } }
-      return result;
-    },
-  });
-  const elsewhere = <T,>(run: (store: ReturnType<typeof openDatasetStore>) => T): T => {
-    const store = openDatasetStore(f.testHome.home, f.project.project_id);
-    try { return run(store); } finally { store.close(); }
-  };
-  const table = elsewhere(store => store.importCsv(f.a.id, "名称\n" + Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join("\n")));
-  targetId = table.id;
-  const column = table.columns[0]!.id, idle = () => f.bench.getAttribute("aria-busy") === "false";
-  const drawnRows = () => f.bench.querySelectorAll("[data-dataset-row]"), saved = () => f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved";
-  f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
-  await f.wait(() => idle() && drawnRows().length === 50, "the first page of rows");
-  elsewhere(store => store.edit(table.id, { read_version: table.version, rows: [{ id: table.rows[55]!.id, cells: { [column]: "别处改的" } }] }));
-
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  answers.push({ entered: entered.resolve, release: release.promise });
-  drawnRows()[0]!.querySelector("[data-row-remove]")!.click();
-  await entered.promise;
-  const cell = drawnRows()[3]!.querySelector("[data-cell]")!;
-  cell.value = "边存边改";
-  cell.dispatchEvent({ type: "input" });
-  release.resolve();
-  await f.wait(() => saves.length >= 2 && saved(), "the second save");
-
-  const kept = elsewhere(store => store.get(table.id));
-  assert.deepEqual(kept.rows.map(row => row.cells[column]), table.rows.slice(1).map((row, i) => i === 3 ? "边存边改" : i === 54 ? "别处改的" : row.cells[column]));
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (init.method === "POST" && path.endsWith("/datasets/" + f.a.id)) saves.push(init.body as typeof saves[number]);
+    const result = await next();
+    if (saves.length && path.endsWith("/plugin-page-actions")) await refresh.wait();
+    return result;
+  } });
+  const table = f.elsewhere(store => store.importCsv(f.a.id, "名称\n" + Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join("\n")));
+  const column = table.columns[0]!.id;
+  await f.open(table, () => f.ready() && f.rows().length === 50);
+  f.elsewhere(store => store.edit(table.id, { read_version: table.version, rows: [{ id: table.rows[55]!.id, cells: { [column]: "别处改的" } }] }));
+  f.rows()[0]!.querySelector("[data-row-remove]")!.click();
+  await f.wait(refresh.waiting, "concurrent rows in transit");
+  typeValue(f.rows()[3]!.querySelector("[data-cell]")!, "边存边改");
+  refresh.release();
+  await f.wait(() => saves.length >= 2 && f.saved(), "the second save");
+  assert.deepEqual(f.readStored(table.id).rows.map(row => row.cells[column]), table.rows.slice(1).map((row, i) => i === 3 ? "边存边改" : i === 54 ? "别处改的" : row.cells[column]));
   assert.deepEqual(saves.flatMap(save => save.removed_rows ?? []), [table.rows[0]!.id]);
-  assert.equal(drawnRows().at(-1)!.dataset.rowId, table.rows[50]!.id, "the row that moved up is on the page");
-  assert.match(f.bench.querySelector("[data-dataset-range]")!.textContent, /59/u, "the pager counts what is there now");
+  assert.equal(f.rows().at(-1)!.dataset.rowId, table.rows[50]!.id, "the row that moved up is on the page");
+  assert.match(f.find("range").textContent, /59/u, "the pager counts what is there now");
 });
 
 test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside write before adding a column", async t => {

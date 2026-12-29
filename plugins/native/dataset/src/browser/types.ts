@@ -10,6 +10,8 @@ export interface Dataset extends DatasetTable {
   readonly rows: readonly Row[];
   readonly at: Omit<DatasetRowsPage, "items">;
 }
+/** Rows that left the page during a save are checked by id, separately from the visible page. */
+type CheckedPage = Dataset & { readonly outside?: readonly Row[] };
 /** Which page of rows: the one after a cursor, the last one, or else the first; `size` when it holds more rows than a page usually does. */
 export interface Place { readonly cursor?: string | null; readonly last?: boolean; readonly size?: number }
 /** What the number columns add up to, over the whole table and for the rows gathered by one column. */
@@ -21,7 +23,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "bindDirectoryPage" | "root" | "onRefresh" | "download" | "drafts" | "placeKey" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
+  "bindDirectoryPage" | "root" | "onRefresh" | "download" | "drafts" | "placeKey" | "pluginId" | "projectId" | "pluginRoute" | "invokeAction" | "readRefusal" | "confirmBox" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -170,7 +172,7 @@ export interface DatasetPage {
   // Installed by the rows part.
   readRows(id: string, place?: Place, query?: string, signal?: AbortSignal): Promise<Dataset>;
   /** The page on screen as the Host holds it now. */
-  readAgain(signal?: AbortSignal): Promise<Dataset>;
+  readAgain(signal?: AbortSignal, sent?: Pick<Draft, "rows">): Promise<CheckedPage>;
   /** Stores what is typed, then shows another page of rows; the page on screen stays when it cannot be stored. False when it did not come to that. */
   turnTo(place: Place, query?: string): Promise<boolean>;
   loadTotals(more?: boolean): Promise<void>;
@@ -180,7 +182,7 @@ export interface DatasetPage {
   /** Clear only the submitted text, even if the person has switched tables or typed more since. */
   submitted(id: string, field: "aiPrompt" | "csvInput" | "versionNote", text: string): void;
   /** Brings a newer table into the open editor in place: what the person typed since `read` stays. `sent` is what the Host then held. */
-  bringIn(record: Dataset, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;
+  bringIn(record: CheckedPage, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;
   unsaved(): boolean;
   save(): Promise<Dataset | null>;
   showSaveFailure(error: unknown): void;

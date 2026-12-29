@@ -123,14 +123,14 @@ function createSaver(page: DatasetPage) {
       try {
         // Both explicit checks and edits after a lost reply go through this one save queue.
         if (s.unconfirmed) {
-          const latest = await page.readAgain();
+          const latest = await page.readAgain(undefined, s.unconfirmed);
           scope.assertCurrent();
           if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
           page.bringIn(latest, read, s.unconfirmed);
           s.unconfirmed = null;
           const next = page.readDraft();
           if (latest.title === next.title.trim() && latest.description === next.description &&
-              !latest.rows.some(row => s.removedRows.has(row.id)) && drawn(latest) === drawn(next)) {
+              !s.read?.rows.some(row => s.removedRows.has(row.id)) && drawn(latest) === drawn(next)) {
             s.savedRev = s.editRev;
             s.removedRows.clear();
             void page.loadTotals();
@@ -182,7 +182,7 @@ function createSaver(page: DatasetPage) {
         // This save alone moved the table on, so the page already shows it. Otherwise another writer did too, and the page is read again; until
         // that works the version read stays, so the next save still keeps what the other one wrote.
         const saved = payload.dataset.version === read.version + 1 ? { ...payload.dataset, rows, at }
-          : await page.readAgain().catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
+          : await page.readAgain(undefined, draft).catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         followRemoval(true);
@@ -373,12 +373,26 @@ export function installEditor(page: DatasetPage): void {
     page.publishContext();
   };
 
-  page.bringIn = (record, read = s.read ?? record, sent = read) => {
-    s.read = record;
+  page.bringIn = ({ outside, ...record }, read = s.read ?? record, sent = read) => {
+    const stored = outside?.length ? { ...record, rows: [...record.rows, ...outside] } : record;
     // Without a reply, first overlay the attempted changes on what the Host actually has.
     // Then apply later edits against what was sent, including a change back to the original value.
-    const base = s.unconfirmed ? afterSave(read, read, s.unconfirmed, record) : record;
-    const before = page.readDraft(), next = afterSave(read, sent, before, base);
+    const base = s.unconfirmed ? afterSave(read, read, s.unconfirmed, stored) : stored;
+    const before = page.readDraft();
+    let next = afterSave(read, sent, before, base);
+    s.read = record;
+    if (outside?.length) {
+      // Keep a row that left the page only while a change or deletion still needs to be saved.
+      const pending = new Map(outside.map(row => [row.id, row]));
+      next = { ...next, rows: next.rows.filter(row => {
+        const saved = pending.get(row.id);
+        if (!saved || !sameRow(saved, row)) return true;
+        pending.delete(row.id);
+        return false;
+      }) };
+      if (pending.size) s.read = { ...record, rows: [...record.rows, ...pending.values()],
+        at: { ...record.at, row_count: record.at.row_count + pending.size } };
+    }
     // What came from elsewhere reaches the fields and the cells the person is not typing in.
     if (next.title !== before.title) el.titleInput.value = next.title;
     if (next.description !== before.description) el.descInput.value = next.description;

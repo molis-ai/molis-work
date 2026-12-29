@@ -123,9 +123,12 @@ export class DatasetStore {
     return { ...recordBase(row, this.partition), columns: JSON.parse(row.columns_json) as DatasetColumn[], row_count: this.records.count(id) };
   }
 
-  rowPage(id: string, request: PageRequest & { readonly query?: string; readonly last?: boolean }): DatasetRowsPage & { dataset: DatasetTable } {
-    const dataset = this.table(id);
-    return { dataset, ...this.records.page(id, dataset.columns, request) };
+  rowPage(id: string, request: PageRequest & { readonly query?: string; readonly last?: boolean; readonly check_ids?: readonly string[] }): DatasetRowsPage & { dataset: DatasetTable; outside?: DatasetRow[] } {
+    const dataset = this.table(id), page = this.records.page(id, dataset.columns, request);
+    if (!request.check_ids) return { dataset, ...page };
+    const shown = new Set(page.items.map(row => row.id));
+    const outside = this.records.some(id, dataset.columns, request.check_ids.filter(key => !shown.has(key)));
+    return { dataset, ...page, outside };
   }
 
   /** What the number columns add up to, over the whole table and, with `group_by`, for the rows that say the same in that column. */

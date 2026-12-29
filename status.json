@@ -1,6 +1,6 @@
 {
   "revision": "0ec8fbe7db9a33f2144cad4186f11c27f88b30fa",
-  "generatedAt": "2026-12-29T13:52:55Z",
+  "generatedAt": "2026-12-29T14:04:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10153,6 +10153,10 @@
     {
       "number": 4616,
       "title": "收件箱｜统一阅读页顶部操作，支持窄窗收纳和列表多选"
+    },
+    {
+      "number": 4618,
+      "title": "docs(skill): 补齐历史治理 5 项通用审查原则，校准决定口径并精简 molis-code-review 重复条款"
     }
   ]
 }

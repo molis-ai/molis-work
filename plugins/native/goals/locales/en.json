@@ -1108,6 +1108,7 @@
         "other": "{count} requirements not attached"
       }
     },
+    "goals.event-document-ui.requirements-unavailable": "Unavailable",
     "goals.event-document-ui.requirements-not-read": "Couldn’t load requirements right now. Check back later.",
     "goals.event-document-ui.requirement-returned": "Returned",
     "goals.event-document-ui.review-requirements": "Review item by item",

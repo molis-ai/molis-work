@@ -33,6 +33,10 @@ export function renderGoalEventDocument(
   const owned = isEventStateOwner(item, doc);
   const state = doc?.state;
   const rows = goalRequirementRows(doc);
+  const unreadable = Boolean(doc && !doc.acceptance);
+  const requirementProgress = unreadable ? uiText("goals.event-document-ui.requirements-unavailable")
+    : rows.length ? uiText("goals.event-document-ui.done-total-satisfied", { done: rows.filter(row => row.satisfied).length, total: rows.length })
+      : uiText("goals.event-document-ui.not-defined");
   const judgment = currentJudgment(state, doc?.acceptance ?? null, rows, readText);
   const stale = state?.progress_summary?.stale
     ? `<span class="overview-timestamp">${uiText("goals.event-document-ui.summary-has-not-caught-up-latest-updates")}</span>`
@@ -88,7 +92,7 @@ export function renderGoalEventDocument(
           <div class="goal-info-status" data-current-summary><p class="goal-current-fact">${escapeHtml(judgment.lead)}</p>${judgment.action ? `<button type="button" class="mw-btn mw-btn--link" ${judgment.form && owned ? `data-event-form-open="${judgment.form}"` : `data-event-reader="${judgment.reader || "requirements"}"`}>${escapeHtml(judgment.action)}${icon("chevron-right")}</button>` : ""}${state?.progress_summary?.summary && state.progress_summary.summary !== judgment.lead ? `<p class="goal-progress-fact">${escapeHtml(state.progress_summary.summary)}</p>` : ""}${stale}${renderProgressSource(state?.progress_summary?.source, escapeHtml)}${state?.progress_summary?.next_step ? `<p>${uiText("goals.event-document-ui.next", { step: state.progress_summary.next_step })}</p>` : ""}</div>
           ${owned && (doc?.transfer.kind === "resume_cancelled" || doc?.transfer.kind === "reopen_event_completed") ? `<button type="button" class="mw-btn mw-btn--primary goal-doc-resume" data-event-form-open="resume">${uiText("goals.event-document-ui.continue-goal")}</button>` : ""}
           <div class="goal-doc-facts">
-          ${fact("data-event-reader=\"requirements\" data-goal-requirement-progress", uiText("goals.event-document-ui.completion-requirement"), doc?.acceptance && rows.length ? uiText("goals.event-document-ui.done-total-satisfied", { done: rows.filter((requirement) => requirement.satisfied).length, total: rows.length }) : rows.length ? uiText("goals.event-document-ui.count", { count: rows.length }) : uiText("goals.event-document-ui.not-defined"))}
+          ${fact("data-event-reader=\"requirements\" data-goal-requirement-progress", uiText("goals.event-document-ui.completion-requirement"), requirementProgress)}
           ${fact("data-event-reader=\"description\" data-goal-materials-entry", uiText("goals.event-document-ui.inputs"), waiting ? uiText("goals.event-document-ui.count-inputs-waiting", { count: materials, waiting }) : materials ? uiText("goals.event-document-ui.count", { count: materials }) : uiText("goals.event-document-ui.create-link"))}
           ${handedIn || proposed ? fact("data-event-reader=\"requirements\" data-goal-deliverables-entry", uiText("goals.event-document-ui.deliverable"), !proposed ? uiText("goals.event-document-ui.count", { count: handedIn })
             : handedIn ? uiText("goals.event-document-ui.count-deliverables-waiting", { count: handedIn, waiting: proposed }) : uiText("goals.event-document-ui.deliverables-waiting", { waiting: proposed })) : ""}
@@ -123,7 +127,7 @@ export function renderGoalEventDocument(
           <div class="reader-content" data-reader-content>
             ${doc ? forms.renderPlanning(doc, owned) : ""}
             ${renderDescription(doc, item, context, escapeHtml)}
-            ${renderRequirements(doc, item, context, readText, escapeHtml, owned)}
+            ${renderRequirements(doc, item, context, readText, escapeHtml, owned, rows)}
           </div>
         </section>
         ${owned && doc ? forms.renderTypeForm() : ""}
@@ -131,8 +135,8 @@ export function renderGoalEventDocument(
         ${owned && doc ? doc.types.map((type) => forms.renderReportForm(doc, type)).join("") : ""}
         ${owned && state ? forms.renderAgreementForm(state) : ""}
         ${owned && state ? forms.renderProgressForm(state) : ""}
-        ${owned && state ? forms.renderConcernForm(state, rows) : ""}
-        ${owned && state ? forms.renderDecisionForm(state, rows) : ""}
+        ${owned && state ? forms.renderConcernForm(state, rows, unreadable) : ""}
+        ${owned && state ? forms.renderDecisionForm(state, rows, unreadable) : ""}
         ${owned && state ? forms.renderClosureForm(state) : ""}
         ${owned && doc ? forms.renderResumeForm(doc) : ""}
         ${owned ? forms.renderNoteForm(doc) : ""}
@@ -160,6 +164,7 @@ function currentJudgment(state: GoalEventStateView | undefined, acceptance: Goal
   const unmet = state.closure && !state.closure.completion_applied ? state.closure.unmet_reasons[0] : null;
   if (unmet) return { lead: unmetReasonText(unmet), action: review, reader: "requirements" };
   // What stands for each requirement is the platform's; the person accepts or returns it on the platform's own card.
+  if (!acceptance) return { lead: uiText.text("goals.event-document-ui.requirements-not-read"), action: review, reader: "requirements" };
   const returned = rows.find((item) => item.person === "returned");
   if (returned) return { lead: uiText.text("goals.event-document-ui.did-not-accept-text", { text: returned.statement }), action: review, reader: "requirements" };
   const human = rows.find((item) => item.person === "pending" && item.satisfied === false);
@@ -267,9 +272,9 @@ function renderRequirements(
   context: GoalsDocumentContext,
   readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
-  owned = false,
+  owned: boolean,
+  rows: readonly GoalRequirementRow[],
 ): string {
-  const rows = goalRequirementRows(doc);
   const acceptance = doc?.acceptance ?? null;
   const original = item.goal.acceptance_criteria ?? [];
   // The page shows what stands and says what changed; accepting, returning and adding a requirement are the platform's column.
@@ -277,7 +282,7 @@ function renderRequirements(
     acceptance?.changed_after_completion ? uiText.text("goals.event-document-ui.requirements-changed-after-completion") : "",
     acceptance?.outcome_changed_after_acceptance ? uiText.text("goals.event-document-ui.outcome-changed-after-acceptance") : "",
     acceptance?.unhung.length ? uiText.text("goals.event-document-ui.requirements-not-hung", { count: acceptance.unhung.length }) : "",
-    !acceptance && rows.length ? uiText.text("goals.event-document-ui.requirements-not-read") : "",
+    doc && !acceptance ? uiText.text("goals.event-document-ui.requirements-not-read") : "",
   ].filter(Boolean).map((hint) => `<p class="form-note" data-acceptance-hint>${escapeHtml(hint)}</p>`).join("");
   const standing = (row: GoalRequirementRow) => row.satisfied === null ? ""
     : row.satisfied ? uiText.text("goals.event-document-ui.currently-satisfied")
@@ -288,7 +293,7 @@ function renderRequirements(
   return `<div class="event-reader-panel" id="goal-requirements-${escapeHtml(item.goal.goal_id)}" data-event-panel="requirements" hidden>
     <h3>${uiText("goals.event-document-ui.current-completion-requirements")}</h3>
     ${hints}
-    ${rows.length ? `<ul>${rows.map((requirement) => {
+    ${doc && !acceptance ? "" : rows.length ? `<ul>${rows.map((requirement) => {
       const boundType = owned ? escapeHtml(requirement.bound_type_ids[0] ?? "") : "";
       const words = standing(requirement);
       return `<li>${boundType ? `<button type="button" class="mw-btn mw-btn--link" data-locate-event="" data-bound-type="${boundType}">${escapeHtml(requirement.statement)}</button>` : `<span>${escapeHtml(requirement.statement)}</span>`}${words ? `<small>${escapeHtml(words)}</small>` : ""}</li>`;

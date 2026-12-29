@@ -1024,6 +1024,7 @@
     "goals.event-document-ui.requirements-changed-after-completion": "完成后要求有变化",
     "goals.event-document-ui.outcome-changed-after-acceptance": "认可后预期结果已修改",
     "goals.event-document-ui.requirements-not-hung": "{count} 条要求未关联",
+    "goals.event-document-ui.requirements-unavailable": "暂时无法读取",
     "goals.event-document-ui.requirements-not-read": "暂时无法读取验收要求，请稍后查看。",
     "goals.event-document-ui.requirement-returned": "已退回",
     "goals.event-document-ui.review-requirements": "逐项审阅",

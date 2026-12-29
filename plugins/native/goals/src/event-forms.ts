@@ -15,12 +15,18 @@ export function createEventFormShared(primitives: GoalsDocumentUiPrimitives) {
 
 export type EventFormShared = ReturnType<typeof createEventFormShared>;
 
+/** A failed read keeps the linked IDs so that drafts can restore their checkboxes, without describing an empty scope. */
+function scopeChoices(rows: readonly GoalRequirementRow[], unreadable: boolean, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]) {
+  const warning = unreadable ? `<p class="form-note">${uiText("goals.event-document-ui.requirements-not-read")}</p>` : "";
+  return warning + rows.map((item) => `<label class="check-row"><input type="checkbox" name="requirement_ids" value="${escapeHtml(item.requirement_id)}"><span>${escapeHtml(item.statement)}</span></label>`).join("");
+}
+
 /** 约定相关的表单：关切、决定、收尾、约定与拟改变化；要求在平台的要求栏里加、改、认可。由 createEventDocumentForms 组合。 */
 export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shared: EventFormShared) {
   const { escapeHtml } = primitives;
   void shared;
   const renderDecisionForm = createDecisionForm(primitives);
-  function renderConcernForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[]): string {
+  function renderConcernForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[], unreadable: boolean): string {
     const open = state.concerns.filter((item) => item.status === "open");
     const existing = open.length
       ? `<label><span>${uiText("goals.event-forms-agreement.existing-issues")}</span><select class="mw-select" name="concern_id"><option value="">${uiText("goals.event-forms-agreement.record-new-concern")}</option>${
@@ -28,7 +34,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       }</select></label>
         <label data-concern-existing hidden><span>${uiText("goals.event-forms-agreement.processed-result")}</span><select class="mw-select" name="action"><option value="open">${uiText("goals.event-forms-agreement.open-new")}</option><option value="resolve">${uiText("goals.event-forms-agreement.resolved")}</option><option value="accept">${uiText("goals.event-forms-agreement.accept-risk")}</option><option value="overturn">${uiText("goals.event-forms-agreement.overturned-counterevidence")}</option></select></label>`
       : `<input type="hidden" name="action" value="open">`;
-    const requirements = rows.map((item) => `<label class="check-row"><input type="checkbox" name="requirement_ids" value="${escapeHtml(item.requirement_id)}"><span>${escapeHtml(item.statement)}</span></label>`).join("");
+    const requirements = scopeChoices(rows, unreadable, escapeHtml);
     const decisions = state.current_decisions.length
       ? `<label data-concern-decision hidden><span>${uiText("goals.event-forms-agreement.referenced-user-decision-required-when-accepting-risk")}</span><select class="mw-select" name="cited_decision_id"><option value="">${uiText("goals.event-forms-agreement.no-reference")}</option>${
         state.current_decisions.map((item) => `<option value="${escapeHtml(item.decision_id)}">${escapeHtml(item.conclusion)} · ${escapeHtml(item.actor_id)}</option>`).join("")
@@ -45,7 +51,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       <fieldset data-concern-new><legend>${uiText("goals.event-forms-agreement.clarify-impact-scope")}</legend>
         <p class="form-note">${uiText("goals.event-forms-agreement.specify-affected-requirement-event-action")}</p>
         ${requirements || `<p class="form-note">${uiText("goals.event-forms-agreement.there-no-completion-requirement-yet-can-still-specify")}</p>`}
-        <details class="form-disclosure"${requirements ? "" : " open"}><summary>${uiText("goals.event-forms-agreement.link-specific-event-action-optional")}</summary><label><span>${uiText("goals.event-forms-agreement.related-event-id")}</span><input name="event_ids" placeholder="gevt-…"></label>
+        <details class="form-disclosure"${rows.length ? "" : " open"}><summary>${uiText("goals.event-forms-agreement.link-specific-event-action-optional")}</summary><label><span>${uiText("goals.event-forms-agreement.related-event-id")}</span><input name="event_ids" placeholder="gevt-…"></label>
         <label><span>${uiText("goals.event-forms-agreement.related-action-optional")}</span><input name="scope_action" placeholder="${uiText("goals.event-forms-agreement.example-complete-finish-goal-agreed-action-name")}"></label></details>
       </fieldset>
       <fieldset data-concern-new data-concern-references><legend>${uiText("goals.references.title")}</legend>
@@ -96,12 +102,12 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
 /** The user decision and its exact agreement-change comparison; the agreement form factory keeps the same public return. */
 export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
   const { escapeHtml } = primitives;
-  function renderDecisionForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[]): string {
+  function renderDecisionForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[], unreadable: boolean): string {
     const pending = state.pending_decisions[0];
     const agreementChange = pending?.purpose === "agreement_change";
     // Agreement changes replace only the outcome. Requirements are reviewed separately on the platform.
     const expired = agreementChange && pending.commitment?.outcome !== state.agreement.outcome;
-    const requirements = rows.map((item) => `<label class="check-row"><input type="checkbox" name="requirement_ids" value="${escapeHtml(item.requirement_id)}"><span>${escapeHtml(item.statement)}</span></label>`).join("");
+    const requirements = scopeChoices(rows, unreadable, escapeHtml);
     const concerns = state.concerns.filter((item) => item.status === "open").map((item) => `<label class="check-row"><input type="checkbox" name="concern_ids" value="${escapeHtml(item.concern_id)}"><span>${escapeHtml(item.title)}</span></label>`).join("");
     const options = pending && !agreementChange
       ? `<fieldset><legend>${uiText("goals.event-forms-decision.option")}</legend>${pending.options.map((option) => `<label class="check-row"><input type="radio" name="selected_option_id" value="${escapeHtml(option.option_id)}"><span><strong>${escapeHtml(option.label)}</strong><small>${escapeHtml(option.impact)}</small></span></label>`).join("")}</fieldset>`

@@ -1079,6 +1079,7 @@
         "other": "{count} 件の要件が未関連付けです"
       }
     },
+    "goals.event-document-ui.requirements-unavailable": "読み込めません",
     "goals.event-document-ui.requirements-not-read": "要件を現在読み込めません。少し待ってからご確認ください。",
     "goals.event-document-ui.requirement-returned": "差し戻し済み",
     "goals.event-document-ui.review-requirements": "1 件ずつ確認",

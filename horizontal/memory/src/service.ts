@@ -206,6 +206,8 @@ export class MemoryService {
   }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
+  /** For a name the platform has written for them (`PromptDeclaration.memory_cards`). */
+  habits(caller: MemoryCaller, cardIds: readonly string[]): Promise<string[]> { return this.scopeCommands.habits(caller, cardIds); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   /** What was kept or changed without the person in one conversation from `since` on, the latest first, each with where it is used by now. */
   async keptInSession(caller: MemoryCaller, session: { session_id: string }, since: string): Promise<MemoryKept[]> {

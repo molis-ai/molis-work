@@ -81,6 +81,8 @@ export interface MemoryScopeCommandsApi {
   recall(caller: MemoryCaller, request?: MemoryRecallRequest, options?: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" }): Promise<MemoryRecallResponse>;
   /** `unread`: told why what is kept could not be read, and the round starts without the cards (`MemoryRunRecipe.unread`). Without it, that is thrown. */
   forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe>;
+  /** What the person said of how they like things, on these cards, for a call that goes by them: whole, the latest changed first, as many as fit. */
+  habits(caller: MemoryCaller, cardIds: readonly string[]): Promise<string[]>;
   changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
@@ -282,6 +284,22 @@ async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: Me
   return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(readable.length ? { directory } : {}) };
 }
 
+/** About 400 tokens in any language: a name is a short thing, and what is brought for it stays short too. */
+const HABITS_CHARS = 600;
+const HABIT_KINDS: readonly string[] = ["preference", "convention"];
+async function habitsOn(ctx: ScopeReadContext, given: MemoryCaller, cardIds: readonly string[]): Promise<string[]> {
+  // Only from where the person lets memories come up by themselves: nobody asked for these.
+  const spaces = bindableSpaces(given, ctx.rule, true), caller = { ...given, spaces }, now = ctx.ports.now();
+  if (!spaces.length) return [];
+  const on = ctx.ports.cards.of(caller), out = skippedHere(ctx.ports, caller);
+  const found = (await refusedAsNothing(ctx.located(caller))).filter(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && HABIT_KINDS.includes(meta.kind)
+    && !out.has(entry.memory_id) && applies(meta.applies, caller.plugin_id ? { plugin_id: caller.plugin_id } : undefined, now) && on(entry.memory_id).some(id => cardIds.includes(id)));
+  const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), found);
+  let left = HABITS_CHARS;
+  return found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
+    .flatMap(({ entry }) => entry.text.length > left ? [] : (left -= entry.text.length, [entry.text]));
+}
+
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
   const { ports } = ctx;
   const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : ctx.boundSpaces(caller).filter(space => !filter.spaces || filter.spaces.includes(space));
@@ -412,6 +430,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         unread(error); return { unread: true as const };
       }) };
     },
+    habits: (caller, cardIds) => habitsOn(readCtx, caller, cardIds),
     changes: (caller, filter) => readScopedChanges(readCtx, caller, filter),
     history: (caller, memoryId) => readMemoryHistory(readCtx, caller, memoryId),
     page: (caller, request) => readMemoryPage(mgmtDeps, caller, request),

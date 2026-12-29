@@ -449,6 +449,17 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
   } finally { db.close(); }
 }
 
+/** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
+export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: { no_earlier: boolean }; session_id?: string } | undefined {
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const work = assistantWorkIn(db, actorId, workId);
+    if (!work) return undefined;
+    const session_id = work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id;
+    return { ...(work.remembering ? { remembering: { no_earlier: work.remembering.no_earlier } } : {}), ...(session_id ? { session_id } : {}) };
+  } finally { db.close(); }
+}
+
 /**
  * What the person typed to the Assistant in the work a plugin's conversation carries, and when. That conversation's rounds only open with it, as
  * they do with a handover or another AI's words. `latest`: its latest round, whose model may be quicker than the note of its start here.
@@ -567,6 +578,7 @@ export async function assistantMemorySources(home: string, adapter: AgentRuntime
 export function assistantMemorySourcePort(home: string): AssistantMemorySourcePort {
   return {
     sourceWork: (actorId, sessionId, explicit) => assistantMemorySourceWork(home, actorId, sessionId, explicit),
+    choiceOf: (actorId, workId) => assistantChoiceOf(home, actorId, workId),
     wordsFor: (actorId, conversationId, latest) => assistantWordsFor(home, actorId, conversationId, latest),
     queuedSources: (adapter, task, over) => assistantMemorySources(home, adapter, task, over),
     messageTaken: (actorId, sessionId, over) => messageTaken(home, actorId, sessionId, over),

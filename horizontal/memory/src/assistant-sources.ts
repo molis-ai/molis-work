@@ -27,6 +27,8 @@ export type AssistantMemorySourceWork = (actorId: string, sessionId: string, exp
 /** Narrow port supplying Assistant work ownership and original inputs to Memory without importing assistant/. */
 export interface AssistantMemorySourcePort {
   sourceWork: AssistantMemorySourceWork;
+  /** What the person chose for a work of the Assistant's before it has a conversation, and that conversation once there is one. Undefined: there is no such work. */
+  choiceOf(actorId: string, workId: string): { remembering?: { no_earlier: boolean }; session_id?: string } | undefined;
   wordsFor(actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]>;
   /** Settles once no message of the person's is on its way to a round there, or `over` says to stop waiting. */
   messageTaken(actorId: string, sessionId: string, over: () => boolean): Promise<void>;

@@ -50,16 +50,13 @@ export function createCatalog(editor: { sel: Use | null; cat: Catalog }, destKey
           }
         : null;
   };
-  const optionMatches = (row: Option, dst: string | null, rec: Use | null = editor.sel) => {
+  const registeredOption = (id: string, dst: string | null = destKey(), rec: Use | null = editor.sel) => {
     const dest = destOf(dst, rec);
-    return (
-      row.destination_id === dst &&
-      (!row.provider_id || row.provider_id === dest?.provider_id)
-    );
+    return editor.cat.options.find(row => row.option_id === id && row.destination_id === dst && (!row.provider_id || row.provider_id === dest?.provider_id))
+      ?? editor.cat.options.find(row => row.option_id === id && !row.destination_id);
   };
   const optionOf = (id: string, dst = destKey(), rec: Use | null = editor.sel): Option =>
-    editor.cat.options.find((row) => row.option_id === id && optionMatches(row, dst, rec)) ||
-    editor.cat.options.find((row) => row.option_id === id && !row.destination_id) || {
+    registeredOption(id, dst, rec) || {
       option_id: id,
       title: id,
       effect: "read",
@@ -71,9 +68,7 @@ export function createCatalog(editor: { sel: Use | null; cat: Catalog }, destKey
     };
   const optionTitle = (beh: Option) => beh.title;
   const outputLabel = (rec: Rule, key: string) => {
-    const beh = editor.cat.options.find(
-      (row) => row.option_id === key && (!row.destination_id || optionMatches(row, rec.use_id, rec)),
-    );
+    const beh = registeredOption(key, rec.use_id, rec);
     if (beh) return optionTitle(beh);
     const criterion = Array.isArray(rec.criteria) && rec.criteria.find((row) => row.key === key);
     return criterion?.description || key;
@@ -102,8 +97,6 @@ export function createCatalog(editor: { sel: Use | null; cat: Catalog }, destKey
         ? say("workbench.judgment-rules-client.agent-mcp")
         : id || say("workbench.judgment-rules-client.none");
   };
-  const optionIds = () =>
-    new Set(editor.cat.options.filter((row) => !row.destination_id || optionMatches(row, destKey())).map((row) => row.option_id));
   const matchesSubjects = (beh: Option, kinds: string[]) =>
     !kinds.length || !beh.subject_kinds?.length || beh.subject_kinds.some((kind) => kinds.includes(kind));
   const hints = (dst: string, kinds: string[]) => {
@@ -114,7 +107,7 @@ export function createCatalog(editor: { sel: Use | null; cat: Catalog }, destKey
       return editor.cat.options.filter((row) => row.destination_id === "agent.mcp" && match(row));
     return (dest?.option_ids || []).map((id) => optionOf(id, dst)).filter(match);
   };
-  return { destOf, optionMatches, optionOf, optionTitle, outputLabel, destName, destFrom, destTitle, optionIds, hints };
+  return { destOf, registeredOption, optionOf, optionTitle, outputLabel, destName, destFrom, destTitle, hints };
 }
 
 type Api = <T>(path: string, method: "GET" | "POST", body?: unknown) => Promise<T>;
@@ -207,7 +200,7 @@ const scoreText = (level: ScoreCriteria[number]) =>
   typeof level === "string" ? level : globalThis.t.text(level.endpoint === "low" ? "workbench.score.low" : "workbench.score.high");
 
 function appendChoiceRow(context: Context, key: string, description: string) {
-  const { editor, critEl, destKey, optionMatches, optionTitle } = context;
+  const { critEl, registeredOption, optionTitle } = context;
   const row = el("div", "capabilities-criterion");
   row.dataset.choiceRow = "true";
   const keyEl = el("input", "mw-input", null, {
@@ -230,7 +223,7 @@ function appendChoiceRow(context: Context, key: string, description: string) {
   remove.setAttribute("aria-label", globalThis.t.text("workbench.judgment-rules-client.remove-option"));
   remove.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
   const label = el("label", "capabilities-field capabilities-option-condition");
-  const beh = editor.cat.options.find((item) => item.option_id === key && (!item.destination_id || optionMatches(item, destKey())));
+  const beh = registeredOption(key);
   label.append(el("span", "", beh ? optionTitle(beh) : globalThis.t.text("workbench.judgment-rules-client.result") + " · " + (key || "")), desc);
   const advanced = el("details", "capabilities-option-key");
   advanced.append(el("summary", "", globalThis.t.text("workbench.judgment-rules-client.key")), keyEl);
@@ -291,7 +284,7 @@ function readRuleDefinition(critEl: HTMLElement, kind: Rule["primitive"]): Judgm
 
 export type Fields = ReturnType<typeof createFields>;
 export function createFields(context: Context) {
-  const { editor, bench, api, critHint, critEl, mapEl, destKey, destOf, optionIds } = context;
+  const { editor, bench, api, critHint, critEl, mapEl, destKey, destOf, registeredOption } = context;
   const defaultChoiceRows = () => [{ key: "yes", description: "" }, { key: "no", description: "" }];
   const prim = (rec: Rule | null) => rec?.primitive || "choice";
   const destRef = (node: HTMLElement) => ({
@@ -316,13 +309,14 @@ export function createFields(context: Context) {
       .map((row) => (row.querySelector<HTMLInputElement>("[data-choice-key]")?.value || "").trim())
       .filter(Boolean);
   };
-  const followContext = (keys: string[]) => {
-    if (keys.length === 2 && keys[0] === "yes" && keys[1] === "no")
-      return ![...critEl.querySelectorAll<HTMLInputElement>("[data-choice-description]")].some(input => input.value.trim());
-    const options = optionIds();
-    return keys.every(key => options.has(key));
-  };
   const readChoices = () => readChoiceRows(critEl);
+  const followContext = () => {
+    const rows = readChoices(), dst = destKey();
+    if (rows.length === 2 && rows[0].key === "yes" && rows[1].key === "no")
+      return rows.every(row => !row.description) ? "default" : null;
+    // The new subject filters the suggestions. Only untouched labels from this use may follow them.
+    return rows.length && rows.every(row => registeredOption(row.key, dst)?.title === row.description) ? "suggested" : null;
+  };
   const addChoice = (key: string, description: string) => appendChoiceRow(context, key, description);
   const applyChoiceRows = (rows: ChoiceCriterion[]) => {
     const prev = new Map(readChoices().map(row => [row.key, row.description]));
@@ -338,9 +332,9 @@ export function createFields(context: Context) {
   const syncHint = (dst: string, hinted: Option[]) => {
     if (!critHint || prim(editor.sel) !== "choice") return;
     const dest = destOf(dst);
-    const follow = followContext(readKeys());
+    const follow = followContext();
     critHint.textContent =
-      dest?.kind === "event" && follow && hinted.length >= 2 && readKeys().every((key) => optionIds().has(key))
+      dest?.kind === "event" && follow === "suggested" && hinted.length >= 2
         ? globalThis.t.text("workbench.judgment-rules-client.actions-suggested-use-describe-when-choose-each-changing")
         : dest?.kind === "event" && follow && hinted.length < 2
           ? dst === "home.dock" && !api

@@ -357,8 +357,8 @@ async function paintRuleUses(context: Context, rec: Rule) {
 
 export type View = ReturnType<typeof createView>;
 export function createView(context: Context, fields: Fields) {
-  const { editor, bench, critLabel, addCrit, criteriaHead, critHint, critEl, samplesEl, releaseFactsEl, destKey, write, destOf, optionIds, hints } = context;
-  const { defaultChoiceRows, followContext, applyChoiceRows, pruneOptionMap, syncHint, prim, readKinds, readKeys, readDefinition, addScoreRow, addChoice } = fields;
+  const { editor, bench, critLabel, addCrit, criteriaHead, critHint, critEl, samplesEl, releaseFactsEl, destKey, write, destOf, hints } = context;
+  const { defaultChoiceRows, followContext, applyChoiceRows, pruneOptionMap, syncHint, prim, readKinds, readDefinition, addScoreRow, addChoice } = fields;
   const paintPalette = (rec: Rule) => paintRulePalette(context, fields, rec);
   const renderMap = (rec: Rule) => renderRuleMap(context, fields, rec);
   const renderRoute = (rec: Rule) => renderRuleRoute(context, fields, rec);
@@ -447,12 +447,12 @@ export function createView(context: Context, fields: Fields) {
       editor.sel = { ...editor.sel, use_id: dst || null, subject_kinds: kinds };
       syncHint(dst, hinted); paintPalette(editor.sel); renderMap(editor.sel); return;
     }
-    const keys = readKeys(), eventDest = destOf(dst)?.kind === "event", follow = followContext(keys);
+    const eventDest = destOf(dst)?.kind === "event", follow = followContext();
     let nextMap = editor.sel.option_map || {};
     if (follow && eventDest && hinted.length >= 2) {
       applyChoiceRows(hinted.map((row) => ({ key: row.option_id, description: row.title || "" })));
       nextMap = {};
-    } else if (follow && keys.some((key) => optionIds().has(key)) && dst !== "agent.mcp") {
+    } else if (follow === "suggested" && dst !== "agent.mcp") {
       applyChoiceRows(defaultChoiceRows()); nextMap = {};
     } else if (!eventDest) nextMap = {};
     else nextMap = pruneOptionMap(nextMap, dst);

@@ -199,7 +199,7 @@ interface DraftHooks {
   rememberRecord(rec: Rule): void;
   usageShape(rec: Rule): string;
   writeAndOpen(path: string, body: unknown): Promise<void>;
-  remember(rec: Rule, origin?: { id: string; revision: number }): void;
+  remember(rec: Rule): void;
 }
 
 function applySavedRule(
@@ -342,14 +342,8 @@ function createRecords(context: Context, fields: Fields, view: View) {
       else hooks.rememberRecord(saved);
       refreshList();
     },
-    remember(rec, origin) {
+    remember(rec) {
       hooks.rememberRecord(rec);
-      if (origin && editor.sel?.id !== origin.id) return;
-      if (origin && editor.editRevision !== origin.revision) {
-        editor.sel = { ...editor.sel!, samples: rec.samples };
-        renderSamples(editor.sel);
-        return;
-      }
       const next = page.address();
       next.searchParams.set("rule", rec.id);
       next.searchParams.delete("key");
@@ -429,6 +423,14 @@ function createRecords(context: Context, fields: Fields, view: View) {
   return {
     showNote, offerUndoAction, closeEditor, loadCatalog: () => loadRuleCatalog(context, readKinds),
     loadList, refreshList, saveBeforeLeaving, saveDraft, queueSave, remember: hooks.remember, writeAndOpen: hooks.writeAndOpen,
+    rememberSamples({ id, samples }: Rule) {
+      // Sample writes do not change the rule definition. Its name may already have been saved since the reply was sent.
+      const listed = editor.records.find(row => row.id === id);
+      if (listed) hooks.rememberRecord({ ...listed, samples });
+      if (editor.sel?.id !== id) return;
+      editor.sel = { ...editor.sel, samples };
+      renderSamples(editor.sel);
+    },
     forget(id: string) {
       if (editor.sel?.id === id) closeEditor();
       editor.records = editor.records.filter(row => row.id !== id);
@@ -512,7 +514,7 @@ function bindFormActions(context: Context, fields: Fields, view: View, records: 
 function bindSamplesAndPreview(context: Context, view: View, records: Records) {
   const { editor, bench, promptInput, samplesEl, sampleText, note, write } = context;
   const { setStep } = view;
-  const { showNote, offerUndoAction, saveDraft, remember } = records;
+  const { showNote, offerUndoAction, saveDraft, remember, rememberSamples } = records;
   samplesEl.addEventListener("click", async (event) => {
     const target = event.target as Element;
     const row = target.closest<HTMLElement>("[data-sample-id]");
@@ -520,35 +522,34 @@ function bindSamplesAndPreview(context: Context, view: View, records: Records) {
     const sample = (editor.sel.samples || []).find((item) => item.id === row.dataset.sampleId);
     if (target.closest("[data-sample-load]") && sample) sampleText.value = sample.input || "";
     if (!target.closest("[data-sample-remove]")) return;
-    const origin = { id: editor.sel.id, revision: editor.editRevision };
+    const id = editor.sel.id;
     const removedSample = sample ? { input: sample.input || "", ...(sample.label ? { label: sample.label } : {}) } : null;
     try {
       await saveDraft();
-      if (editor.sel?.id !== origin.id) return;
-      const payload = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples/delete", { sample_id: row.dataset.sampleId });
-      remember(payload.function, origin);
+      if (editor.sel?.id !== id) return;
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(id) + "/samples/delete", { sample_id: row.dataset.sampleId });
+      rememberSamples(payload.function);
       if (removedSample) {
         offerUndoAction(globalThis.t.text("common.control.undo"), removedSample.label || removedSample.input, async () => {
-          const revision = editor.editRevision;
-          const restored = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", removedSample);
-          remember(restored.function, { id: origin.id, revision });
+          const restored = await write("POST", "/api/functions/" + encodeURIComponent(id) + "/samples", removedSample);
+          rememberSamples(restored.function);
         });
       }
     } catch (error) {
-      if (editor.sel?.id === origin.id) showNote(error, true);
+      if (editor.sel?.id === id) showNote(error, true);
     }
   });
   const saveSample = bench.querySelector<HTMLButtonElement>("[data-functions-save-sample]")!;
   saveSample.addEventListener("click", async () => {
     if (!editor.sel || saveSample.disabled) return;
-    const origin = { id: editor.sel.id, revision: editor.editRevision }, input = sampleText.value;
+    const id = editor.sel.id, input = sampleText.value;
     saveSample.disabled = true;
     try {
       await saveDraft();
-      if (editor.sel?.id !== origin.id) return;
-      remember((await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", { input })).function, origin);
+      if (editor.sel?.id !== id) return;
+      rememberSamples((await write("POST", "/api/functions/" + encodeURIComponent(id) + "/samples", { input })).function);
     } catch (error) {
-      if (editor.sel?.id === origin.id) showNote(error, true);
+      if (editor.sel?.id === id) showNote(error, true);
     } finally { saveSample.disabled = false; }
   });
   let previewing = false;
@@ -565,7 +566,7 @@ function bindSamplesAndPreview(context: Context, view: View, records: Records) {
       await saveDraft();
       if (editor.sel?.id !== previewId) return;
       const payload = await write("POST", "/api/functions/" + encodeURIComponent(previewId) + "/preview", { input });
-      if (editor.sel?.id === previewId) remember(payload.function, { id: previewId, revision });
+      if (editor.sel?.id === previewId && editor.editRevision === revision) remember(payload.function);
     } catch (error) {
       if (editor.sel?.id === previewId) {
         const { code } = error as { code?: string };

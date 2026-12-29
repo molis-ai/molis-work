@@ -484,7 +484,7 @@ test("all builtin action declarations feed the Agent palette without maintaining
   for (const action of expected) assert.ok(actual.options.some(row => row.action_ref?.capability_id === action.capability_id && row.action_ref.provider_id === action.provider.provider_id), action.capability_id);
 });
 
-// Render and mount the shipped editor. Only the network, the catalog and the browser's layout are simulated.
+// Mount the shipped editor in a simulated document. Feed supplies the catalog entries and writes reach the local service.
 async function ruleEditor(t: TestContext, declared = false) {
   const home = await mkdtemp(join(tmpdir(), "judgment-settings-"));
   const service = createFunctionsService({ home, provider: NO_JUDGE });
@@ -510,18 +510,24 @@ async function ruleEditor(t: TestContext, declared = false) {
   const directory = find("[data-functions=directory]"), rows = field("rows"), replace = rows.replaceChildren.bind(rows);
   // Like a browser, lose scroll when the rows are temporarily emptied.
   rows.replaceChildren = (...nodes) => { directory.scrollTop = 0; replace(...nodes); };
-  const io: { list?: () => Promise<void>; write?: () => Promise<void>; retry?: () => void } = {};
+  const io: { list?: () => Promise<void>; write?: () => Promise<void>; sampleReply?: Promise<void>; retry?: () => void } = {};
   const writes: string[] = [];
   let reads = 0;
   const request = async (pathname: string, { method, body = {} }: { method: "GET" | "POST"; body?: Record<string, unknown> }) => {
     if (pathname.endsWith("/places")) return { places: [] };
     if (pathname === "/api/functions/namesakes") return { rules: [] };
-    if (pathname === "/api/functions/catalog") return { catalog: { subjects: [], options: [],
-      destinations: [{ destination_id: "calls.next", kind: "event", title: "跟进", option_ids: ["contact", "archive"] }] } };
+    if (pathname === "/api/functions/catalog") {
+      const provider: ActionProvider = { kind: "plugin", provider_id: feedManifest.plugin_uuid, title: feedManifest.name };
+      const slots = feedManifest.actions!.find(row => row.capability_id === "feed.rules.slots")!;
+      return { catalog: liveHostJudgmentRuleAuthoringCatalog([{ ...slots, provider, availability: { available: true } }],
+        [{ provider, uses: feedManifest.judgment_uses! }], home, true, "zh") };
+    }
     if (method === "POST") { writes.push(pathname); await io.write?.(); }
     else if (pathname === "/api/functions") { reads++; await io.list?.(); }
     else if (declared && pathname === "/api/functions/" + rule.id) return { function: { ...rule, declared_by: "notes" } };
-    return (await dispatchFunctionsHttpRoute(client, { method, pathname, query: new URLSearchParams(), body }))!.body;
+    const result = (await dispatchFunctionsHttpRoute(client, { method, pathname, query: new URLSearchParams(), body }))!.body;
+    if (pathname.endsWith("/samples")) await io.sampleReply;
+    return result;
   };
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const page = createContext({
@@ -638,16 +644,50 @@ for (const copy of [false, true]) test("D-16 judgment rule settings: a confirmed
   assert.deepEqual(writes, ["/api/functions"]);
 });
 
-for (const custom of [false, true]) test("D-16 judgment rule settings: switching purposes " + (custom ? "keeps custom yes/no" : "updates blank defaults"), async t => {
+for (const custom of ["yes/no", "Feed", "none"]) test("D-16 judgment rule settings: switching use or subject with " + (custom === "none" ? "untouched presets" : "custom " + custom + " conditions"), async t => {
   const { find, type, flush, service, rule } = await ruleEditor(t);
-  if (custom) type(find("[data-choice-description]"), "客户已同意  回访");
-  find('[data-functions-destination="calls.next"]').click();
+  const condition = "客户已同意  回访";
+  // No installed language pack in this Home. The defaults should match what Feed declared.
+  const capture = feedManifest.judgment_uses!.find(use => use.use_id === FEED_CAPTURE_USE_ID)!;
+  const presets = capture.options!.map(({ key, title }) => ({ key, description: title }));
+  if (custom === "yes/no") type(find("[data-choice-description]"), condition);
+  find('[data-functions-destination="feed.capture"]').click();
   await flush();
   const saved = service.get(rule.id);
-  assert.equal(saved.use_id, "calls.next");
-  assert.equal(find("[data-functions-map] strong").textContent, custom ? "客户已同意  回访" : "contact");
-  assert.deepEqual(saved.criteria, custom ? [{ key: "yes", description: "客户已同意  回访" }, { key: "no", description: "" }]
-    : [{ key: "contact", description: "contact" }, { key: "archive", description: "archive" }]);
+  assert.equal(saved.use_id, FEED_CAPTURE_USE_ID);
+  assert.equal(find("[data-functions-map] strong").textContent, custom === "yes/no" ? condition : presets[0]!.description);
+  assert.deepEqual(saved.criteria, custom === "yes/no" ? [{ key: "yes", description: condition }, { key: "no", description: "" }] : presets);
+  if (custom === "yes/no") return;
+  if (custom === "Feed") type(find("[data-choice-description]"), condition);
+  const agent = find("[data-functions-source=mcp_invoke]");
+  assert.equal(agent.disabled, false);
+  agent.checked = true;
+  agent.dispatchEvent({ type: "input" });
+  agent.dispatchEvent({ type: "change" });
+  await flush();
+  const changed = service.get(rule.id);
+  assert.deepEqual(changed.subject_kinds, ["mcp_invoke"]);
+  assert.deepEqual(changed.criteria, custom === "Feed" ? [{ key: INBOX_ADMIT_OPTION_ID, description: condition }, ...presets.slice(1)]
+    : [{ key: "yes", description: "" }, { key: "no", description: "" }]);
+});
+
+for (const timing of ["before", "after"]) test("D-16 judgment rule settings: a sample undo receipt " + timing + " autosave keeps the new name", async t => {
+  const { io, find, field, type, click, flush, service, rule } = await ruleEditor(t);
+  find("[data-sample-remove]").click();
+  await settle();
+  assert.deepEqual(service.get(rule.id).samples, []);
+  const undo = Promise.withResolvers<void>();
+  if (timing === "after") io.sampleReply = undo.promise;
+  type(field("name"), "回访意向  已确认");
+  await click("undo-act");
+  await flush();
+  undo.resolve();
+  await settle();
+  const saved = service.get(rule.id);
+  assert.deepEqual(saved.samples.map(({ input, label }) => ({ input, label })), [{ label: "样本", input: "请回电" }]);
+  assert.equal(saved.name, "回访意向  已确认");
+  assert.equal(field("name").value, saved.name);
+  assert.equal(find("[data-sample-load]").textContent, "样本");
 });
 
 test("D-16 judgment rule settings: a late edit undo cannot replace another open rule or its draft", async t => {

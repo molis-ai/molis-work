@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -382,14 +381,17 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       if (names.some(name => name === "." || name === ".." || Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES)) {
         throw browserErrors.invalid("Invalid browser upload filename", { key: "workbench.desktop-shelf.invalid-filename" });
       }
-      const dir = path.join(ports.browsers().uploadsRoot, randomUUID());
+      const browser = ports.browsers(), staged: string[] = [];
       try {
-        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(browser.uploadsRoot, { recursive: true, mode: 0o700 });
         let total = 0;
         const written = files.map((file, index) => {
           const bytes = Buffer.from(String(file.data ?? ""), "base64");
           total += bytes.byteLength;
           if (total > MAX_UPLOAD_BYTES) throw browserErrors.load_failed("Browser upload exceeds the byte limit", { key: "common.error.browser-file-too-large" });
+          // Keep each name even when two selected files share it, including after filename sanitization.
+          const dir = fs.mkdtempSync(path.join(browser.uploadsRoot, "file-"));
+          staged.push(dir);
           const target = path.join(dir, names[index]!);
           fs.writeFileSync(target, bytes, { mode: 0o600 });
           return target;
@@ -398,7 +400,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
         json(200, { chosen: written.map(file => path.basename(file)) });
       } catch (error) {
         // The page did not take the copy. One it took is the page's until it closes (`BrowserPage.chooseFiles`).
-        ports.browsers().removeUpload(dir);
+        for (const dir of staged) browser.removeUpload(dir);
         throw error;
       }
       return true;

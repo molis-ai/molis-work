@@ -178,6 +178,23 @@ test("F4: a copy the page does not take is removed at once, for a changed choose
   assert.equal(readFileSync(f.given(), "utf8"), "私人文件");
 });
 
+test("multiple uploads preserve each file's bytes and order even when names coincide", async t => {
+  const f = await privateCopies(t);
+  await f.page.ensure();
+  await f.event("Page.fileChooserOpened", { backendNodeId: 9, mode: "selectMultiple" });
+  const chooser = f.page.snapshot().file_chooser!;
+  const names = ["合同.txt", "合同.txt", "a?.txt", "a_.txt"];
+  const files = names.map((name, index) => ({ name, data: Buffer.from("version " + index).toString("base64") }));
+  assert.equal(await f.upload("not-current", files), 409);
+  assert.deepEqual(readdirSync(f.uploads), [], "all staged copies of a rejected selection are removed");
+  assert.equal(await f.upload(chooser.id, files), 200);
+  const targets = f.frames.filter(frame => frame.method === "DOM.setFileInputFiles").at(-1)!.params.files as string[];
+  assert.deepEqual(targets.map(file => path.basename(file)), ["合同.txt", "合同.txt", "a_.txt", "a_.txt"]);
+  assert.deepEqual(targets.map(file => readFileSync(file, "base64")), files.map(file => file.data));
+  await f.host.closePage("project");
+  assert.deepEqual(readdirSync(f.uploads), [], "closing the page removes each copy");
+});
+
 test("F4: a copy the page took lasts as long as that page, and goes with it, with the browser, and with the Host", { timeout: 60_000 }, async t => {
   const f = await privateCopies(t);
   assert.equal(await f.upload(await f.ask(), contract), 200);

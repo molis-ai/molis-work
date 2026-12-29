@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers, type Material } from "@molis-ai/molis-work-plugin-cognia";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { emptyFixedVersions } from "./fixtures/published-object.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+
+const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+type Listener = (event: unknown) => void;
+
+// The two textareas and domain picker of the real editor. Redrawing them leaves the form's listeners in place.
+class Element {
+  readonly dataset: Record<string, string> = {};
+  readonly listeners = new Map<string, Set<Listener>>();
+  readonly fields: Element[] = [];
+  readonly tagName: string;
+  form?: Element;
+  disabled = false;
+  name = "";
+  value = "";
+  constructor(tag = "div") { this.tagName = tag.toUpperCase(); }
+  focus() {} setSelectionRange() {} setAttribute() {} toggleAttribute() {}
+  contains() { return false; }
+  addEventListener(type: string, fn: Listener, options?: { signal?: AbortSignal }) {
+    const list = this.listeners.get(type) ?? new Set();
+    list.add(fn);
+    this.listeners.set(type, list);
+    options?.signal?.addEventListener("abort", () => list.delete(fn));
+  }
+  emit(type: string, target: Element = this) {
+    for (const fn of this.listeners.get(type) ?? []) fn({ target, type, preventDefault() {} });
+  }
+  dispatchEvent(event: Event) { (this.form ?? this).emit(event.type, this); }
+  replaceChildren() { this.fields.length = 0; }
+  set innerHTML(value: string) {
+    this.replaceChildren();
+    for (const [, tag, name] of value.matchAll(/<(textarea|select)\b[^>]* name="([^"]+)"/gu)) this.appendChild(new Element(tag)).name = name!;
+  }
+  appendChild(field: Element) { this.fields.push(field); field.form = this; return field; }
+  querySelectorAll() { return this.fields.filter(field => field.tagName === "TEXTAREA"); }
+  querySelector(key: string): Element | null { return this.fields.find(field => key === "[name=" + field.name + "]") ?? null; }
+}
+
+const script = buildSync({
+  stdin: { resolveDir: join(process.cwd(), "plugins/native/cognia/src/browser"), contents:
+    'export { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts"; export { openEditor, installEditor, leaveEditor, fold } from "./reading.ts";' },
+  bundle: true, platform: "browser", format: "iife", globalName: "editor", write: false,
+}).outputFiles[0]!.text;
+
+function mount(t: TestContext) {
+  const db = memoryPluginDatabase(COGNIA_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new CogniaStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) });
+  const id = cogniaManifest.plugin_uuid;
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["cognia:read", "cognia:write"] },
+    plugins: [{ id, actions: cogniaManifest.actions!.map(action => ({ ...action, provider: { provider_id: id, kind: "plugin", title: cogniaManifest.name }, availability: { available: true } })),
+      invoke: (ref, input, caller, runtime) => {
+        const handlers = createCogniaActionHandlers({ read: run => run(store), write: run => db.transaction(tx => run(new CogniaStore(tx))),
+          fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ({}), ai: () => ({}), scan: async () => assert.fail("editing does not scan files") });
+        return handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
+      } }],
+  });
+  const word = pageTextForPacks("zh", chinesePagePacks("cognia")), errors: unknown[] = [], retries: (() => void)[] = [];
+  const toast: { message: string; undo?: () => void }[] = [];
+  const editor = runInNewContext(script + "\neditor", {
+    t: Object.assign(word, { text: word }), navigator: { platform: "Mac" }, window: {}, CSS: { escape: (key: string) => key },
+    document: { activeElement: null, createElement: (tag: string) => new Element(tag), hasFocus: () => false },
+    Event, HTMLElement: Element, AbortController, AbortSignal, URLSearchParams,
+    FormData: class { constructor(private readonly sheet: Element) {} get(name: string) { return this.sheet.querySelector("[name=" + name + "]")?.value ?? null; } },
+    molisWorkRequest: { show(_el: unknown, error: unknown, _fallback: unknown, steps: { retry?: () => void } = {}) {
+      errors.push(error); if (steps.retry) retries.push(steps.retry);
+    } },
+  }) as {
+    DraftStore: new (storage: object, options: { changed(): void }) => object;
+    openEditor(page: object, material: Material | null): Promise<void>;
+    leaveEditor(page: object): Promise<void>;
+    installEditor(page: object): void;
+    fold(page: object): void;
+  };
+  const sheet = new Element("form"), root = new Element(), button = new Element("button");
+  root.querySelector = key => key === "[data-cognia-editor]" ? sheet : key === "[data-cognia-save]" ? button : new Element();
+  const local = new Map<string, string>();
+  const storage = {
+    read: async (key: string) => local.get(key) ?? null,
+    compareAndSwap: async (key: string, old: string | null, value: string | null) => {
+      if ((local.get(key) ?? null) !== old) return false;
+      if (value === null) local.delete(key); else local.set(key, value);
+      return true;
+    },
+  };
+  const gate = Promise.withResolvers<void>();
+  let hold = true, fail = false;
+  const writes: Material[] = [];
+  const page = {
+    root, seq: 0, outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
+    host: { scope: { alive: true, signal: new AbortController().signal }, pluginRoute: () => "", confirm: async () => true,
+      showToast: (message: string, options?: { undo?: () => void }) => toast.push({ message, ...options }) },
+    state: { domains: [], materials: [], rechecks: [], sources: [], drafts: [] },
+    work: { track: (fn: () => unknown) => fn(), press: (_el: unknown, fn: () => unknown) => fn() },
+    drafts: {} as object, editing: null as { follow(): void } | null, cur: null as ReturnType<CogniaStore["detail"]> | null,
+    async api(key: string, input?: { title: string; body: string }) {
+      if (key.startsWith("?")) return store.workspacePage({}, {});
+      if (key.startsWith("/rechecks")) return store.rechecks({}, {});
+      const id = key.split("/")[2]?.split("?")[0];
+      if (!input) return store.detail(id!, Number(key.split("?revision=")[1]) || undefined);
+      if (fail) { fail = false; throw new Error("Save failed"); }
+      const result = id ? await boundActions.invoke(cogniaActions.updateMaterial, { ...input, id }) : await boundActions.invoke(cogniaActions.createMaterial, input);
+      writes.push(result.material);
+      if (hold) { hold = false; await gate.promise; }
+      return result;
+    },
+  };
+  const reload = () => { editor.fold(page); page.drafts = new editor.DraftStore(storage, { changed: () => page.editing?.follow() }); };
+  reload();
+  editor.installEditor(page);
+  const field = (key: string) => sheet.querySelector("[name=" + key + "]")!;
+  return {
+    store, writes, errors, retries, toast, reload, button,
+    async open(id?: string) { page.cur = id ? store.detail(id) : null; await editor.openEditor(page, page.cur?.material ?? null); await settle(); },
+    read: (key: string) => field(key)?.value,
+    write(key: string, value: string) { field(key).value = value; field(key).dispatchEvent(new Event("input", { bubbles: true })); },
+    async save() { assert.equal(button.disabled, false); sheet.emit("submit"); await settle(); },
+    fail() { fail = true; }, async release() { gate.resolve(); await settle(); },
+    leave: () => editor.fold(page), discard: () => editor.leaveEditor(page),
+  };
+}
+
+for (const create of [true, false]) {
+  const kind = create ? "new" : "existing";
+  test("Cognia " + kind + " material: an old receipt does not erase new typing after leaving and returning", async t => {
+    const p = mount(t), id = create ? undefined : p.store.createMaterial({ title: "Original", body: "Start" }).id;
+    await p.open(id);
+    p.write("title", "First");
+    p.write("body", "Sent");
+    await p.save();
+    assert.equal(p.writes.length, 1);
+    p.leave();
+    await p.open(id);
+    p.write("title", "Second");
+    p.write("body", "New  draft\n二");
+    await p.release();
+    assert.equal(p.read("body"), "New  draft\n二");
+    p.reload();
+    await p.open(id);
+    assert.equal(p.read("body"), "New  draft\n二");
+    assert.equal(p.read("title"), "Second");
+    assert.equal(p.store.read(p.writes[0]!.id).body, "Sent");
+    await p.save();
+    assert.equal(p.store.materials().length, create ? 2 : 1);
+    assert.equal(p.writes[1]!.body, "New  draft\n二");
+    assert.deepEqual(p.errors, []);
+  });
+
+  test("Cognia " + kind + " material: returning without edits leaves no extra copy after success", async t => {
+    const p = mount(t), id = create ? undefined : p.store.createMaterial({ title: "Original", body: "Start" }).id;
+    await p.open(id);
+    p.write("title", "First");
+    p.write("body", "Sent");
+    await p.save();
+    p.leave();
+    await p.open(id);
+    await p.release();
+    if (create) assert.equal(p.read("body"), "", "the second New sheet is ready for the next entry");
+    p.reload();
+    await p.open(id);
+    assert.equal(p.read("body"), create ? "" : "Sent");
+    assert.equal(p.button.disabled, true);
+    assert.equal(p.store.materials().length, 1);
+    assert.deepEqual(p.errors, []);
+  });
+}
+
+for (const leave of [true, false]) {
+  test("Cognia new material keeps later typing on the saved material " + (leave ? "after leaving" : "in place"), async t => {
+    const p = mount(t);
+    await p.open();
+    p.write("title", "First");
+    p.write("body", "Sent");
+    await p.save();
+    p.write("body", "Sent\ncontinued");
+    if (leave) p.leave();
+    await p.release();
+    assert.equal(p.store.materials().length, 1);
+    p.reload();
+    await p.open();
+    assert.equal(p.read("title"), "");
+    await p.open(p.writes[0]!.id);
+    assert.equal(p.read("body"), "Sent\ncontinued");
+    await p.save();
+    assert.equal(p.writes[1]!.id, p.writes[0]!.id);
+    assert.equal(p.writes[1]!.body, "Sent\ncontinued");
+    assert.deepEqual(p.errors, []);
+  });
+}
+
+test("Cognia dropping later edits is final even when the save receipt is still on its way", async t => {
+  const p = mount(t);
+  await p.open();
+  p.write("title", "First");
+  p.write("body", "Sent");
+  await p.save();
+  p.write("body", "Not kept");
+  await p.discard();
+  await p.release();
+  p.reload();
+  await p.open(p.writes[0]!.id);
+  assert.equal(p.read("body"), "Sent");
+  assert.deepEqual(p.errors, []);
+});
+
+test("Cognia retries only the failed editor with its latest words", async t => {
+  const p = mount(t);
+  await p.open();
+  p.write("title", "First");
+  p.write("body", "Sent");
+  p.fail();
+  await p.save();
+  assert.equal(p.errors.length, 1);
+  assert.equal(p.read("body"), "Sent");
+  p.write("body", "Revised");
+  p.retries[0]!();
+  await p.release();
+  assert.equal(p.writes[0]!.body, "Revised");
+  const other = p.store.createMaterial({ title: "Other", body: "Keep" });
+  await p.open(other.id);
+  p.write("body", "Unsent");
+  p.retries[0]!();
+  await settle();
+  assert.equal(p.store.read(other.id).body, "Keep");
+  assert.equal(p.read("body"), "Unsent");
+});

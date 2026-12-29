@@ -297,6 +297,7 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   page.opening?.abort();
   closeEditor(page);
   const text = material?.role !== "attachment", chosen = filterValue(page, "domain");
+  const id = material?.id ?? null, pending = page.savingEdits?.get(id);
   const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
   if (!material) { page.cur = null; page.draft = null; page.trail = []; }
   const sheet = editorForm(page);
@@ -305,11 +306,17 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
       material && text && !ownSource(material.source_id) ? `<span>${uiText("cognia.edit.keeps-yours")}</span>` : ""}</div><p class="cognia-low" data-cognia-kept role="status" hidden></p>`
     + (text ? `<textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}"></textarea>` : "") + "</div>";
   // Parsing a textarea as HTML drops its first newline.
-  part<HTMLTextAreaElement>(sheet, "[name=title]").value = base.title;
-  if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = base.body;
-  part<HTMLSelectElement>(sheet, "[name=domain_id]").value = base.domain;
-  const kept = keepWords(page, material?.id ?? null, sheet);
-  page.editing = { id: material?.id ?? null, revision: material?.revision, kept, base, saving: false, follow: () => follow(page) };
+  // A save can already be in the library although its response has not reached this page.
+  const shown = pending?.left ?? base;
+  part<HTMLTextAreaElement>(sheet, "[name=title]").value = shown.title;
+  if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = shown.body;
+  part<HTMLSelectElement>(sheet, "[name=domain_id]").value = shown.domain;
+  const kept = keepWords(page, id, sheet);
+  if (pending) {
+    pending.kept = kept;
+    pending.reopenedNew = id === null;
+  }
+  page.editing = pending ?? { id, revision: material?.revision, kept, base, saving: false, follow: () => follow(page) };
   openSheet(page, "editor", "");
   named(page);
   notice(page, "");
@@ -318,6 +325,7 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   focus.focus({ preventScroll: true });
   if (material) focus.setSelectionRange(0, 0);
   sheet.scrollTop = 0;
+  if (pending) return;
   const editing = page.editing;
   // A failed read of the version shows in the draft line; the words are then saved as an edit of what the library holds now.
   if (material) await page.drafts.read(readKey(material.id)).catch(() => {});
@@ -353,9 +361,9 @@ export async function leaveEditor(page: CogniaPage): Promise<void> {
   if (unsaved(page)) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
       cancelLabel: uiText.text("cognia.edit.keep-writing"), tone: "danger" }) || page.editing !== editing) return;
-    await editing.kept.clear();
+    page.savingEdits?.delete(editing.id);
+    void editing.kept.clear();
     if (editing.id) markRead(page, editing.id);
-    if (page.editing !== editing) return;
   }
   putAway(page);
   const reading = page.cur;
@@ -413,6 +421,9 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   const here = () => page.editing === editing;
   // The version just written is read before the sheet turns back: editing it again must never start from the old text.
   const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
+  // An explicit discard, or words on another new sheet, have taken this draft out of the save's hands.
+  if (page.savingEdits?.get(editing.id) !== editing) return reload(page);
+  page.savingEdits.delete(editing.id);
   const rest = here() ? written(page) : editing.left ?? sent;
   if (changed(rest, sent)) {
     const kept = keepRest(page, editing, material.id, sent, rest);
@@ -424,12 +435,14 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
     }
     await kept;
   } else {
-    await editing.kept.clear();
+    const cleared = editing.kept.clear();
     if (editing.id) markRead(page, editing.id);
     if (here()) {
       putAway(page);
-      if (read?.detail) showMaterial(page, read.detail); else fold(page);
+      if (editing.reopenedNew) await openEditor(page, null);
+      else if (read?.detail) showMaterial(page, read.detail); else fold(page);
     }
+    await cleared;
   }
   await reload(page);
   if (read?.error && !here()) noticeFailure(page, read.error, { retry: () => void openMaterial(page, material.id).catch((next: unknown) => noticeFailure(page, next)) });
@@ -441,16 +454,30 @@ export function installEditor(page: CogniaPage): void {
     const { editing } = page;
     if (!editing || editing.saving) return;
     editing.saving = true;
+    const key = editing.id, saves = page.savingEdits ??= new Map();
+    saves.set(key, editing);
     notice(page, "");
     try { await page.work.press(button, () => page.work.track(() => save(page, editing))); }
-    catch (error) { noticeFailure(page, error, { retry: () => void send(), check_result: () => void reload(page) }); }
+    catch (error) {
+      noticeFailure(page, error, { ...(page.editing === editing && { retry: () => { if (page.editing === editing) void send(); } }), check_result: () => void reload(page) });
+    }
     finally {
+      if (saves.get(key) === editing) saves.delete(key);
       editing.saving = false;
       if (page.editing === editing) { named(page); follow(page); }
     }
   };
-  sheet.addEventListener("input", () => follow(page));
-  sheet.addEventListener("change", () => follow(page));
+  const edited = () => {
+    const editing = page.editing;
+    // Typing after explicitly opening New again starts a separate draft. An untouched sheet still follows its save.
+    if (editing?.reopenedNew && page.savingEdits?.get(null) === editing) {
+      page.savingEdits.delete(null);
+      page.editing = { ...editing, saving: false, reopenedNew: false };
+    }
+    follow(page);
+  };
+  sheet.addEventListener("input", edited);
+  sheet.addEventListener("change", edited);
   sheet.addEventListener("submit", event => { event.preventDefault(); if (!button.disabled) void send(); });
   sheet.addEventListener("keydown", event => {
     if (composing(event)) return;

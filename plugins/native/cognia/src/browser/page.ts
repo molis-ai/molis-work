@@ -54,7 +54,17 @@ export interface Words { readonly title: string; readonly body: string; readonly
  * The sheet being written on: a material of the library (`id`), or a new one until its first save. `base` is what the library holds,
  * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
  */
-export interface Editing { id: string | null; /** The library's version when the sheet was opened. */ revision?: number; kept: FormDraft; base: Words; left?: Words; saving: boolean; /** Says again what the sheet holds: the words changed, or whether they are kept did. */ follow(): void }
+export interface Editing {
+  id: string | null;
+  revision?: number;
+  kept: FormDraft;
+  base: Words;
+  left?: Words;
+  saving: boolean;
+  /** Re-entered New while its previous submission was still waiting. */
+  reopenedNew?: boolean;
+  follow(): void;
+}
 
 /** One request to Cognia's library routes; `path` is relative to `/library`. A body makes it a POST. `key` is the write's one-time key. */
 export type CogniaApi = <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string) => Promise<T>;
@@ -90,6 +100,8 @@ export interface CogniaPage {
   /** The draft open in the reader. */
   draft: Draft | null;
   editing: Editing | null;
+  /** The last sheet still waiting for a save receipt under each draft key. */
+  savingEdits?: Map<string | null, Editing>;
   trail: Place[];
   asks: Ask[];
   /** Back from the settings with the model they went for: the ask line says so until something else is typed. */

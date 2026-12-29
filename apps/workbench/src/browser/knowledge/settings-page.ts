@@ -323,15 +323,22 @@ const waiting = (card: KnowledgeCardRecord) => card.state === "pending" && !card
  * its own. `read` asks, `apply` changes the page; the answer says whether the page changed.
  */
 function latestReads() {
-  let newest = 0, replacing = 0;
-  return async <T>(more: boolean, read: () => Promise<T>, apply: (data: T) => void): Promise<boolean> => {
+  let newest = 0, replacing = 0, writes = 0;
+  async function run<T>(more: boolean, read: () => Promise<T>, apply: (data: T) => void): Promise<boolean> {
     if (more && replacing) return false;
-    const ticket = ++newest;
+    const ticket = ++newest, before = writes;
     if (!more) replacing = ticket;
-    try { const data = await read(); return ticket === newest && (apply(data), true); }
-    catch (error) { if (ticket === newest) throw error; return false; }
+    try {
+      const data = await read();
+      if (ticket !== newest) return false;
+      // The same page is still wanted but its snapshot predates a confirmed change.
+      if (before !== writes) return run(more, read, apply);
+      apply(data);
+      return true;
+    } catch (error) { if (ticket === newest) throw error; return false; }
     finally { if (replacing === ticket) replacing = 0; }
-  };
+  }
+  return { run, saved() { writes++; } };
 }
 
 function renderCardRow(
@@ -387,14 +394,19 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
   let cards: KnowledgeCardRecord[] = [], total = 0, recent: KnowledgeReadReceipt[] = [], open = "", modelReady = true, listing = false, stale = false, lost = false;
   const selected = new Set<string>();
   let submitting = false;
-  const api = <T>(path: string, body?: unknown) => request()<T>(base + path, body === undefined ? {} : { body, fallback: uiText.text("workbench.settings-page.that-did-not-finish") });
+  const reading = latestReads();
+  const api = async <T>(path: string, body?: unknown) => {
+    if (body === undefined) return request()<T>(base + path, {});
+    const result = await request()<T>(base + path, { body, fallback: uiText.text("workbench.settings-page.that-did-not-finish") });
+    reading.saved();
+    return result;
+  };
   const { toast, fail } = pageNotices(errorBox);
   const backendState = () => BACKEND_STATES.includes(stateFilter.value) ? stateFilter.value : "";
-  const reading = latestReads();
 
   let loadFailed = false;
   const load = (more = false): Promise<boolean> =>
-    reading(more, () => api<Overview>("/overview?offset=" + (more ? cards.length : 0) + (backendState() ? "&state=" + backendState() : "")), data => {
+    reading.run(more, () => api<Overview>("/overview?offset=" + (more ? cards.length : 0) + (backendState() ? "&state=" + backendState() : "")), data => {
       loadFailed = false;
       cards = more ? [...cards, ...data.cards] : data.cards;
       total = data.total; recent = data.recent.receipts; modelReady = data.model_ready; listing = data.listing;

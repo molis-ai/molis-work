@@ -122,15 +122,16 @@ test("an existing to-do previews the remaining dates after the first of three is
   await page.waitFor("document.querySelector('[data-todo-repeat-here]')?.checkVisibility()");
   const dates = "[...document.querySelectorAll('.mw-rec-next time')].map(el => el.dateTime)";
   const remaining = [day(1), day(2)];
+  const change = (field: "until" | "end" | "every", value: string) => page.evaluate(`(() => {
+    const control = document.querySelector('[data-rec="${field}"]');
+    control.value = "${value}";
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
   const edit = async (field: "until" | "end", value: string, before: string[], after: string[]) => {
     await page.click("[data-todo-repeat-here]");
     await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
     assert.deepEqual(await page.evaluate(dates), before);
-    await page.evaluate(`(() => {
-      const control = document.querySelector('[data-rec="${field}"]');
-      control.value = "${value}";
-      control.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
+    await change(field, value);
     assert.deepEqual(await page.evaluate(dates), after);
     await page.click("[data-repeat-done]");
     await page.waitFor("document.querySelector('[data-todo-side]').hidden");
@@ -142,6 +143,13 @@ test("an existing to-do previews the remaining dates after the first of three is
   await edit("end", "count", remaining, remaining);
   await page.click("[data-todo-repeat-here]");
   await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
+  assert.deepEqual(await page.evaluate(dates), remaining);
+  await change("every", "2");
+  assert.deepEqual(await page.evaluate(dates), [day(1), day(3)]);
+  const title = await page.evaluate<string>("document.querySelector('[data-rec-title]').textContent");
+  assert.ok(title.includes(pageText("zh", "todo")("common.recurrence.count", { count: 2 })), title);
+  assert.equal(await page.evaluate("document.querySelector('[data-rec=count]').value"), "3");
+  await change("every", "1");
   assert.deepEqual(await page.evaluate(dates), remaining);
   await page.click("[data-repeat-done]");
   await page.waitFor("document.querySelector('[data-todo-side]').hidden");

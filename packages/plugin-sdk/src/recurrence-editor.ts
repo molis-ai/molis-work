@@ -18,13 +18,15 @@ import { recurrenceMonth, recurrenceNth, recurrenceTimingText, recurrenceWeekday
 /** What the editor holds. `time` null: the thing has no clock time of its own (an all-day entry). `time_zone` null follows this computer. */
 export interface RecurrenceDraft { readonly rule: RecurrenceRule; readonly start: string; readonly time: string | null; readonly time_zone: string | null }
 
+interface RecurrencePreview { readonly rule: RecurrenceRule; readonly start: string; readonly from?: string }
+
 export interface RecurrenceEditorOptions {
   readonly value: RecurrenceDraft;
   readonly signal: AbortSignal;
   /** The page has its own field for the time, so the editor shows it in the sentence only. */
   readonly timeElsewhere?: boolean;
-  /** For an existing series the count may begin before this occurrence. Project the draft for the preview only. */
-  readonly preview?: (rule: RecurrenceRule) => { readonly rule: RecurrenceRule; readonly start: string; readonly from?: string } | undefined;
+  /** Project the summary and dates together, leaving the draft and its original count intact for the write. */
+  readonly preview?: (rule: RecurrenceRule) => RecurrencePreview | undefined;
   /** Reads one sentence into a rule. Left out when no model is set up: the line is then not drawn. */
   readonly read?: (text: string, signal: AbortSignal) => Promise<RecurrenceReading>;
   readonly onChange?: (value: RecurrenceDraft) => void;
@@ -108,12 +110,11 @@ function occurrenceNote({ date, moved, skipped }: RecurrenceDate, fields: Fields
   return t.text("common.recurrence.skipped", { months: listArg(skipped.map(value => recurrenceMonth(Number(value.slice(5))))) });
 }
 
-function nextHtml(fields: Fields, rule: RecurrenceRule, usable: boolean, preview: RecurrenceEditorOptions["preview"]): string {
+function nextHtml(fields: Fields, series: RecurrencePreview | undefined): string {
   const today = localDate(new Date(), fields.zone ?? undefined), { time } = fields, ahead = ({ date }: RecurrenceDate) => time === null || Date.parse(clockInstant(date, time, fields.zone)) > Date.now();
   // Today's is still ahead only until its time.
-  const series = usable ? preview?.(rule) : undefined;
   const from = series?.from ?? fields.start;
-  const next = usable ? nextRecurrenceDates(series?.rule ?? rule, series?.start ?? fields.start, today > from ? today : from, 4).filter(ahead).slice(0, 3) : [];
+  const next = series ? nextRecurrenceDates(series.rule, series.start, today > from ? today : from, 4).filter(ahead).slice(0, 3) : [];
   if (!next.length) return `<p class="mw-rec-none">${t("common.recurrence.next-none")}</p>`;
   return `<ol class="mw-rec-next">${next.map(item => {
     const said = occurrenceNote(item, fields);
@@ -186,13 +187,14 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
 
   const paint = (): void => {
     const rule = ruleOf(fields), ok = usable(), rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule, time: fields.time });
+    const preview = ok ? options.preview?.(rule) ?? { rule, start: fields.start } : undefined;
+    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule: preview?.rule ?? rule, time: fields.time });
     part("title").textContent = words;
     if (read) part("said").innerHTML = saidHtml(said);
     rows.innerHTML = controlsHtml(fields, timeElsewhere);
     window.molisEnhanceDateInputs?.(rows);
     part("zone").innerHTML = fields.time === null ? "" : note("clock", fields.zone === null ? t.text("common.recurrence.zone-follow-note") : t.text("common.recurrence.zone-fixed-note", { zone: zoneName(fields.zone) }));
-    part("next").innerHTML = nextHtml(fields, rule, ok, options.preview);
+    part("next").innerHTML = nextHtml(fields, preview);
     // The rows are drawn again under the person's hands: the control they were on keeps the focus.
     if (held?.dataset.rec && !held.isConnected) {
       const value = held.dataset.value === undefined ? "" : `[data-value="${CSS.escape(held.dataset.value)}"]`;

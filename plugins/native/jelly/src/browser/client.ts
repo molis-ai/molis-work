@@ -4,14 +4,12 @@ import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-wor
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { recurrenceReadAction, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { seriesRule } from "../series-rule.js";
-import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { addLocalDays, bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, noteName } from "../ui.js";
 import { bindPageEvents } from "./events.js";
 import { createNotesController, noteSummaryOf } from "./notes.js";
-import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type Rows, type Scope } from "./util.js";
+import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, repeatPreview, ruleChanged, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type Rows, type Scope } from "./util.js";
 import { period, renderAsk, renderBody, renderCategories, renderDay, renderDayNote, renderFilters, renderHead, renderMain, renderNoteEditor, renderNoteRows, renderPanel, renderShell } from "./views.js";
 
 const uiText = globalThis.t;
@@ -305,8 +303,7 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
     return ctx.refuse(draft, uiText.text("jelly.error.time-order"), "end_time");
   const fields = { title: draft.title.trim(), kind: draft.kind, category_id: draft.category_id, notes: draft.notes, ...schedule };
   const entry = draft.occurrence, before = draft.series;
-  const newRule = Boolean(before && draft.rule) && (!sameRecurrenceDays(draft.rule!, before!.rule) || draft.rule!.until !== before!.rule.until
-    || draft.rule!.count !== before!.rule.count || draft.zone !== before!.time_zone);
+  const newRule = ruleChanged(draft);
   const patch = entry ? changedFields(entry, fields) : {};
   let scope: Scope = "thisAndFuture";
   // A changed rule is for this one and later ones by what it is. Any other change to one of several asks which it is for.
@@ -538,13 +535,7 @@ function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState
       editor = mountRecurrenceEditor(box, {
         value: { rule, start: draft.start_date, time: draft.allDay ? null : draft.start_time, time_zone: draft.zone },
         signal: AbortSignal.any([host.scope.signal, life.signal]), timeElsewhere: true,
-        preview: proposed => {
-          const { series, occurrence } = draft;
-          if (!series || !occurrence?.original_date) return;
-          const moved = (Date.parse(draft.start_date) - Date.parse(occurrence.start_date)) / 86_400_000;
-          const { rule, dateOf } = seriesRule(series, occurrence.original_date, "thisAndFuture", proposed, day => addLocalDays(day, moved));
-          return { rule, start: dateOf(occurrence.original_date) ?? draft.start_date };
-        },
+        preview: proposed => repeatPreview(draft, proposed),
         onChange: () => { const done = view.querySelector<HTMLButtonElement>('[data-jelly-act="repeat-done"]'); if (done) done.disabled = !editor?.usable(); },
         ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }) } : {}),
       });

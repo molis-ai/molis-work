@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addLocalDays } from "@molis-ai/molis-work-plugin-sdk";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { JELLY_PLUGIN_ID as id, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
@@ -177,7 +178,13 @@ test("an existing calendar series previews remaining dates and reopens with the 
     date.value = "${addLocalDays(today, 5)}";
     date.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
+  const end = pageText("zh", "jelly")("common.recurrence.until-or-count", { date: dateArg(addLocalDays(today, 5), "date"), count: 2 });
+  const summary = await stage.evaluate<string>("document.querySelector('[data-rec-title]').textContent");
+  assert.ok(summary.includes(end), summary);
+  assert.equal(await stage.evaluate("document.querySelector('[data-rec=count]').value"), "3");
   await stage.click("[data-jelly-act=repeat-done]");
+  const line = await stage.evaluate<string>("document.querySelector('[data-jelly-act=repeat] .jelly-rule').textContent");
+  assert.ok(line.includes(end), line);
   await stage.click("[data-jelly-save]");
   await stage.waitFor("!document.querySelector('[data-jelly-panel]').open");
   await open(`[data-jelly-open$="@${today}"]:not(${initial})`);

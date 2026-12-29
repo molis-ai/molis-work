@@ -3843,7 +3843,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const builtin = { kind: "system", title: "System", module: "team" };
   const hostRef = { source: { kind: "plugin", plugin_id: "team" }, skill_id: "review", install_id: "host:team" };
   const skill = (ref: typeof hostRef) => ({ ref, name: "Review", description: "Read", pack: { title: "Notes", plugin_id: ref.source.plugin_id, scope: "home" },
-    state: "auto", availability: { available: true }, applies_to: "both", tools: [], resources: [] });
+    state: "auto", local_state: undefined as string | undefined, availability: { available: true }, applies_to: "both", tools: [], resources: [] });
   const shared = { ...common, source, key: "review", pack: "plugin:shared", kind: "skill", name: "Review", skill: skill(ref) };
   const builtInSkill = skill(hostRef);
   const duplicate = issue === "ambiguous";
@@ -3893,9 +3893,14 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
         settings.push(structuredClone(init?.body));
         const { state, install_id } = init.body as { state: string; install_id: string };
         const current = install_id === hostRef.install_id ? builtInSkill : shared.skill;
+        if (issue === "undo" && state === "inherit") return save.promise;
+        if (issue === "before-write" && settings.length === 1) await save.promise;
+        if (fail) { fail = false; throw new Error("Save refused"); }
+        current.local_state = state === "inherit" ? undefined : state;
+        current.state = current.local_state ?? "auto";
+        const result = structuredClone(current);
         if (issue === "race" && settings.length === 1) await save.promise;
-        if (state === "inherit") return issue === "undo" ? save.promise : current;
-        return { ...current, state, local_state: state };
+        return result;
       }
       if (path === "/api/agent-definitions/prompt?key=builtin%2Finstructions") return init?.body ? save.promise :
         { prompt: { key: "builtin/instructions", title: "Instructions", body: "Original", effective: "default" } };
@@ -3930,7 +3935,10 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
     radio.dispatchEvent(new FakeEvent("change"));
     await flush();
   };
-  return { open, openInstructions, directory, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, settings, reads: () => reads,
+  const assertWrites = (...writes: string[][]) => assert.deepEqual(settings,
+    writes.map(([install_id, state]) => ({ install_id, state, skill_id: "review", scope: "project" })));
+  return { open, openInstructions, directory, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, assertWrites,
+    stored: () => shared.skill.local_state, reads: () => reads,
     fail: () => { fail = true; } };
 }
 
@@ -4063,49 +4071,72 @@ test("Kit restores a prompt save error when returning to the same settings page"
   assert.equal(get(".kit-prompt-form .mw-btn--primary").disabled, false);
 });
 
-for (const after of ["stay", "return", "replace", "refused"] as const) test("Kit keeps Undo on the last Skill I changed when an earlier save finishes late: " + after, async t => {
-  const ui = await linkedSkillDirectory(t, "p", "race");
-  await ui.open();
+for (const after of ["stay", "return", "refused", "replace", "reject replacement", "undo", "reload"]) test("Kit keeps each Skill's last saved setting and Undo: " + after, async t => {
+  const ui = await linkedSkillDirectory(t, "p", after === "refused" || after === "reload" ? "before-write" : "race");
+  await ui.open(ui.kit);
   const { click, get } = settingsControls(ui.root());
-  const first = "[data-kit-act=item][data-kit-v=review]", second = "[data-kit-act=item][data-kit-v=builtin]";
-  const undo = "[data-kit-notice] button";
+  const first = "[data-kit-act=item][data-kit-v=review]", second = "[data-kit-act=item][data-kit-v=builtin]", undo = "[data-kit-notice] button";
+  const writes = [["shared", "manual"], ["host:team", "off"]];
+  await click(first);
   await ui.set("manual");
   await click(second);
   await ui.set("off");
-  if (after !== "stay") {
-    await click(first);
-    assert.equal(ui.selectedState(), "manual");
-  }
-  if (after === "replace") await ui.set("off");
   const latest = get(undo);
   assert.equal(latest.textContent, "Undo");
-  const expected = [["shared", "manual"], ["host:team", "off"]];
-  if (after === "refused") {
-    await refuse(ui.save, new Error("Save refused"));
-    assert.equal(ui.selectedState(), "auto");
-    assert.equal(get("[data-kit-skill] [role=alert]").textContent, "Save refused");
-    const retry = shownCalls.at(-1)?.steps?.retry;
-    assert.ok(typeof retry === "function");
-    retry();
-    await flush();
-    expected.push(["shared", "manual"]);
-  } else {
-    await respond(ui.save, undefined);
-    assert.equal(get(undo) === latest, true, "the older reply cannot take over the notice");
+  if (after !== "stay") {
+    await click(first);
+    if (after === "reload") {
+      await ui.directory.loadProjectSection("general");
+      await ui.directory.loadProjectSection("kit");
+      await flush();
+      assert.equal(ui.reads(), 2);
+    }
+    assert.equal(ui.selectedState(), "manual");
   }
+  const replace = ["replace", "reject replacement", "undo", "reload"].includes(after);
+  if (replace) {
+    if (after === "reject replacement") ui.fail();
+    await ui.set("off");
+    assert.equal(ui.selectedState(), "off");
+    ui.assertWrites(...writes);
+    writes.push(["shared", "off"]);
+  }
+  if (after === "refused") await refuse(ui.save, new Error("Save refused"));
+  else await respond(ui.save, undefined);
+  if (after === "refused" || after === "reject replacement") {
+    assert.equal(ui.selectedState(), after === "refused" ? "auto" : "manual");
+    assert.equal(get("[data-kit-skill] [role=alert]").textContent, "Save refused");
+    if (after === "refused") {
+      const retry = shownCalls.at(-1)?.steps?.retry;
+      assert.ok(typeof retry === "function");
+      retry();
+      await flush();
+      writes.push(["shared", "manual"]);
+    }
+  } else if (replace) {
+    assert.equal(ui.selectedState(), "off");
+    assert.equal(ui.stored(), "off");
+    if (after !== "replace") {
+      await click(undo);
+      writes.push(["shared", "manual"]);
+    }
+  } else {
+    assert.equal(get(undo) === latest, true, "the older reply cannot take over another Skill's notice");
+  }
+  const expected = after === "replace" ? "off" : "manual";
   if (after === "stay") {
     await click(undo);
-    expected.push(["host:team", "inherit"]);
+    writes.push(["host:team", "inherit"]);
     assert.equal(ui.selectedState(), "auto");
   } else {
-    assert.equal(ui.selectedState(), after === "replace" ? "off" : "manual");
-    if (after === "replace") expected.push(["shared", "off"]);
+    assert.equal(ui.selectedState(), expected);
     await click(second);
     assert.equal(ui.selectedState(), "off");
   }
   await click(first);
-  assert.equal(ui.selectedState(), after === "replace" ? "off" : "manual");
-  assert.deepEqual(ui.settings, expected.map(([install_id, state]) => ({ install_id, skill_id: "review", scope: "project", state })));
+  assert.equal(ui.selectedState(), expected);
+  assert.equal(ui.stored(), expected);
+  ui.assertWrites(...writes);
 });
 
 for (const changed of [false, true]) test("Kit verifies an uncertain undo without overwriting a later choice, changed " + changed, async t => {
@@ -4128,8 +4159,7 @@ for (const changed of [false, true]) test("Kit verifies an uncertain undo withou
     assert.equal(ui.reads(), 3);
   }
   assert.equal(ui.selectedState(), "off");
-  assert.deepEqual(ui.settings, (changed ? ["manual", "inherit", "off"] : ["manual", "inherit"])
-    .map(state => ({ install_id: "shared", skill_id: "review", scope: "project", state })));
+  ui.assertWrites(["shared", "manual"], ["shared", "inherit"], ...(changed ? [["shared", "off"]] : []));
 });
 
 async function sceneDraftPage(t: import("node:test").TestContext, locale = "en", value: unknown = "Before a", fromDraft = false) {

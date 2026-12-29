@@ -99,9 +99,10 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
   box.replaceChildren(words);
 };
 
-// The catalog keeps one entry across detail redraws; another panel has its own catalog.
-const pendingSettings = new WeakMap<SkillCatalogEntry, {
-  state: SkillState; key: string; saved(): void; failed(cause: unknown): void;
+// Serialize writes to the same setting, including across catalog reloads. Other Skills stay independent.
+const pendingSettings = new Map<string, {
+  skill: SkillCatalogEntry; state: SkillState; key: string; done: Promise<void>;
+  saved(restore: Restore): void; failed(cause: unknown): void;
 }>();
 
 const stateControls = (
@@ -110,7 +111,9 @@ const stateControls = (
   changed: (restore?: Restore) => void,
   failure: (cause: unknown, retry: Retry) => void,
 ) => {
-  const pending = pendingSettings.get(skill);
+  const id = JSON.stringify([project, skill.ref.install_id, skill.ref.skill_id]);
+  const pending = pendingSettings.get(id);
+  if (pending) pending.skill = skill;
   const group = el("fieldset", "mw-toggle-group skill-segments");
   group.append(el("legend", "skill-sr", skill.name + " · " + readText("workbench.settings-skills.usage")));
   group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
@@ -132,40 +135,36 @@ const stateControls = (
       pending.saved = () => changed();
       pending.failed = cause => failed(cause, pending.key);
     }
-    const set = async (key: string) => {
+    const set = (key: string) => {
       if (group.disabled || group.ariaBusy === "true") return;
       radio.checked = true;
-      const restore = skill.local_state ?? "inherit";
-      const change = { state, key, saved: () => changed(restore), failed: (cause: unknown) => failed(cause, key) };
-      pendingSettings.set(skill, change);
       // Disabling the focused radio blurs it before the detail view can restore focus.
       group.ariaBusy = "true";
       const choices = group.querySelectorAll("input");
       for (const choice of choices) choice.disabled = choice !== radio;
-      try {
-        const next = await api(
-          project,
-          "set",
-          {
-            scope: project ? "project" : "home",
-            install_id: skill.ref.install_id,
-            skill_id: skill.ref.skill_id,
-            state,
-          },
-          key,
-        );
-        if (pendingSettings.get(skill) !== change) return;
-        Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
-      } catch (cause) {
-        if (pendingSettings.get(skill) === change) change.failed(cause);
-        return;
-      } finally {
-        if (pendingSettings.get(skill) === change) pendingSettings.delete(skill);
-        for (const choice of choices) choice.disabled = false;
-        group.ariaBusy = null;
-        group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
-      }
-      change.saved();
+      const save = async (): Promise<void> => {
+        const restore = pendingSettings.get(id)!.skill.local_state ?? "inherit";
+        try {
+          const next = await api(project, "set", {
+            scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state,
+          }, key);
+          const latest = pendingSettings.get(id)!;
+          Object.assign(latest.skill, next, { enabled: next.enabled, local_state: next.local_state });
+          if (latest !== change) return;
+        } catch (cause) {
+          if (pendingSettings.get(id) === change) change.failed(cause);
+          return;
+        } finally {
+          if (pendingSettings.get(id) === change) pendingSettings.delete(id);
+          for (const choice of choices) choice.disabled = false;
+          group.ariaBusy = null;
+          group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
+        }
+        change.saved(restore);
+      };
+      const previous = pendingSettings.get(id)?.done ?? Promise.resolve();
+      const change = { skill, state, key, done: previous.then(save), saved: changed, failed: (cause: unknown) => failed(cause, key) };
+      pendingSettings.set(id, change);
     };
     radio.addEventListener("change", () => void set(crypto.randomUUID()));
     group.append(label);

@@ -1,169 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { setImmediate as flush } from "node:timers/promises";
 import type { SkillImportPreview } from "@molis-ai/molis-work-contracts/services/skills";
 import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 import { SKILL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/src/settings-capability-tabs.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 
-/** Minimal DOM tree for exercising `SKILL_SETTINGS_CLIENT_SCRIPT` directly in an isolated VM realm. */
-class FakeNode {
-  tagName: string;
-  className = "";
-  textContent = "";
-  type = "";
-  value = "";
-  name = "";
-  href = "";
-  hidden = false;
-  disabled = false;
-  checked = false;
+// The importer uses the selected option as the value of each added menu.
+class SkillElement extends MiniElement {
   selected = false;
-  tabIndex = 0;
-  dataset: Record<string, string> = {};
-  attrs = new Map<string, string>();
-  children: FakeNode[] = [];
-  parent: FakeNode | null = null;
-  get isConnected(): boolean { return this.parent?.isConnected ?? this.tagName === "section"; }
   onclick?: () => void;
-  listeners = new Map<string, Array<(event: { target: FakeNode; preventDefault(): void }) => unknown>>();
-  content?: FakeNode;
-
-  constructor(tagName: string) {
-    this.tagName = tagName.toLowerCase();
-  }
-
-  setAttribute(name: string, value: string) {
-    this.attrs.set(name, value);
-    if (name.startsWith("data-")) {
-      const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
-      this.dataset[key] = value;
+  override append(...nodes: (MiniElement | string)[]) {
+    super.append(...nodes);
+    if (this.tagName === "SELECT") {
+      this.value = (this.children.findLast(n => n instanceof SkillElement && n.selected) ?? this.children[0])?.value ?? "";
     }
   }
-
-  getAttribute(name: string) {
-    return this.attrs.get(name) ?? null;
-  }
-
-  removeAttribute(name: string) { this.attrs.delete(name); }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
-  contains(node: FakeNode) { return node === this || this.findAll(child => child === node).length > 0; }
-
-  append(...nodes: FakeNode[]) {
-    for (const node of nodes) {
-      if (node.tagName === "fragment") {
-        for (const child of node.children) {
-          child.parent = this;
-          this.children.push(child);
-        }
-        continue;
-      }
-      node.parent = this;
-      this.children.push(node);
-    }
-    if (this.tagName === "select") {
-      const selected = [...this.children].reverse().find(child => child.tagName === "option" && child.selected);
-      if (selected) this.value = selected.value;
-      else if (!this.value) {
-        const first = this.children.find(child => child.tagName === "option");
-        if (first) this.value = first.value;
-      }
-    }
-  }
-
-  replaceChildren(...nodes: FakeNode[]) {
-    for (const child of this.children) child.parent = null;
-    this.children = [];
-    this.append(...nodes);
-  }
-
-  cloneNode(deep = false): FakeNode {
-    const copy = new FakeNode(this.tagName);
-    copy.className = this.className;
-    copy.textContent = this.textContent;
-    copy.value = this.value;
-    copy.selected = this.selected;
-    copy.disabled = this.disabled;
-    if (deep) {
-      for (const child of this.children) copy.append(child.cloneNode(true));
-    }
-    return copy;
-  }
-
-  addEventListener(type: string, callback: (event: { target: FakeNode; preventDefault(): void }) => unknown) {
-    const list = this.listeners.get(type) ?? [];
-    list.push(callback);
-    this.listeners.set(type, list);
-  }
-
-  async fire(type: string) {
-    for (const listener of this.listeners.get(type) ?? []) {
-      await listener({ target: this, preventDefault() {} });
-    }
-  }
-
-  async click() {
-    if (this.disabled) return;
-    this.onclick?.();
-    await this.fire("click");
-  }
-
-  async toggle(checked: boolean) {
-    assert.equal(this.disabled, false, `checkbox ${this.value} is disabled`);
-    this.checked = checked;
-    await this.fire("change");
-  }
-
-  matches(selector: string): boolean {
-    if (selector.startsWith("[") && selector.endsWith("]")) {
-      const inner = selector.slice(1, -1);
-      const eq = inner.indexOf("=");
-      if (eq < 0) {
-        const camel = inner.startsWith("data-") ? inner.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase()) : "";
-        return this.attrs.has(inner) || (camel !== "" && Object.hasOwn(this.dataset, camel));
-      }
-      const attr = inner.slice(0, eq);
-      const expected = inner.slice(eq + 1).replace(/^["']|["']$/g, "");
-      const camel = attr.startsWith("data-") ? attr.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase()) : "";
-      return this.attrs.get(attr) === expected || (camel !== "" && this.dataset[camel] === expected);
-    }
-    if (selector.startsWith(".")) return this.className.split(/\s+/).includes(selector.slice(1));
-    return this.tagName === selector.toLowerCase();
-  }
-
-  closest(selector: string): FakeNode | null {
-    let cursor: FakeNode | null = this;
-    while (cursor) {
-      if (cursor.matches(selector)) return cursor;
-      cursor = cursor.parent;
-    }
-    return null;
-  }
-
-  findAll(predicate: (node: FakeNode) => boolean): FakeNode[] {
-    const found: FakeNode[] = [];
-    const visit = (node: FakeNode) => {
-      for (const child of node.children) {
-        if (predicate(child)) found.push(child);
-        visit(child);
-      }
-    };
-    visit(this);
-    return found;
-  }
-
-  querySelector(selector: string): FakeNode | null {
-    return this.findAll(node => node.matches(selector))[0] ?? null;
-  }
-
-  querySelectorAll(selector: string): FakeNode[] {
-    return this.findAll(node => node.matches(selector));
-  }
-
-  allText(): string {
-    return [this.textContent, ...this.children.map(child => child.allText())].filter(Boolean).join("\n");
+  override click() {
+    if (!this.disabled) this.onclick?.();
+    super.click();
   }
 }
+
+function click(button: MiniElement) {
+  assert.equal(button.disabled, false);
+  button.click();
+  return flush();
+}
+
+function toggle(input: MiniElement, checked: boolean) {
+  assert.equal(input.disabled, false);
+  input.checked = checked;
+  input.dispatchEvent({ type: "change" });
+  return flush();
+}
+
+const skillDocument = () => ({ documentElement: {}, createElement: (tag: string) => new SkillElement(tag) });
 
 interface RequestRecord {
   url: string;
@@ -181,34 +55,25 @@ function mountImportPanel(options: {
   const requests: RequestRecord[] = [];
   let reloaded = 0;
 
-  const root = new FakeNode("section");
-  root.setAttribute("data-kit-settings", "");
-  const template = new FakeNode("template");
-  template.setAttribute("data-sk-import-sources", "");
-  const fragment = new FakeNode("fragment");
-  const claude = new FakeNode("option");
-  claude.value = "claude-code";
-  claude.textContent = "Claude Code";
-  claude.selected = true;
-  fragment.append(claude);
-  template.content = fragment;
-  const panel = new FakeNode("div");
-  root.append(template, panel);
-
+  const root = new MiniElement("body");
+  root.innerHTML = '<section data-kit-settings><template data-sk-import-sources></template><div></div></section>';
+  Object.assign(root.querySelector("template")!, { content: { cloneNode() {
+    const fragment = new MiniElement("#fragment");
+    fragment.innerHTML = '<option value="claude-code" selected>Claude Code</option>';
+    return fragment;
+  } } });
+  const panel = root.querySelector("div")!;
   const context = {
-    document: {
-      documentElement: {},
-      createElement: (tag: string) => new FakeNode(tag),
-    },
+    document: skillDocument(),
     molisWorkRequest: async (url: string, init: { body?: Record<string, unknown> } = {}) => {
-      const body = JSON.parse(JSON.stringify(init.body ?? {})) as Record<string, unknown>;
+      const body = structuredClone(init.body ?? {});
       requests.push({ url, body });
       if (url.endsWith("/api/plugin-trust/skills/import/preview")) return structuredClone(options.preview);
       if (url.endsWith("/api/plugin-trust/skills/import/confirm")) return options.confirmResult ?? { plugin_id: options.preview.package.plugin_id };
       if (url.endsWith("/api/skills/list")) return { skills: [], scenes: [] };
       throw new Error(`unexpected request: ${url}`);
     },
-    molisSkillUI: undefined as { importPanel(panel: FakeNode, project: string, reload: () => Promise<void>): void } | undefined,
+    molisSkillUI: undefined as { importPanel(panel: MiniElement, project: string, reload: () => Promise<void>): void } | undefined,
   };
 
   const script = pageTextScriptForPacks(locale, [shippedPagePack("workbench", locale)]) + "\n" + SKILL_SETTINGS_CLIENT_SCRIPT;
@@ -220,10 +85,10 @@ function mountImportPanel(options: {
   const cancelButton = () => panel.querySelectorAll("button")[1]!;
   const confirmButton = () => panel.querySelector("[data-sk-import-confirm]")!;
   const removedBox = () => panel.querySelector("[data-sk-import-removed]")!;
-  const removedIds = () => removedBox().findAll(n => Object.hasOwn(n.dataset, "skImportRemovedId")).map(n => n.dataset.skImportRemovedId);
-  const removedNames = () => removedBox().findAll(n => Object.hasOwn(n.dataset, "skImportRemovedId")).map(n => n.textContent);
+  const removedIds = () => removedBox().querySelectorAll("[data-sk-import-removed-id]").map(n => n.dataset.skImportRemovedId);
+  const removedNames = () => removedBox().querySelectorAll("[data-sk-import-removed-id]").map(n => n.textContent);
   const checkboxOf = (skillId: string) => {
-    const found = panel.findAll(n => n.tagName === "input" && n.type === "checkbox" && n.value === skillId)[0];
+    const found = panel.querySelectorAll("input").find(n => n.type === "checkbox" && n.value === skillId);
     assert.ok(found, `missing checkbox for ${skillId}`);
     return found;
   };
@@ -249,7 +114,8 @@ test("BL-skill-import-followups ① fresh import displays new status, file count
     },
   });
 
-  await ui.findButton().click();
+  await click(ui.findButton());
+  assert.deepEqual(ui.requests[0]?.body, { source: { kind: "runtime", runtime_id: "claude-code" } });
   const rows = ui.rows();
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.map(row => row.querySelector("[data-sk-import-change]")!.textContent), ["New", "New", "New"]);
@@ -262,16 +128,16 @@ test("BL-skill-import-followups ① fresh import displays new status, file count
   assert.equal(ui.confirmButton().disabled, false);
 
   // Unchecking all new skills disables confirm without showing a removal warning.
-  await ui.checkboxOf("small").toggle(false);
-  await ui.checkboxOf("medium").toggle(false);
-  await ui.checkboxOf("large").toggle(false);
+  await toggle(ui.checkboxOf("small"), false);
+  await toggle(ui.checkboxOf("medium"), false);
+  await toggle(ui.checkboxOf("large"), false);
   assert.equal(ui.removedBox().hidden, true);
   assert.equal(ui.confirmButton().disabled, true);
 
   // Re-checking one re-enables confirm and submits only the selected skill.
-  await ui.checkboxOf("medium").toggle(true);
+  await toggle(ui.checkboxOf("medium"), true);
   assert.equal(ui.confirmButton().disabled, false);
-  await ui.confirmButton().click();
+  await click(ui.confirmButton());
   const confirmReq = ui.requests.find(r => r.url.endsWith("/skills/import/confirm"));
   assert.deepEqual(confirmReq, {
     url: "/projects/proj-1/api/plugin-trust/skills/import/confirm",
@@ -301,7 +167,7 @@ test("BL-skill-import-followups ① re-import dynamically updates the will-be-re
     },
   });
 
-  await ui.findButton().click();
+  await click(ui.findButton());
   const rows = ui.rows();
   assert.deepEqual(rows.map(row => row.querySelector("[data-sk-import-change]")!.textContent), ["Update", "Update", "New"]);
   assert.deepEqual(rows.map(row => row.querySelector("[data-sk-import-meta]")!.textContent), [
@@ -314,34 +180,34 @@ test("BL-skill-import-followups ① re-import dynamically updates the will-be-re
   assert.equal(ui.removedBox().hidden, false);
   assert.deepEqual(ui.removedIds(), ["broken", "legacy"]);
   assert.deepEqual(ui.removedNames(), ["Broken Skill", "Legacy Skill"]);
-  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed Skills/);
+  assert.match(ui.removedBox().textContent, /Confirming will remove 2 installed Skills/);
 
   // Unchecking `notes` IMMEDIATELY adds `notes` to the removal list before confirm is clicked.
-  await ui.checkboxOf("notes").toggle(false);
+  await toggle(ui.checkboxOf("notes"), false);
   assert.equal(ui.removedBox().hidden, false);
   assert.deepEqual(ui.removedIds(), ["notes", "broken", "legacy"]);
-  assert.match(ui.removedBox().allText(), /Confirming will remove 3 installed Skills/);
+  assert.match(ui.removedBox().textContent, /Confirming will remove 3 installed Skills/);
 
   // Re-checking `notes` IMMEDIATELY removes it from the removal list.
-  await ui.checkboxOf("notes").toggle(true);
+  await toggle(ui.checkboxOf("notes"), true);
   assert.deepEqual(ui.removedIds(), ["broken", "legacy"]);
-  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed Skills/);
+  assert.match(ui.removedBox().textContent, /Confirming will remove 2 installed Skills/);
 
   // Unchecking `fresh` (a `new` candidate) does NOT add it to the removal list.
-  await ui.checkboxOf("fresh").toggle(false);
+  await toggle(ui.checkboxOf("fresh"), false);
   assert.deepEqual(ui.removedIds(), ["broken", "legacy"]);
   assert.equal(ui.confirmButton().disabled, false);
 
   // Unchecking `notes` too disables confirm (0 chosen) while keeping all 3 installed skills in the removal list.
-  await ui.checkboxOf("notes").toggle(false);
+  await toggle(ui.checkboxOf("notes"), false);
   assert.deepEqual(ui.removedIds(), ["notes", "broken", "legacy"]);
   assert.equal(ui.confirmButton().disabled, true);
 
   // Re-checking `fresh` only (leaving `notes` unchecked) re-enables confirm and submits only `fresh`.
-  await ui.checkboxOf("fresh").toggle(true);
+  await toggle(ui.checkboxOf("fresh"), true);
   assert.deepEqual(ui.removedIds(), ["notes", "broken", "legacy"]);
   assert.equal(ui.confirmButton().disabled, false);
-  await ui.confirmButton().click();
+  await click(ui.confirmButton());
   const confirmReq = ui.requests.find(r => r.url.endsWith("/skills/import/confirm"));
   assert.deepEqual(confirmReq?.body, { preview_id: "pv-reimport", skill_ids: ["fresh"], scope: "project", applies_to: [] });
 });
@@ -365,18 +231,18 @@ test("BL-skill-import-followups ① re-import hides removal box when all install
     },
   });
 
-  await ui.findButton().click();
+  await click(ui.findButton());
   assert.equal(ui.removedBox().hidden, true, "nothing removed while all installed skills are checked");
-  await ui.checkboxOf("beta").toggle(false);
+  await toggle(ui.checkboxOf("beta"), false);
   assert.equal(ui.removedBox().hidden, false);
   assert.deepEqual(ui.removedNames(), ["会议纪要"]);
-  assert.match(ui.removedBox().allText(), /确认后将移除 1 个已安装的技能/);
+  assert.match(ui.removedBox().textContent, /确认后将移除 1 个已安装的技能/);
 
-  await ui.checkboxOf("beta").toggle(true);
+  await toggle(ui.checkboxOf("beta"), true);
   assert.equal(ui.removedBox().hidden, true, "re-checking hides removal box again");
 
   // Confirming in personal space (`project: ""`) submits `scope: "home"`.
-  await ui.confirmButton().click();
+  await click(ui.confirmButton());
   const confirmReq = ui.requests.find(r => r.url.endsWith("/skills/import/confirm"));
   assert.deepEqual(confirmReq, {
     url: "/projects/personal/api/plugin-trust/skills/import/confirm",
@@ -397,19 +263,19 @@ test("BL-skill-import-followups ① cancel closes preview without confirming or 
 
   // Cancel flow never invokes confirm or reload.
   const cancelled = mountImportPanel({ locale: "ja", project: "personal", preview });
-  await cancelled.findButton().click();
+  await click(cancelled.findButton());
   assert.equal(cancelled.rows()[0]!.querySelector("[data-sk-import-change]")!.textContent, "新規");
   assert.equal(cancelled.rows()[0]!.querySelector("[data-sk-import-meta]")!.textContent, "1 件のファイル · 200 B");
-  assert.match(cancelled.removedBox().allText(), /確定すると 1 件のインストール済みスキルが取り外されます/);
-  await cancelled.cancelButton().click();
+  assert.match(cancelled.removedBox().textContent, /確定すると 1 件のインストール済みスキルが取り外されます/);
+  await click(cancelled.cancelButton());
   assert.equal(cancelled.panel.hidden, true);
   assert.equal(cancelled.requests.some(r => r.url.endsWith("/skills/import/confirm")), false);
   assert.equal(cancelled.reloaded(), 0);
 
   // Confirming when `project` is `"personal"` sends `scope: "home"` for both confirm and post-import enable.
   const confirmed = mountImportPanel({ locale: "ja", project: "personal", preview });
-  await confirmed.findButton().click();
-  await confirmed.confirmButton().click();
+  await click(confirmed.findButton());
+  await click(confirmed.confirmButton());
   const confirmReq = confirmed.requests.find(r => r.url.endsWith("/skills/import/confirm"));
   assert.equal(confirmReq?.body.scope, "home");
   const listReq = confirmed.requests.find(r => r.url.endsWith("/api/skills/list"));
@@ -417,21 +283,22 @@ test("BL-skill-import-followups ① cancel closes preview without confirming or 
 });
 
 async function skillDetail(project: string, local?: "manual", fail?: "body" | "retry" | "check_result") {
-  const box = new FakeNode("section"), notice = new FakeNode("div");
+  const root = new MiniElement("body"), box = new MiniElement("section"), notice = new MiniElement("div");
+  root.append(box, notice);
   const ref = { source: { kind: "plugin", plugin_id: "39118601-276f-43fe-84ee-2dbb379fd92b" }, install_id: "shared", skill_id: "review" };
   const skill = { name: "Review", description: "Review notes", applies_to: "both", ref,
     state: "manual", local_state: local, pack: { title: "Methods", scope: "home" }, availability: { available: true }, tools: [], resources: [] };
   const requests: RequestRecord[] = [];
   const packs = [shippedPagePack("workbench", "en")];
   const view = createUiFailureView({
-    createElement: tag => new FakeNode(tag), readText: pageTextForPacks("en", packs),
+    createElement: tag => new SkillElement(tag), readText: pageTextForPacks("en", packs),
     setTimeout, clearTimeout: () => {}, copy: async () => {},
   });
-  let clickStep: (event: { target: FakeNode }) => void = () => assert.fail("No recovery handler");
+  let clickStep: (event: { target: MiniElement }) => void = () => assert.fail("No recovery handler");
   view.install({ documentElement: { dataset: {} }, addEventListener: (_, fn) => { clickStep = fn; } });
   let checks = 0;
   const context = {
-    document: { documentElement: {}, createElement: (tag: string) => new FakeNode(tag) }, crypto,
+    document: skillDocument(), crypto,
     molisWorkRequest: Object.assign(async (url: string, init: { body: Record<string, unknown> }) => {
       const body = structuredClone(init.body);
       requests.push({ url, body });
@@ -441,13 +308,13 @@ async function skillDetail(project: string, local?: "manual", fail?: "body" | "r
       if (url.endsWith("/api/skills/set")) return { ...skill, state: body.state === "inherit" ? "manual" : body.state };
       throw new Error(url);
     }, { show: view.show }),
-    molisSkillUI: undefined as { detail(box: FakeNode, value: object, project: string, hooks: { notice: FakeNode; redraw(): void; reload(): void }): void } | undefined,
+    molisSkillUI: undefined as { detail(box: MiniElement, value: object, project: string, hooks: { notice: MiniElement; redraw(): void; reload(): void }): void } | undefined,
   };
   vm.runInNewContext(pageTextScriptForPacks("en", packs) + "\n" + SKILL_SETTINGS_CLIENT_SCRIPT, context);
   const draw = () => { box.replaceChildren(); context.molisSkillUI!.detail(box, skill, project, { notice, redraw: draw,
     reload() { checks++; skill.state = "off"; draw(); } }); };
   draw();
-  await new Promise(resolve => setImmediate(resolve));
+  await flush();
   const read = { url: (project ? "/projects/" + project : "") + "/api/skills/body", body: { refs: [ref] } };
   return { requests, box, notice, read, checks: () => checks, clickStep };
 }
@@ -459,43 +326,41 @@ for (const [project, base, scope, previous, label] of [
 ] as const) test("Skill details read, change and restore in the selected settings layer " + (project || "global"), async () => {
   const ui = await skillDetail(project, previous);
   assert.equal(ui.box.querySelector("article")!.textContent, "Read  notes\nfirst");
-  await ui.box.querySelector("[data-sk-body]")!.click();
+  await click(ui.box.querySelector("[data-sk-body]")!);
   assert.equal(ui.box.querySelector("pre")!.textContent, "Read  notes\nfirst");
-  await ui.box.findAll(n => n.tagName === "input" && n.value === "auto")[0]!.toggle(true);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "auto");
-  await ui.notice.querySelector("button")!.click();
+  await toggle(ui.box.querySelectorAll("input").find(n => n.value === "auto")!, true);
+  assert.equal(ui.box.querySelector("input:checked")!.value, "auto");
+  await click(ui.notice.querySelector("button")!);
   const setting = (state: string) => ({ url: base + "/api/skills/set", body: { scope, install_id: "shared", skill_id: "review", state } });
   assert.deepEqual(ui.requests, [ui.read, setting("auto"), ui.read, setting(previous ?? "inherit"), ui.read]);
-  assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "manual");
-  assert.ok(ui.box.querySelector("header")!.allText().includes(label));
+  assert.equal(ui.box.querySelector("input:checked")!.value, "manual");
+  assert.ok(ui.box.querySelector("header")!.textContent.includes(label));
 });
 
 test("Retry on a failed Skill body reads that same text and clears the old error", async () => {
   const ui = await skillDetail("personal", "manual", "body");
-  await ui.box.querySelector("[data-sk-body]")!.click();
+  await click(ui.box.querySelector("[data-sk-body]")!);
   const retry = ui.box.querySelector("[data-molis-failure-step=retry]")!;
   assert.ok(retry);
   ui.clickStep({ target: retry });
-  await new Promise(resolve => setImmediate(resolve));
+  await flush();
   assert.deepEqual(ui.requests, [ui.read, ui.read]);
   const result = ui.box.querySelector("pre")!;
   assert.equal(result.textContent, "Read  notes\nfirst");
   assert.equal(result.closest("[role=alert]"), null);
-  assert.equal(ui.box.allText().includes("Read failed"), false);
+  assert.equal(ui.box.textContent.includes("Read failed"), false);
 });
 
 for (const recovery of ["retry", "check_result"] as const) test("A failed Skill undo offers only a fresh read, " + recovery, async () => {
   const ui = await skillDetail("p", "manual", recovery);
-  await ui.box.findAll(n => n.tagName === "input" && n.value === "auto")[0]!.toggle(true);
-  await new Promise(resolve => setImmediate(resolve));
-  await ui.notice.querySelector("button")!.click();
-  assert.ok(ui.notice.allText().includes("Could not confirm undo"));
+  await toggle(ui.box.querySelectorAll("input").find(n => n.value === "auto")!, true);
+  await click(ui.notice.querySelector("button")!);
+  assert.ok(ui.notice.textContent.includes("Could not confirm undo"));
   const check = ui.notice.querySelector("button");
   assert.equal(check?.textContent, "Check the result first");
-  await check!.click();
+  await click(check!);
   assert.equal(ui.checks(), 1);
-  assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "off");
+  assert.equal(ui.box.querySelector("input:checked")!.value, "off");
   assert.deepEqual(ui.requests.map(r => r.body.state ?? r), [ui.read, "auto", ui.read, "manual"]);
   assert.equal(ui.notice.hidden, true);
 });

@@ -202,7 +202,8 @@ export const PAGE_HEAD_STYLES = `
   .mw-page-head__actions {
     display: flex; flex: none; align-items: center; gap: 4px;
     > .mw-btn--primary { margin-inline-start: 4px; }
-    @media (pointer: coarse) { > .mw-btn--icon-only { min-inline-size: 44px; } }
+    --control-h: var(--compact-h);
+    .mw-btn:not(.mw-btn--link) { min-height: var(--compact-h); }
   }
   .mw-page-head__search { inline-size: 170px; }
   .mw-page-head__views { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }

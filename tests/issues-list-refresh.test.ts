@@ -9,6 +9,7 @@ import type { IssuesPage, IssueSummary, Pending } from "../plugins/native/issues
 type ShowCall = { target: FakeEl; error: unknown; fallback: string; actions?: { retry?: () => void; check_result?: () => void } };
 
 class FakeEl {
+  dataset: Record<string, string> = {};
   tagName: string;
   textContent = "";
   className = "";
@@ -21,6 +22,10 @@ class FakeEl {
   set innerHTML(value: string) { this._innerHTML = value; this.children = []; }
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
   removeAttribute(name: string) { this.attrs.delete(name); }
+  toggleAttribute(name: string, on: boolean) {
+    if (on) this.setAttribute(name, ""); else this.removeAttribute(name);
+    return on;
+  }
   hasAttribute(name: string) { return this.attrs.has(name); }
   contains() { return false; }
   querySelector(_selector: string): FakeEl | null { return null; }
@@ -84,7 +89,7 @@ function makePage(api: IssuesPage["api"]) {
 }
 
 test("P1-69 workbench declares a hidden list error banner alongside the list", () => {
-  const root = { dataset: {} as Record<string, string>, innerHTML: "" } as unknown as HTMLElement;
+  const root = new FakeEl("div") as unknown as HTMLElement;
   renderIssuesWorkbench(root, false);
   assert.match(root.innerHTML, /data-issue-list-error[^>]*\bhidden\b/);
   const listIndex = root.innerHTML.search(/\bdata-issue-list(?=[\s>])/);

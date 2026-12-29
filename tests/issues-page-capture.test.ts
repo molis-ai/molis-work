@@ -22,7 +22,12 @@ class Element {
   value = "";
   textContent = "";
   innerHTML = "";
-  removeAttribute() {} replaceChildren() {} focus() {}
+  attributes = new Set<string>();
+  toggleAttribute(name: string, on: boolean) {
+    if (on) this.attributes.add(name); else this.attributes.delete(name);
+    return on;
+  }
+  removeAttribute(name: string) { this.attributes.delete(name); } replaceChildren() {} focus() {}
   querySelector() { return null; }
   closest() { return null; }
   contains() { return false; }
@@ -244,6 +249,7 @@ for (const locale of ["zh", "en", "ja"]) {
     for (const side of [true, false]) {
       const root = new Element();
       render(root, side);
+      assert.equal(root.attributes.has("data-issue-side"), side);
       for (const [form, key, button] of [["composer", "issues.composer.model-use", "submit"], ["editor", "issues.editor.model-use", "redo"]] as const) {
         const content = root.innerHTML.split("data-issue-" + form)[1]!.split("</form>")[0]!;
         const [before, after] = content.split("data-issue-" + button);

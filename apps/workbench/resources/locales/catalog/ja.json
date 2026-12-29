@@ -3050,6 +3050,7 @@
     "workbench.catalog.matters.relation-kept": "順番を付けた件",
     "workbench.catalog.matters.relation-read": "アシスタントが見つけた関係と確認",
     "workbench.catalog.matters.relation-reads": "2か所の原文を並べて表示",
+    "workbench.catalog.matters.relation-card": "丸ボタンと会話での関係",
     "workbench.catalog.matters.differ": "開場時間が一致しない",
     "workbench.catalog.matters.quote-opens": "東門は18:30に開場します。予約コードをご用意ください。",
     "workbench.catalog.matters.quote-enters": "18:00に東門からご入場ください。遅れた場合の再発行はありません。",

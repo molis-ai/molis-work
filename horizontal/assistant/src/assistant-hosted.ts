@@ -104,6 +104,15 @@ export function roundsBehind(rounds: readonly StoredRound[]): StoredRound[] {
   if (last) walk(last.run_id);
   return rounds.filter(round => found.has(round.run_id));
 }
+/** What begins with nobody there: its time came, a task ended that no conversation began, or somebody else's conversation handed it over. */
+const NOBODY_THERE: readonly (NonNullable<StoredRound["opening"]>["kind"] | undefined)[] = ["scheduled", "report", "delegation"];
+/** Whether nobody asked for this round, so that nobody is there to answer it. One the Host only goes on with is for whoever asked for what it goes on from. */
+export function nobodyAsked(rounds: readonly StoredRound[], run: string | undefined, origin?: { readonly source: "card" | "host"; readonly goes_on_from?: readonly string[] }): boolean {
+  const its = run === undefined ? rounds : upTo(rounds, run), from = origin?.goes_on_from?.at(-1);
+  // It can act a moment before it is on record: then what it goes on from is.
+  if (!its.length) return origin?.source === "host" && (from === undefined || nobodyAsked(rounds, from, { source: "host" }));
+  return roundsBehind(its).some(round => round.written_by === "host" && NOBODY_THERE.includes(round.opening?.kind));
+}
 /** Whether the conversation is at what it was opened for, now or as of its round `run`, and not at what somebody went on to say there. */
 export const stillHosted = (store: Pick<AssistantStore, "rounds">, workId: string, run?: string): boolean => {
   const rounds = store.rounds(workId);

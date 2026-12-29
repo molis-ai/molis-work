@@ -81,7 +81,7 @@ export function renderStorageSettings(projectId: string | null): string {
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-storage.title")}</h1></header>
     <div class="storage-head">
       <p role="status"><strong data-storage-total></strong><span class="settings-muted mw-loading" data-storage-measuring>${uiText("workbench.settings-storage.measuring")}</span></p>
-      <div class="mw-toggle-group settings-segmented" role="group" aria-label="${uiText("workbench.settings-storage.view")}" data-storage-views hidden>${
+      <div class="mw-toggle-group settings-segmented" data-view-switch role="group" aria-label="${uiText("workbench.settings-storage.view")}" data-storage-views hidden>${
         by("space", uiText("workbench.settings-storage.by-space"))}${by("plugin", uiText("workbench.settings-storage.by-plugin"))}</div>
     </div>
     <p class="settings-form-error" role="alert" data-storage-error hidden></p>

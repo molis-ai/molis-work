@@ -197,7 +197,7 @@ export function renderAuthorizationSettings(
       <p>${escapeHtml(uiText.text("workbench.authorization.perm-lead"))}</p>
     </header>
     <div class="up-scope-wrap">
-      <div class="mw-toggle-group settings-segmented up-scope" role="group" aria-label="${escapeHtml(uiText.text("workbench.authorization.scope-label"))}" data-authorization-scope-bar>
+      <div class="mw-toggle-group settings-segmented up-scope" data-view-switch role="group" aria-label="${escapeHtml(uiText.text("workbench.authorization.scope-label"))}" data-authorization-scope-bar>
         <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(uiText.text("workbench.authorization.scope-all"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-device"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-home"))}</button>

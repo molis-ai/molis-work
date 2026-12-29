@@ -70,7 +70,7 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
     views: {
       label: uiText.text("feed.ui.message-filter"),
       choices: quick.map(([value, label]) => ({ label, active: value === "all", attrs: { "data-feed-quick": value } })),
-      actions: `<nav class="feed-source-tabs" aria-label="${uiText("feed.ui.source-workspace")}"><button type="button" data-feed-view="messages" aria-current="page">${uiText("feed.ui.messages")}</button><button type="button" data-feed-view="settings" hidden>${uiText("feed.ui.source-settings")}</button><button type="button" data-feed-view="rules" hidden>${uiText("feed.ui.capture-rules")}</button></nav>`,
+      actions: `<nav class="feed-source-tabs" data-view-switch aria-label="${uiText("feed.ui.source-workspace")}"><button type="button" data-feed-view="messages" aria-current="page">${uiText("feed.ui.messages")}</button><button type="button" data-feed-view="settings" hidden>${uiText("feed.ui.source-settings")}</button><button type="button" data-feed-view="rules" hidden>${uiText("feed.ui.capture-rules")}</button></nav>`,
     },
     body: `<p class="mw-action-status" data-feed-refresh-error role="alert" hidden><span data-feed-read-reason></span> <button class="mw-btn mw-btn--secondary" type="button" data-feed-retry-list>${uiText("feed.ui.retry")}</button></p>
       <div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div>

@@ -57,7 +57,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
           <textarea class="mw-input dataset-description" rows="1" data-fit data-dataset-description autocomplete="off" aria-label="${uiText("dataset.field.description")}" placeholder="${uiText("dataset.field.description-placeholder")}"></textarea>
         </div>
         <div class="dataset-toolbar" data-dataset-toolbar hidden>
-          <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("dataset.view.aria")}" data-dataset-views>
+          <div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${uiText("dataset.view.aria")}" data-dataset-views>
             <button class="mw-toggle" type="button" aria-pressed="false" data-dataset-view="groups">${uiText("dataset.group.view")}</button>
             <button class="mw-toggle" type="button" aria-pressed="true" data-dataset-view="rows">${uiText("dataset.row.view")}</button>
           </div>

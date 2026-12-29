@@ -189,7 +189,8 @@ export function segmentThumbOffsets(
  * (VUX-22), so the thumb always sits on the real current option. */
 export const MICRO_INTERACTION_CLIENT_SCRIPT = `
 (() => {
-  const SEGMENTED = ${JSON.stringify(SEGMENTED)};
+  // Only value pickers need a measured thumb. Local views change the label itself.
+  const SEGMENTED = ${JSON.stringify(SEGMENTED + ":not([data-view-switch])")};
   const SEGMENT_CURRENT = ${JSON.stringify(SEGMENT_CURRENT)};
   const segmentThumbOffsets = ${segmentThumbOffsets.toString()};
   const tracked = new WeakSet();

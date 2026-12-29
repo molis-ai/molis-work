@@ -4,16 +4,15 @@ export const TODO_STYLES = `
   /* The page: its name and how much is in it, the views under them, then the parts (docs/design/whole-product, 125-1 \`todos\`). */
   .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
   .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  @container plugin-stage (max-width: 520px) {
+  @container mw-page-head (max-width: 520px) {
     .todo-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-    .todo-views .mw-toggle { min-height: 36px; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere; }
+    .todo-views .mw-toggle { padding-inline: 12px 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
     .todo-review-toggle { grid-column: 1 / -1; }
   }
   @media (pointer: coarse) {
     .todo-views .mw-toggle, .todo-archived-only { min-height: 44px; min-width: 44px; }
   }
   .todo-list > .mw-page-head { margin-block-end: 6px; }
-  [data-todo-scope].is-current { background: var(--nav-active); color: var(--ink); }
 
   /* Jotting is quiet, as on the project home: one soft well, its edge only while writing; what was read from the words lands beneath. */
   .todo-quick {

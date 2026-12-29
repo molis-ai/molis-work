@@ -544,10 +544,9 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 
 /* Bottom helm 13th edition additions: list header scope toggle, neutral task item tag, composer 「在：事项名 ×」 pill */
 .work-lists-head-right{display:inline-flex;align-items:center;gap:6px}
-.work-lists-scope{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--control-fill);box-shadow:inset 0 0 0 1px var(--line)}
+.work-lists-scope{display:inline-flex;gap:2px}
 .work-lists-scope[hidden]{display:none}
-.work-lists-scope>button{height:22px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:11px;font-weight:500;cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
-.work-lists-scope>button[aria-pressed="true"]{background:var(--paper);color:var(--ink);box-shadow:var(--lift-1)}
+.work-lists-scope>button{min-height:26px;padding:0 8px;font:inherit;font-size:11px;cursor:pointer;transition:color ${ML_HOVER}}
 .work-task-row-item{flex:none;max-width:110px;${ML_ELLIPSIS};padding:1px 6px;border-radius:var(--r-tag,6px);background:var(--control-fill);color:var(--muted);font-size:11px;font-weight:400}
 .work-item-pill{display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;min-width:0;max-width:min(280px,60%);height:var(--context-h);padding:0 4px 0 12px;outline:1px dashed var(--line-strong);outline-offset:-1px;border-radius:99px;background:var(--paper);color:var(--muted);font-size:12px;font-weight:500;white-space:nowrap;flex:0 1 auto}
 .work-item-pill[hidden]{display:none}

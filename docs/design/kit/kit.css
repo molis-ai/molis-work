@@ -430,14 +430,8 @@
     outline-offset: var(--focus-stroke-inset);
   }
 
-  @media (max-width: 760px) {
-    .mw-btn--primary,
-    .mw-btn--secondary,
-    .mw-btn--danger,
-    .create-dialog footer button,
-    .runtime-plan-shell > footer button {
-      min-height: 44px;
-    }
+  @media (max-width: 760px), (pointer: coarse) {
+    .create-dialog footer button, .runtime-plan-shell > footer button { min-height: var(--compact-h); }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
@@ -478,11 +472,8 @@
   }
 
   .project-preferences-page .settings-save-footer.form-actions { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; gap: 8px; }
-  .form-actions > button { min-height: 36px; }
-  @media (max-width: 760px) { .form-actions > button { min-height: 44px; } }
-
-  :is(.form-actions, .event-form-actions) { --control-h: 36px; }
-  @media (max-width: 760px) { :is(.form-actions, .event-form-actions) { --control-h: 44px; } }
+  :is(.form-actions, .event-form-actions) { --control-h: var(--compact-h); }
+  .form-actions > button { min-height: var(--control-h); }
 
 
   .mw-state-ring {
@@ -561,6 +552,9 @@
   .mw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 
+  /* Keep compact actions the same size across panes. Touch needs a larger target. */
+  :root { --compact-h: 28px; }
+  @media (pointer: coarse) { :root { --compact-h: 44px; } }
   .mw-failure-actions {
     display: flex;
     align-items: center;
@@ -570,12 +564,13 @@
     white-space: normal;
     > .mw-btn {
       max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-      @media (max-width: 600px), (pointer: coarse) { min-height: 44px; }
+      @media (pointer: coarse) { min-height: 44px; }
     }
     /* A diagnostic's inline hit area must not reach into a wrapped action. */
     > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
   }
   .mw-btn {
+    --control-h: var(--compact-h);
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -597,9 +592,8 @@
     text-decoration: none;
     white-space: nowrap;
     appearance: none;
+    transition: var(--dur-hover) var(--ease-quint);
     transition-property: background-color, color, border-color, box-shadow, opacity, transform;
-    transition-duration: var(--dur-hover);
-    transition-timing-function: var(--ease-quint);
     &:active:not(:disabled) { transform: scale(.985); }
     svg { width: 14px; height: 14px; flex: none; }
     /* Disabled reads as switched off, not as a faded live button: muted words, and the filled kinds give up their fill for a flat wash.
@@ -625,14 +619,16 @@
     color: color-mix(in srgb, var(--muted) 88%, var(--ink));
   }
   body .mw-btn:active { filter: none; }
-  .mw-btn--sm { min-height: 28px; }
-  .mw-btn--md { min-height: 32px; }
-  .mw-btn--lg { min-height: 36px; padding-inline: 16px; svg { width: 16px; height: 16px; } }
+  .mw-btn--sm { --control-pad-x: 9px; gap: 5px; }
+  .mw-input-group > .mw-btn { --control-h: inherit; }
+  .mw-btn--lg { min-height: max(36px, var(--compact-h)); padding-inline: 16px; svg { width: 16px; height: 16px; } }
   .mw-btn--icon, .mw-btn--icon-only {
     width: var(--control-h);
     min-width: var(--control-h);
     padding: 0;
-    &.mw-btn--sm { width: 28px; min-width: 28px; }
+  }
+  @media (max-width: 760px) {
+    .mw-btn { --control-pad-x: 9px; gap: 5px; }
   }
   .mw-btn--primary {
     border-color: var(--action);
@@ -702,6 +698,14 @@
     }
     &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  }
+  /* Transparent borders leave the whole key hittable and keep native hover, pressed and disabled fills. */
+  @media (pointer: coarse) and (forced-colors: none) {
+    .mw-btn:is(.mw-btn--primary, .mw-btn--secondary, .mw-btn--danger):not(.mw-btn--icon-only, .mw-btn--icon, .mw-btn--lg) {
+      min-height: 44px; padding-block: 0; border: solid transparent; border-width: 8px 0;
+      background-clip: padding-box; border-radius: 8px / 16px; box-shadow: none;
+      &.mw-btn--secondary::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--control-border); border-radius: 8px; }
+    }
   }
   @keyframes mw-loading-out { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
 
@@ -854,7 +858,6 @@
   .mw-form__body { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 12px; padding: 16px 24px; }
   .mw-form__footer {
     align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 24px 24px;
-    .mw-btn:not(.mw-btn--icon-only) { min-height: 36px; }
     :is(.mw-btn--secondary:first-child, button[data-dialog-close]:not(.mw-btn--icon-only)) { margin-right: auto; }
   }
 
@@ -1017,25 +1020,36 @@
 
   .mw-tabs__list { display: flex; gap: 4px; }
   .mw-tabs__tab, .mw-dir-row { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint); }
-  .mw-tabs__tab, .mw-toggle { padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; }
-  .mw-tabs__tab {
-    position: relative; min-height: 30px;
-    &:hover { color: var(--ink); background: var(--nav-hover); }
-    &.is-active { background: var(--nav-active); color: var(--ink); }
+  .mw-tabs__tab, .mw-toggle, body .mw-toggle-group > :is(button, a) {
+    padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit;
   }
+  .mw-tabs__tab { min-height: 30px; }
+  /* The wider tab layout keeps its spacing and target size. Selection is text in both layouts. */
+  .mw-tabs__list--underline { gap: 16px; .mw-tabs__tab { min-height: 36px; padding-inline: 2px; } }
   .mw-toolbar { flex-wrap: wrap; }
   .mw-toggle-group { display: inline-flex; gap: 3px; padding: 3px; border: 0; border-radius: 11px; background: var(--control-fill); box-shadow: inset 0 0 0 1px var(--line); }
-  .mw-toggle {
-    min-height: 26px; font-size: 12px;
+  .mw-toggle, body .mw-toggle-group > :is(button, a) {
+    min-height: 26px; font-size: 12px; font-weight: var(--weight-control); box-shadow: none;
     transition: color var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
-    &:hover:not(:disabled):not(.is-current) { color: var(--ink); background: var(--nav-hover); }
+    &:hover:not(:disabled, .is-current, [data-view-switch] > *) { color: var(--ink); background: var(--nav-hover); }
     &:disabled { opacity: .42; cursor: not-allowed; }
-    &.is-current { background: var(--paper); color: var(--ink); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight); }
-    &:not(.mw-toggle-group .mw-toggle) {
-      min-height: 28px; font-size: 13px; color: var(--ink-soft);
-      @media (pointer: coarse) { min-height: 44px; }
+    &:is([aria-current=true], [aria-current=page], [aria-pressed=true], .is-current, .is-active) {
+      background: var(--paper); color: var(--ink); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight);
     }
-    &.is-current:not(.mw-toggle-group .mw-toggle) { background: var(--nav-active); color: var(--ink); box-shadow: none; }
+    &:not(.mw-toggle-group *) {
+      min-height: var(--compact-h); font-size: 13px; color: var(--ink-soft);
+      &.is-current { background: var(--nav-active); color: var(--ink); box-shadow: none; }
+    }
+  }
+  /* Views share the same state in the workbench, plugin frames and side panels.
+     Keep tab/pressed/current semantics and the target even with no raised chip. */
+  body .mw-toggle-group[data-view-switch] { padding: 0; background: none; box-shadow: none; }
+  body :is([data-view-switch], .mw-tabs__list) > :is(button, a):not(:disabled) {
+    color: var(--muted); font-weight: var(--weight-body); border: 0; background: none; box-shadow: none;
+    &:hover { color: var(--ink); background: none; }
+    &:is([aria-pressed=true], [aria-selected=true], [aria-current=page], [aria-current=true]) {
+      color: var(--accent-strong); font-weight: var(--weight-title); background: none; box-shadow: none;
+    }
   }
   /* Choice: a few options side by side; the chosen one is graphite with its check. */
   .mw-choice-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
@@ -1048,7 +1062,7 @@
     &:active { transform: scale(.97); }
     &:is([aria-pressed="true"], [aria-checked="true"], [aria-current="true"]) { background: var(--action); color: var(--action-ink); .mw-choice__check { opacity: 1; transform: none; } }
   }
-  :is(.mw-check, .mw-radio, .mw-tabs__tab, .mw-toggle, .mw-pagination__page, .mw-choice, .mw-calendar__day, .mw-dir-row):focus-visible,
+  :is(.mw-check, .mw-radio, .mw-tabs__tab, .mw-toggle, [data-view-switch] > :is(button, a), .mw-pagination__page, .mw-choice, .mw-calendar__day, .mw-dir-row):focus-visible,
   .mw-switch input:focus-visible + .mw-switch__track { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none; }
   .mw-choice__label { gap: 8px; white-space: nowrap; svg { width: 16px; height: 16px; flex: none; } }
   .mw-choice__check { width: 12px; opacity: 0; transform: scale(.6); transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-spring); svg { width: 12px; height: 12px; stroke-width: 2; } }
@@ -1208,15 +1222,6 @@
   .mw-glyph-status { width: 20px; height: 20px; flex: none; border-radius: 6px; color: var(--status-tone, var(--ink-soft)); svg { width: 15px; height: 15px; display: block; } }
   .mw-signal-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--status-tone, var(--muted)); }
   .mw-signal { gap: 4px; color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; svg { width: 12px; height: 12px; flex: none; color: var(--faint); } }
-  .mw-tabs__list--underline {
-    gap: 16px; border-bottom: 1px solid var(--line);
-    .mw-tabs__tab {
-      min-height: 36px; padding: 0 2px; border-radius: 0; background: transparent;
-      &:is(:hover, .is-active) { background: transparent; color: var(--ink); }
-      &::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; border-radius: 1px; background: var(--accent); opacity: 0; transform: scaleX(.4); transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-quint); }
-      &.is-active::after { opacity: 1; transform: scaleX(1); }
-    }
-  }
   .mw-section-well { padding: 4px; border-radius: var(--radius-surface); background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); }
   .mw-inset-group { border-radius: var(--radius-item); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 5.5%, transparent), var(--shadow-soft), inset 0 1px 0 var(--edge-highlight); overflow: hidden; }
   .mw-inset-row {
@@ -1408,17 +1413,16 @@
   /* Compact variants shrink the chrome for a mouse. A finger still needs the
      full target in both directions, including buttons inserted after mount. */
   @media (pointer: coarse) {
-    body :is(button.mw-btn:not(.mw-btn--link), summary.mw-btn, button.mw-toggle, .mw-tabs__tab) { min-width: 44px; min-height: 44px; }
+    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
     .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
-  }
-  @media (max-width: 760px), (pointer: coarse) {
-    .mw-form__footer .mw-btn:not(.mw-btn--icon-only), .mw-btn--lg, .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
+    .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }
-    .mw-btn--sm { min-height: var(--control-h); }
     /* A 44 × 44 touch target round the 36 × 22 switch; callers must leave >= 11px vertical and >= 4px horizontal clearance to adjacent controls. */
     .mw-switch input { inset: -11px -4px; }
     .mw-input, .mw-textarea, .mw-select { font-size: 16px; }
     .mw-input-group svg { width: 16px; height: 16px; }
+  }
+  @media (max-width: 760px), (pointer: coarse) {
     dialog.mw-sheet { inset: 0; width: 100vw; height: 100dvh; }
     dialog.mw-dialog--form { width: calc(100vw - 24px); max-height: calc(100dvh - 32px); > .mw-form { max-height: inherit; } }
   }
@@ -1435,20 +1439,18 @@
   .mw-return-bar__paper { position: absolute; inset: 0; border-radius: inherit; background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-border), var(--lift-1); transform-origin: left center; pointer-events: none; }
   .mw-return-bar__actions { position: relative; display: flex; flex: none; width: max-content; }
   .mw-return-bar__actions > .mw-btn {
-    flex: none; gap: 7px; min-width: 0; max-width: 160px; min-height: 40px; padding: 0 11px 0 14px;
+    flex: none; gap: 7px; min-width: 0; max-width: 160px; min-height: var(--compact-h); padding: 0 10px 0 12px;
     border: 0; border-radius: 22px 0 0 22px; background: none; box-shadow: none; color: var(--ink); font-size: 13px; font-weight: var(--weight-control);
     > svg { width: 16px; height: 16px; }
     > [data-slot=button-label] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     &:hover { background: var(--nav-hover); color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: -3px; }
-    &[data-return-bar-stay] { width: 36px; padding: 0 2px 0 0; border-radius: 0 22px 22px 0; color: var(--muted); }
+    &[data-return-bar-stay] { width: var(--compact-h); padding: 0 2px 0 0; border-radius: 0 22px 22px 0; color: var(--muted); }
     &[data-return-bar-stay]::before { content: ""; position: absolute; left: 0; width: 1px; height: 14px; background: var(--control-border); }
     &[hidden] { display: none; }
   }
   .mw-return-bar[data-return-bar-state=gone] [data-return-bar-back] { border-radius: 22px; padding-inline: 14px; }
-  @media (max-width: 600px), (pointer: coarse) {
-    .mw-return-bar__actions > .mw-btn { min-width: 44px; min-height: 44px; }
-  }
+  @media (pointer: coarse) { .mw-return-bar__actions > .mw-btn { min-width: 44px; } }
   .mw-resume-prompt__actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .mw-resume-prompt { display: grid; gap: 8px; animation: craft-rise var(--dur-arrive) var(--ease-quint) both; @media (prefers-reduced-motion: reduce) { animation: none; } }
   /* The Skills one round used (specs/prologue-strategies/skill.md §10): a line above the reply, each Skill a bounded button; it wraps, never cuts a name. */
@@ -1695,20 +1697,28 @@
   .mw-file-group__x { opacity: 0; transition: opacity var(--dur-hover, 130ms) var(--ease-quint); }
   .mw-file-group__head:hover .mw-file-group__x, .mw-file-group__head:focus-within .mw-file-group__x, .mw-file-group__x:focus-visible { opacity: 1; } @media (hover: none) { .mw-file-group__x { opacity: 1; } }
   .mw-file-group__note { margin: 0; padding: 4px 0 0 40px; color: var(--faint); font-size: 12px; }
-  .mw-file-list { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0 0 0 40px; list-style: none; }
-  .mw-file-row { display: grid; grid-template-columns: minmax(6em, 1fr) auto auto; align-items: center; gap: 12px; min-height: 36px; padding: 2px 4px 2px 8px; margin-left: -8px; border-radius: var(--r-row, 10px); transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
+  /* Choice, kind, name, size, state and remove. Unused tracks take no space. */
+  .mw-file-list { container: mw-files / inline-size; display: grid; grid-template-columns: auto auto minmax(0, 1fr) fit-content(32%) auto auto; row-gap: 1px; margin: 0; padding: 0 0 0 40px; list-style: none; }
+  .mw-file-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-width: 0; min-height: 36px; padding: 2px 4px 2px 8px; margin-left: -8px; border-radius: var(--r-row, 10px); transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
   .mw-file-row:hover { background: var(--nav-hover); }
-  .mw-file-row__label { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: inherit; }
+  .mw-file-row__label { display: grid; grid-template-columns: subgrid; grid-column: 1 / 4; align-items: center; min-width: 0; cursor: inherit; }
   label.mw-file-row__label { cursor: pointer; }
-  .mw-file-row__label > .mw-check { margin: 0; }
-  .mw-file-row__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink); }
+  .mw-file-row__label > .mw-check { grid-column: 1; margin: 0 10px 0 0; }
+  .mw-file-row__label > .mw-file-kind { grid-column: 2; margin-inline-end: 10px; }
+  .mw-file-row__name { grid-column: 3; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink); }
   .mw-file-row__name.is-off { color: var(--muted); }
   .mw-file-row__size, .mw-file-row__state { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* A size is short; a receipt's detail (why a file was not read) may be long. It gives way with an ellipsis, and its title carries the whole of it. */
-  .mw-file-row__size { max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
-  .mw-file-row__x { opacity: 0; transition: opacity var(--dur-hover, 130ms) var(--ease-quint); }
-  .mw-file-row:hover .mw-file-row__x, .mw-file-row:focus-within .mw-file-row__x, .mw-file-row__x:focus-visible { opacity: 1; } @media (hover: none) { .mw-file-row__x { opacity: 1; } }
-  .mw-file-row.is-todo { grid-template-columns: minmax(0, 1fr) auto; }
+  .mw-file-row > :not(.mw-file-row__label) { grid-column: 5; margin-inline-start: 12px; justify-self: end; }
+  /* A receipt detail can be longer than a size. Its title carries the full explanation. */
+  .mw-file-row > .mw-file-row__size { grid-column: 4; min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
+  .mw-file-row > .mw-file-row__x { grid-column: 6; opacity: 0; transition: opacity var(--dur-hover, 130ms) var(--ease-quint); }
+  .mw-file-row:hover .mw-file-row__x, .mw-file-row:focus-within .mw-file-row__x, .mw-file-row__x:focus-visible { opacity: 1; } @media (hover: none) { .mw-file-row > .mw-file-row__x { opacity: 1; } }
+  @container mw-files (max-width: 320px) {
+    .mw-file-row__label { grid-column: 1 / 6; }
+    .mw-file-row__name { grid-column: 3 / -1; white-space: normal; overflow-wrap: anywhere; }
+    .mw-file-row > .mw-file-row__size { grid-column: 3 / 5; grid-row: 2; justify-self: start; margin-inline-start: 0; }
+    .mw-file-row > .mw-file-row__x { grid-row: 1 / 3; }
+  }
   .mw-file-list.is-receipts { padding-left: 0; margin-top: 12px; }
   .mw-file-kind { display: inline-grid; place-items: center; flex: none; min-width: 34px; height: 18px; padding: 0 5px; border-radius: 6px; font-size: 11px; font-weight: var(--weight-title, 600); letter-spacing: .02em; background: color-mix(in srgb, var(--mark-slate, var(--ink-soft)) 12%, transparent); color: var(--mark-slate, var(--ink-soft)); }
   .mw-file-kind--pdf { background: color-mix(in srgb, var(--mark-clay, var(--red)) 12%, transparent); color: var(--mark-clay, var(--red)); }
@@ -1940,8 +1950,6 @@
   body.immersive-workbench .info-tabs { flex: none; display: flex; gap: 2px; margin: -2px 0 -2px; white-space: nowrap; }
   body.immersive-workbench .info-tab { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint); }
   body.immersive-workbench .info-tab > em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--faint); }
-  body.immersive-workbench .info-tab:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
-  body.immersive-workbench .info-tab[aria-selected="true"] { background: var(--popover); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
   body.immersive-workbench .info-tab[aria-selected="true"] > em { color: var(--muted); }
   body.immersive-workbench .info-tab:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
   body.immersive-workbench .info-tab[data-arrived] { animation: craft-done var(--dur-move) var(--ease-quint); }
@@ -2002,303 +2010,305 @@
 
 .nav-warn-dot{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--amber)}
   /* 概况: the state, what it is doing now, where it belongs, who carries it, and what can be done to it now. */
-  body.immersive-workbench .assistant-summary { display: flex; flex-direction: column; gap: 2px; }
-  body.immersive-workbench .assistant-summary-state { margin: 0; }
-  body.immersive-workbench .assistant-summary-state:has(.assistant-state:empty) { display: none; }
-  body.immersive-workbench .assistant-summary-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-  body.immersive-workbench .assistant-summary-now { margin: 2px 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-summary-now[hidden] { display: none; }
-  body.immersive-workbench .assistant-summary-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 10px; margin: 10px 0 0; }
-  body.immersive-workbench .assistant-summary-meta:empty { display: none; }
-  body.immersive-workbench .assistant-summary-meta dt { color: var(--muted); }
-  body.immersive-workbench .assistant-summary-meta dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-summary-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; margin-bottom: 2px; }
-  body.immersive-workbench .assistant-summary-top:not(:has(.assistant-state:not(:empty), .assistant-control:not([hidden]))) { display: none; }
-  body.immersive-workbench .assistant-summary-controls { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
-  body.immersive-workbench .assistant-control { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
-    transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  body.immersive-workbench .assistant-control[hidden] { display: none; }
-  body.immersive-workbench .assistant-control:hover { background: var(--nav-hover); color: var(--ink); }
-  body.immersive-workbench .assistant-control--stop:hover { color: var(--danger); }
-  body.immersive-workbench .assistant-control[data-assistant-control="resume"] { background: var(--ink); color: var(--paper); }
-  body.immersive-workbench .assistant-control:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
-  /* The work's state retains its label beside the shared ring. */
-  body.immersive-workbench :is(.assistant-summary, .assistant-strip) .assistant-state { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 7px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
-  body.immersive-workbench :is(.assistant-summary, .assistant-strip) .assistant-state:is([data-state="waiting-input"], [data-state="waiting-review"], [data-state="needs-check"]) { background: color-mix(in srgb, var(--tone-attention) 13%, transparent); color: var(--ink); }
-  /* One row of equal parts, however many choices: five Coding modes fit the side pane without wrapping. */
-  body.immersive-workbench .assistant-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: var(--wash); }
-  body.immersive-workbench .assistant-segment { min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-  body.immersive-workbench .assistant-segment:hover:not(:disabled) { color: var(--ink); }
-  body.immersive-workbench .assistant-segment[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
-  body.immersive-workbench .assistant-segment:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  body.immersive-workbench .assistant-summary-meta .mw-select-picker { width: 100%; min-width: 0; }
-  body.immersive-workbench .assistant-summary-meta :is(select.mw-select, .mw-select-picker__trigger) { width: 100%; min-width: 0; height: 28px; min-height: 28px; font-size: 12px; }
-  /* 路径 · 材料 · 成果: each a heading, small groups, and one line per thing with what can be done to it. */
-  body.immersive-workbench .assistant-block[hidden] { display: none; }
-  body.immersive-workbench .assistant-block-head { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0; padding: 12px 0 4px; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 1px 0 var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-  body.immersive-workbench .assistant-block-head:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  body.immersive-workbench .assistant-block-chevron { flex: none; display: inline-grid; place-items: center; width: 12px; height: 12px; color: var(--muted); }
-  body.immersive-workbench .assistant-block-chevron::before { content: "›"; font-size: 13px; line-height: 1; transform: rotate(90deg); transition: transform var(--dur-move) var(--ease-quint); }
-  body.immersive-workbench .assistant-block-head[aria-expanded="false"] .assistant-block-chevron::before { transform: none; }
-  body.immersive-workbench .assistant-block-head:hover .assistant-block-chevron { color: var(--ink); }
-  body.immersive-workbench .assistant-block:not([hidden], .assistant-block--usage) { display: block; }
-  body.immersive-workbench .assistant-block > .mw-collapsible { padding-top: 0; }
-  body.immersive-workbench .assistant-block-head { list-style: none; }
-  body.immersive-workbench .assistant-block-head::-webkit-details-marker { display: none; }
-  body.immersive-workbench .assistant-block-title { color: var(--ink); font-size: 12px; font-weight: 600; }
-  body.immersive-workbench .assistant-block-sub { margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
-  /* The name opens what it names, and its target is the whole row; the row's own actions sit above it. */
-  body.immersive-workbench .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent-strong); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
-  body.immersive-workbench .assistant-side-action:hover:not(:disabled) { background: var(--nav-active); }
-  body.immersive-workbench .assistant-side-action { transition: background-color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  body.immersive-workbench .assistant-side-action[aria-busy="true"] { color: var(--muted); cursor: progress; }
-  /* Stop, take back and cancel wait for the pointer or keyboard to reach the row; touch screens always show them. */
-  body.immersive-workbench .assistant-side-action.is-quiet { opacity: 0; }
-  body.immersive-workbench :is(.assistant-item, .assistant-subtask):is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
-  @media (hover: none) { body.immersive-workbench .assistant-side-action.is-quiet { opacity: 1; } }
-  body.immersive-workbench .assistant-side-action:disabled { color: var(--muted); cursor: default; }
-  body.immersive-workbench .assistant-side-action:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  body.immersive-workbench .assistant-block--usage[hidden] { display: none; }
-  body.immersive-workbench .assistant-usage > summary { display: flex; align-items: center; gap: 6px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); color: var(--muted); list-style: none; cursor: pointer; }
-  body.immersive-workbench .assistant-usage > summary::-webkit-details-marker { display: none; }
-  body.immersive-workbench .assistant-usage > summary::before { content: "›"; display: inline-grid; place-items: center; width: 12px; font-size: 13px; line-height: 1; transition: transform var(--dur-move) var(--ease-quint); }
-  body.immersive-workbench .assistant-usage[open] > summary::before { transform: rotate(90deg); }
-  body.immersive-workbench .assistant-usage > summary:hover { color: var(--ink); }
-  body.immersive-workbench .assistant-usage > summary:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  body.immersive-workbench .assistant-round-executor { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
+  body.immersive-workbench {
+    & .assistant-summary { display: flex; flex-direction: column; gap: 2px; }
+    & .assistant-summary-state { margin: 0; }
+    & .assistant-summary-state:has(.assistant-state:empty) { display: none; }
+    & .assistant-summary-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    & .assistant-summary-now { margin: 2px 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+    & .assistant-summary-now[hidden] { display: none; }
+    & .assistant-summary-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 10px; margin: 10px 0 0; }
+    & .assistant-summary-meta:empty { display: none; }
+    & .assistant-summary-meta dt { color: var(--muted); }
+    & .assistant-summary-meta dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+    & .assistant-summary-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; margin-bottom: 2px; }
+    & .assistant-summary-top:not(:has(.assistant-state:not(:empty), .assistant-control:not([hidden]))) { display: none; }
+    & .assistant-summary-controls { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
+    & .assistant-control { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+      transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & .assistant-control[hidden] { display: none; }
+    & .assistant-control:hover { background: var(--nav-hover); color: var(--ink); }
+    & .assistant-control--stop:hover { color: var(--danger); }
+    & .assistant-control[data-assistant-control="resume"] { background: var(--ink); color: var(--paper); }
+    & .assistant-control:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+    /* The work's state retains its label beside the shared ring. */
+    & :is(.assistant-summary, .assistant-strip) .assistant-state { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 7px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
+    & :is(.assistant-summary, .assistant-strip) .assistant-state:is([data-state="waiting-input"], [data-state="waiting-review"], [data-state="needs-check"]) { background: color-mix(in srgb, var(--tone-attention) 13%, transparent); color: var(--ink); }
+    /* One row of equal parts, however many choices: five Coding modes fit the side pane without wrapping. */
+    & .assistant-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: 8px; background: var(--wash); }
+    & .assistant-segment { min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+    & .assistant-segment:hover:not(:disabled) { color: var(--ink); }
+    & .assistant-segment[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+    & .assistant-segment:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-summary-meta .mw-select-picker { width: 100%; min-width: 0; }
+    & .assistant-summary-meta :is(select.mw-select, .mw-select-picker__trigger) { width: 100%; min-width: 0; height: 28px; min-height: 28px; font-size: 12px; }
+    /* 路径 · 材料 · 成果: each a heading, small groups, and one line per thing with what can be done to it. */
+    & .assistant-block[hidden] { display: none; }
+    & .assistant-block-head { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0; padding: 12px 0 4px; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 1px 0 var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+    & .assistant-block-head:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    & .assistant-block-chevron { flex: none; display: inline-grid; place-items: center; width: 12px; height: 12px; color: var(--muted); }
+    & .assistant-block-chevron::before { content: "›"; font-size: 13px; line-height: 1; transform: rotate(90deg); transition: transform var(--dur-move) var(--ease-quint); }
+    & .assistant-block-head[aria-expanded="false"] .assistant-block-chevron::before { transform: none; }
+    & .assistant-block-head:hover .assistant-block-chevron { color: var(--ink); }
+    & .assistant-block:not([hidden], .assistant-block--usage) { display: block; }
+    & .assistant-block > .mw-collapsible { padding-top: 0; }
+    & .assistant-block-head { list-style: none; }
+    & .assistant-block-head::-webkit-details-marker { display: none; }
+    & .assistant-block-title { color: var(--ink); font-size: 12px; font-weight: 600; }
+    & .assistant-block-sub { margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
+    /* The name opens what it names, and its target is the whole row; the row's own actions sit above it. */
+    & .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent-strong); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+    & .assistant-side-action:hover:not(:disabled) { background: var(--nav-active); }
+    & .assistant-side-action { transition: background-color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & .assistant-side-action[aria-busy="true"] { color: var(--muted); cursor: progress; }
+    /* Stop, take back and cancel wait for the pointer or keyboard to reach the row; touch screens always show them. */
+    & .assistant-side-action.is-quiet { opacity: 0; }
+    & :is(.assistant-item, .assistant-subtask):is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
+    @media (hover: none) { & .assistant-side-action.is-quiet { opacity: 1; } }
+    & .assistant-side-action:disabled { color: var(--muted); cursor: default; }
+    & .assistant-side-action:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-block--usage[hidden] { display: none; }
+    & .assistant-usage > summary { display: flex; align-items: center; gap: 6px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); color: var(--muted); list-style: none; cursor: pointer; }
+    & .assistant-usage > summary::-webkit-details-marker { display: none; }
+    & .assistant-usage > summary::before { content: "›"; display: inline-grid; place-items: center; width: 12px; font-size: 13px; line-height: 1; transition: transform var(--dur-move) var(--ease-quint); }
+    & .assistant-usage[open] > summary::before { transform: rotate(90deg); }
+    & .assistant-usage > summary:hover { color: var(--ink); }
+    & .assistant-usage > summary:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    & .assistant-round-executor { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
 
-  /* The side pane speaks in shapes, not only lines: the overview is a card toned by the state; what waits on you are
-     cards with their buttons; the path is a line with markers; materials drop into a zone and sit as tiles; results are
-     cards you open or take back. Colour only says state: amber waits on you, green is done, copper is a suggestion. */
-  body.immersive-workbench .assistant-summary { padding: 12px; border-radius: 12px; background: var(--wash); transition: background-color var(--dur-move) var(--ease-quint); }
-  body.immersive-workbench .assistant-summary[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention) 11%, var(--paper)); }
-  body.immersive-workbench .assistant-summary[data-tone="running"] { background: color-mix(in srgb, var(--tone-done) 8%, var(--paper)); }
-  body.immersive-workbench .assistant-summary[data-tone="failed"] { background: color-mix(in srgb, var(--tone-blocked) 8%, var(--paper)); }
-  body.immersive-workbench :is(.assistant-summary, .assistant-strip) .assistant-state { background: var(--paper); }
-  body.immersive-workbench .assistant-summary .assistant-summary-meta { margin-top: 12px; padding-top: 10px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent); }
-  body.immersive-workbench .assistant-glyph-icon { display: inline-grid; place-items: center; flex: none; }
-  body.immersive-workbench .assistant-glyph-icon svg { width: 15px; height: 15px; }
-  body.immersive-workbench .assistant-glyph { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
-  body.immersive-workbench .assistant-glyph.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
-  body.immersive-workbench .assistant-glyph.is-done { background: color-mix(in srgb, var(--tone-done) 14%, transparent); color: var(--tone-done); }
-  body.immersive-workbench .assistant-glyph.is-suggest { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
-  body.immersive-workbench .assistant-glyph.is-blocked { background: color-mix(in srgb, var(--tone-blocked) 12%, transparent); color: var(--tone-blocked); }
-  /* Block headings carry a glyph and a badge; the one that waits on you does not fold. */
-  body.immersive-workbench .assistant-block-head .assistant-glyph-icon { color: var(--muted); }
-  body.immersive-workbench .assistant-block-head.is-fixed { cursor: default; }
-  body.immersive-workbench .assistant-block-head.is-fixed .assistant-glyph-icon { color: var(--tone-attention); }
-  body.immersive-workbench .assistant-block-badge { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--muted); font-size: 11px; font-weight: 400; line-height: 18px; white-space: nowrap; }
-  body.immersive-workbench .assistant-block-badge.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
-  body.immersive-workbench .assistant-block--attention .assistant-block-head { box-shadow: none; padding-top: 2px; }
-  /* The fold is a grid item and a grid: min-width 0 and a minmax(0, 1fr) column keep one long unwrapped card title from widening it past the side panel, where its actions slid under the thread. */
-  body.immersive-workbench .assistant-block-body { min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: clip; overflow-clip-margin: 6px; } body.immersive-workbench .assistant-block-body::before { /* the space under the head is content, so the row clips it as it folds; nothing but the row moves */ content: ""; display: block; height: 6px; }
-  body.immersive-workbench .assistant-group-list { display: flex; flex-direction: column; gap: 10px; }
-  body.immersive-workbench .assistant-group > .assistant-block-sub { margin: 0 0 6px; }
-  /* Cards: glyph, title and one line; the title opens it and the whole card is its target; actions sit above that. */
-  body.immersive-workbench .assistant-stack { display: flex; flex-direction: column; gap: 6px; }
-  body.immersive-workbench .assistant-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line);
-    transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
-  body.immersive-workbench .assistant-item.is-openable:hover { background: var(--nav-hover); box-shadow: 0 0 0 1px var(--line-strong); }
-  body.immersive-workbench .assistant-item.is-openable:active { background: var(--nav-active); }
-  body.immersive-workbench .assistant-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  body.immersive-workbench .assistant-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.45; }
-  body.immersive-workbench button.assistant-item-title { padding: 0; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
-  body.immersive-workbench button.assistant-item-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-  body.immersive-workbench button.assistant-item-title:focus-visible { outline: none; }
-  body.immersive-workbench :is(.assistant-item, .assistant-tile):has(> button.assistant-item-title:focus-visible, .assistant-item-text > button.assistant-item-title:focus-visible) { outline: var(--focus-stroke); outline-offset: 1px; }
-  /* A result that can be picked up (W3-A3b): the card picks it, only its title opens it; picked, it is in hand. */
-  body.immersive-workbench .assistant-item[role="group"] { cursor: pointer; }
-  body.immersive-workbench .assistant-item[role="group"] button.assistant-item-title::after { content: none; }
-  body.immersive-workbench .assistant-item[role="group"] button.assistant-item-title:hover { text-decoration: underline; }
-  body.immersive-workbench .assistant-item[role="group"]:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
-  body.immersive-workbench .assistant-item[aria-current="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
-  body.immersive-workbench .assistant-item-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
-  body.immersive-workbench .assistant-item-sub.is-attention { color: var(--tone-attention); }
-  body.immersive-workbench .assistant-item-sub.is-blocked { color: var(--tone-blocked, var(--danger)); }
-  body.immersive-workbench .assistant-item-actions { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; }
-  body.immersive-workbench .assistant-item.is-done .assistant-item-title { color: var(--muted); font-weight: 400; text-decoration: line-through; }
-  body.immersive-workbench .assistant-item.is-done .assistant-glyph { opacity: .6; }
-  /* A card that waits on you: its words wrap, its buttons sit under them, and its edge is amber. */
-  body.immersive-workbench .assistant-item--ask { flex-wrap: wrap; align-items: flex-start; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
-  body.immersive-workbench .assistant-item--ask:has(.assistant-glyph.is-suggest) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, var(--line)); }
-  body.immersive-workbench .assistant-item--ask :is(.assistant-item-title, .assistant-item-sub) { white-space: normal; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-item--ask .assistant-item-actions { flex-basis: 100%; padding-left: 38px; }
-  /* Buttons on cards: primary is graphite, secondary a quiet outline, both with the shared press. */
-  body.immersive-workbench .assistant-side-action { display: inline-flex; align-items: center; gap: 4px; }
-  body.immersive-workbench .assistant-side-action .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  body.immersive-workbench .assistant-side-action:is(.is-primary, .is-secondary) { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
-  body.immersive-workbench .assistant-side-action.is-primary { background: var(--ink); color: var(--paper); }
-  body.immersive-workbench .assistant-side-action.is-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
-  body.immersive-workbench .assistant-side-action.is-secondary { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
-  body.immersive-workbench .assistant-side-action.is-secondary:hover:not(:disabled) { background: var(--nav-hover); }
-  /* 路径: a vertical line; each step a marker on it — a glyph, or how many sub-tasks are done. */
-  body.immersive-workbench .assistant-timeline { position: relative; display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0 0 0 28px; list-style: none; }
-  body.immersive-workbench .assistant-timeline::before { content: ""; position: absolute; left: 10px; top: 12px; bottom: 12px; width: 1.5px; border-radius: 1px; background: var(--line-strong); }
-  body.immersive-workbench .assistant-step { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  body.immersive-workbench .assistant-step-marker { position: absolute; left: -28px; top: -1px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--paper);
-    box-shadow: 0 0 0 1.5px var(--line-strong); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-  body.immersive-workbench .assistant-step-marker .assistant-glyph-icon svg { width: 12px; height: 12px; }
-  body.immersive-workbench .assistant-step-marker.is-attention { box-shadow: 0 0 0 1.5px var(--tone-attention); color: var(--tone-attention); }
-  body.immersive-workbench .assistant-step-marker.is-done { background: var(--tone-done); box-shadow: none; color: var(--paper); }
-  body.immersive-workbench .assistant-step-marker.is-later { box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
-  body.immersive-workbench .assistant-step-label { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 18px; }
-  body.immersive-workbench .assistant-progress { display: block; height: 4px; border-radius: 2px; background: var(--wash); overflow: hidden; }
-  body.immersive-workbench .assistant-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--tone-done); }
-  body.immersive-workbench .assistant-subtask { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 -6px; padding: 2px 6px; border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint); }
-  body.immersive-workbench .assistant-subtask:hover { background: var(--nav-hover); }
-  body.immersive-workbench .assistant-subtask.is-attention { background: color-mix(in srgb, var(--tone-attention) 9%, transparent); }
-  body.immersive-workbench .assistant-subtask-mark { flex: none; display: inline-grid; place-items: center; width: 16px; color: var(--muted); }
-  body.immersive-workbench .assistant-subtask-mark.is-done { color: var(--tone-done); }
-  body.immersive-workbench .assistant-subtask-mark.is-attention { color: var(--tone-attention); }
-  body.immersive-workbench .assistant-subtask-mark.is-blocked { color: var(--tone-blocked); }
-  body.immersive-workbench .assistant-subtask-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-  body.immersive-workbench .assistant-subtask-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-  body.immersive-workbench .assistant-subtask-name:focus-visible { outline: none; }
-  body.immersive-workbench .assistant-subtask:has(> .assistant-subtask-name:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  body.immersive-workbench .assistant-subtask-state { flex: none; color: var(--muted); font-size: 11px; }
-  body.immersive-workbench .assistant-subtask.is-attention .assistant-subtask-state { color: var(--tone-attention); }
-  body.immersive-workbench .assistant-subtask .assistant-side-action { position: relative; z-index: 1; }
-  /* 步骤: a checklist on the path; the step in hand reads stronger, one set aside is struck through. */
-  body.immersive-workbench span.assistant-subtask-name { cursor: default; }
-  /* The memories an answer was given, folded under it like its steps. */
-  body.immersive-workbench .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
-  body.immersive-workbench .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }
-  body.immersive-workbench .assistant-memory-open { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-  body.immersive-workbench .assistant-memory-open:hover { text-decoration: underline; text-underline-offset: 3px; }
-  body.immersive-workbench .assistant-memory-omitted { margin: 6px 0 0 12px; color: var(--faint); font-size: 11px; }
-  body.immersive-workbench .assistant-subtask:is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
-  /* 材料: the next Send's things in a zone files can be dropped on; what was used, as tiles two to a row. */
-  body.immersive-workbench .assistant-drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 10px;
-    transition: border-color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); }
-  body.immersive-workbench .assistant-drop[data-dropping] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
-  body.immersive-workbench .assistant-drop-label { margin: 0; color: var(--faint); font-size: 11px; }
-  body.immersive-workbench .assistant-drop-hint { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
-  body.immersive-workbench .assistant-drop-hint > span:not(.assistant-glyph-icon) { flex: 1; min-width: 0; }
-  body.immersive-workbench .assistant-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  body.immersive-workbench .assistant-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line);
-    transition: background-color var(--dur-hover) var(--ease-quint); }
-  body.immersive-workbench .assistant-tile > :is(.assistant-item-title, .assistant-item-sub) { max-width: 100%; }
-  body.immersive-workbench .assistant-tile.is-openable:hover { background: var(--nav-hover); }
-  body.immersive-workbench .assistant-tile.is-attention { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
-  /* The conversation reads like a document: headings, lists (nested, checklists), tables, quotes, rules and links from
-     Markdown, code with its language, length, colours and a copy button. Nothing a model wrote becomes markup. */
-  body.immersive-workbench .assistant-rich :is(h3, h4, h5) { margin: 14px 0 6px; color: var(--ink); line-height: 1.4; }
-  body.immersive-workbench .assistant-rich > :first-child { margin-top: 0; }
-  body.immersive-workbench .assistant-rich h3 { font-size: 15px; font-weight: 600; }
-  body.immersive-workbench .assistant-rich h4 { font-size: 13px; font-weight: 600; }
-  body.immersive-workbench .assistant-rich h5 { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
-  body.immersive-workbench .assistant-rich :is(ul, ol) :is(ul, ol) { margin: 2px 0 2px; }
-  body.immersive-workbench .assistant-rich li + li { margin-top: 2px; }
-  body.immersive-workbench .assistant-rich li::marker { color: var(--muted); }
-  body.immersive-workbench .assistant-rich .assistant-task { position: relative; list-style: none; margin-left: -18px; padding-left: 20px; }
-  body.immersive-workbench .assistant-task-box { position: absolute; left: 0; top: 0.36em; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
-  body.immersive-workbench .assistant-task.is-done { color: var(--muted); }
-  body.immersive-workbench .assistant-task.is-done .assistant-task-box { background: var(--tone-done); box-shadow: none; }
-  body.immersive-workbench .assistant-task.is-done .assistant-task-box::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--paper); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-  body.immersive-workbench .assistant-task > ul, body.immersive-workbench .assistant-task > ol { color: var(--ink); }
-  body.immersive-workbench .assistant-rich blockquote { margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
-  body.immersive-workbench .assistant-rich blockquote > :last-child { margin-bottom: 0; }
-  body.immersive-workbench .assistant-rich hr { height: 1px; margin: 12px 0; border: 0; background: var(--line); }
-  body.immersive-workbench .assistant-rich s { color: var(--muted); }
-  body.immersive-workbench .assistant-link { color: var(--accent-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-link:hover { text-decoration-color: currentColor; }
-  body.immersive-workbench .assistant-inline-object { display: inline-flex; align-items: center; gap: 4px; margin: 0 1px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--wash); color: var(--ink); font: inherit;
-    line-height: 1.5; vertical-align: baseline; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
-  body.immersive-workbench .assistant-inline-object:hover { background: var(--nav-active); }
-  body.immersive-workbench .assistant-inline-object:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
-  body.immersive-workbench .assistant-inline-object svg { width: 13px; height: 13px; color: var(--muted); }
-  body.immersive-workbench .assistant-table { max-width: 100%; margin: 0 0 10px; overflow-x: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
-  body.immersive-workbench .assistant-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  body.immersive-workbench .assistant-table :is(th, td) { padding: 6px 10px; text-align: left; vertical-align: top; box-shadow: inset 0 -1px 0 var(--line); }
-  body.immersive-workbench .assistant-table th { background: var(--wash); color: var(--ink); font-weight: 600; white-space: nowrap; }
-  body.immersive-workbench .assistant-table tr:last-child td { box-shadow: none; }
-  body.immersive-workbench .assistant-code { position: relative; margin: 0 0 10px; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); background: var(--wash); }
-  body.immersive-workbench .assistant-code-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 12px; box-shadow: inset 0 -1px 0 var(--line); color: var(--muted); font-size: 11px; }
-  body.immersive-workbench .assistant-code-lang { color: var(--ink-soft); font-weight: 500; }
-  body.immersive-workbench .assistant-code-lines { margin-right: auto; }
-  body.immersive-workbench .assistant-code-copy, body.immersive-workbench .assistant-code-more { position: relative; height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
-    transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  body.immersive-workbench :is(.assistant-code-copy, .assistant-code-more):hover { background: var(--nav-hover); color: var(--ink); }
-  body.immersive-workbench .assistant-code-copy[data-copy=done] { color: var(--tone-done); }
-  body.immersive-workbench .assistant-rich .assistant-code pre, body.immersive-workbench .assistant-code pre { margin: 0; padding: 10px 12px; border-radius: 0; background: transparent; overflow: auto; font-size: 12px; line-height: 1.55; tab-size: var(--code-tab, 4); }
-  body.immersive-workbench .assistant-code[data-folded] pre { max-height: 300px; overflow: hidden; }
-  body.immersive-workbench .assistant-code-more { display: block; width: 100%; height: 28px; border-radius: 0; box-shadow: inset 0 1px 0 var(--line); }
-  /* Cards: one shape for every moment that asks something of you — a kicker saying what kind, a badge saying what act,
-     the title, the body, the buttons, and a line on what happens when you press them. */
-  body.immersive-workbench .assistant-card { gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--paper); }
-  body.immersive-workbench .assistant-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  body.immersive-workbench .assistant-card-kicker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
-  body.immersive-workbench .assistant-card-kicker .assistant-glyph-icon svg { width: 14px; height: 14px; }
-  body.immersive-workbench .assistant-card-kicker.is-attention { color: var(--tone-attention); }
-  body.immersive-workbench .assistant-card-kicker.is-blocked { color: var(--tone-blocked, var(--danger)); }
-  body.immersive-workbench .assistant-card-badge { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 20px; white-space: nowrap; }
-  body.immersive-workbench .assistant-card-badge .assistant-glyph-icon svg { width: 12px; height: 12px; }
-  body.immersive-workbench .assistant-card .assistant-card-title { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; }
-  body.immersive-workbench .assistant-card-hint { margin: -2px 0 0; color: var(--faint); font-size: 11px; }
-  body.immersive-workbench .assistant-card:has(.assistant-card-kicker.is-attention) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, var(--line)); }
-  body.immersive-workbench .assistant-field-label { margin: 0 0 4px; color: var(--muted); font-size: 11px; }
-  body.immersive-workbench .assistant-field-code .assistant-code { margin: 0; }
-  body.immersive-workbench .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
-  /* What a message carried: chips with their kind; an object opens where it lives. */
-  body.immersive-workbench .assistant-side[data-handoff] > :not(.assistant-handoff) { display: none; }
-  body.immersive-workbench .assistant-handoff-end { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
-  body.immersive-workbench :is(.assistant-handoff, .assistant-handoff-carried, .assistant-handoff-checks) { width: 100%; min-width: 0; padding: 14px; border-radius: 12px; background: var(--wash); font-size: 13px; color: var(--ink); line-height: 1.55; }
-  body.immersive-workbench .assistant-side > .assistant-handoff { display: flex; flex-direction: column; min-height: 0; gap: 8px; padding: 4px; background: transparent; }
-  body.immersive-workbench .assistant-side .assistant-handoff-choices { overflow-y: auto; overscroll-behavior: contain; }
-  body.immersive-workbench .assistant-side .assistant-handoff-fixed { margin-block: 8px; padding-bottom: 8px; }
-  body.immersive-workbench .assistant-side .assistant-handoff-rows { margin: 0; }
-  body.immersive-workbench .assistant-handoff-checks[data-pending] { background: color-mix(in srgb, var(--tone-attention) 10%, var(--paper)); }
-  body.immersive-workbench .assistant-handoff-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-handoff-operation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; margin-top: 10px; }
-  body.immersive-workbench .assistant-handoff-operation small { grid-column: 1 / -1; }
-  body.immersive-workbench .assistant-handoff-operation small:empty { display: none; }
-  body.immersive-workbench .assistant-handoff-result { font-size: 12px; color: var(--muted); }
-  body.immersive-workbench .assistant-panel[data-layout="drawer"] .assistant-handoff-operation button { min-height: 44px; }
-  body.immersive-workbench .assistant-handoff-fixed { display: grid; gap: 6px; margin: 12px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-  body.immersive-workbench .assistant-handoff-rows { margin: 12px 0; }
-  body.immersive-workbench .assistant-handoff-rows label { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding-block: 6px; cursor: pointer; }
-  body.immersive-workbench .assistant-handoff-rows label:has(:not(:checked).mw-check) { color: var(--muted); }
-  body.immersive-workbench .assistant-handoff-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-handoff-text small { color: var(--muted); margin-inline-end: 8px; font-size: 12px; }
-  body.immersive-workbench .assistant-handoff-carried summary { cursor: pointer; font-weight: 600; }
-  body.immersive-workbench .assistant-handoff-carried .assistant-handoff-text { margin-top: 6px; }
-  body.immersive-workbench .assistant-panel[data-layout="drawer"] .assistant-handoff-rows label { min-height: 44px; }
-  body.immersive-workbench .assistant-folder-form, body.immersive-workbench .assistant-folder-list { display: grid; gap: 8px; min-width: 0; }
-  /* Show a few rows without pushing the question or its actions out of a phone-sized conversation. */
-  body.immersive-workbench .assistant-folder-list { max-height: min(180px, 24dvh); overflow-y: auto; overscroll-behavior: contain; gap: 2px; }
-  body.immersive-workbench .assistant-folder-list input { flex: none; }
-  body.immersive-workbench .assistant-folder-form { align-self: stretch; }
-  body.immersive-workbench .assistant-panel[data-layout="drawer"] .assistant-handoff-end:has(.assistant-handoff) { padding-bottom: 24px; }
-  body.immersive-workbench .assistant-folder-list label { display: flex; min-height: 40px; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
-  body.immersive-workbench .assistant-folder-list label:has(:checked) { background: var(--nav-active); }
-  body.immersive-workbench .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
-  body.immersive-workbench .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-folder-list small, body.immersive-workbench .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  body.immersive-workbench .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
-  body.immersive-workbench [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
-  body.immersive-workbench .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
-  body.immersive-workbench button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
-  body.immersive-workbench button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }
-  body.immersive-workbench .assistant-attachment .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  body.immersive-workbench .assistant-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* What became of it, after its name: the name gives way first. */
-  body.immersive-workbench .assistant-attachment[data-use] { max-width: min(320px, 100%); }
-  body.immersive-workbench .assistant-attachment-use { flex: none; padding-left: 6px; border-left: 1px solid var(--line); color: var(--muted); }
-  body.immersive-workbench .assistant-attachment[data-use="unopened"] .assistant-attachment-use { color: var(--ink-soft); font-weight: 500; }
-  body.immersive-workbench .assistant-attachment-pair { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
-  body.immersive-workbench .assistant-attachment-pair > .assistant-attachment { flex: 0 1 auto; min-width: 0; }
-  body.immersive-workbench .assistant-attachment-again { flex: none; min-height: 24px; padding: 0 4px; font-size: 11px; }
-  body.immersive-workbench .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, transparent); }
-  body.immersive-workbench .assistant-attachment.is-expired { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
-  /* Each step of the process with the glyph of what it did; one still running turns. */
-  body.immersive-workbench .assistant-activity { display: flex; align-items: center; gap: 6px; }
-  body.immersive-workbench .assistant-activity .assistant-glyph-icon svg { width: 13px; height: 13px; }
-  /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
-  body.immersive-workbench :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy):active:not(:disabled) { transform: scale(.94); }
-  body.immersive-workbench .assistant-head .dock-window-action { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-spring); }
-  body.immersive-workbench .info-tab:active { transform: scale(.98); }
-  body.immersive-workbench .assistant-segment { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    /* The side pane speaks in shapes, not only lines: the overview is a card toned by the state; what waits on you are
+       cards with their buttons; the path is a line with markers; materials drop into a zone and sit as tiles; results are
+       cards you open or take back. Colour only says state: amber waits on you, green is done, copper is a suggestion. */
+    & .assistant-summary { padding: 12px; border-radius: 12px; background: var(--wash); transition: background-color var(--dur-move) var(--ease-quint); }
+    & .assistant-summary[data-tone="waiting"] { background: color-mix(in srgb, var(--tone-attention) 11%, var(--paper)); }
+    & .assistant-summary[data-tone="running"] { background: color-mix(in srgb, var(--tone-done) 8%, var(--paper)); }
+    & .assistant-summary[data-tone="failed"] { background: color-mix(in srgb, var(--tone-blocked) 8%, var(--paper)); }
+    & :is(.assistant-summary, .assistant-strip) .assistant-state { background: var(--paper); }
+    & .assistant-summary .assistant-summary-meta { margin-top: 12px; padding-top: 10px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent); }
+    & .assistant-glyph-icon { display: inline-grid; place-items: center; flex: none; }
+    & .assistant-glyph-icon svg { width: 15px; height: 15px; }
+    & .assistant-glyph { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
+    & .assistant-glyph.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
+    & .assistant-glyph.is-done { background: color-mix(in srgb, var(--tone-done) 14%, transparent); color: var(--tone-done); }
+    & .assistant-glyph.is-suggest { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+    & .assistant-glyph.is-blocked { background: color-mix(in srgb, var(--tone-blocked) 12%, transparent); color: var(--tone-blocked); }
+    /* Block headings carry a glyph and a badge; the one that waits on you does not fold. */
+    & .assistant-block-head .assistant-glyph-icon { color: var(--muted); }
+    & .assistant-block-head.is-fixed { cursor: default; }
+    & .assistant-block-head.is-fixed .assistant-glyph-icon { color: var(--tone-attention); }
+    & .assistant-block-badge { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--muted); font-size: 11px; font-weight: 400; line-height: 18px; white-space: nowrap; }
+    & .assistant-block-badge.is-attention { background: color-mix(in srgb, var(--tone-attention) 15%, transparent); color: var(--tone-attention); }
+    & .assistant-block--attention .assistant-block-head { box-shadow: none; padding-top: 2px; }
+    /* The fold is a grid item and a grid: min-width 0 and a minmax(0, 1fr) column keep one long unwrapped card title from widening it past the side panel, where its actions slid under the thread. */
+    & .assistant-block-body { min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: clip; overflow-clip-margin: 6px; } & .assistant-block-body::before { /* the space under the head is content, so the row clips it as it folds; nothing but the row moves */ content: ""; display: block; height: 6px; }
+    & .assistant-group-list { display: flex; flex-direction: column; gap: 10px; }
+    & .assistant-group > .assistant-block-sub { margin: 0 0 6px; }
+    /* Cards: glyph, title and one line; the title opens it and the whole card is its target; actions sit above that. */
+    & .assistant-stack { display: flex; flex-direction: column; gap: 6px; }
+    & .assistant-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line);
+      transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
+    & .assistant-item.is-openable:hover { background: var(--nav-hover); box-shadow: 0 0 0 1px var(--line-strong); }
+    & .assistant-item.is-openable:active { background: var(--nav-active); }
+    & .assistant-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    & .assistant-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.45; }
+    & button.assistant-item-title { padding: 0; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
+    & button.assistant-item-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+    & button.assistant-item-title:focus-visible { outline: none; }
+    & :is(.assistant-item, .assistant-tile):has(> button.assistant-item-title:focus-visible, .assistant-item-text > button.assistant-item-title:focus-visible) { outline: var(--focus-stroke); outline-offset: 1px; }
+    /* A result that can be picked up (W3-A3b): the card picks it, only its title opens it; picked, it is in hand. */
+    & .assistant-item[role="group"] { cursor: pointer; }
+    & .assistant-item[role="group"] button.assistant-item-title::after { content: none; }
+    & .assistant-item[role="group"] button.assistant-item-title:hover { text-decoration: underline; }
+    & .assistant-item[role="group"]:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+    & .assistant-item[aria-current="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+    & .assistant-item-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+    & .assistant-item-sub.is-attention { color: var(--tone-attention); }
+    & .assistant-item-sub.is-blocked { color: var(--tone-blocked, var(--danger)); }
+    & .assistant-item-actions { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px; }
+    & .assistant-item.is-done .assistant-item-title { color: var(--muted); font-weight: 400; text-decoration: line-through; }
+    & .assistant-item.is-done .assistant-glyph { opacity: .6; }
+    /* A card that waits on you: its words wrap, its buttons sit under them, and its edge is amber. */
+    & .assistant-item--ask { flex-wrap: wrap; align-items: flex-start; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
+    & .assistant-item--ask:has(.assistant-glyph.is-suggest) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, var(--line)); }
+    & .assistant-item--ask :is(.assistant-item-title, .assistant-item-sub) { white-space: normal; overflow-wrap: anywhere; }
+    & .assistant-item--ask .assistant-item-actions { flex-basis: 100%; padding-left: 38px; }
+    /* Buttons on cards: primary is graphite, secondary a quiet outline, both with the shared press. */
+    & .assistant-side-action { display: inline-flex; align-items: center; gap: 4px; }
+    & .assistant-side-action .assistant-glyph-icon svg { width: 13px; height: 13px; }
+    & .assistant-side-action:is(.is-primary, .is-secondary) { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
+    & .assistant-side-action.is-primary { background: var(--ink); color: var(--paper); }
+    & .assistant-side-action.is-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
+    & .assistant-side-action.is-secondary { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
+    & .assistant-side-action.is-secondary:hover:not(:disabled) { background: var(--nav-hover); }
+    /* 路径: a vertical line; each step a marker on it — a glyph, or how many sub-tasks are done. */
+    & .assistant-timeline { position: relative; display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0 0 0 28px; list-style: none; }
+    & .assistant-timeline::before { content: ""; position: absolute; left: 10px; top: 12px; bottom: 12px; width: 1.5px; border-radius: 1px; background: var(--line-strong); }
+    & .assistant-step { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    & .assistant-step-marker { position: absolute; left: -28px; top: -1px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--paper);
+      box-shadow: 0 0 0 1.5px var(--line-strong); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    & .assistant-step-marker .assistant-glyph-icon svg { width: 12px; height: 12px; }
+    & .assistant-step-marker.is-attention { box-shadow: 0 0 0 1.5px var(--tone-attention); color: var(--tone-attention); }
+    & .assistant-step-marker.is-done { background: var(--tone-done); box-shadow: none; color: var(--paper); }
+    & .assistant-step-marker.is-later { box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
+    & .assistant-step-label { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 18px; }
+    & .assistant-progress { display: block; height: 4px; border-radius: 2px; background: var(--wash); overflow: hidden; }
+    & .assistant-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--tone-done); }
+    & .assistant-subtask { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 -6px; padding: 2px 6px; border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-subtask:hover { background: var(--nav-hover); }
+    & .assistant-subtask.is-attention { background: color-mix(in srgb, var(--tone-attention) 9%, transparent); }
+    & .assistant-subtask-mark { flex: none; display: inline-grid; place-items: center; width: 16px; color: var(--muted); }
+    & .assistant-subtask-mark.is-done { color: var(--tone-done); }
+    & .assistant-subtask-mark.is-attention { color: var(--tone-attention); }
+    & .assistant-subtask-mark.is-blocked { color: var(--tone-blocked); }
+    & .assistant-subtask-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+    & .assistant-subtask-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+    & .assistant-subtask-name:focus-visible { outline: none; }
+    & .assistant-subtask:has(> .assistant-subtask-name:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-subtask-state { flex: none; color: var(--muted); font-size: 11px; }
+    & .assistant-subtask.is-attention .assistant-subtask-state { color: var(--tone-attention); }
+    & .assistant-subtask .assistant-side-action { position: relative; z-index: 1; }
+    /* 步骤: a checklist on the path; the step in hand reads stronger, one set aside is struck through. */
+    & span.assistant-subtask-name { cursor: default; }
+    /* The memories an answer was given, folded under it like its steps. */
+    & .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
+    & .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }
+    & .assistant-memory-open { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+    & .assistant-memory-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+    & .assistant-memory-omitted { margin: 6px 0 0 12px; color: var(--faint); font-size: 11px; }
+    & .assistant-subtask:is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
+    /* 材料: the next Send's things in a zone files can be dropped on; what was used, as tiles two to a row. */
+    & .assistant-drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--line-strong); border-radius: 10px;
+      transition: border-color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-drop[data-dropping] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+    & .assistant-drop-label { margin: 0; color: var(--faint); font-size: 11px; }
+    & .assistant-drop-hint { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+    & .assistant-drop-hint > span:not(.assistant-glyph-icon) { flex: 1; min-width: 0; }
+    & .assistant-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    & .assistant-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line);
+      transition: background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-tile > :is(.assistant-item-title, .assistant-item-sub) { max-width: 100%; }
+    & .assistant-tile.is-openable:hover { background: var(--nav-hover); }
+    & .assistant-tile.is-attention { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
+    /* The conversation reads like a document: headings, lists (nested, checklists), tables, quotes, rules and links from
+       Markdown, code with its language, length, colours and a copy button. Nothing a model wrote becomes markup. */
+    & .assistant-rich :is(h3, h4, h5) { margin: 14px 0 6px; color: var(--ink); line-height: 1.4; }
+    & .assistant-rich > :first-child { margin-top: 0; }
+    & .assistant-rich h3 { font-size: 15px; font-weight: 600; }
+    & .assistant-rich h4 { font-size: 13px; font-weight: 600; }
+    & .assistant-rich h5 { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
+    & .assistant-rich :is(ul, ol) :is(ul, ol) { margin: 2px 0 2px; }
+    & .assistant-rich li + li { margin-top: 2px; }
+    & .assistant-rich li::marker { color: var(--muted); }
+    & .assistant-rich .assistant-task { position: relative; list-style: none; margin-left: -18px; padding-left: 20px; }
+    & .assistant-task-box { position: absolute; left: 0; top: 0.36em; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+    & .assistant-task.is-done { color: var(--muted); }
+    & .assistant-task.is-done .assistant-task-box { background: var(--tone-done); box-shadow: none; }
+    & .assistant-task.is-done .assistant-task-box::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--paper); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+    & .assistant-task > ul, & .assistant-task > ol { color: var(--ink); }
+    & .assistant-rich blockquote { margin: 0 0 8px; padding: 6px 12px; border-radius: 8px; background: var(--wash); color: var(--ink-soft); }
+    & .assistant-rich blockquote > :last-child { margin-bottom: 0; }
+    & .assistant-rich hr { height: 1px; margin: 12px 0; border: 0; background: var(--line); }
+    & .assistant-rich s { color: var(--muted); }
+    & .assistant-link { color: var(--accent-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+    & .assistant-link:hover { text-decoration-color: currentColor; }
+    & .assistant-inline-object { display: inline-flex; align-items: center; gap: 4px; margin: 0 1px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--wash); color: var(--ink); font: inherit;
+      line-height: 1.5; vertical-align: baseline; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
+    & .assistant-inline-object:hover { background: var(--nav-active); }
+    & .assistant-inline-object:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+    & .assistant-inline-object svg { width: 13px; height: 13px; color: var(--muted); }
+    & .assistant-table { max-width: 100%; margin: 0 0 10px; overflow-x: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+    & .assistant-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    & .assistant-table :is(th, td) { padding: 6px 10px; text-align: left; vertical-align: top; box-shadow: inset 0 -1px 0 var(--line); }
+    & .assistant-table th { background: var(--wash); color: var(--ink); font-weight: 600; white-space: nowrap; }
+    & .assistant-table tr:last-child td { box-shadow: none; }
+    & .assistant-code { position: relative; margin: 0 0 10px; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); background: var(--wash); }
+    & .assistant-code-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 12px; box-shadow: inset 0 -1px 0 var(--line); color: var(--muted); font-size: 11px; }
+    & .assistant-code-lang { color: var(--ink-soft); font-weight: 500; }
+    & .assistant-code-lines { margin-right: auto; }
+    & .assistant-code-copy, & .assistant-code-more { position: relative; height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
+      transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & :is(.assistant-code-copy, .assistant-code-more):hover { background: var(--nav-hover); color: var(--ink); }
+    & .assistant-code-copy[data-copy=done] { color: var(--tone-done); }
+    & .assistant-rich .assistant-code pre, & .assistant-code pre { margin: 0; padding: 10px 12px; border-radius: 0; background: transparent; overflow: auto; font-size: 12px; line-height: 1.55; tab-size: var(--code-tab, 4); }
+    & .assistant-code[data-folded] pre { max-height: 300px; overflow: hidden; }
+    & .assistant-code-more { display: block; width: 100%; height: 28px; border-radius: 0; box-shadow: inset 0 1px 0 var(--line); }
+    /* Cards: one shape for every moment that asks something of you — a kicker saying what kind, a badge saying what act,
+       the title, the body, the buttons, and a line on what happens when you press them. */
+    & .assistant-card { gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--paper); }
+    & .assistant-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    & .assistant-card-kicker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
+    & .assistant-card-kicker .assistant-glyph-icon svg { width: 14px; height: 14px; }
+    & .assistant-card-kicker.is-attention { color: var(--tone-attention); }
+    & .assistant-card-kicker.is-blocked { color: var(--tone-blocked, var(--danger)); }
+    & .assistant-card-badge { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--wash); color: var(--ink-soft); font-size: 11px; line-height: 20px; white-space: nowrap; }
+    & .assistant-card-badge .assistant-glyph-icon svg { width: 12px; height: 12px; }
+    & .assistant-card .assistant-card-title { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; }
+    & .assistant-card-hint { margin: -2px 0 0; color: var(--faint); font-size: 11px; }
+    & .assistant-card:has(.assistant-card-kicker.is-attention) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, var(--line)); }
+    & .assistant-field-label { margin: 0 0 4px; color: var(--muted); font-size: 11px; }
+    & .assistant-field-code .assistant-code { margin: 0; }
+    & .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
+    /* What a message carried: chips with their kind; an object opens where it lives. */
+    & .assistant-side[data-handoff] > :not(.assistant-handoff) { display: none; }
+    & .assistant-handoff-end { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+    & :is(.assistant-handoff, .assistant-handoff-carried, .assistant-handoff-checks) { width: 100%; min-width: 0; padding: 14px; border-radius: 12px; background: var(--wash); font-size: 13px; color: var(--ink); line-height: 1.55; }
+    & .assistant-side > .assistant-handoff { display: flex; flex-direction: column; min-height: 0; gap: 8px; padding: 4px; background: transparent; }
+    & .assistant-side .assistant-handoff-choices { overflow-y: auto; overscroll-behavior: contain; }
+    & .assistant-side .assistant-handoff-fixed { margin-block: 8px; padding-bottom: 8px; }
+    & .assistant-side .assistant-handoff-rows { margin: 0; }
+    & .assistant-handoff-checks[data-pending] { background: color-mix(in srgb, var(--tone-attention) 10%, var(--paper)); }
+    & .assistant-handoff-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+    & .assistant-handoff-operation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; margin-top: 10px; }
+    & .assistant-handoff-operation small { grid-column: 1 / -1; }
+    & .assistant-handoff-operation small:empty { display: none; }
+    & .assistant-handoff-result { font-size: 12px; color: var(--muted); }
+    & .assistant-panel[data-layout="drawer"] .assistant-handoff-operation button { min-height: var(--compact-h); }
+    & .assistant-handoff-fixed { display: grid; gap: 6px; margin: 12px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+    & .assistant-handoff-rows { margin: 12px 0; }
+    & .assistant-handoff-rows label { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding-block: 6px; cursor: pointer; }
+    & .assistant-handoff-rows label:has(:not(:checked).mw-check) { color: var(--muted); }
+    & .assistant-handoff-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+    & .assistant-handoff-text small { color: var(--muted); margin-inline-end: 8px; font-size: 12px; }
+    & .assistant-handoff-carried summary { cursor: pointer; font-weight: 600; }
+    & .assistant-handoff-carried .assistant-handoff-text { margin-top: 6px; }
+    & .assistant-panel[data-layout="drawer"] .assistant-handoff-rows label { min-height: 44px; }
+    & .assistant-folder-form, & .assistant-folder-list { display: grid; gap: 8px; min-width: 0; }
+    /* Show a few rows without pushing the question or its actions out of a phone-sized conversation. */
+    & .assistant-folder-list { max-height: min(180px, 24dvh); overflow-y: auto; overscroll-behavior: contain; gap: 2px; }
+    & .assistant-folder-list input { flex: none; }
+    & .assistant-folder-form { align-self: stretch; }
+    & .assistant-panel[data-layout="drawer"] .assistant-handoff-end:has(.assistant-handoff) { padding-bottom: 24px; }
+    & .assistant-folder-list label { display: flex; min-height: 40px; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+    & .assistant-folder-list label:has(:checked) { background: var(--nav-active); }
+    & .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
+    & .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
+    & .assistant-folder-list small, & .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    & .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    & .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
+    & [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
+    & .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
+    & button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
+    & button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }
+    & .assistant-attachment .assistant-glyph-icon svg { width: 13px; height: 13px; }
+    & .assistant-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* What became of it, after its name: the name gives way first. */
+    & .assistant-attachment[data-use] { max-width: min(320px, 100%); }
+    & .assistant-attachment-use { flex: none; padding-left: 6px; border-left: 1px solid var(--line); color: var(--muted); }
+    & .assistant-attachment[data-use="unopened"] .assistant-attachment-use { color: var(--ink-soft); font-weight: 500; }
+    & .assistant-attachment-pair { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+    & .assistant-attachment-pair > .assistant-attachment { flex: 0 1 auto; min-width: 0; }
+    & .assistant-attachment-again { flex: none; min-height: 24px; padding: 0 4px; font-size: 11px; }
+    & .assistant-attachment.is-draft { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, transparent); }
+    & .assistant-attachment.is-expired { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
+    /* Each step of the process with the glyph of what it did; one still running turns. */
+    & .assistant-activity { display: flex; align-items: center; gap: 6px; }
+    & .assistant-activity .assistant-glyph-icon svg { width: 13px; height: 13px; }
+    /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
+    & :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy):active:not(:disabled) { transform: scale(.94); }
+    & .assistant-head .dock-window-action { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-spring); }
+    & .info-tab:active { transform: scale(.98); }
+    & .assistant-segment { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+  }
   /* Moving between works: the new work's content arrives; a drawer slides from its edge; the list grows from its button. */
   body.immersive-workbench .assistant-panel[data-layout="drawer"] .assistant-side { animation: assistant-drawer var(--dur-move) var(--ease-quint); }
   @keyframes assistant-drawer { from { opacity: .6; transform: translateX(16px); } to { opacity: 1; transform: none; } }
@@ -2309,101 +2319,103 @@
   @keyframes assistant-flash { 0%, 45% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
   @keyframes assistant-bump { 0% { transform: scale(.82); } 60% { transform: scale(1.08); } 100% { transform: none; } }
   /* Keep the way back below the scrollport. A receipt at the bottom must remain clickable. */
-  body.immersive-workbench .assistant-jump { flex: none; align-self: center; margin-bottom: 12px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
-    font: inherit; font-size: 12px; cursor: pointer; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); transition: transform var(--dur-press) var(--ease-quint); }
-  body.immersive-workbench .assistant-jump[hidden] { display: none; }
-  body.immersive-workbench .assistant-jump:active { transform: scale(.95); }
-  body.immersive-workbench .assistant-jump:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  /* A new work starts from this page's starting points or goes back to a recent work. */
-  body.immersive-workbench .assistant-empty-list { display: flex; flex-direction: column; gap: 4px; max-width: 520px; margin-top: 14px; }
-  body.immersive-workbench .assistant-empty-list:empty { display: none; }
-  body.immersive-workbench .assistant-event-hint { margin: 0; color: var(--ink-soft); }
-  body.immersive-workbench .assistant-event-hint[hidden] { display: none; }
-  body.immersive-workbench .assistant-empty-title { margin: 10px 0 2px; color: var(--faint); font-size: 11px; }
-  body.immersive-workbench .assistant-empty-title:first-child { margin-top: 0; }
-  body.immersive-workbench .assistant-start { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--wash); color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
-    transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  body.immersive-workbench .assistant-start:hover { background: var(--nav-active); }
-  body.immersive-workbench .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  body.immersive-workbench .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body.immersive-workbench .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
-  body.immersive-workbench .assistant-start-title:first-child + .assistant-start-state { max-width: 60%; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
-    animation: craft-rise var(--dur-move) var(--ease-quint) both;
-    &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }
-    &:nth-child(3 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 2); }
-    &:nth-child(4 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 3); }
+  body.immersive-workbench {
+    & .assistant-jump { flex: none; align-self: center; margin-bottom: 12px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
+      font: inherit; font-size: 12px; cursor: pointer; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); transition: transform var(--dur-press) var(--ease-quint); }
+    & .assistant-jump[hidden] { display: none; }
+    & .assistant-jump:active { transform: scale(.95); }
+    & .assistant-jump:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    /* A new work starts from this page's starting points or goes back to a recent work. */
+    & .assistant-empty-list { display: flex; flex-direction: column; gap: 4px; max-width: 520px; margin-top: 14px; }
+    & .assistant-empty-list:empty { display: none; }
+    & .assistant-event-hint { margin: 0; color: var(--ink-soft); }
+    & .assistant-event-hint[hidden] { display: none; }
+    & .assistant-empty-title { margin: 10px 0 2px; color: var(--faint); font-size: 11px; }
+    & .assistant-empty-title:first-child { margin-top: 0; }
+    & .assistant-start { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--wash); color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+      transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    & .assistant-start:hover { background: var(--nav-active); }
+    & .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
+    & .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    & .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
+    & .assistant-start-title:first-child + .assistant-start-state { max-width: 60%; overflow-wrap: anywhere; }
+    & .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
+      animation: craft-rise var(--dur-move) var(--ease-quint) both;
+      &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }
+      &:nth-child(3 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 2); }
+      &:nth-child(4 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 3); }
+    }
+    & .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
+    /* The reply copy action: shown on hover or keyboard focus, always visible on touch. */
+    & .assistant-copy { color: var(--muted);
+      opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
+    & :is(.assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
+    & .assistant-round:hover .assistant-copy { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
+    & .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
+    & .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
+    & .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
+    & .assistant-reply-keys { display: flex; gap: 4px; }
+    @media (hover: none) { & .assistant-copy { opacity: 1; } }
+    /* A later round opens with when it began. */
+    & .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
+    & .assistant-round-time::before, & .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    /* The conversation: the person's words on the right, the Host's in the middle, the answer as text, what it did as quiet lines. */
+    & .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 22px 20px; font-size: var(--type-body-size); line-height: 1.7; overscroll-behavior: contain; }
+    /* A short conversation rests on the input. With a board, both columns start
+       under their own heading (whole-product .cv.tbd). A paused reader's lead wins. */
+    & .assistant-panel[data-with-board] { --reading-lead: 0px; }
+    & .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
+    & .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
+    & .assistant-empty[hidden] { display: none; }
+    /* Keep the reply actions (or the board's single copy key) beside the text. */
+    & .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+    & .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
+    & .assistant-round > :is(.assistant-copy, .assistant-reply-keys) { grid-column: 2; align-self: end; }
+    & .assistant-round > :has(+ :is(.assistant-copy, .assistant-reply-keys)) { grid-column: 1; align-self: center; max-width: 100%; }
+    & .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
+    & .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
+    & .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
+    & .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
+    & .assistant-msg--user { justify-self: end; max-width: 84%; padding: 10px 16px; border-radius: 16px 16px 4px 16px; background: var(--control-fill); color: var(--ink); white-space: pre-wrap; }
+    & .assistant-msg--assistant { max-width: 94%; color: var(--ink); }
+    & .assistant-msg--note { font-size: 12px; color: var(--muted); }
+    & .assistant-msg--host { justify-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
+    & .assistant-rich > :last-child { margin-bottom: 0; }
+    & .assistant-rich p { margin: 0 0 8px; }
+    & .assistant-rich :is(ul, ol) { margin: 0 0 8px; padding-left: 24px; list-style: revert; }
+    & .assistant-rich .assistant-rich-heading { font-weight: 600; }
+    & .assistant-rich pre { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--wash); overflow: auto; font-size: 12px; }
+    & .assistant-rich code { padding: 0 4px; border-radius: 4px; background: var(--wash); font-size: 12px; }
+    & .assistant-rich pre code { padding: 0; background: none; }
+    & :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } & .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
+    & .assistant-round-status[hidden] { display: none; } & .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
+    & .assistant-round-status[data-phase="failed"] { color: var(--danger); }
+    /* What needs the person: a question to answer, or an exact effect to allow. */
+    & .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
+    & .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
+    & .assistant-card p { margin: 0; }
+    & .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    @media (hover: hover) { & .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } & .assistant-card-actions { counter-reset: assistant-answer; } }
+    & .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
+    & .assistant-fields dt { color: var(--muted); }
+    & .assistant-fields dd { margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    & .assistant-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 12px; border-radius: 10px; background: var(--wash); }
+    & .assistant-problem p { margin: 0; }
+    & .assistant-popover {
+      position: absolute; z-index: 60; left: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 4px; width: min(420px, 100%);
+      max-height: 50dvh; overflow: auto; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-3); font-size: 13px;
+    }
+    & .assistant-popover[hidden] { display: none; }
+    /* News alone is a quiet bell; a number means something waits for the person. */
+    /* The work's own menu: where it belongs, who carries it, handing over, usage. */
+    /* Only history folds, at the measured CUI-03 height. */
+    & .assistant-msg--user[data-folded][data-overflow-fade][data-more] { --mw-fd: to bottom; max-height: 300px; overflow: hidden; }
+    & [data-fold-tail][hidden="until-found"] { display: block; }
+    & .assistant-msg-more { justify-self: end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+    & .assistant-msg-more:hover { color: var(--ink); }
+    & .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
-  body.immersive-workbench .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
-  /* The reply copy action: shown on hover or keyboard focus, always visible on touch. */
-  body.immersive-workbench .assistant-copy { color: var(--muted);
-    opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
-  /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
-  body.immersive-workbench :is(.assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
-  body.immersive-workbench .assistant-round:hover .assistant-copy { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
-  body.immersive-workbench .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
-  body.immersive-workbench .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
-  body.immersive-workbench .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
-  body.immersive-workbench .assistant-reply-keys { display: flex; gap: 4px; }
-  @media (hover: none) { body.immersive-workbench .assistant-copy { opacity: 1; } }
-  /* A later round opens with when it began. */
-  body.immersive-workbench .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
-  body.immersive-workbench .assistant-round-time::before, body.immersive-workbench .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-  /* The conversation: the person's words on the right, the Host's in the middle, the answer as text, what it did as quiet lines. */
-  body.immersive-workbench .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 22px 20px; font-size: var(--type-body-size); line-height: 1.7; overscroll-behavior: contain; }
-  /* A short conversation rests on the input. With a board, both columns start
-     under their own heading (whole-product .cv.tbd). A paused reader's lead wins. */
-  body.immersive-workbench .assistant-panel[data-with-board] { --reading-lead: 0px; }
-  body.immersive-workbench .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
-  body.immersive-workbench .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
-  body.immersive-workbench .assistant-empty[hidden] { display: none; }
-  /* Keep the reply actions (or the board's single copy key) beside the text. */
-  body.immersive-workbench .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  body.immersive-workbench .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
-  body.immersive-workbench .assistant-round > :is(.assistant-copy, .assistant-reply-keys) { grid-column: 2; align-self: end; }
-  body.immersive-workbench .assistant-round > :has(+ :is(.assistant-copy, .assistant-reply-keys)) { grid-column: 1; align-self: center; max-width: 100%; }
-  body.immersive-workbench .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
-  body.immersive-workbench .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
-  body.immersive-workbench .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
-  body.immersive-workbench .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-msg--user { justify-self: end; max-width: 84%; padding: 10px 16px; border-radius: 16px 16px 4px 16px; background: var(--control-fill); color: var(--ink); white-space: pre-wrap; }
-  body.immersive-workbench .assistant-msg--assistant { max-width: 94%; color: var(--ink); }
-  body.immersive-workbench .assistant-msg--note { font-size: 12px; color: var(--muted); }
-  body.immersive-workbench .assistant-msg--host { justify-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
-  body.immersive-workbench .assistant-rich > :last-child { margin-bottom: 0; }
-  body.immersive-workbench .assistant-rich p { margin: 0 0 8px; }
-  body.immersive-workbench .assistant-rich :is(ul, ol) { margin: 0 0 8px; padding-left: 24px; list-style: revert; }
-  body.immersive-workbench .assistant-rich .assistant-rich-heading { font-weight: 600; }
-  body.immersive-workbench .assistant-rich pre { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--wash); overflow: auto; font-size: 12px; }
-  body.immersive-workbench .assistant-rich code { padding: 0 4px; border-radius: 4px; background: var(--wash); font-size: 12px; }
-  body.immersive-workbench .assistant-rich pre code { padding: 0; background: none; }
-  body.immersive-workbench :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } body.immersive-workbench .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
-  body.immersive-workbench .assistant-round-status[hidden] { display: none; } body.immersive-workbench .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
-  body.immersive-workbench .assistant-round-status[data-phase="failed"] { color: var(--danger); }
-  /* What needs the person: a question to answer, or an exact effect to allow. */
-  body.immersive-workbench .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
-  body.immersive-workbench .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
-  body.immersive-workbench .assistant-card p { margin: 0; }
-  body.immersive-workbench .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  @media (hover: hover) { body.immersive-workbench .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } body.immersive-workbench .assistant-card-actions { counter-reset: assistant-answer; } }
-  body.immersive-workbench .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
-  body.immersive-workbench .assistant-fields dt { color: var(--muted); }
-  body.immersive-workbench .assistant-fields dd { margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-  body.immersive-workbench .assistant-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 12px; border-radius: 10px; background: var(--wash); }
-  body.immersive-workbench .assistant-problem p { margin: 0; }
-  body.immersive-workbench .assistant-popover {
-    position: absolute; z-index: 60; left: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 4px; width: min(420px, 100%);
-    max-height: 50dvh; overflow: auto; padding: 8px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-3); font-size: 13px;
-  }
-  body.immersive-workbench .assistant-popover[hidden] { display: none; }
-  /* News alone is a quiet bell; a number means something waits for the person. */
-  /* The work's own menu: where it belongs, who carries it, handing over, usage. */
-  /* Only history folds, at the measured CUI-03 height. */
-  body.immersive-workbench .assistant-msg--user[data-folded][data-overflow-fade][data-more] { --mw-fd: to bottom; max-height: 300px; overflow: hidden; }
-  body.immersive-workbench [data-fold-tail][hidden="until-found"] { display: block; }
-  body.immersive-workbench .assistant-msg-more { justify-self: end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-  body.immersive-workbench .assistant-msg-more:hover { color: var(--ink); }
-  body.immersive-workbench .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   /* A plugin's own floating bars and menus stay inside its stage, under the bottom bar and its menus. */
   body.immersive-workbench .immersive-plugin-stage { isolation: isolate; }
   /* What the next Send carries, then the next steps: rows of the input itself, over the words (capsule-composer.ts). A chip each; the object on show, not added, is dashed with + to add it. */
@@ -2418,7 +2430,7 @@
   body.immersive-workbench button.assistant-strip-label:is(:hover,[aria-expanded=true]) { color: var(--accent-strong); }
   body.immersive-workbench button.assistant-strip-label:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset,-1px); }
   body.immersive-workbench .assistant-strip-note{color:var(--faint);white-space:nowrap}
-  body.immersive-workbench .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:var(--capsule-radius);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
+  body.immersive-workbench .assistant-strip-act{flex:none;width:var(--compact-h);height:var(--compact-h);padding:0;border:0;border-radius:var(--capsule-radius);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
   body.immersive-workbench :is(.assistant-strip-act,.is-work):hover{background:var(--nav-hover);color:var(--ink)}
   body.immersive-workbench :is(.assistant-strip-act,.is-work):focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
   body.immersive-workbench .assistant-notices { left: auto; right: 0; gap: 8px; }
@@ -2504,7 +2516,7 @@
 
   /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
   body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-toggle-group[data-seg-thumb]::before { border-radius: 6px; background: var(--paper); box-shadow: var(--lift-1); transition-timing-function: var(--ease-quint); }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-toggle-group > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
+  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-toggle-group:where(:not([data-view-switch])) > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
   body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
 
   /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */
@@ -3378,19 +3390,23 @@
   .mw-unsettled[data-state="settled"] { background: var(--control-fill); color: var(--ink-soft); }
 
   /* The conversation's materials, by how each is related to it. */
-  .mw-materials { min-width: 0; font-size: 13px; line-height: 20px; }
+  .mw-materials { container: mw-materials / inline-size; min-width: 0; font-size: 13px; line-height: 20px; }
   .mw-materials__group > h4 { margin: 12px 8px 2px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 18px; }
   .mw-materials__group:first-child > h4 { margin-top: 0; }
-  .mw-materials__group > ul { margin: 0; padding: 0; list-style: none; }
-  .mw-materials__group li { display: flex; align-items: center; min-width: 0; border-radius: 8px; }
+  .mw-materials__group > ul { display: grid; grid-template-columns: auto minmax(0, 1fr) fit-content(38%) auto; margin: 0; padding: 0; list-style: none; }
+  .mw-materials__group li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-width: 0; border-radius: 8px; }
   .mw-materials__group li:has(> button.mw-materials__main:hover) { background: var(--nav-hover); }
-  .mw-materials__main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 3px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; }
+  .mw-materials__main { display: grid; grid-template-columns: subgrid; grid-column: 1 / -2; align-items: center; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 3px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; }
   button.mw-materials__main { cursor: pointer; }
-  .mw-materials__main > svg { flex: none; color: var(--muted); }
-  .mw-materials__main > span { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; min-width: 0; }
+  .mw-materials__main > svg { margin-inline-end: 10px; color: var(--muted); }
+  .mw-materials__main > span { display: grid; grid-template-columns: subgrid; grid-column: 2 / -1; align-items: baseline; min-width: 0; }
   .mw-materials__main b { min-width: 0; max-width: 100%; font-weight: var(--weight-control, 500); overflow-wrap: anywhere; }
-  .mw-materials__main small { min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
-  .mw-materials__turn { flex: none; min-height: 28px; margin-right: 4px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .mw-materials__main small { margin-inline-start: 8px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+  @container mw-materials (max-width: 460px) {
+    .mw-materials__main > span { grid-template-columns: minmax(0, 1fr); }
+    .mw-materials__main small { margin-inline-start: 0; }
+  }
+  .mw-materials__turn { justify-self: end; min-height: 28px; margin-right: 4px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
   .mw-materials__turn:hover { background: var(--nav-active); color: var(--ink); }
   .mw-materials button:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .mw-materials__foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
@@ -3509,16 +3525,16 @@
     .mw-list-detail__detail.is-entering { animation: none; }
     .mw-item__pick { transition: none; }
   }
-  /* A phone or a finger: each of these is a 44px target, the link by its padding (it sits in a sentence). */
+  /* A narrow layout keeps the choice together. Touch targets also include the padded inline link. */
   @media (max-width: 600px), (pointer: coarse) {
     /* On a phone the choice takes the row from the glyph's edge and its three settings share it equally, so a longer word in
        another language narrows the others instead of running past the row. */
     .mw-item > .mw-item__under { padding-left: 0; }
     .mw-item__under > .mw-toggle-group { display: flex; flex: 1 1 100%; min-width: 0; }
-    .mw-item__under .mw-toggle { flex: 1 1 0; min-width: 0; min-height: 44px; padding-inline: 6px; }
-    .mw-item__more > summary { min-height: 44px; padding-block: 0; }
+    .mw-item__under .mw-toggle { flex: 1 1 0; min-width: 0; min-height: var(--compact-h); padding-inline: 6px; }
+    .mw-item__more > summary { min-height: var(--compact-h); padding-block: 0; }
     .mw-status-line > .mw-btn--link { --reach: 12px; }
-    .mw-alert__actions .mw-btn, .mw-list-detail__back { min-height: 44px; }
+    .mw-alert__actions .mw-btn, .mw-list-detail__back { min-height: var(--compact-h); }
   }
 
 

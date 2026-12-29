@@ -3,7 +3,8 @@ import test, { type TestContext } from "node:test";
 import { Slice } from "prosemirror-model";
 import { EditorState, type Plugin, TextSelection, type Transaction } from "prosemirror-state";
 import { insertSlashBelow } from "../plugins/native/pages/src/commands.js";
-import { handlePaste } from "../plugins/native/pages/src/editor-plugins.js";
+import { blockIdsPlugin } from "../plugins/native/pages/src/editor-block-ids.js";
+import { chromePlugin, handlePaste } from "../plugins/native/pages/src/editor-plugins.js";
 import { mentionKey, mentionPlugin, slashKey, slashPlugin } from "../plugins/native/pages/src/editor-insert-menu.js";
 import { mentionNodeView } from "../plugins/native/pages/src/editor-nodes.js";
 import { readPagesFocus } from "../plugins/native/pages/src/focus.js";
@@ -213,6 +214,68 @@ test("the add-block control still opens the slash menu and Escape clears its tri
   assert.equal(editor.state.doc.child(1).textContent, "");
   assert.equal(editor.state.doc.child(2).textContent, "另段");
 });
+
+function openGap(t: TestContext) {
+  const field = Object.assign(new EventTarget(), {
+    dataset: {}, textContent: "", setAttribute() {}, replaceChildren() { this.textContent = ""; }, focus() {}, remove() {},
+  });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: (tag: string) => tag === "div" ? field : {} } });
+  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: (show: () => void) => show() });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "document");
+    Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+  });
+  const chrome = chromePlugin(key => key), slash = slashPlugin(key => key);
+  const doc = pagesSchema.node("doc", null, ["上段", "下段"].map(text => pagesSchema.node("paragraph", null, pagesSchema.text(text))));
+  const start = EditorState.create({ doc, plugins: [slash, mentionPlugin({}), chrome, blockIdsPlugin(key => key)] });
+  const view = {
+    state: start, focus() {}, dispatch(tr: Transaction) { this.state = this.state.apply(tr); },
+  } as Parameters<NonNullable<typeof chrome.spec.view>>[0];
+  const mounted = chrome.spec.view!(view);
+  t.after(() => mounted.destroy?.());
+  const click = { target: { closest: () => ({ getAttribute: () => "0" }) }, preventDefault() {} };
+  chrome.props.handleDOMEvents!.mousedown!.call(chrome, view, click as unknown as MouseEvent);
+  mounted.update!(view, start);
+  return {
+    view, field,
+    key(key: string) {
+      return slash.props.handleKeyDown!.call(slash, view, { key, preventDefault() {} } as KeyboardEvent);
+    },
+  };
+}
+
+for (const action of ["choose", "escape"]) {
+  test(`typing / between paragraphs opens the insert menu to ${action}`, t => {
+    const { view, field, key } = openGap(t);
+    field.textContent = "/";
+    field.dispatchEvent(new Event("input"));
+    assert.equal(slashKey.getState(view.state)?.open, true);
+    if (action === "choose") {
+      view.dispatch(view.state.tr.insertText("heading1"));
+      assert.ok(key("Enter"));
+    } else assert.ok(key("Escape"));
+    const doc = view.state.doc;
+    assert.equal(doc.childCount, 3);
+    assert.equal(doc.child(0).textContent, "上段");
+    assert.equal(doc.child(2).textContent, "下段");
+    assert.equal(doc.child(1).type.name, action === "choose" ? "heading" : "paragraph");
+    assert.equal(doc.child(1).textContent, "");
+    assert.equal(slashKey.getState(view.state)?.open, false);
+  });
+}
+
+for (const text of ["/", "/projects/p1", "https://example.test/docs", "@"]) {
+  test(`pasting ${text} between paragraphs follows the original paste rules`, t => {
+    const { view, field } = openGap(t);
+    field.dispatchEvent(Object.assign(new Event("paste", { cancelable: true }), { clipboardData: { items: [], getData: () => text } }));
+    assert.equal(slashKey.getState(view.state)?.open, false);
+    assert.equal(mentionKey.getState(view.state)?.open, false);
+    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    const middle = view.state.doc.child(1);
+    assert.equal(middle.type.name, text === "@" ? "paragraph" : "bookmark");
+    assert.equal(text === "@" ? middle.textContent : middle.attrs.href, text);
+  });
+}
 
 for (const [zone, instant] of [
   ["America/Los_Angeles", "2026-08-30T20:00:00-07:00"],

@@ -4,7 +4,7 @@ import type { PluginView, Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
 import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.js";
-import { blockPos, commitGap, deleteSpan, replaceSpanWithNodes } from "./commands.js";
+import { blockPos, commitGap, deleteSpan, insertSlashBelow, replaceSpanWithNodes } from "./commands.js";
 import { overlayRoot, readPagesImage, t } from "./editor-ui.js";
 import type { Translate } from "./editor-ui.js";
 import { picturesFor } from "./editor-pictures.js";
@@ -299,7 +299,9 @@ function provisionalField(translate: Translate | undefined, viewOf: () => Editor
     if (!view || !value.trim()) return;
     const after = chromeKey.getState(view.state)?.after ?? -1;
     if (after < 0) return;
-    const tr = commitGap(view.state, after, value);
+    const tr = !paste && value === "/"
+      ? insertSlashBelow(view.state, blockPos(view.state.doc, after), "after")
+      : commitGap(view.state, after, value);
     if (!tr) return;
     field.replaceChildren();
     view.dispatch((paste ? asPaste(tr) : tr).setMeta(chromeKey, { after: -1 }).scrollIntoView());

@@ -358,22 +358,29 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
   }
 }
 
+/** The runtime's own closing ended this run; any other cancellation was somebody's (S-subtask-stop-record). */
+async function cutOffByClosing(runtime: Runtime, session: ExactRef<"session">, run: ExactRef<"run">): Promise<boolean> {
+  const opened = await runtime.sessions.open(session), terminal = opened ? (await opened.terminalRuns()).find(one => one.id === run.id) : undefined;
+  return !!opened && !!terminal && (await opened.replay(terminal)).some(event => event.type === "cancelled" && event.reason === "shutdown");
+}
+
 /**
- * What a helper of the runtime's was at when the app closed. The runtime stops its round as it closes and hands its step back a moment later, which closing
- * no longer lets it write: the step would read as under way for good, and the conversation that waits for it would never go on. As with a part, being cut
- * off is not being stopped: it did not get done. The deepest first, since a step under one that ends has to have ended. A step a killed app left is the
- * runtime's own to give back, and a helper that had not begun starts once there is room.
+ * What a helper of the runtime's was at when the app closed. The runtime stops its round as it closes and hands its step back to the conversation that sent it off,
+ * where it would read as under way with nobody at it. As with a part, being cut off is not being stopped: it did not get done. The deepest first, since a step
+ * under one that ends has to have ended. A step a killed app left is the runtime's own to give back, and a helper that had not begun starts once there is room.
  */
 async function endCutOffHelpers({ runtime, now, failed }: Pick<ReconcileContext, "runtime" | "now" | "failed">): Promise<void> {
   for (const child of [...runtime.subagents.list()].reverse()) {
     const { authority } = child;
     if (!authority || child.state !== "cancelled" || child.queued || child.unstartedRun === child.run.id) continue;
     const node = boardNode(runtime, authority.board.id, authority.node), last = node?.attempts.at(-1);
-    if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || node.assignee.id !== child.session.id
-      || last?.run?.id !== child.run.id || last.state !== "settled" || node.generation !== authority.generation && !letGo(node, last)) continue;
-    await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,
-      note: tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: "cancelled" }) ?? "This turn ended: cancelled (recorded after restart)" }, now)
-      .catch(error => { failed(error, authority.board.id, node.id); });
+    if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || node.assignee.id !== child.parentSession.id
+      || last?.run?.id !== child.run.id || last.state !== "settled" || node.generation !== last.generation + 1) continue;
+    try {
+      if (!await cutOffByClosing(runtime, child.runSession ?? child.session, child.run)) continue;
+      await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,
+        note: tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: "cancelled" }) ?? "This turn ended: cancelled (recorded after restart)" }, now);
+    } catch (error) { failed(error, authority.board.id, node.id); }
   }
 }
 

@@ -103,11 +103,11 @@ for (const idle of [false, true]) test(`a compaction ${idle ? "between two round
   compact = async () => (await f.call(project, `${coding}/${await open()}/compact`, {})).body;
   await say("Read them.");
   if (idle) assert.deepEqual(await compact(), { status: "compacted" });
-  assert.ok(summaries.length === 1 && holds(summaries[0]!, "BIG line"));
+  assert.ok(summaries.length === 2 && summaries.every(one => holds(one, "BIG line")), "one stretch and the page on where things stand");
   await say("Is all done?"); await say("Sure?");
   for (const end of ends.slice(0, -1)) assert.ok(holds(requests[end]!, "THE_SNAPSHOT"));
   goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the round after");
-  assert.equal(summaries.length, 1, "nothing is summed up twice");
+  assert.equal(summaries.length, 2, "nothing is summed up twice");
 });
 
 test("what was read in a folder stands while the conversation works there, whatever way it works; another folder, or one it may no longer work in, ends it", { timeout: 180_000 }, async t => {

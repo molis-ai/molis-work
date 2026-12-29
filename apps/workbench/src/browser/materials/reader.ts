@@ -416,7 +416,13 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     held.innerHTML = "";
     tools.querySelector("[data-" + name + "-passages]")?.remove();
   };
-  const open = async ({ item, file, isCurrent }: { item?: { subject?: ActionSubject; title?: string } | null; file: FileContent; isCurrent(): boolean }) => {
+  const open = async ({ item, file, isCurrent, onPreview }: {
+    item?: { subject?: ActionSubject; title?: string } | null;
+    file: FileContent;
+    isCurrent(): boolean;
+    // A handled preview may be showing an error. Its in-place retry uses the same selection.
+    onPreview?(shown: boolean): void;
+  }) => {
     close();
     const subject = item?.subject || file?.subject;
     const where = subject?.kind === "workspace_file" ? subjectParts(subject.id) : null;
@@ -435,6 +441,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
         if (!isCurrent() || state !== target) return true;
         close();
         if (isAbort(error)) return true;
+        onPreview?.(false);
         showLongReadError(body, error, () => {
           if (!isCurrent()) return;
           const note = document.createElement("p");
@@ -442,7 +449,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
           note.setAttribute("role", "status");
           note.textContent = readText("workbench.assistant-tabs.loading");
           body.replaceChildren(note);
-          void open({ item, file, isCurrent });
+          void open({ item, file, isCurrent, onPreview });
         });
         return true;
       }
@@ -450,6 +457,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     tools.hidden = false;
     paintReaderText(name, escape, body, renderFile, target);
     paintHeld();
+    onPreview?.(true);
     return true;
   };
   const quote = async (range: Passage) => {
@@ -605,25 +613,34 @@ export function mountMaterialsStage(host: { route(path: string): string; kit: Ma
       reader.close();
       body.innerHTML = '<p class="side-files-note">' + esc(readText("workbench.assistant-tabs.loading")) + "</p>";
       body.scrollTop = 0;
+      const isCurrent = () => !disposed && sequence === request && root.isConnected;
+      const unreadable = () => {
+        delete root.dataset.assistantContext;
+        root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+      };
       try {
         const file = await molisWorkRequest<FileContent>(host.route("/api/materials/content?id=" + encodeURIComponent(id)), {
           fallback: readText("workbench.side-panel-files.file-could-not-be-read"),
         });
-        if (disposed || sequence !== request || !root.isConnected) return;
-        // What the person is looking at, for the Assistant and for the tab workspace's check that the file is shown.
-        root.dataset.assistantContext = JSON.stringify({
-          plugin_id: "system.materials",
-          object: { kind: subject.kind, id, title: file.title || title.textContent },
-        });
-        if (await reader.open({ item: { subject, title: file.title }, file, isCurrent: () => !disposed && sequence === request && root.isConnected })) return;
-        if (!disposed && sequence === request && root.isConnected) render(file);
+        if (!isCurrent()) return;
+        const onPreview = (shown: boolean) => {
+          if (!isCurrent()) return;
+          if (!shown) return unreadable();
+          root.dataset.assistantContext = JSON.stringify({
+            plugin_id: "system.materials",
+            object: { kind: subject.kind, id, title: file.title || title.textContent },
+          });
+        };
+        if (await reader.open({ item: { subject, title: file.title }, file, isCurrent, onPreview })) return;
+        if (!isCurrent()) return;
+        render(file);
+        onPreview(true);
       } catch (error) {
-        if (disposed || sequence !== request || !root.isConnected) return;
+        if (!isCurrent()) return;
         current = "";
-        delete root.dataset.assistantContext;
         body.innerHTML = '<p class="side-files-problem"></p>';
         molisWorkRequest.show(body.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
-        root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+        unreadable();
       }
     };
     const onSelect = (event: Event) => {

@@ -151,12 +151,16 @@ async function openSideFile(
   rt.paint();
   rt.show(true);
   rt.closePreview();
-  if (source?.plugin_id)
-    rt.body.dataset.assistantContext = JSON.stringify({
+  const projectFile = source?.plugin_id === "system.materials";
+  const onPreview = (shown: boolean) => {
+    if (rt.current !== request) return;
+    if (!shown || !source?.plugin_id) delete rt.body.dataset.assistantContext;
+    else rt.body.dataset.assistantContext = JSON.stringify({
       plugin_id: source.plugin_id,
       object: { kind, id, title: item?.title || "" },
     });
-  else delete rt.body.dataset.assistantContext;
+  };
+  onPreview(!projectFile);
   rt.title.textContent = item?.title || globalThis.t.text("workbench.side-panel-files.files");
   rt.title.title = rt.title.textContent;
   const stamp = item?.updated_at ? document.createElement("time") : null;
@@ -196,8 +200,8 @@ async function openSideFile(
     }
     rt.paintHandlers(fileTargetOf(item, result.content));
     if (
-      source?.plugin_id === "system.materials" &&
-      (await rt.reader.open({ item, file: result.content, isCurrent: () => rt.current === request }))
+      projectFile &&
+      (await rt.reader.open({ item, file: result.content, isCurrent: () => rt.current === request, onPreview }))
     )
       return;
     if (rt.current !== request) return;
@@ -213,6 +217,7 @@ async function openSideFile(
           )
         : "";
     rt.paintPreview({ ...result.content, url: "", raw });
+    if (projectFile) onPreview(true);
   } catch (error) {
     if (rt.current === request) {
       delete rt.body.dataset.assistantContext;

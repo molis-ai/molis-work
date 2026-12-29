@@ -125,7 +125,7 @@ test("a linked folder belongs to one work item and remains available from that i
   await t.test("the line and input share an axis; the preview follows automatic and manual side widths", async () => {
     const line = ".mt-face > .mt-line";
     await settled();
-    await centered(line);
+    const before = await box(line), input = await box("[data-work-line-slot]");
     await click(opener);
     await waitFor("!!document.querySelector('#mt-contents[data-pinned][open]')");
     const auto = async () => {
@@ -145,6 +145,18 @@ test("a linked folder belongs to one work item and remains available from that i
       })`), "the header actions fit the visible column");
       return { panel, tools };
     };
+    // At 1280 a centered line would run into the preview. Keep the input still and leave a
+    // frame gap and the line's control inset between the two, even while pointing at a row.
+    const middle = await auto();
+    assert.ok(input.right > middle.panel.left);
+    assert.deepEqual(await box("[data-work-line-slot]"), input);
+    assert.deepEqual(await box(line), before);
+    assert.equal(before.width, input.width);
+    const gutter = await evaluate<number>("(() => { const s = document.querySelector('.mt-scroll'); return s.offsetWidth - s.clientWidth; })()");
+    assert.equal(middle.panel.left - before.right - gutter, 20);
+    await shot("preview-clearance");
+    const wide = 1500;
+    await browser.setViewport(wide, 860);
     const full = await auto();
     await centered(line);
     await click("[data-directory-toggle]");
@@ -158,7 +170,7 @@ test("a linked folder belongs to one work item and remains available from that i
     assert.ok(narrow.tools.right - narrow.tools.left < full.tools.right - full.tools.left, "the bottom bar fits fewer tools");
     assert.equal(narrow.panel.width, full.panel.width);
     await shot("narrow-rail");
-    await browser.setViewport(1280, 860);
+    await browser.setViewport(wide, 860);
     assert.deepEqual(await auto(), full);
     await click("#mt-contents [data-ref-close]");
     await openSideTool(browser, "files");

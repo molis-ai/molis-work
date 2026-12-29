@@ -480,6 +480,8 @@ function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput
   // A slide sent without an id is new: the id the store gives it counts as edited.
   const fresh = body.filter((_, index) => !input[index]?.id).map(slide => slide.id);
   const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameSlide, bothChanged: "keep_both", newId: () => crypto.randomUUID() }).items;
+  // Two writers can each leave a nonempty list yet remove the other one's last slide. Never commit an empty deck.
+  if (!merged.length) throw pptErrors.conflict("Concurrent removals would leave the presentation empty", { key: "ppt.error.conflict" });
   return stampItems(current, merged.map((slide, index) => ({ ...slide, order: index + 1 })), version, sameSlide);
 }
 

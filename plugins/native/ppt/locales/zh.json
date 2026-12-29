@@ -118,6 +118,7 @@
     "ppt.slide.copy-of": "其他位置的修改",
     "ppt.slide.down": "下移",
     "ppt.slide.keep-one": "至少保留一页",
+    "ppt.slide.removal-conflict": "其他窗口已删除部分幻灯片。为保留至少一页，本次删除未生效。",
     "ppt.slide.no-bullets": "还没有要点",
     "ppt.slide.notes": "备注",
     "ppt.slide.notes-placeholder": "讲者备注",

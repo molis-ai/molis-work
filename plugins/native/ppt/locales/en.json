@@ -130,6 +130,7 @@
     "ppt.slide.copy-of": "Changed elsewhere",
     "ppt.slide.down": "Move down",
     "ppt.slide.keep-one": "Keep at least one slide",
+    "ppt.slide.removal-conflict": "Slides were removed in another window. Your deletion wasn’t applied because at least one slide must remain.",
     "ppt.slide.no-bullets": "No bullets yet",
     "ppt.slide.notes": "Notes",
     "ppt.slide.notes-placeholder": "Speaker notes",

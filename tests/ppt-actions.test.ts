@@ -102,6 +102,19 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
 });
 
+test("PPT refuses a concurrent removal that would leave the saved presentation with no slides", async t => {
+  const { bound } = await fixture(t);
+  const { presentation: { id } } = await bound.invoke(actions.create, { title: "Review" });
+  const { presentation: read } = await bound.invoke(actions.update, { id, slides });
+  // Each editor keeps one of the two slides, unchanged, and removes the other.
+  const kept = (slide: string) => ({ id, read_version: read.version, slides: [{ id: slide }], edited: [] });
+  const { presentation: first } = await bound.invoke(actions.update, kept("next"));
+  assert.deepEqual(first.slides.map(item => item.title), ["后续计划"]);
+  await assert.rejects(bound.invoke(actions.update, { ...kept("opening"), title: "Uncommitted" }), { code: "ppt.conflict" });
+  assert.deepEqual((await bound.invoke(actions.get, { id })).presentation, first);
+  assert.equal((await bound.invoke(actions.artifactPin, { subject_id: id })).ordinal, 1);
+});
+
 test("a slide list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
   const f = await fixture(t);
   const { invoke } = f;

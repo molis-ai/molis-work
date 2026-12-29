@@ -128,6 +128,7 @@
     "ppt.slide.copy-of": "別の場所での変更",
     "ppt.slide.down": "下へ移動",
     "ppt.slide.keep-one": "スライドは少なくとも 1 枚必要です",
+    "ppt.slide.removal-conflict": "別のウィンドウでスライドが削除されました。少なくとも1枚は必要なため、今回の削除は反映されませんでした。",
     "ppt.slide.no-bullets": "要点がまだありません",
     "ppt.slide.notes": "ノート",
     "ppt.slide.notes-placeholder": "発表者ノート",

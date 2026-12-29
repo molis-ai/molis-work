@@ -323,3 +323,38 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   const bar = await evaluate<number>("(bar => bar.scrollWidth - bar.clientWidth)(document.querySelector('[data-ppt-stage-workspace] > .plugin-stage-detail-bar'))");
   assert.ok(bar <= 0, "nothing runs out of the bar beside another page");
 });
+
+test("PPT keeps the last saved slide if another window removes the other slide while a save is pending", { timeout: 100_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["ppt"] });
+  assert.ok(browser);
+  const { projectId, web, command, sessionId, navigate, origin } = browser;
+  const decks = `/projects/${projectId}/api/plugins/${PPT_PLUGIN_ID}/ppt`;
+  const { presentation: { id } } = await web.post<{ presentation: PptRecord }>(decks, { title: "Review" });
+  const path = decks + "/" + id;
+  const { presentation: read } = await web.post<{ presentation: PptRecord }>(path, { slides: [{ id: "a", title: "First" }, { id: "b", title: "Second" }] });
+  const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, browser, PPT_PLUGIN_ID);
+  const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${PPT_PLUGIN_ID}`);
+  await navigate(() => command("Page.navigate", { url: origin + "/locale?lang=en&next=" + next }, sessionId));
+  await click('[data-ppt-id="' + id + '"]');
+  await waitFor("document.querySelectorAll('[data-slide-select]').length === 2");
+  await evaluate(`(() => { const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init?.method === "POST" && new URL(url, "http://local").pathname.endsWith("/ppt/${id}") && !window.releaseSave)
+        await new Promise(done => { window.releaseSave = done; });
+      return request(url, init);
+    }, request); })()`);
+  await click("[data-ppt-description]");
+  await frameCommand("Input.insertText", { text: "Overview" });
+  await waitFor("typeof window.releaseSave === 'function'");
+  try {
+    await web.post(path, { read_version: read.version, slides: [{ id: "b" }], edited: [] });
+    await evaluate(`document.querySelector('[data-slide-id="b"] [data-slide-remove]').click()`);
+    assert.equal(await evaluate("document.querySelector('[data-ppt-slide-title]').value"), "First");
+  } finally { await evaluate("window.releaseSave()"); }
+  await waitFor("document.querySelector('[data-ppt-note]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-ppt-note]').textContent"), pageTextForPacks("en", [shippedPagePack("ppt", "en")])("ppt.slide.removal-conflict"));
+  assert.equal(await evaluate("document.querySelector('[data-ppt-slide-title]').value"), "Second");
+  assert.equal(await evaluate("document.querySelectorAll('[data-slide-select]').length"), 1);
+  const { presentation: saved } = await web.get<{ presentation: PptRecord }>(path);
+  assert.deepEqual([saved.description, saved.slides.map(item => item.id)], ["Overview", ["b"]]);
+});

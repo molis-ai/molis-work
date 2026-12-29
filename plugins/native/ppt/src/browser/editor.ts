@@ -179,7 +179,9 @@ function applyColors(page: PptPage, record: Ppt): void {
 /** Puts the Host's answer on the page, with what the person typed since `sent` drawn over it. */
 function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   const { el, s } = page;
-  const before = page.liveRecord(), next = afterSave(read, sent, before, saved);
+  const before = page.liveRecord(), merged = afterSave(read, sent, before, saved);
+  // A removal during this save can conflict with another window's. Keep the saved slides and any other pending edits.
+  const next = merged.slides.length ? merged : { ...merged, slides: saved.slides };
   // Pictures and charts can be saved without first editing a text field.
   el.bench.removeAttribute("data-stage-new");
   // What the save kept from elsewhere reaches the fields the person is not typing in.
@@ -193,7 +195,8 @@ function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   page.remember(next);
   const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
   if (listed(next) !== listed(before)) page.renderSlideList(next);
-  if (s.saveNote) page.showNote("", false);
+  if (!merged.slides.length) page.showNote(uiText.text("ppt.slide.removal-conflict"), true);
+  else if (s.saveNote) page.showNote("", false);
   // Taken off elsewhere while the person was writing on that slide: the words stay, and what is gone is said.
   const lost = sent.slides.find(slide => {
     const was = read.slides.find(({ id }) => id === slide.id), theirs = saved.slides.find(({ id }) => id === slide.id);

@@ -673,7 +673,10 @@
   .mw-btn--danger {
     border-color: color-mix(in srgb, var(--red) 18%, transparent);
     background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red);
-    &:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, transparent); }
+    &:is(:hover, :active):not(:disabled) {
+      background: color-mix(in srgb, var(--red) 16%, transparent);
+      color: color-mix(in srgb, var(--red) 84%, var(--ink));
+    }
     &:active:not(:disabled) { background: color-mix(in srgb, var(--red) 22%, transparent); }
   }
   .mw-btn--danger-outline {
@@ -946,7 +949,7 @@
   /* High-contrast shortcut badge inside filled primary buttons (light & dark themes alike). */
   .mw-btn--primary:not(:disabled) :is(kbd, .mw-kbd) {
     color: currentColor;
-    background: color-mix(in srgb, currentColor 16%, transparent);
+    background: color-mix(in srgb, currentColor 8%, transparent);
     border-color: color-mix(in srgb, currentColor 32%, transparent);
   }
   .mw-separator { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
@@ -1629,7 +1632,7 @@
     min-height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent;
     border-radius: 8px; background: transparent; color: var(--ink-soft); font: inherit; cursor: pointer;
   }
-  .mw-pagination__page:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink); }
+  .mw-pagination__page:hover:not(:disabled, .is-current) { background: var(--nav-hover); color: var(--ink); }
   .mw-pagination__page:disabled { opacity: .42; cursor: not-allowed; }
   .mw-pagination__page.is-current { background: var(--action); color: var(--action-ink); font-weight: var(--weight-control, 500); }
   .mw-pagination__gap { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 28px; color: var(--muted); user-select: none; }
@@ -1675,7 +1678,7 @@
   .mw-bar-status__text strong { font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mw-bar-status__text small { font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The Enter key a primary button names (“继续 ↵”). */
-  .mw-btn__key { margin-left: 6px; font: inherit; font-size: 15px; line-height: 1; opacity: .62; }
+  .mw-btn__key { margin-left: 6px; font: inherit; font-size: 15px; line-height: 1; }
 
   /* ───────── File list ───────── */
 
@@ -2324,6 +2327,7 @@
   body.immersive-workbench .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
   body.immersive-workbench .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.immersive-workbench .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
+  body.immersive-workbench .assistant-start-title:first-child + .assistant-start-state { max-width: 60%; overflow-wrap: anywhere; }
   body.immersive-workbench .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
     animation: craft-rise var(--dur-move) var(--ease-quint) both;
     &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }
@@ -2979,7 +2983,7 @@
 .mw-ix-option__top { display: flex; align-items: center; gap: 6px; }
 .mw-ix-option__title { font-weight: var(--weight-control, 500); }
 .mw-ix-option__desc { color: var(--muted); font-size: 12px; line-height: 1.4; }
-.mw-ix-option:is([aria-pressed="true"], [aria-checked="true"]) .mw-ix-option__desc { color: color-mix(in srgb, var(--action-ink) 74%, transparent); }
+.mw-ix-option:is([aria-pressed="true"], [aria-checked="true"]) .mw-ix-option__desc { color: color-mix(in srgb, var(--action-ink) 84%, transparent); }
 .mw-ix-option__check { margin-left: auto; display: inline-grid; opacity: 0; transform: scale(.6); transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
 .mw-ix-option__check svg { width: 12px; height: 12px; }
 .mw-ix-option:is([aria-pressed="true"], [aria-checked="true"]) .mw-ix-option__check, .mw-ix-choices .mw-choice[aria-checked="true"] .mw-choice__check { opacity: 1; transform: none; }

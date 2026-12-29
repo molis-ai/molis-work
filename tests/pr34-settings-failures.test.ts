@@ -946,6 +946,148 @@ function mockMatterDom(t: import("node:test").TestContext) {
   return { noop, provide };
 }
 
+async function projectNames(t: import("node:test").TestContext) {
+  const { provide } = mockMatterDom(t);
+  const { renderProjectSettings } = await import("../apps/workbench/src/project-settings-pages.js");
+  const render = (a: string) => renderProjectSettings({
+    section: "projects", runtimes: [],
+    diagnostics: { home_directory: "", installation_state: "ready", launchers: [], project_count: 2, version: null, release_directory: null },
+    projects: [a, "B"].map((display_name, i) => ({ project_id: i ? "b" : "a", display_name, database_path: "", created_at: "" })),
+  }, { readText: sdkUi.t.text, escapeHtml: sdkUi.escapeHtml, icon: sdkUi.icon });
+  const panel = (name: string) => `<aside data-project-panel><div class="project-panel-list"><span>${name}</span></div></aside>`;
+  doc.body.innerHTML = `<main>${render("A")}</main>${panel("A")}`;
+  const main = doc.querySelector("main")!;
+  const saves: PromiseWithResolvers<string>[] = [];
+  const reads: PromiseWithResolvers<string>[] = [];
+  const writes: unknown[] = [];
+  requestHandler = async (url, init) => {
+    if (init?.body) {
+      writes.push([url, init.body]);
+      const save = Promise.withResolvers<string>();
+      saves.push(save);
+      return { project: { project_id: "a", display_name: await save.promise } };
+    }
+    const read = Promise.withResolvers<string>();
+    reads.push(read);
+    return panel(await read.promise);
+  };
+  provide(doc, { importNode: (node: FakeElement) => node });
+  provide(globalThis, {
+    FormData: class {
+      constructor(private form: FakeElement) {}
+      get(name: string) { return this.form.querySelector(`[name="${name}"]`)!.value; }
+    },
+    molisWorkRereadSettings: async () => { main.innerHTML = render(await saves.at(-1)!.promise); },
+    DOMParser: class {
+      parseFromString(source: string) {
+        const page = new FakeDocument();
+        page.body.innerHTML = source;
+        const list = page.querySelector(".project-panel-list")!;
+        Object.assign(list, { childNodes: list.children });
+        return page;
+      }
+    },
+  });
+  const { bindIdentity, bindManager } = await import("../apps/workbench/src/browser/settings/project/entry.js");
+  bindIdentity(document);
+  bindManager(document.querySelector("main")!);
+  const form = (id: string) => main.querySelector('[data-project-rename="' + id + '"]')!;
+  const field = (id: string) => form(id).querySelector("input")!;
+  const type = (id: string, name: string) => {
+    const input = field(id);
+    if (input.disabled || Reflect.get(input, "readOnly")) return;
+    input.focus();
+    input.value = name;
+    input.dispatchEvent(new FakeEvent("input"));
+  };
+  const submit = () => form("a").dispatchEvent(new FakeEvent("submit"));
+  return { main, form, field, submit, type, saves, reads, writes };
+}
+
+test("project rename keeps later edits during saving and menu refresh, including a switch to another project", async t => {
+  const { main, field, submit, type, saves, reads, writes } = await projectNames(t);
+  type("a", "A committed");
+  submit();
+  type("a", "A");
+  submit();
+  saves[0]!.resolve("A committed");
+  await flush();
+  assert.equal(field("a").value, "A");
+  assert.equal(main.querySelector("[data-project-row=a] strong")!.textContent, "A committed");
+  assert.equal(main.querySelector("[data-project-pane=a] h2")!.textContent, "A committed");
+  assert.equal(main.querySelector("[data-project-pane=a] dialog header p")!.textContent, "A committed");
+  type("a", "A draft  未提交");
+  const next = main.querySelector("[name=project-focus][value=b]")!;
+  next.checked = true;
+  next.dispatchEvent(new FakeEvent("change"));
+  type("b", "B draft");
+  reads[0]!.resolve("A committed");
+  await flush();
+  assert.equal(doc.querySelector(".project-panel-list")!.textContent, "A committed");
+  assert.equal(field("a").value, "A draft  未提交");
+  assert.equal(field("b").value, "B draft");
+  assert.equal(main.querySelector("[data-project-pane=b]")!.hidden, false);
+  assert.equal(doc.activeElement, field("b"));
+  assert.deepEqual(writes, [["/api/settings/projects/a/rename", { display_name: "A committed", expected_display_name: "A" }]]);
+  const first = main.querySelector("[name=project-focus][value=a]")!;
+  first.checked = true;
+  first.dispatchEvent(new FakeEvent("change"));
+  submit();
+  assert.deepEqual(writes[1], ["/api/settings/projects/a/rename", { display_name: "A draft  未提交", expected_display_name: "A committed" }]);
+  saves[1]!.resolve("A draft  未提交");
+  await flush();
+  reads[1]!.resolve("A draft  未提交");
+  await flush();
+  assert.equal(main.querySelector("[data-project-row=a] strong")!.textContent, "A draft  未提交");
+  assert.equal(field("b").value, "B draft");
+});
+
+test("project rename retries only the latest input and ignores an older project menu response", async t => {
+  const { main, form, field, type, submit, saves, reads, writes } = await projectNames(t);
+  type("a", "Attempt");
+  submit();
+  type("a", "Retry");
+  saves[0]!.reject(new Error("write failed"));
+  await flush();
+  assert.equal(form("a").querySelector(".settings-form-error")!.hidden, false);
+  assert.equal(field("a").value, "Retry");
+  assert.equal(main.querySelector("[data-project-row=a] strong")!.textContent, "A");
+  assert.equal(reads.length, 0);
+  submit();
+  saves[1]!.resolve("Retry");
+  await flush();
+  assert.equal(form("a").querySelector(".settings-form-error")!.hidden, true);
+  type("a", "Latest");
+  submit();
+  saves[2]!.resolve("Latest");
+  await flush();
+  reads[1]!.resolve("Latest");
+  await flush();
+  reads[0]!.resolve("Retry");
+  await flush();
+  assert.equal(doc.querySelector(".project-panel-list")!.textContent, "Latest");
+  assert.deepEqual(writes, [
+    ["/api/settings/projects/a/rename", { display_name: "Attempt", expected_display_name: "A" }],
+    ["/api/settings/projects/a/rename", { display_name: "Retry", expected_display_name: "A" }],
+    ["/api/settings/projects/a/rename", { display_name: "Latest", expected_display_name: "Retry" }],
+  ]);
+});
+
+test("project rename keeps the saved name and the next draft when the menu cannot refresh", async t => {
+  const { main, field, type, submit, saves, reads, writes } = await projectNames(t);
+  type("a", "New  name");
+  submit();
+  saves[0]!.resolve("New  name");
+  await flush();
+  type("a", "Next draft");
+  reads[0]!.reject(new Error("menu unavailable"));
+  await flush();
+  assert.equal(main.querySelector("[data-project-pane=a] h2")!.textContent, "New  name");
+  assert.equal(field("a").value, "Next draft");
+  assert.equal(writes.length, 1);
+  assert.equal(shownCalls.length, 0);
+});
+
 async function guidanceEditor(t: import("node:test").TestContext) {
   const { provide } = mockMatterDom(t);
   doc.body.innerHTML = `<section data-route-prefix="/projects/p1">

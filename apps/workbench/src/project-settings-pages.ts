@@ -133,7 +133,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
   const rows = view.projects.map((project) => {
     const safe = escapeHtml(project.project_id);
     const checked = project.project_id === selectedId ? " checked" : "";
-    return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><span><strong>${escapeHtml(project.display_name)}</strong><small>${projectKindShort()}</small></span></label>`;
+    return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><span><strong data-project-name-for="${safe}">${escapeHtml(project.display_name)}</strong><small>${projectKindShort()}</small></span></label>`;
   }).join("");
   const creationDenied = view.can_create_project === false;
   const createChecked = selectedId === "create" ? " checked" : "";

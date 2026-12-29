@@ -17,9 +17,11 @@ const embedSeq = new WeakMap<HTMLDetailsElement, number>();
 
 // The workbench around these settings names the projects: the project circle's list and the project home's title. After a project is
 // renamed, made or removed they are read from the page the server draws now and brought in line in place (no reload).
+let projectRead = 0;
 const followProjects = async () => {
   const list = document.querySelector<HTMLElement>("[data-project-panel] .project-panel-list");
   if (!list) return;
+  const read = ++projectRead;
   const next = new DOMParser().parseFromString(
     await molisWorkRequest<string>((document.body.dataset.routePrefix || "") + "/", {
       as: "text",
@@ -27,6 +29,7 @@ const followProjects = async () => {
     }),
     "text/html",
   );
+  if (read !== projectRead || !list.isConnected) return;
   const rows = next.querySelector("[data-project-panel] .project-panel-list");
   if (rows) {
     const fresh = document.importNode(rows, true);
@@ -60,11 +63,6 @@ const followProjects = async () => {
   if (next.body.dataset.projectTitle !== undefined) document.body.dataset.projectTitle = next.body.dataset.projectTitle;
 };
 
-const followChange = async (node: HTMLElement) => {
-  await globalThis.molisWorkRereadSettings?.(node);
-  await followProjects().catch(() => undefined);
-};
-
 const bindRename = (scope: SettingsContainer) => {
   (scope || document).querySelectorAll<HTMLFormElement>("[data-project-rename]").forEach((form) => {
     if (form.dataset.bound === "1") return;
@@ -73,24 +71,36 @@ const bindRename = (scope: SettingsContainer) => {
       event.preventDefault();
       const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
       if (submit.disabled) return;
+      const name = form.querySelector<HTMLInputElement>('input[name="display_name"]')!;
+      const submitted = name.value;
       const error = form.querySelector<HTMLElement>(".settings-form-error")!;
       submit.disabled = true;
       error.hidden = true;
       try {
-        await molisWorkRequest(
+        const { project } = await molisWorkRequest<{ project: { project_id: string; display_name: string } }>(
           "/api/settings/projects/" + encodeURIComponent(form.dataset.projectRename!) + "/rename",
           {
             body: {
-              display_name: String(new FormData(form).get("display_name") || "").trim(),
+              display_name: submitted.trim(),
               expected_display_name: form.dataset.projectObservedName,
             },
             fallback: globalThis.t.text("workbench.project-settings.could-not-rename-project"),
           },
         );
-        await followChange(form);
+        // Replacing the manager here would discard later edits, including drafts on other projects.
+        if (project.project_id !== form.dataset.projectRename) return;
+        form.dataset.projectObservedName = project.display_name;
+        name.defaultValue = project.display_name;
+        if (name.value === submitted && name.value !== project.display_name) name.value = project.display_name;
+        const page = form.closest("[data-project-manager]") ?? form.closest("[data-project-pane]") ?? scope;
+        for (const label of page.querySelectorAll<HTMLElement>("[data-project-name-for]")) {
+          if (label.dataset.projectNameFor === project.project_id) label.textContent = project.display_name;
+        }
+        void followProjects().catch(() => undefined);
       } catch (caught) {
         molisWorkRequest.show(error, caught);
         error.hidden = false;
+      } finally {
         submit.disabled = false;
       }
     });

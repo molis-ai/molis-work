@@ -198,7 +198,7 @@ function renderProjectDeleteDialog(project: ProjectSettingsFoldProject, primitiv
   const labels = format.list.text(primitives.projectDeletionLabels?.(project.project_id) ?? []);
   return `<dialog class="runtime-plan-dialog project-delete-dialog" data-project-delete-dialog aria-labelledby="project-delete-dialog-title-${escapeHtml(project.project_id)}" aria-describedby="project-delete-description-${escapeHtml(project.project_id)}">
     <form class="runtime-plan-shell" data-project-delete="${escapeHtml(project.project_id)}" data-project-directory-href="/">
-      <header><div><h2 id="project-delete-dialog-title-${escapeHtml(project.project_id)}">${uiText("workbench.project-settings-folds.delete-project")}</h2><p translate="no">${escapeHtml(project.display_name)}</p></div></header>
+      <header><div><h2 id="project-delete-dialog-title-${escapeHtml(project.project_id)}">${uiText("workbench.project-settings-folds.delete-project")}</h2><p translate="no" data-project-name-for="${escapeHtml(project.project_id)}">${escapeHtml(project.display_name)}</p></div></header>
       <div class="runtime-plan-body"><p id="project-delete-description-${escapeHtml(project.project_id)}">${uiText("workbench.project-settings-folds.delete-project-data")}</p><p class="mw-field__hint" data-project-delete-scope>${uiText("workbench.project-settings-folds.data-that-plugins-keep-project-deleted")}<br><span id="project-delete-owners-${escapeHtml(project.project_id)}" translate="no">${escapeHtml(labels)}</span></p>${renderDeleteOutputQuestion(project, primitives)}<label class="runtime-plan-confirm" data-project-delete-confirm><input type="checkbox" name="delete_confirmed"><span>${uiText("workbench.project-settings-folds.i-confirm-that-i-want-delete-project-understand")}</span></label>${renderAlert({
         title: uiText.text("workbench.project-settings-folds.these-files-can-t-be-deleted-cleanly-right"), tone: "warning", state: "answer", role: "alert", className: "project-delete-busy", attrs: { "data-project-delete-busy": true, hidden: true },
         body: uiText.text("workbench.project-settings-folds.project-still-has-tasks-running-queued-they-may"),
@@ -294,7 +294,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     const open = options.showOpenTree === false
       ? ""
       : `<a class="mw-btn mw-btn--primary" href="${href}/">${icon("tree")}<span>${uiText("workbench.project-settings-folds.open-workbench")}</span></a>`;
-    const title = `<${headingTag} id="project-pane-title-${safe}">${escapeHtml(project.display_name)}</${headingTag}>`;
+    const title = `<${headingTag} id="project-pane-title-${safe}" data-project-name-for="${safe}">${escapeHtml(project.display_name)}</${headingTag}>`;
     return `<header class="project-manager-hero">
       <div>
         ${options.hint ? `<div class="settings-heading-title">${title}${options.hint}</div>` : title}

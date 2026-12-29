@@ -7812,7 +7812,7 @@
     "workbench.index.couldn-t-find-where-save": "找不到要存到的位置",
     "workbench.index.deleted-project": "已删除的项目",
     "workbench.index.items-plugin-can-t-be-copied-elsewhere-yet": "这个插件的内容还不能复制到别处",
-    "workbench.placement.error.move-unconfirmed": "上次移动的结果尚未确认。请先核对原位置和目标位置的内容。",
+    "workbench.placement.error.move-unconfirmed": "无法确认上次移动是否成功。请先核对原位置和目标位置的内容。",
     "workbench.index.item-is-being-moved": "正在移动此项，请在移动结束后重试。",
     "workbench.index.items-plugin-can-t-be-moved-yet-copy": "此插件暂不支持移动。请查看是否可以复制或在项目中引用。",
     "workbench.index.kind-item-can-t-be-created-here": "这个位置不能新建这类内容",

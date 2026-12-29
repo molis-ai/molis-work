@@ -29,14 +29,16 @@ test("a suggestion stands on the page before it is saved, one change can be left
       return answer ? new Response(JSON.stringify(answer), { headers: { "content-type": "application/json" } }) : send(address, init); }; })()`);
   await b.click('[data-home-control="adjust"]');
   await b.waitFor("document.querySelector('[data-home-ask]')");
+  const plugin = `[data-home-cell="plugin:${todo}"]`;
+  const title = await b.evaluate<string>(`document.querySelector('${plugin} .home-cell__title').textContent.trim()`);
+  assert.ok(title);
   await b.evaluate(`(() => { const field = document.querySelector("[data-home-ask]"); field.value = "待办放最前"; field.focus(); })()`);
   await b.click('[data-home-control="ask:arrange"]');
   await b.waitFor(`document.querySelector('[data-home-control="ask:agree"]')`);
   assert.equal(await b.evaluate("globalThis.asked.request"), "待办放最前");
   assert.equal(await saved(), null, "a suggestion is only shown");
-  const plugin = `[data-home-cell="plugin:${todo}"]`;
   assert.equal(await b.evaluate(`document.querySelector('${plugin}').dataset.homeWidth`), "3");
-  const chips = await b.evaluate(`[...document.querySelectorAll(".home-ask__change")].map(chip => chip.textContent)`) as string[], shown = chips.findIndex(chip => chip.includes("改了"));
+  const chips = await b.evaluate(`[...document.querySelectorAll(".home-ask__change")].map(chip => chip.textContent)`) as string[], shown = chips.findIndex(chip => chip.includes(title));
   assert.ok(shown >= 0, chips.join());
   await b.click(`[data-home-control="ask:leave:${shown}"]`);
   await b.waitFor(`document.querySelector('${plugin}').dataset.homeWidth === "6"`);

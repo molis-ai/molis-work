@@ -522,6 +522,50 @@ test("the Assistant can show the same charge before a starter runs, including fo
   }
 });
 
+test("choosing a question keeps unsent words, including during draft restore, and never sends or moves them into another conversation", async () => {
+  for (const language of ["zh", "en", "ja"] as const) {
+    const readText = pageText(language), document = Object.assign(new EventTarget(), { documentElement: { dataset: {} } });
+    const scope = new AbortController(), input = Object.assign(new EventTarget(), { value: "", focus() {} });
+    const { createStarters, createCatalog } = browserModule("assistant/catalog", { document, window: { setTimeout }, clearTimeout, crypto, CustomEvent, Event, queueMicrotask });
+    const materials = { pageCtx: () => ({ plugin_id: pages.provider_id }) }, tray = { removed: new Set() };
+    const saved: string[] = [], actions: string[] = [];
+    input.addEventListener("input", () => saved.push(input.value));
+    document.addEventListener("molis:assistant-starters-request", event => {
+      const { request_id } = (event as CustomEvent).detail;
+      document.dispatchEvent(new CustomEvent("molis:assistant-starters", { detail: { request_id, items: [] } }));
+    });
+    document.addEventListener("molis:assistant-starter-choose", () => actions.push("ran"));
+    let draft = {}, read = Promise.withResolvers<string | null>();
+    const starters = createStarters({ signal: scope.signal, heading: { paintEmpty() {} }, input, tray, materials, readText,
+      getDraft: () => draft, unsent: () => read.promise, unread: () => actions.push("unread"), unavailable: () => actions.push("unavailable") });
+    const catalog = createCatalog({ choices: { selectedPartition: () => "p" }, compose: new EventTarget(), session: {}, input, tray, materials, starters, readText });
+    const question = readText("workbench.assistant-composer.summarize-key-points-page");
+    const words = "A  👋\n B", combined = words + "\n" + question;
+    input.value = words;
+    catalog.commands()[0].run();
+    assert.deepEqual(saved, [combined]);
+    input.value = "";
+    catalog.commands()[0].run();
+    assert.equal(input.value, "");
+    read.resolve(words);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(input.value, combined);
+    for (const scenario of ["switched", "failed", "typed", "empty"]) {
+      input.value = "";
+      read = Promise.withResolvers<string | null>();
+      catalog.commands()[0].run();
+      if (scenario === "switched") draft = {};
+      if (scenario === "typed") input.value = words;
+      read.resolve(scenario === "empty" ? "" : scenario === "failed" ? null : "another draft");
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(input.value, scenario === "empty" ? question : scenario === "typed" ? combined : "", scenario);
+    }
+    assert.deepEqual(saved, [combined, combined, combined, question]);
+    assert.deepEqual(actions, ["unread"]);
+    scope.abort();
+  }
+});
+
 test("the Assistant shows charges under a long command and will not act on a changed page or a newly metered offer", () => {
   for (const language of ["zh", "en", "ja"] as const) {
     const readText = pageText(language), document = Object.assign(new EventTarget(), { documentElement: { dataset: {} } });

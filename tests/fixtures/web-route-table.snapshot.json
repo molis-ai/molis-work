@@ -333,16 +333,20 @@
     "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/agent/checks": {
-    "status": 404,
+    "status": 200,
     "type": "application/json",
-    "code": "actions.missing",
-    "text_key": "workbench.checks.refusal.no-folder"
+    "keys": [
+      "checks",
+      "folder",
+      "folders",
+      "sandboxed"
+    ]
   },
   "POST <project>/api/agent/checks": {
-    "status": 404,
+    "status": 400,
     "type": "application/json",
-    "code": "actions.missing",
-    "text_key": "workbench.checks.refusal.no-folder"
+    "code": "actions.input_invalid",
+    "text_key": "common.error.invalid"
   },
   "GET <project>/side/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-view (page)": {
     "status": 404,

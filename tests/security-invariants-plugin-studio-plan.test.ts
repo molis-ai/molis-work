@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import type { ConversationAttachment } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { PLUGIN_STUDIO_PERMISSIONS, type StudioBuildResult, type StudioKeptBuild, type StudioPlanState, type StudioUses } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { act, file, handTo, look, openStep, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
+import { act, file, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
 // S-studio-sandbox-contained, what batch 114-2 adds to it: the plan is the creation assistant's to propose and the person's to pick from, the rest
 // of Molis Work is there to be looked up and not to be called, and going back to an earlier build is not raced by the team.
@@ -51,6 +52,27 @@ test("S-studio-sandbox-contained: the team looks up what the platform and other 
   for (const what of ["change", "read"]) assert.ok(/actions\.missing|not offered|not available/iu.test(told[what]!), `${what}: ${told[what]}`);
   // Outside a round of the draft there is no team to look it up for.
   await assert.rejects(world.call("capabilities.find", { build_uuid: draft }, { ...world.person, audience: "agent", principal: simulatedPrincipal("agent", "agent:x") }), { code: "plugin_builder.requirements_locked" });
+});
+
+test("S-studio-sandbox-contained: what the person hands to one draft goes along with their message as its words, is no other draft's, and goes with the draft", { timeout: 60_000 }, async t => {
+  const seen: string[] = [];
+  const world = await studioWorld(t, { lead: [body => { seen.push(saidIn(body)); return "I see it."; }] });
+  const mine = (await world.draft("Expenses")).build_uuid, other = (await world.draft("Another")).build_uuid;
+  const hand = (build_uuid: string, file_name: string, text: string) => world.call<{ attachment: ConversationAttachment; sheets?: { name: string; rows: number }[] }>("files.attach", { build_uuid, file_name, data_base64: Buffer.from(text).toString("base64") });
+  const { attachment, sheets } = await hand(mine, "november.csv", 'What,Amount\n"Taxi, airport",128.50\nLunch,36\n');
+  assert.deepEqual(sheets, [{ name: "november", rows: 3 }]);
+  // Another draft cannot send it, and nothing was sent when it tried.
+  await assert.rejects(world.call("session.send", { build_uuid: other, text: "Use this", attachments: [attachment.ref] }), { code: "material.attachment.not_found" });
+  assert.equal(world.drafts.session(other), null);
+  // Only the person hands something over.
+  await assert.rejects(world.call("files.attach", { build_uuid: mine, file_name: "x.txt", data_base64: "eA==" }, { ...world.person, audience: "agent", principal: simulatedPrincipal("agent", "agent:x") }), { code: "actions.forbidden" });
+  await world.call("session.send", { build_uuid: mine, text: "Sort these out", attachments: [attachment.ref] });
+  await world.until(async () => (await world.session(mine)).latest_run?.ended_at);
+  assert.ok(seen[0]!.includes("Sort these out") && seen[0]!.includes("Taxi, airport"), seen[0]);
+  await world.call("drafts.delete", { build_uuid: mine });
+  const back = (await world.draft("Again")).build_uuid;
+  await assert.rejects(world.call("session.send", { build_uuid: back, text: "Use it", attachments: [attachment.ref] }), { code: "material.attachment.not_found" });
+  assert.equal(readdirSync(join(world.home, "conversation-attachments", "blobs")).filter(name => !name.startsWith(".")).length, 0, "its bytes are gone too");
 });
 
 test("S-studio-sandbox-contained: going back to an earlier build stops the team first, and nothing it had under way is written over the source that came back", { timeout: 90_000 }, async t => {

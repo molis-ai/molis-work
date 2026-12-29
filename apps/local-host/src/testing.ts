@@ -91,6 +91,7 @@ export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.j
 export { seedUseRules, withFunctionsService } from "./judgment-rules-host.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
+export { pluginStudioAttachments } from "./plugin-studio/attachments.js";
 export { pluginPackageExport, pluginInstallProvider, pluginTrialRenewalOf } from "./plugin-install-composition.js";
 export { pluginAgentRegistration } from "./plugin-instructions.js";
 export { agentMcpKitEntries } from "./kit-actions.js";

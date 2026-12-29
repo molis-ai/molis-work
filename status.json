@@ -1,6 +1,6 @@
 {
-  "revision": "c2179652466222fd41f7794d1afea71de32b152d",
-  "generatedAt": "2026-12-29T07:21:12Z",
+  "revision": "36460f93f8569731aef9095a1c8edfc61d29d7ab",
+  "generatedAt": "2026-12-29T07:34:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c2179652466222fd41f7794d1afea71de32b152d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/36460f93f8569731aef9095a1c8edfc61d29d7ab/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10139,10 +10139,6 @@
     {
       "number": 4588,
       "title": "contracts 补查、plugin-runtime、host-base、design-system 精简，上层改用底层已有的方法"
-    },
-    {
-      "number": 4589,
-      "title": "Feed 的内容列表带上来源给的发布日期"
     },
     {
       "number": 4590,

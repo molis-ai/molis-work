@@ -135,14 +135,15 @@ test("a linked folder belongs to one work item and remains available from that i
         return { left: buttons[0].getBoundingClientRect().left, right: buttons.at(-1).getBoundingClientRect().right };
       })()`);
       const panel = await box("#mt-contents");
-      assert.equal(panel.left, tools.left);
+      assert.equal(panel.width, 320);
+      assert.ok(panel.left < tools.left, "the preview has its own reading width");
       assert.equal(panel.right, tools.right);
       assert.ok((await box(line)).right <= panel.left, "the preview leaves the line usable");
       assert.ok(await evaluate(`[...document.querySelectorAll('#mt-contents header button')].filter(el => el.checkVisibility()).every(el => {
         const r = el.getBoundingClientRect(), p = el.closest('dialog').getBoundingClientRect();
         return r.width > 0 && r.left >= p.left && r.right <= p.right;
       })`), "the header actions fit the visible column");
-      return panel.width;
+      return { panel, tools };
     };
     const full = await auto();
     await centered(line);
@@ -153,10 +154,12 @@ test("a linked folder belongs to one work item and remains available from that i
     await click("[data-directory-toggle]");
     await waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
     await browser.setViewport(800, 860);
-    assert.ok(await auto() < full);
+    const narrow = await auto();
+    assert.ok(narrow.tools.right - narrow.tools.left < full.tools.right - full.tools.left, "the bottom bar fits fewer tools");
+    assert.equal(narrow.panel.width, full.panel.width);
     await shot("narrow-rail");
     await browser.setViewport(1280, 860);
-    assert.equal(await auto(), full);
+    assert.deepEqual(await auto(), full);
     await click("#mt-contents [data-ref-close]");
     await openSideTool(browser, "files");
     await waitFor("document.querySelector('.side-panel-divider')?.checkVisibility()");
@@ -164,7 +167,7 @@ test("a linked folder belongs to one work item and remains available from that i
     for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft" }, sessionId);
     await settled();
     const rail = await box("[data-side-panel]");
-    assert.equal(rail.width, full + 24);
+    assert.equal(rail.width, full.panel.width + 24);
     await click('[data-side-block="files"] [data-side-close]');
     await waitFor("document.body.dataset.sideOpen !== 'true'");
     await click(opener);

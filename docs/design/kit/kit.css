@@ -2048,7 +2048,7 @@
   body.immersive-workbench .assistant-block-title { color: var(--ink); font-size: 12px; font-weight: 600; }
   body.immersive-workbench .assistant-block-sub { margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
   /* The name opens what it names, and its target is the whole row; the row's own actions sit above it. */
-  body.immersive-workbench .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent, var(--ink)); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  body.immersive-workbench .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent-strong); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
   body.immersive-workbench .assistant-side-action:hover:not(:disabled) { background: var(--nav-active); }
   body.immersive-workbench .assistant-side-action { transition: background-color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
   body.immersive-workbench .assistant-side-action[aria-busy="true"] { color: var(--muted); cursor: progress; }
@@ -2750,8 +2750,7 @@
   }
   body.immersive-workbench .plugin-market-body .mw-card:hover { border-color: var(--line-strong); }
   /* A card with a third action keeps its description readable and moves the actions to a row of their own. */
-  body.immersive-workbench .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
-  body.immersive-workbench .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
+  body.immersive-workbench .plugin-market-body .mw-card:has(> :nth-child(3 of .mw-btn:not([hidden]))) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
   body.immersive-workbench .plugin-market-icon { border-radius: 8px; background: var(--nav-hover); color: var(--ink-soft); }
   body.immersive-workbench .plugin-market-installed-row > * { transition: border-color var(--dur-hover) var(--ease-quint); }
 

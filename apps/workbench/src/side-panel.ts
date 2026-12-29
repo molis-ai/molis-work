@@ -404,14 +404,14 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-body :is(p,ul,ol,blockquote){margin:0 0 .8em}
 .side-files-body blockquote{padding-left:12px;border-left:3px solid var(--line);color:var(--ink-soft,var(--ink))}
 .side-files-body code{padding:1px 4px;border-radius:4px;background:var(--wash,var(--nav-hover));font:12px var(--font-mono,ui-monospace,monospace)}
-.side-files-body a{color:var(--accent)}
+.side-files-body a{color:var(--accent-strong)}
 .side-files-body .file-preview-table{overflow:auto;border:1px solid var(--line);border-radius:8px}
 .side-files-body .file-preview-table table{border-collapse:collapse;min-width:100%;font-size:12px}
 .side-files-body .file-preview-table :is(th,td){border-width:0 0 1px;padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .side-files-body .file-preview-table th{position:sticky;top:0;background:var(--paper);font-weight:600}
 .side-files-truncated,.side-files-problem{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink-soft,var(--ink));font-size:12px}
 .side-files-source{margin:0 0 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
-.side-files-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.side-files-link{padding:0;border:0;background:none;color:var(--accent-strong);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .side-files-link:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
 .side-files-state{max-width:42%;overflow-wrap:anywhere}
 @container side-panel (width < 265px){

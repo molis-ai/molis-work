@@ -245,7 +245,7 @@ export const COMPOSITION_STYLES = `
   .mw-rails .mw-item[data-state="done"] strong { color: var(--muted); font-weight: var(--weight-body, 400); }
   .mw-rails .mw-item__end { gap: 16px; margin-inline-start: 16px; }
   .mw-rails__fact { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
-  .mw-rails__fact[data-agent="working"] { color: var(--accent); }
+  .mw-rails__fact[data-agent="working"] { color: var(--accent-strong); }
   .mw-rails__fact[data-tone="waiting"] { color: var(--amber); }
   .mw-rails__fact[data-tone="failed"] { color: var(--red); }
   /* A row that opens something is one target; what else it offers stands over it. */

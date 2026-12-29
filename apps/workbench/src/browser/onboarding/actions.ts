@@ -100,7 +100,12 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "read-again": () => run(() => flow.readAgain()),
     "say-more": () => { const words = document.querySelector<HTMLTextAreaElement>("#ob-more")?.value.trim(); if (words) return run(() => flow.tell(words)); },
     "plan-again": () => run(() => flow.showPlan()),
-    adopt: () => run(() => flow.adopt()),
+    adopt: () => run(async () => {
+      const journey = selection.journey;
+      // A lost reply can leave this page in selection after the Host has already finished.
+      if (journey?.pick && journey.phase === "selecting" && flow.adopting().state === "idle") await saves.save();
+      await flow.adopt();
+    }),
     "undo-tidy": () => run(() => flow.undoTidy()),
     land: () => flow.land(),
     // While the space is being set up nothing else can be pressed, but this can: it is said on that very step.
@@ -273,8 +278,15 @@ export function bindActions(host: ActionHost) {
       if (field.value.trim() && question?.type === "choice" && !question.multiple) reply.indexes.clear();
       host.replies.set(index, reply); render();
     }
-    else if (field.id === "ob-title-word") choices.title = field.textContent;
-    else if (field.id === "ob-first-word") choices.firstTask = field.textContent;
+    else if (field.id === "ob-title-word" || field.id === "ob-first-word") {
+      const title = field.id === "ob-title-word", words = field.textContent;
+      if (title) choices.title = words;
+      else choices.firstTask = words;
+      if (journey.pick && journey.phase === "selecting") {
+        journey.pick[title ? "title" : "first_task"] = words;
+        later();
+      }
+    }
   });
   // Drawn again only once the words are done, so the caret never moves under the person's fingers.
   host.frame.addEventListener("focusin", event => { const { setupName } = (event.target as HTMLElement).dataset; if (setupName) flow.setups.point(setupName); });

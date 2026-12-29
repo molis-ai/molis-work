@@ -254,7 +254,11 @@ export function fillAllTabsMenu(
     );
     if (tab.id === pane.activeTabId || workspace.pluginGroups.shows(pane, tab))
       row.setAttribute("aria-current", "true");
-    if (section.color) row.style.setProperty("--group-color", section.color);
+    if (section.color) {
+      row.classList.add("mw-category");
+      row.style.setProperty("--category", section.color);
+      row.style.setProperty("--group-color", "var(--category-mark)");
+    }
     const notStarted = tab.kind !== "system" && workspace.failedPlugin(tab.plugin),
       recordGone = workspace.goneRecord(tab);
     if (recordGone) row.dataset.tabState = "gone";
@@ -299,7 +303,8 @@ export function fillAllTabsMenu(
         head = group.querySelector<HTMLElement>(".mw-menu__label");
       if (color && head) {
         const dot = document.createElement("span");
-        dot.className = "tab-menu-dot";
+        dot.className = "tab-menu-dot mw-category";
+        dot.style.setProperty("--category", color);
         dot.setAttribute("aria-hidden", "true");
         head.prepend(dot);
         group.style.setProperty("--group-color", color);

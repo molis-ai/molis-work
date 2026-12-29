@@ -38,7 +38,7 @@ export const SETTINGS_STYLES = `
   .settings-content > .appearance-document { container: appearance-document / inline-size; overflow: auto; overscroll-behavior: contain; padding-bottom: 40px; }
   .appearance-document .mw-settings-section__head { flex-wrap: wrap; gap: 4px 12px; }
   .appearance-document .mw-settings-section__head > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-  .appearance-choices .mw-look-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+  .appearance-choices .mw-look-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
   .appearance-choices .mw-look-card .mw-look-card__pick {
     grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 9px 0; padding: 0; border: 0; background: none; box-shadow: none;
   }

@@ -273,8 +273,7 @@ export type FrameUp =
   | { type: "transfer-send"; snapshot: unknown; to: unknown; count?: unknown; coalesceKey?: unknown; tone?: unknown }
   | { type: "transfer-pull"; id: number; from: unknown; look: unknown; thumbnail?: ImageBitmap; to: unknown; count?: unknown }
   | { type: "transfer-source-result"; id: number; snapshot: unknown }
-  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean }
-  | { type: "character-run-target"; active: boolean };
+  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean };
 export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure, "code" | "status" | "callId" | "recovery">>;
 
 export type FrameDown =
@@ -339,7 +338,6 @@ export type FrameDown =
   | { type: "frame-refused"; of: "context"; code: string; message: string }
   | { type: "frame-refused"; of: "storage"; code: string; message: string; area: "localStorage" | "sessionStorage"; key: string; current: string | null }
   | { type: "toolbar-action"; id: string; event?: string; action_id?: string }
-  | { type: "character-run-open"; detail: unknown }
   | { type: "collapse" } | { type: "dispose" };
 
 declare global {

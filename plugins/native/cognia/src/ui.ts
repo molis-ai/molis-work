@@ -31,7 +31,7 @@ export const COGNIA_STYLES = `
   strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); }
   small { font-size: 12px; line-height: 18px; color: var(--muted); }
   > :is(kbd, em) { flex: none; }
-  > em { font-size: 12px; font-style: normal; color: var(--accent); }
+  > em { font-size: 12px; font-style: normal; color: var(--accent-strong); }
 }
 .cognia-group {
   display: flex; gap: 8px; margin: 24px 0 4px; padding: 0 12px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted);
@@ -152,7 +152,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   blockquote { padding: 12px 16px; border-radius: 10px; background: var(--surface-soft); color: var(--ink-soft); }
   pre { padding: 16px; border-radius: 10px; background: var(--surface-soft); white-space: pre-wrap; font: 13px/1.8 var(--font-mono, ui-monospace, monospace); color: var(--ink-soft); }
 }
-.cognia-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; &:hover { color: var(--accent); text-decoration-color: currentColor; } }
+.cognia-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; &:hover { color: var(--accent-strong); text-decoration-color: currentColor; } }
 .cognia-lost { color: var(--muted); border-bottom: 1px dotted var(--line-strong); }
 .cognia-cite, .cognia-beside > b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 6px; background: var(--nav-active); color: var(--ink-soft); font-size: 11px; line-height: 1; font-weight: 400; font-variant-numeric: tabular-nums; }
 .cognia-cite { margin: 0 1px 0 4px; border: 0; font-family: inherit; vertical-align: 2px; cursor: pointer; &:focus-visible { outline: var(--focus-stroke); } }

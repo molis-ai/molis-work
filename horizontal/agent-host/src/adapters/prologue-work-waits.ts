@@ -6,24 +6,14 @@ import { askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-int
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { calledBy, personsOwn, WAITS_FOR_PARTS } from "../dispatch/parts.js";
 import { agentErrors } from "../errors.js";
+import { ENDED, type Node } from "./prologue-board-nodes.js";
 import type { ContinuationStarts, DueContinuation } from "./prologue-collaboration.js";
 import { projectQuestion } from "./prologue-questions.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
-export type Board = ReturnType<Runtime["boards"]["get"]>;
-
-export type Node = Board["nodes"][number];
-
-export const JOB = "job.";
-
-/** The work's own step: its rounds stand on it while the work goes on. */
-export const ROOT = "work";
-
 export const OVER: readonly Node["state"][] = ["succeeded", "failed", "cancelled", "needs-reconciliation"];
-
-export const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 
 const NOT_NOW: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "WAIT_ALREADY_ARMED", "TASKBOARD_STALE_GENERATION"];
 

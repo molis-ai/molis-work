@@ -11835,6 +11835,7 @@
     "workbench.settings-work-records.tab-gaps": "記録範囲と欠損",
     "workbench.settings-work-records.loading": "作業記録の設定を読み込み中…",
     "workbench.settings-work-records.load-failed": "作業記録を読み込めませんでした。少し待ってから再度お試しください。",
+    "workbench.settings-work-records.saved-refresh-failed": "設定を保存しました。その他の情報は更新できませんでした。",
     "workbench.settings-work-records.save-failed": "作業記録の設定を保存できませんでした。少し待ってから再度お試しください。",
     "workbench.settings-work-records.cleanup-unconfirmed": "削除結果を確認できませんでした。もう一度プレビューして、残っている記録を確認してください。",
     "workbench.settings-work-records.preview-again": "再プレビュー",

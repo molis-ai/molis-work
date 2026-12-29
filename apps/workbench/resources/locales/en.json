@@ -12983,6 +12983,7 @@
     "workbench.settings-work-records.tab-gaps": "Coverage and gaps",
     "workbench.settings-work-records.loading": "Loading work record settings…",
     "workbench.settings-work-records.load-failed": "Couldn’t load work records. Try again shortly.",
+    "workbench.settings-work-records.saved-refresh-failed": "Settings saved. Other details couldn’t be refreshed.",
     "workbench.settings-work-records.save-failed": "Couldn’t save work record settings. Try again shortly.",
     "workbench.settings-work-records.cleanup-unconfirmed": "Couldn’t confirm which records were deleted. Preview again to see what remains.",
     "workbench.settings-work-records.preview-again": "Preview again",

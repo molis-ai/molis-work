@@ -12,6 +12,7 @@ import type {
   ObservationSettingsView,
   ObservationSpaceView,
 } from "@molis-ai/molis-work-contracts/services/observation";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_RECORD_STYLES } from "@molis-ai/molis-work-design-system/work-records";
 import { invalidateUsage } from "./usage-consent.js";
 import {
@@ -318,13 +319,16 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   }
   const revisions = new Map<string, string>();
   let pending: SettingsWriteInput | undefined;
-  let coverageSeq = 0;
+  let coverageSeq = 0, loadSeq = 0;
 
-  const showError = (err: unknown) => {
+  const showError = (err: unknown, saved = false) => {
     if (!errBox) return;
     if (!err) { errBox.hidden = true; errBox.innerHTML = ""; return; }
     errBox.hidden = false;
-    errBox.innerHTML = alertHtml("danger", '<span data-wr-failure></span>', "", btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "reload" } }));
+    const failure = '<span data-wr-failure></span>';
+    errBox.innerHTML = alertHtml(saved ? "warning" : "danger",
+      saved ? escapeHtml(readText("workbench.settings-work-records.saved-refresh-failed")) : failure,
+      saved ? failure : "", btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "reload" } }));
     molisWorkRequest.show(errBox.querySelector("[data-wr-failure]")!, err, readText("workbench.settings-work-records.load-failed"));
   };
 
@@ -377,6 +381,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   };
 
   const loadAll = async () => {
+    const seq = ++loadSeq;
     showError(null);
     try {
       const [settings, space, preferences] = await Promise.all([
@@ -385,16 +390,18 @@ export function mountWorkRecords(root: HTMLElement): () => void {
         postObservation<SettingsValues>("preferences/read", { keys: ["observation.retention", "observation.space_reminder"] }),
         fetchCoverage(),
       ]);
-      if (!root.isConnected) return;
+      if (seq !== loadSeq || !root.isConnected) return;
       for (const preference of preferences.values) revisions.set(preference.key, preference.revision);
       S.periodDraft = undefined;
       S.settings = settings; S.space = space;
       render();
-    } catch (err) { if (root.isConnected) showError(err); }
+    } catch (err) { if (seq === loadSeq && root.isConnected) showError(err); }
   };
 
   const updateSettings = async (patch: WorkRecordsPatch, msg = "") => {
     if (S.busy) return;
+    ++loadSeq;
+    let confirmed = false;
     S.busy = true; showError(null); render();
     try {
       const preference: { key: string; value: JsonValue } | undefined = patch.retention_mode !== undefined ? { key: "observation.retention", value: patch.retention_mode }
@@ -410,22 +417,35 @@ export function mountWorkRecords(root: HTMLElement): () => void {
         const saved = await postObservation<SettingsValues>("preferences/write", pending, readText("workbench.settings-work-records.save-failed"));
         for (const setting of saved.values) revisions.set(setting.key, setting.revision);
         pending = undefined;
+        // Keep the acknowledged setting even when the separate refresh fails.
+        const receipt = saved.values.find(item => item.key === preference.key);
         if (patch.retention_mode !== undefined) S.periodDraft = undefined;
+        if (S.settings && receipt?.state === "ok") {
+          confirmed = true;
+          if (patch.retention_mode !== undefined && receipt.value === patch.retention_mode) {
+            S.settings = { ...S.settings, retention: { ...S.settings.retention, mode: patch.retention_mode } };
+          } else if (patch.space_reminder_bytes !== undefined && receipt.value && typeof receipt.value === "object" && !Array.isArray(receipt.value)) {
+            const bytes = receipt.value.bytes;
+            S.settings = { ...S.settings, space_reminder_bytes: typeof bytes === "number" ? bytes : null };
+            S.editingRem = false;
+          }
+        }
         S.settings = await postObservation<ObservationSettingsView>("settings");
       } else {
         try { S.settings = await postObservation<ObservationSettingsView>("settings/set", patch, readText("workbench.settings-work-records.save-failed")); }
         finally { if (patch.uses?.statistics !== undefined || patch.paused !== undefined) invalidateUsage(); }
+        confirmed = true;
       }
       const [space] = await Promise.all([postObservation<ObservationSpaceView>("space"), fetchCoverage()]);
       S.space = space;
       if (patch.space_reminder_bytes !== undefined) S.editingRem = false;
       if (msg) window.molisAnnounce?.(msg);
     } catch (err) {
-      if ((err as { status?: number } | null)?.status === 409 && root.isConnected) {
+      if (!confirmed && (err as { status?: number } | null)?.status === 409 && root.isConnected) {
         pending = undefined; S.busy = false;
         await loadAll();
       }
-      if (root.isConnected) showError(err);
+      if (root.isConnected) showError(err, confirmed);
     } finally {
       S.busy = false;
       if (root.isConnected) {
@@ -437,7 +457,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
 
   bindWorkRecordsEvents({ root, dlg, projects, S, render, showError, loadAll, fetchCoverage, refreshPreview, updateSettings });
   void loadAll();
-  return () => { void loadAll(); };
+  return () => { if (!S.busy) void loadAll(); };
 }
 
 const mounted = new WeakMap<HTMLElement, () => void>();

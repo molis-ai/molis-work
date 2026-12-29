@@ -361,6 +361,7 @@ class FakeElement {
       node.parentElement = this;
       this.children.push(node);
       if (this.tagName === "SELECT" && node.tagName === "OPTION") {
+        if (node._selected && !this.hasAttribute("multiple")) for (const prior of this.options) prior._selected = false;
         this.options.push(node);
         if (this.options.length === 1 && !node._selected) { node._selected = true; node._defaultSelected = true; }
       }
@@ -946,6 +947,102 @@ function mockMatterDom(t: import("node:test").TestContext) {
   provide(FakeElement.prototype, { getAnimations: () => [], showPopover: noop, hidePopover: noop });
   return { noop, provide };
 }
+
+async function recordsSettings(t: import("node:test").TestContext, tab: "clean" | "space") {
+  const { provide } = mockMatterDom(t);
+  provide(globalThis, { HTMLInputElement: FakeElement, HTMLSelectElement: FakeElement, BroadcastChannel: undefined });
+  const { mountWorkRecords } = await import("../apps/workbench/src/browser/work-records/entry.js");
+  const root = doc.createElement("div");
+  root.dataset.wrInitialTab = tab;
+  root.innerHTML = '<div data-wr-error hidden></div><div data-wr-panel></div>';
+  doc.body.append(root);
+  return { root, mountWorkRecords, provide };
+}
+
+test("a confirmed retention change survives a failed refresh and ignores an earlier settings read", async t => {
+  const { root, mountWorkRecords } = await recordsSettings(t, "clean");
+  const panel = root.querySelector("[data-wr-panel]")!;
+  const mode = () => panel.querySelector("[data-wr-period]")!.value;
+  const error = root.querySelector("[data-wr-error]")!;
+  const writes: unknown[] = [];
+  let period = "90", reads = 0;
+  const slow = Promise.withResolvers<void>();
+  requestHandler = async (url, init) => {
+    if (url.endsWith("/settings")) {
+      const retention = { mode: period, requirements: [] };
+      const request = ++reads;
+      if (request === 2) await slow.promise;
+      if (request === 3) throw makeError("Could not reload settings");
+      return { retention, evaluation_holds: { count: 0, retention_days: 30 } };
+    }
+    if (url.endsWith("/preferences/write")) {
+      const { change } = init!.body as { change: { set: string } };
+      writes.push(change);
+      period = change.set;
+    }
+    if (url.includes("/preferences/")) return { values: [{ key: "observation.retention", state: "ok", value: period, revision: String(writes.length) }] };
+    if (url.endsWith("/space") || url.endsWith("/coverage")) return {};
+    assert.fail(url);
+  };
+  const refresh = mountWorkRecords(root as unknown as HTMLElement);
+  await flush();
+  assert.equal(mode(), "90");
+  refresh();
+  const field = panel.querySelector("[data-wr-period]")!;
+  field.value = "30";
+  field.dispatchEvent(new FakeEvent("change"));
+  assert.equal(writes.length, 0);
+  panel.querySelector("[data-wr-act=applyPeriod]")!.click();
+  await flush();
+  assert.deepEqual(writes, [{ set: "30" }]);
+  assert.equal(error.hidden, false);
+  assert.equal(mode(), "30");
+  assert.equal(panel.querySelector("[data-wr-act=applyPeriod]"), null);
+  error.querySelector("[data-wr-act=reload]")!.click();
+  await flush();
+  assert.equal(error.hidden, true);
+  assert.equal(mode(), "30");
+  slow.resolve();
+  await flush();
+  assert.equal(mode(), "30", "an earlier read cannot restore the 90-day setting");
+  assert.equal(writes.length, 1, "retrying after the receipt only reloads the page");
+});
+
+test("the saved space reminder stays on screen if the follow-up request fails", async t => {
+  const { root, mountWorkRecords, provide } = await recordsSettings(t, "space");
+  const writes: unknown[] = [];
+  const value = { key: "observation.space_reminder", state: "ok", value: {}, revision: "1" };
+  requestHandler = async (url, init) => {
+    if (url.endsWith("/settings")) {
+      if (writes.length) throw makeError("Could not reload settings");
+      return { retention: { mode: "90" }, recording: {}, space_reminder_bytes: null };
+    }
+    if (url.endsWith("/preferences/write")) {
+      const { change } = init!.body as { change: { set: { bytes: number } } };
+      writes.push(change);
+      return { values: [{ ...value, value: change.set, revision: "2" }] };
+    }
+    if (url.endsWith("/preferences/read")) return { values: [value] };
+    if (url.endsWith("/space")) return { by_kind: [], by_project: [], total_bytes: 1000 };
+    if (url.endsWith("/coverage")) return {};
+    assert.fail(url);
+  };
+  mountWorkRecords(root as unknown as HTMLElement);
+  await flush();
+  const toggle = root.querySelector("[data-wr-act=remToggle]")!;
+  toggle.checked = true;
+  toggle.dispatchEvent(new FakeEvent("change"));
+  const field = root.querySelector("[data-wr-rem-input]")!;
+  field.value = "3.5";
+  provide(field, { reportValidity: () => true });
+  root.querySelector("[data-wr-act=remSave]")!.click();
+  await flush();
+  assert.deepEqual(writes, [{ set: { bytes: 3_500_000_000 } }]);
+  assert.equal(root.querySelector("[data-wr-error]")!.hidden, false);
+  assert.equal(root.querySelector("[data-wr-act=remSave]"), null);
+  assert.equal(root.querySelector("[data-wr-rem-input]")!.value, "3.5");
+  assert.equal(root.querySelector("meter")!.getAttribute("max"), "3500000000");
+});
 
 const linkedDirectory = (name: string) => ({
   workspace_id: name, canonical_path: "/folders/" + name, display_name: name,

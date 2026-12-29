@@ -288,18 +288,17 @@ function openPickerSession(
     },
     confirmPick(picked) {
       if (closed || !callbacks.isCurrent(session)) return;
-      clearQuery();
-      void (async () => {
-        try {
-          if (!scope.alive || !scope.visible || !visible() || frame.hidden) { callbacks.closeActive(null); return; }
+      if (!scope.alive || !scope.visible || !visible() || frame.hidden) { callbacks.closeActive(null); return; }
+      // Back, a new search or another choice supersedes this result just like a list read.
+      session.runQuery(
+        async () => {
           await checkPageGrant(route, pageId, scope, { signal: sessionSignal });
           scope.assertCurrent(sessionSignal);
-          if (callbacks.isCurrent(session) && !closed && scope.visible && visible() && !frame.hidden) callbacks.closeActive(picked);
-          else if (callbacks.isCurrent(session)) callbacks.closeActive(null);
-        } catch {
-          if (callbacks.isCurrent(session)) callbacks.closeActive(null);
-        }
-      })();
+        },
+        () => callbacks.closeActive(scope.visible && visible() && !frame.hidden ? picked : null),
+        () => callbacks.closeActive(null),
+        0,
+      );
     },
     close(picked) {
       if (closed) return;

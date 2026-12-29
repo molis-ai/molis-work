@@ -2150,7 +2150,7 @@ test("P1-15 shell-event-stream recomputes followerGap on bfcache pageshow and de
   sub.close();
 });
 
-test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async () => {
+test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async t => {
   const parentScript = buildSync({
     entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker",
@@ -2172,6 +2172,7 @@ test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus acros
     },
   };
   let failPick = false;
+  const delays: Promise<void>[] = [];
   const zhText = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
   const parentGlobal: Record<string, unknown> = {
     window: { innerWidth: 1280, innerHeight: 800 },
@@ -2180,11 +2181,12 @@ test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus acros
     setTimeout, clearTimeout,
     AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math,
     molisWorkRequest: async (url: string) => {
+      if (delays.length) await delays.shift();
       if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
       if (url.endsWith("/api/composer/sources")) return { sources: [{ capability_id: "todo.pick", provider_id: "p-todo", provider: "Todo", title: "Tasks" }] };
       if (url.endsWith("/api/composer/pick")) {
         if (failPick) throw new Error("offline");
-        return { items: [{ title: "Alpha", ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } } }] };
+        return { items: ["Alpha", "Beta"].map((title, index) => ({ title, ref: { subject: { kind: "todo", id: String(index + 1) }, pin: { mode: "current" } } })) };
       }
       throw new Error("unexpected " + url);
     },
@@ -2267,6 +2269,47 @@ test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus acros
     fakeDoc.dispatch("pointerdown", { target: body });
     await tick();
     assert.equal(frameFocused, focusBeforeOutside, "outside click does not steal focus back to frame");
+
+    const settled = () => new Promise<void>(resolve => setImmediate(resolve));
+    for (const [index, next] of ["choose again", "second reply first", "back", "search", "cancel", "close", "single choice"].entries()) {
+      await t.test("a pending selection followed by " + next, async () => {
+        const call = index + 3, start = posted.length;
+        handler({ type: "composer-picker-open", call, mode: "sources", layer: "ai", credential: "g" + call });
+        await settled();
+        const picker = body.querySelector("[data-composer-frame-picker]")!;
+        picker.querySelector("[data-composer-picker-source]")!.dispatchEvent({ type: "click" });
+        await settled();
+        const [first, second] = picker.querySelectorAll("[data-composer-picker-item]");
+        const original = Promise.withResolvers<void>(), latest = Promise.withResolvers<void>();
+        delays.push(original.promise);
+        first!.dispatchEvent({ type: "click" });
+        if (next === "choose again" || next === "second reply first") {
+          delays.push(latest.promise);
+          second!.dispatchEvent({ type: "click" });
+          if (next === "second reply first") { latest.resolve(); await settled(); }
+        } else if (next === "back") picker.querySelector("[data-composer-picker-back]")!.dispatchEvent({ type: "click" });
+        else if (next === "search") {
+          const field = picker.querySelector("[data-composer-picker-query]")!;
+          field.value = "后续输入";
+          field.dispatchEvent({ type: "input" });
+        } else if (next === "cancel") fakeDoc.dispatch("keydown", { key: "Escape" });
+        else if (next === "close") handler({ type: "composer-picker-close", call });
+        original.resolve();
+        await settled();
+        const result = () => (posted.slice(start) as Array<{ picked: { title: string } | null }>).map(reply => reply.picked?.title ?? null);
+        if (next === "cancel" || next === "close") return assert.deepEqual(result(), [null]);
+        if (next === "second reply first") return assert.deepEqual(result(), ["Beta"]);
+        if (next === "single choice") return assert.deepEqual(result(), ["Alpha"]);
+        assert.deepEqual(result(), []);
+        if (next === "back") assert.ok(picker.querySelector("[data-composer-picker-source]"));
+        if (next === "search") assert.equal(picker.querySelector("[data-composer-picker-query]")?.value, "后续输入");
+        if (next === "choose again") latest.resolve();
+        else if (next === "search") picker.querySelectorAll("[data-composer-picker-item]")[1]!.dispatchEvent({ type: "click" });
+        else fakeDoc.dispatch("keydown", { key: "Escape" });
+        await settled();
+        assert.deepEqual(result(), next === "back" ? [null] : ["Beta"]);
+      });
+    }
   } finally {
     for (const fn of disposers) fn();
   }

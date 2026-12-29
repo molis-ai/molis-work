@@ -63,6 +63,10 @@
 
 首页调整布局时，快捷建议会直接发送。原按钮写的是「把 B 放到最前面」，点击前同一位置的建议已变成 C，就只显示新建议，不发送也不写草稿。原位置内容仍相同、仍可操作时按本人所选发送。用 `tests/composer.e2e.test.ts` 模拟读取变化，`tests/home-ask.e2e.test.ts` 覆盖实际首页。
 
+### 插件页输入框选择材料
+
+插件页输入框的「＋」来源和「@」提及共用工作台的选择面板。点选材料后等待回执时，改选另一条只附上最后选中的材料。修改搜索、返回来源列表、关闭或取消后不附上此前点选的材料。保留各次既有检查、输入法和焦点处理，选择只附到输入框，不自动发送。用 `node scripts/run-tests.mjs --test-name-pattern='^P1-22 composer-source-picker' tests/plugin-frame-browser-diagnostics.test.ts` 对照单选、异步改选、搜索、返回和取消。
+
 ### 演示稿大纲的文档列表
 
 在大纲中选过文档后，刷新列表遇到临时故障时，点「再试一次」要重新读取来源和所有后续页。保留粘贴的原文，仍按来源和文档编号找回选择。原文档不可用时请本人重选，不能用其他来源的同编号替代。重试只读列表，不生成大纲，不调用模型。用 `node scripts/run-tests.mjs --test-name-pattern="PPT outline document retry" tests/ppt-actions.test.ts` 验证首次成功、刷新失败、重试成功和选择保留。

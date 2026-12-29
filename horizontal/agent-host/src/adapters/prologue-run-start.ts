@@ -205,7 +205,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     await execution?.beforeStart?.();
     requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
   } catch (error) { images.release(); throw error; }
-  const memoryBinding = createRunMemoryBinding(role.memory, check);
+  const memoryBinding = createRunMemoryBinding(role.memory, check, execution?.assertBeforeDispatch ? () => execution.assertBeforeDispatch!() : undefined);
   // The share of the window a round's own picks have is what those chosen for it may fill.
   const chosen = skillMaterials(role.skills ?? [], skillAutoChars(frozen.model_context?.window_tokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS), (runtime.budgets ?? DEFAULT_ASSISTANT_BUDGETS).untrustedChars);
   if (chosen.length) select?.(CHOSEN_SKILL);

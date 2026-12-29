@@ -8,6 +8,8 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { RoundChanges, takeBack, undoneFor, undoReader } from "../apps/local-host/dist/plugin-changes.js";
+import { capabilityStepReader } from "../apps/local-host/dist/action-words.js";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
 
 installHostUiText();
@@ -87,4 +89,41 @@ test("a late result preserves the time and the receipts of a change spent by the
     f.told().told();
   });
   assert.equal(f.told(), undefined);
+});
+
+test("P2-8② takeBack formats the returned undo title using the supplied localized capability step reader", async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-plugin-change-locale-")));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const pluginId = "11111111-1111-4111-8111-111111111111";
+  const make: ActionView = {
+    capability_id: "ext.notes.make", operation: "command", availability: { available: true },
+    provider: { kind: "plugin", provider_id: pluginId, title: "Raw Plugin", plugin_id: pluginId, title_text: { owner: pluginId, key: "ext-notes.plugin.name" } },
+    action: {
+      title: "Raw Make", title_text: { key: "ext-notes.make.title" }, description: "Add note", effect: "local_write", kind: "operation", scope: "project", audiences: ["user"], permissions: [],
+      subject_kinds: ["note"], input_schema: { type: "object" }, result_subject: { id: "id" },
+      undo: { capability_id: "ext.notes.remove", input: { id: "id" } },
+    },
+  };
+  const remove: ActionView = { ...make, capability_id: "ext.notes.remove", action: { ...make.action, title: "Remove", undo: undefined } };
+  const changes = new RoundChanges(home, "p", "child", () => new Set());
+  changes.all([make, remove]);
+  changes.made(make, {}, { id: "n1", title: "Item 1" }, { run_id: "r1", call_id: "c1" });
+  const run = {
+    ref: { session_id: "parent", run_id: "r" },
+    activity: [{ call_id: "a", name: "subagent", child_run: { session_id: "child", run_id: "r1" } }],
+  } as unknown as AgentRunView;
+  const projectReaders = new Map([[pluginId, {
+    owner: pluginId,
+    textOwner: pluginTextOwner({ plugin_uuid: pluginId, ui: { locales: { text_prefix: "ext-notes" } } }),
+    default: "zh",
+    pack: (locale: string) => ({ owner: pluginId, locale, messages: { "ext-notes.plugin.name": "本地化插件", "ext-notes.make.title": "新建笔记" } }),
+  }]]);
+  const localizedNames = capabilityStepReader({ homeDirectory: home, projectReaders: projectReaders as never });
+  await runWithLocale("zh", async () => {
+    const [before] = undoReader(home, localizedNames)(run).activity[0]!.undos!;
+    assert.equal(before!.title, "本地化插件 · 新建笔记");
+    const undone = await takeBack(home, "p", run, before!.undo_id, async () => async () => {}, () => {}, localizedNames);
+    assert.equal(undone.state, "undone");
+    assert.equal(undone.title, "本地化插件 · 新建笔记");
+  });
 });

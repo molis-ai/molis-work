@@ -178,7 +178,7 @@ function act(label: string, action: string, options: Omit<MwButtonOptions, "labe
 
 /** A row of choices, one pressed; each keeps the focus across a redraw of the page (`data-rk-focus`). */
 function choices(label: string, action: string, items: readonly { value: string; label: string }[], current: string) {
-  return `<div class="mw-toggle-group" role="group" aria-label="${esc(label)}">${items.map(item => renderToggle({ label: item.label, pressed: item.value === current,
+  return `<div class="mw-toggle-group"${action === "filter-status" ? " data-view-switch" : ""} role="group" aria-label="${esc(label)}">${items.map(item => renderToggle({ label: item.label, pressed: item.value === current,
     attrs: { "data-rk-act": action, "data-rk-value": item.value, "data-rk-focus": `${action}:${item.value}` } })).join("")}</div>`;
 }
 

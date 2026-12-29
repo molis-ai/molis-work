@@ -36,7 +36,7 @@ export interface MemoryWritesPorts {
   isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
   recordChange(caller: MemoryCaller, input: { spaces: MemorySpaces; memory_id: string | null; text: string;
     by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
-    content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"] } & (
+    content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"]; expires_at?: string | null } & (
     | { kind: "removed"; character_id?: string | null }
     | { kind: Exclude<MemoryChangeKind, "removed">; character_id: string | null }
   )): MemoryChangeRecord;
@@ -311,7 +311,7 @@ export function createMemoryChanges(ports: MemoryWritesPorts) {
     preferences: ports.preferences, bindTarget: ports.bindChangeTarget,
     purge: (caller, target, version) => purgeMemory(ports, caller, target, version), replaced: (actorId, was, now) => ports.conversations.replaced(actorId, was, now),
     record: (caller, target, original) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(ports, original.entry.memory_id), by: memoryActor(caller), rule: null, undo: null,
-      ...(target ? { kind: "edited" as const, memory_kind: target.meta.kind, character_id: target.meta.character_id, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
+      ...(target ? { kind: "edited" as const, memory_kind: target.meta.kind, character_id: target.meta.character_id, expires_at: target.meta.expires_at, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
         reason: tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared" }
         : { kind: "removed" as const, memory_id: original.entry.memory_id, text: "", reason: null }) }) });
   const helpers: ChangeHelpers = { edits, erases };

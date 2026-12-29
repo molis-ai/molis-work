@@ -414,28 +414,35 @@ export const PRIMITIVE_PLUGIN_MENU = `
 export const PRIMITIVE_PLUGIN_CONTROLS = `
   .mw-tabs__list { display: flex; gap: 4px; }
   .mw-tabs__tab, .mw-dir-row { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint); }
-  .mw-tabs__tab, .mw-toggle, body .mw-toggle-group > :is(button, a) { padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; }
-  .mw-tabs__tab {
-    position: relative; min-height: 30px;
-    &:hover { color: var(--ink); background: var(--nav-hover); }
-    &.is-active { background: var(--nav-active); color: var(--ink); }
+  .mw-tabs__tab, .mw-toggle, body .mw-toggle-group > :is(button, a) {
+    padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit;
   }
+  .mw-tabs__tab { min-height: 30px; }
+  /* The wider tab layout keeps its spacing and target size. Selection is text in both layouts. */
+  .mw-tabs__list--underline { gap: 16px; .mw-tabs__tab { min-height: 36px; padding-inline: 2px; } }
   .mw-toolbar { flex-wrap: wrap; }
-  /* SDK toggles and plain buttons or links in a segmented control use one set of sizes and states. */
-  body .mw-toggle-group {
-    display: inline-flex; gap: 3px; padding: 3px; border: 0; border-radius: 11px; background: var(--control-fill); box-shadow: inset 0 0 0 1px var(--line);
-    > :is(button, a) { min-height: 26px; font-size: 12px; font-weight: var(--weight-control); box-shadow: none; &:hover { color: var(--ink); } }
-    > :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"], .is-current, .is-active) {
-      color: var(--ink); background: var(--paper); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight);
-    }
-  }
-  .mw-toggle {
+  .mw-toggle-group { display: inline-flex; gap: 3px; padding: 3px; border: 0; border-radius: 11px; background: var(--control-fill); box-shadow: inset 0 0 0 1px var(--line); }
+  .mw-toggle, body .mw-toggle-group > :is(button, a) {
+    min-height: 26px; font-size: 12px; font-weight: var(--weight-control); box-shadow: none;
     transition: color var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
-    &:hover:not(:disabled, .is-current) { color: var(--ink); background: var(--nav-hover); }
+    &:hover:not(:disabled, .is-current, [data-view-switch] > *) { color: var(--ink); background: var(--nav-hover); }
     &:disabled { opacity: .42; cursor: not-allowed; }
+    &:is([aria-current=true], [aria-current=page], [aria-pressed=true], .is-current, .is-active) {
+      background: var(--paper); color: var(--ink); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight);
+    }
     &:not(.mw-toggle-group *) {
       min-height: var(--compact-h); font-size: 13px; color: var(--ink-soft);
       &.is-current { background: var(--nav-active); color: var(--ink); box-shadow: none; }
+    }
+  }
+  /* Views share the same state in the workbench, plugin frames and side panels.
+     Keep tab/pressed/current semantics and the target even with no raised chip. */
+  body .mw-toggle-group[data-view-switch] { padding: 0; background: none; box-shadow: none; }
+  body :is([data-view-switch], .mw-tabs__list) > :is(button, a):not(:disabled) {
+    color: var(--muted); font-weight: var(--weight-body); border: 0; background: none; box-shadow: none;
+    &:hover { color: var(--ink); background: none; }
+    &:is([aria-pressed=true], [aria-selected=true], [aria-current=page], [aria-current=true]) {
+      color: var(--accent-strong); font-weight: var(--weight-title); background: none; box-shadow: none;
     }
   }
   /* Choice: a few options side by side; the chosen one is graphite with its check. */
@@ -449,7 +456,7 @@ export const PRIMITIVE_PLUGIN_CONTROLS = `
     &:active { transform: scale(.97); }
     &:is([aria-pressed="true"], [aria-checked="true"], [aria-current="true"]) { background: var(--action); color: var(--action-ink); .mw-choice__check { opacity: 1; transform: none; } }
   }
-  :is(.mw-check, .mw-radio, .mw-tabs__tab, .mw-toggle, .mw-pagination__page, .mw-choice, .mw-calendar__day, .mw-dir-row):focus-visible,
+  :is(.mw-check, .mw-radio, .mw-tabs__tab, .mw-toggle, [data-view-switch] > :is(button, a), .mw-pagination__page, .mw-choice, .mw-calendar__day, .mw-dir-row):focus-visible,
   .mw-switch input:focus-visible + .mw-switch__track { ${CONTAINED_FOCUS_COMPACT}; }
   .mw-choice__label { gap: 8px; white-space: nowrap; svg { width: 16px; height: 16px; flex: none; } }
   .mw-choice__check { width: 12px; opacity: 0; transform: scale(.6); transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-spring); svg { width: 12px; height: 12px; stroke-width: 2; } }
@@ -652,15 +659,6 @@ export const PRIMITIVE_PLUGIN_CARD_TABLE = `
   .mw-glyph-status { width: 20px; height: 20px; flex: none; border-radius: 6px; color: var(--status-tone, var(--ink-soft)); svg { width: 15px; height: 15px; display: block; } }
   .mw-signal-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--status-tone, var(--muted)); }
   .mw-signal { gap: 4px; color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; svg { width: 12px; height: 12px; flex: none; color: var(--faint); } }
-  .mw-tabs__list--underline {
-    gap: 16px; border-bottom: 1px solid var(--line);
-    .mw-tabs__tab {
-      min-height: 36px; padding: 0 2px; border-radius: 0; background: transparent;
-      &:is(:hover, .is-active) { background: transparent; color: var(--ink); }
-      &::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; border-radius: 1px; background: var(--accent); opacity: 0; transform: scaleX(.4); transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-quint); }
-      &.is-active::after { opacity: 1; transform: scaleX(1); }
-    }
-  }
   .mw-section-well { padding: 4px; border-radius: var(--radius-surface); background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); }
   .mw-inset-group { border-radius: var(--radius-item); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 5.5%, transparent), var(--shadow-soft), inset 0 1px 0 var(--edge-highlight); overflow: hidden; }
   .mw-inset-row {
@@ -687,7 +685,7 @@ export const PRIMITIVE_PLUGIN_MEDIA = `
   /* Compact variants shrink the chrome for a mouse. A finger still needs the
      full target in both directions, including buttons inserted after mount. */
   @media (pointer: coarse) {
-    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab) { min-width: 44px; min-height: 44px; }
+    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
     .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
     .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }

@@ -442,7 +442,7 @@ function blocksProblems(value: unknown, actions: readonly Record<string, unknown
     if (of !== undefined && !member(kinds, of)) problems.push(`${at}.of must be an object kind already declared by this plugin's search sources or actions`);
     if (!isGives(block.gives)) return [...problems, `${at}.gives must be one of ${PRESENTATION_BLOCK_GIVES.join(", ")}`];
     const looks: readonly string[] = PRESENTATION_BLOCK_LOOKS[block.gives];
-    if (block.look !== undefined && !looks.includes(String(block.look))) problems.push(`${at}.look must be one of ${looks.join(", ")} for ${block.gives}`);
+    if (block.look !== undefined && (typeof block.look !== "string" || !looks.includes(block.look))) problems.push(`${at}.look must be one of ${looks.join(", ")} for ${block.gives}`);
     const action = ownAction(actions, block.capability_id);
     if (!action) problems.push(`${at} must point to one of this Manifest's own actions (capability_id must match)`);
     else if (!isPresentationBlockReader(action, block.gives, typeof of === "string" ? of : undefined)) {

@@ -50,7 +50,7 @@
 | BL-test-install-pty-permissions | 已完成 | 2026-12-29：`node-pty` 自带的 `spawn-helper` 没有执行位，终端首次启动会给安装来源里的那份补上，而安装摘要把权限算在内，同一份安装因此被判为 refreshed。现在安装出来的那份一律带执行位，摘要也按带执行位算；`tests/install.test.ts` 有用例。 |
 | BL-item-contents-type-names | 已完成 | 2026-12-29 核对：随 [#4302](https://github.com/molis-ai/molis-work/pull/4302) 改为按插件自己的名字分组（`work-item-contents.ts` 的 `renderContentsEntries`），不再显示类型代号。 |
 | BL-944 | 已完成 | 2026-12-29 核对：资料标题和项目名都已没有字数上限，长标题与表情字符整条存入、原样读回（`tests/artifact-document-import.test.ts` SLIM-20）；RAC-438 已递归检查宿主全部子目录（B27G-08，[#2010](https://github.com/molis-ai/molis-work/pull/2010)）；删除项目时比较 `fresh.path !== target.path` 的那段代码已随 [#2371](https://github.com/molis-ai/molis-work/pull/2371) 删除，T-365 没有对象可测。 |
-| BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
+| BL-first-screen-pty-client | 已完成 | 2026-12-28 核对、2026-12-29 补清 `characters/loader.ts` 预加载：助理终端、角色页和插件页均仅在打开终端时按需加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证未打开时不加载。 |
 | BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
 | BL-text-provider-conflict | 已不会发生 | 2026-12-29 按代码核对（没有重现当时的页面）：一份文档只装一次文字上下文，语言脚本再执行一次会直接返回（`language-entry.ts` 的 `installLanguageAssets`）；服务端重复安装同一个提供者不报错（SDK `installUiText`）。 |
 | BL-532 | 不再需要 | 2026-12-28 核对：保留了哪些规则已在卸载结果里说明（BL-915）；插件带来的规则只能用在它自己声明的用途上，别处选不到（`judgment-uses.ts` 的 `other_use`），卸载时没有另外的绑定会丢。确认框已说明数据会一并删除。 |
@@ -59,7 +59,7 @@
 | BL-092 | 文案已改 | 2026-12-29 核对：侧栏现在写「这个插件没有提供预览，可以在插件中打开。」（`workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin`），不再把日程叫成文件。 |
 | BL-b35-stored-text-keys | 已完成 | 2026-12-28 核对：引导读不了外部会话的原因已存键（`context-onboarding-sources.ts` 的 `sessionReadRefusal`）；看图能力没标注时的提示已是平台唯一一条英文内部提示 `vision.unmarked`。 |
 | BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |
-| BL-platform-live-announcer | 已完成 | 2026-12-28，播报原语已随 [#2524](https://github.com/molis-ai/molis-work/pull/2524) 进平台；最后一处在同一行上切换角色的审批卡改用它。各页面自己固定角色的状态行保留。 |
+| BL-platform-live-announcer | 已完成 | 2026-12-28 播报原语随 [#2524](https://github.com/molis-ai/molis-work/pull/2524) 进平台、审批卡改用它；2026-12-29 补齐 `announce.ts` 的 `alertHeld` 保留窗并移除侧栏私有 `say`。各页面自己固定角色的状态行保留。 |
 | BL-945 | 委托验收通过 | 2026-12-26，[状态环在组件板与 Goals 中的呈现](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-946 | 委托验收通过 | 2026-12-26，[空项目首次新建 Goal 的触发时机](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-947 | 旧要求已替换 | 2026-12-26，[旧首页日期条与按日轮询已移除](qa/2026-12-26/backlog-acceptance.md)。 |

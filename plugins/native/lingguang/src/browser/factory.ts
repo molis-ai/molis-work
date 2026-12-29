@@ -45,7 +45,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
       ${side ? `<div class="lingguang-heading">${back}${title}${about}</div>` : ""}
       <div class="plugin-stage-detail-bar">
         ${side ? "" : back + about}
-        <div class="mw-toggle-group mw-stage-tabs lingguang-views" data-slot="toggle-group" role="tablist" aria-label="${uiText("lingguang.view.label")}" data-lingguang-views data-lingguang-one>
+        <div class="mw-toggle-group mw-stage-tabs lingguang-views" data-slot="toggle-group" data-view-switch role="tablist" aria-label="${uiText("lingguang.view.label")}" data-lingguang-views data-lingguang-one>
           <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-lingguang-text>${uiText("lingguang.editor.body-label")}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-lingguang-brainstorm-current>${side ? icon("sparkles") : ""}${uiText("lingguang.action.brainstorm")}</button>
         </div>

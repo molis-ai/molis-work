@@ -106,6 +106,7 @@ export interface MemoryUpkeepPorts {
     undo: MemoryUndoPlan | null;
     applied_version: number;
     memory_kind: MemoryChangeRecord["memory_kind"];
+    expires_at?: string | null;
   }): MemoryChangeRecord;
 }
 
@@ -215,7 +216,7 @@ const conditionOf = (step: Step, caller: MemoryCaller) => ({
 function recordStep(ctx: UpkeepStepContext, caller: MemoryCaller, step: Step, entry: MemoryBackendEntry, twin?: MemoryBackendEntry): void {
   ctx.ports.ledger.transaction(() => {
     assertOpen(ctx, caller, step);
-    factsOf(entry);
+    const facts = factsOf(entry);
     if (twin) {
       ctx.ports.ledger.addRevision(twin.memory_id, { version: twin.version, change: "edited", by: "maintenance", at: step.at });
       // The duplicate's own earlier changes stay on record but act on something out of view; only the merge itself is taken back.
@@ -236,6 +237,7 @@ function recordStep(ctx: UpkeepStepContext, caller: MemoryCaller, step: Step, en
     };
     ctx.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: step.kind === "merge" ? "merged" : "restored", by: "maintenance", at: step.at });
     ctx.ports.ledger.saveChange(change);
+    ctx.ports.ledger.savePrefsNote(caller.actor_id, "memory-expiry", entry.memory_id, { expires_at: facts.expires_at });
     const { trigger_evidence: _evidence, ...committed } = step;
     saveStep(ctx, caller, { ...committed, phase: "committed" });
   });
@@ -397,7 +399,7 @@ export async function recordMissedRevisions(ctx: UpkeepStepContext, caller: Memo
       const change = version === 1 ? "created" : MISSED_VERSION[one?.step.kind.split(":")[0] ?? ""] ?? "edited";
       ctx.ports.ledger.addRevision(memory_id, { version, change, by, at: new Date(entry.updated_at_ms).toISOString() });
       if (request && kind) ctx.ports.recordChange({ ...caller, operation_id: request.id }, {
-        kind, spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, memory_id,
+        kind, spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, expires_at: meta.expires_at, memory_id,
         text: entry.text, by, rule: null, reason: null, applied_version: version, undo: undoing ? null : editUndo(decided!),
       });
       const undone = undoing ? ctx.ports.ledger.change(undoing) : null;

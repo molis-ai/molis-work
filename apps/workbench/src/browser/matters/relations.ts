@@ -1,5 +1,5 @@
 import type { Relation, RelationEvidence, RelationKind, RelationMatter, RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
-import { format, localDate, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, isCalendarDate, localDate, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MatterKinView, type MatterLinkView, type MatterSceneView, renderMatterKin, renderSceneChoice } from "../../matters-parts.js";
 import { dayWords } from "../../matters-words.js";
 import type { MainlineViewResponse } from "../mainline-ui.js";
@@ -66,8 +66,8 @@ export const linkWords = (relation: Relation, nameOf: NameOf): { title: string; 
 
 /** When it was, as the person says it: also yesterday by name. */
 function moment(at: string, now = new Date()): string {
-  const day = localDate(new Date(at)), apart = Math.round((Date.parse(day) - Date.parse(localDate(now))) / 86_400_000);
-  return apart === -1 ? `${t.text("workbench.matters.yesterday")} ${format.date(at, "time")}` : dayWords(at, now);
+  const dateOnly = isCalendarDate(at), day = dateOnly ? at : localDate(new Date(at)), apart = Math.round((Date.parse(day) - Date.parse(localDate(now))) / 86_400_000);
+  return apart === -1 ? dateOnly ? t.text("workbench.matters.yesterday") : `${t.text("workbench.matters.yesterday")} ${format.date(at, "time")}` : dayWords(at, now);
 }
 export const markOf = ({ did, at }: RelationEvidence): string => did === "wants" ? t.text("workbench.matters.link-wants-mark") : at === undefined ? "" : did === "used" ? t.text("workbench.matters.link-used", { when: moment(at) }) : did === "changed" ? t.text("workbench.matters.link-changed", { when: moment(at) }) : "";
 /** Who did it. A conversation goes by its name, or where that cannot be read by the matter it is in. */

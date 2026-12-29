@@ -129,7 +129,7 @@ function assertCatalogVersion(version: number, databasePath: string): void {
   if (version === expected) return;
   // A catalog of a Home is named by its place in it; any other file by its own name.
   const home = basename(dirname(databasePath)) === "projects" ? dirname(dirname(databasePath)) : undefined;
-  throw sqliteVersionRefusal(databasePath, Number.isInteger(version) ? version : 0, expected, home);
+  throw sqliteVersionRefusal(databasePath, Number.isSafeInteger(version) && version > 0 ? version : 0, expected, home);
 }
 
 export function assertCatalogMetadata(metadata: { owner: string | null; version: number }, databasePath: string): void {

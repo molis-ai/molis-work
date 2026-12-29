@@ -63,7 +63,7 @@ export interface Link { target: string; label: string; status: "resolved" | "mis
  * `actionHttpStatus`), so Cognia keeps no status table of its own. Before, the code followed the status the caller picked (404, 409 and 499 had a
  * code of their own, every other status was `cognia.invalid`); now each status that the routes really answered has its own code.
  */
-export const cogniaErrors = defineErrorCodes("cognia", {
+export const cogniaErrors = /* @__PURE__ */ defineErrorCodes("cognia", {
   cancelled: "cancelled",
   conflict: "conflict",
   invalid: "invalid",

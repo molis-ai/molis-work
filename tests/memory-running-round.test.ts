@@ -271,3 +271,39 @@ test("a round is held to what the person kept out of the conversation as it bega
   assert.deepEqual(seen, [["kept-out-first"], ["kept-out-first", "kept-out-since"], ["kept-out-first", "kept-out-since"]], "the last from a round that does not say what it began with");
   memory.close();
 });
+
+test("P0-1 assertStands rejects expired, auto-disabled, and removed memories while allowing renewed or re-enabled ones", { timeout: 60_000 }, async t => {
+  let now = Date.parse("2026-12-28T08:00:00Z");
+  const env = await memoryServiceHome(t, { projects: ["here"], now: () => new Date(now) }), service = await env.open();
+  const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "ui", person: true };
+  const ai: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", session_id: "talk", spaces: ["*", "here"] };
+  const stands = (id: string) => {
+    try { service.assertStands(ai, [id]); return true; }
+    catch (error) { assert.equal((error as { code: string }).code, "memory.forbidden"); return false; }
+  };
+
+  // 1) Short-term memory stands before expires_at, stops once expired, and stands again after renew.
+  const shortTerm = (await service.write(person, { text: "这周发布前要核对版本号", spaces: ["here"], expires_at: new Date(now + 60_000).toISOString() })).memory!.memory_id;
+  assert.equal(stands(shortTerm), true);
+  now += 60_000;
+  assert.equal(stands(shortTerm), false, "expired memory must fail assertStands");
+  await service.change(person, { memory_id: shortTerm, action: "renew", expires_at: new Date(now + 120_000).toISOString() });
+  assert.equal(stands(shortTerm), true, "renewed memory stands again until new expires_at");
+  now += 120_000;
+  assert.equal(stands(shortTerm), false, "renewed memory fails assertStands once its renewed expiry passes");
+
+  // 2) auto_disabled and removed memories fail assertStands, and enabling an auto-disabled memory restores it.
+  const autoDisabled = (await service.write(person, { text: "自动停用的习惯", spaces: ["here"] })).memory!.memory_id;
+  assert.equal(stands(autoDisabled), true);
+  const latest = env.ledger().changesOf(autoDisabled)[0]!;
+  env.ledger().saveChange({ ...latest, change_id: randomUUID(), kind: "auto_disabled", by: "policy", at: new Date(now).toISOString() });
+  assert.equal(stands(autoDisabled), false, "auto_disabled memory must fail assertStands");
+  await service.change(person, { memory_id: autoDisabled, action: "enable" });
+  assert.equal(stands(autoDisabled), true, "re-enabled memory stands again");
+
+  const removed = (await service.write(person, { text: "已移除的条目", spaces: ["here"] })).memory!.memory_id;
+  assert.equal(stands(removed), true);
+  const latestRemoved = env.ledger().changesOf(removed)[0]!;
+  env.ledger().saveChange({ ...latestRemoved, change_id: randomUUID(), kind: "removed", by: "person", at: new Date(now).toISOString() });
+  assert.equal(stands(removed), false, "removed memory must fail assertStands");
+});

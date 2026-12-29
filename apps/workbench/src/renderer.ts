@@ -92,7 +92,7 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     renderMolisWorkWeb,
     /** A closed or removed panel has no client or page session. It still shares the device theme. */
     renderUnavailableSideView: (slot: "home" | "side"): string => renderWorkbenchDocument({
-      lang: htmlLang(), title: "Molis Work",
+      lang: htmlLang(), title: "",
       head_html: `<script>${BASE_THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-workbench.css">${appearanceHead(ports.appearance?.current())}`,
       body_html: `<p role="status" style="margin:16px;color:var(--ink-soft)">${escapeHtml(uiText.text(slot === "home" ? "workbench.home.view-gone" : "workbench.project-platform-routes.side-panel-content-gone-plugin-may-have-been"))}</p><script>${DEVICE_PREFERENCES_CLIENT_SCRIPT}</script>`,
     }, { languageScript: false }),

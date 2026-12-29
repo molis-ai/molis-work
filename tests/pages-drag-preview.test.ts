@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import type { Node, Slice } from "prosemirror-model";
 import { EditorState, NodeSelection, type Transaction } from "prosemirror-state";
-import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
+import { pagesSchema as s, pasteMarkdown } from "@molis-ai/molis-work-plugin-pages";
 import { commitDrag, dragLayoutSource, previewRowPairs } from "../plugins/native/pages/dist/drag-preview.js";
 import { hoverHandlePlugin } from "../plugins/native/pages/dist/editor-block-handle.js";
 import { hoverKey } from "../plugins/native/pages/dist/editor-block-menu.js";
@@ -129,6 +129,42 @@ function copyRows(doc: Node, first: number, last: number, cut: boolean) {
   } else assert.ok(after.eq(doc));
   return { copied, data, after };
 }
+
+test("copying or cutting just the selected tasks keeps their own checkboxes in plain text", () => {
+  const first = s.node("task_item", { checked: true }, s.node("paragraph", { note: "段落备注" }, s.text("甲")));
+  const second = s.node("task_item", { checked: false }, p("乙"));
+  const third = s.node("task_item", { checked: true }, p("未选中的待办"));
+  const tasks = s.node("task_list", { note: "整份列表备注" }, [first, second, third]);
+  const doc = s.node("doc", null, tasks);
+  const empty = EditorState.create({ doc: s.node("doc", null, s.node("paragraph")) });
+  for (const cut of [false, true]) {
+    for (const [from, to, items, plain] of [
+      [0, 0, [first], "- [x] 甲"],
+      [1, 1, [second], "- [ ] 乙"],
+      [0, 1, [first, second], "- [x] 甲\n\n- [ ] 乙"],
+      [1, 0, [first, second], "- [x] 甲\n\n- [ ] 乙"],
+    ] as const) {
+      const { data, copied, after } = copyRows(doc, from, to, cut);
+      assert.deepEqual(copied, items);
+      const text = data.get("text/plain");
+      assert.equal(text, plain);
+      assert.equal(after.firstChild?.lastChild, third);
+      const pasted = empty.apply(pasteMarkdown(empty, text)!);
+      const expected = items.map(item => s.node("task_item", { checked: item === first }, p(item.textContent)));
+      assert.ok(pasted.doc.eq(s.node("doc", null, s.node("task_list", null, expected))));
+    }
+  }
+});
+
+test("a selected task adds only its own marker to the existing plain text", () => {
+  const linked = s.node("paragraph", null, s.text("原  话", [s.mark("link", { href: "https://example.org/" })]));
+  const task = s.node("task_item", { checked: true }, linked);
+  const list = s.node("bullet_list", null, s.node("list_item", null, p("旁边")));
+  const doc = s.node("doc", null, [list, s.node("task_list", null, task)]);
+  const { data, copied } = copyRows(doc, 0, 1, false);
+  assert.deepEqual(copied, [list.firstChild, task]);
+  assert.equal(data.get("text/plain"), "旁边\n\n- [x] 原  话");
+});
 
 test("cutting the items leaves an unselected list note in place, without changing the copied selection", () => {
   const note = "列表备注\n  仍在原处";

@@ -51,13 +51,17 @@ function indentLines(text: string, indent: number): string {
   return text.split("\n").map((line) => (line ? pad + line : line)).join("\n");
 }
 
+function taskMarker(item: Node): string {
+  return item.attrs.checked ? "- [x] " : "- [ ] ";
+}
+
 function listToMarkdown(node: Node, indent: number, writing: Writing): string {
   const lines: string[] = [];
   node.forEach((item, _offset, index) => {
     const marker = node.type.name === "ordered_list"
       ? `${Number(node.attrs.order || 1) + index}. `
       : node.type.name === "task_list"
-        ? `- [${item.attrs.checked ? "x" : " "}] `
+        ? taskMarker(item)
         : "- ";
     const first = item.firstChild ? inlineToMarkdown(item.firstChild, writing) : "";
     lines.push(`${"  ".repeat(indent)}${marker}${first}`);
@@ -75,6 +79,8 @@ function blockToMarkdown(node: Node, indent: number, writing: Writing): string {
   if (card.length) return indentLines(card.join("\n"), indent);
   if (name === "heading") return indentLines(`${"#".repeat(safePagesHeadingLevel(node.attrs.level))} ${inlineToMarkdown(node, writing)}`, indent);
   if (name === "paragraph") return indentLines(inlineToMarkdown(node, writing), indent);
+  // A grip selection carries individual tasks. Keep their existing plain text and add only the checkbox.
+  if (name === "task_item") return indentLines(taskMarker(node) + node.textContent, indent);
   if (name === "bullet_list" || name === "ordered_list" || name === "task_list") return listToMarkdown(node, indent, writing);
   if (name === "blockquote" || name === "callout") {
     const inner = nodesToMarkdown(childrenOf(node), writing);

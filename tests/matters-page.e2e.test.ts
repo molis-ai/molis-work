@@ -159,7 +159,25 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
   await waitFor(closed);
   assert.equal((await read()).mainline.current, first.item_id);
 
+  // At the same width, a mouse still gets a compact close button. Exercise it before moving to touch.
+  await b.setViewport(320, 740);
+  await foldConversation(b);
+  await click("[data-bar-menu=projects]");
+  await click("[data-ml-create-open]");
+  await waitFor(focused);
+  assert.deepEqual(await evaluate(`(() => {
+    const box = document.querySelector('[data-ml-create-close]').getBoundingClientRect();
+    return [matchMedia('(pointer: fine)').matches, box.width, box.height];
+  })()`), [true, 28, 28]);
+  await click("[data-ml-create-close]");
+  await waitFor("document.activeElement.matches('[data-ml-create-open]')");
+  await click("[data-bar-menu=projects]");
+  await waitFor(closed);
+
+  // Mobile viewport metrics alone do not enable touch input.
+  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
   await b.setViewport(320, 740, true);
+  await waitFor("matchMedia('(pointer: coarse)').matches");
   await foldConversation(b);
   await click("[data-bar-menu=projects]");
   await click("[data-ml-create-open]");
@@ -246,6 +264,8 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
     await click(`.mt-face [data-mt-cancel-edit="${light.item_id}"]`);
   });
 
+  await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+  await waitFor("matchMedia('(pointer: fine)').matches");
   await t.test("a late save leaves the search in progress and the newly matching matter in its results", async () => {
     await b.setViewport(1060, 790);
     await foldConversation(b);

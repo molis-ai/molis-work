@@ -551,6 +551,44 @@ test("evaluation anchored menu delegates to installAnchoredMenu without leaking 
   assert.equal(a1.hasAttribute("popovertarget"), false);
 });
 
+for (const count of [2, 4]) test(`VUX-28: a menu's own arrow move happens once and unhandled keys still work (${count} items)`, async () => {
+  const { doc } = installDom();
+  const { openMenu } = await import("../apps/workbench/src/browser/evaluation/question.js");
+  const { moveFocusByArrow } = await import("../apps/workbench/src/browser/assistant/stage.js");
+  const button = document.createElement("button");
+  document.body.append(button);
+  const options = Array.from({ length: count }, (_, index) => ({
+    label: String(index + 1), chosen: false, choose: () => assert.fail("moving focus must not choose an action"),
+  }));
+  openMenu(button, options, () => {});
+  await flush();
+  const menu = document.querySelector<HTMLElement>("[data-ev-menu]")!;
+  const items = [...menu.querySelectorAll<HTMLElement>("[data-at]")];
+  const key = (key: string) => doc.dispatch(doc.activeElement!, new FakeEvent("keydown", { key, bubbles: true }));
+  assert.equal(document.activeElement, items[0]);
+  key("ArrowDown");
+  assert.equal(document.activeElement, items[1], "the default behavior moves one item");
+  key("Home");
+  // The Assistant moves focus on its own menu before the same key bubbles up to the shared document.
+  menu.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (moveFocusByArrow(items, document.activeElement, event.key)) event.preventDefault();
+    }
+  });
+  key("ArrowDown");
+  assert.equal(document.activeElement?.getAttribute("data-at"), "1", "one step down");
+  key("ArrowUp");
+  assert.equal(document.activeElement, items[0]);
+  key("End");
+  assert.equal(document.activeElement, items.at(-1));
+  key("ArrowDown");
+  assert.equal(document.activeElement, items[0]);
+  assert.equal(key("Escape").defaultPrevented, false, "Escape is left to the native popover");
+  menu.hidePopover();
+  await flush();
+  assert.equal(document.activeElement, button);
+});
+
 test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles, validates empty paste, and catches file.text() errors", async () => {
   const { doc, translate } = installDom("en");
   const toasts: Array<{ error: unknown; fallback: string }> = [];

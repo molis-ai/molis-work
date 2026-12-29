@@ -81,6 +81,24 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   const { evaluate, waitFor, click, navigate, command, sessionId } = page;
   await navigate(() => command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, sessionId));
   await waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  const key = async (name: string, number: number) => {
+    const key = { key: name, code: name, windowsVirtualKeyCode: number };
+    await command("Input.dispatchKeyEvent", { type: "keyDown", ...key, ...(name === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
+  };
+  // Opening a directory filter installs the shared keyboard handler for the rest of this document.
+  await click('[data-bar-menu="plugins"]');
+  await click(`[data-bar-panel="plugins"] [data-plugin-id="${TODO_PLUGIN_ID}"]`);
+  await waitFor(`document.querySelector('[data-tab-panes] [data-work-surface="${TODO_PLUGIN_ID}"]')?.checkVisibility()`);
+  await click("[data-directory-toggle]");
+  const filter = `[data-dir-owner="${TODO_PLUGIN_ID}"] [data-dir-menu]`;
+  await waitFor(`document.querySelector('${filter}')?.checkVisibility()`);
+  await click(filter);
+  await waitFor(`document.querySelector('${filter}').getAttribute("aria-expanded") === "true"`);
+  await key("Escape", 27);
+  await waitFor(`document.activeElement === document.querySelector('${filter}') && document.activeElement.getAttribute("aria-expanded") === "false"`);
+  await click('[data-directory-list] [data-directory-place="home"]');
+  await click("[data-directory-toggle]");
   const decide = async (id: string, run: string, action: "approve" | "reject") => {
     await waitWork(page, id, view => view.reviews.some(review => review.run_id === run));
     await openWork(page, id);
@@ -117,6 +135,19 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await waitFor("document.querySelector('.assistant-made-menu').matches(':popover-open')");
   await shot(page, "float-menu");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.assistant-made-menu [role=menuitem]')].map(item => item.innerText.trim())"), ["快速预览", "在其他项目中使用", "交给", "撤销这次修改"]);
+  const focusedItem = () => evaluate<number>("[...document.querySelectorAll('.assistant-made-menu [role=menuitem]')].indexOf(document.activeElement)");
+  assert.equal(await focusedItem(), 0);
+  await key("ArrowDown", 40);
+  assert.equal(await focusedItem(), 1);
+  await key("ArrowUp", 38);
+  assert.equal(await focusedItem(), 0);
+  await key("ArrowUp", 38);
+  assert.equal(await focusedItem(), 3);
+  await key("Escape", 27);
+  const more = `[data-round="${r2}"] [data-made-more]`;
+  await waitFor(`document.activeElement === document.querySelector('${more}') && document.activeElement.getAttribute("aria-expanded") === "false"`);
+  await click(more);
+  await waitFor("document.querySelector('.assistant-made-menu').matches(':popover-open')");
   await click(".assistant-made-menu [data-act='0']");
   await waitFor("document.querySelector('dialog[data-position-dialog][open]')");
   await shot(page, "float-peek");
@@ -138,11 +169,6 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   const topOf = (run: string) => evaluate<number>(`Math.round(document.querySelector('[data-round="${run}"]').getBoundingClientRect().top - document.querySelector('[data-assistant-thread]').getBoundingClientRect().top)`);
   await page.setViewport(1440, 560);
   const outline = "[data-assistant-panel] nav[aria-label='对话目录']", marks = outline + " button";
-  const key = async (name: string, number: number) => {
-    const key = { key: name, code: name, windowsVirtualKeyCode: number };
-    await command("Input.dispatchKeyEvent", { type: "keyDown", ...key, ...(name === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) }, sessionId);
-    await command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
-  };
   await waitFor(`document.querySelectorAll("${marks}").length === 3`);
   await evaluate(`document.querySelector("${marks}").focus()`);
   await key("ArrowDown", 40);

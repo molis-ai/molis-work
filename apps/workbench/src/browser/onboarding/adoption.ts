@@ -184,7 +184,13 @@ export function createAdoption(ctx: AdoptionContext) {
     try { await readPreview(); } catch (error) { page.error = keepFailure(error); }
   }
   async function openPlan() {
-    if (planAt() !== planned) { choices.left.clear(); choices.title = null; choices.firstTask = null; choices.take = null; }
+    if (planAt() !== planned) {
+      const pick = journeyOf().pick;
+      choices.left.clear(); choices.take = null;
+      choices.title = pick?.title ?? null;
+      choices.firstTask = pick?.first_task ?? null;
+      if (pick) choices.personal = pick.personal ?? null;
+    }
     page.at = "plan"; planned = planAt(); preview = null; render();
     await showPlan();
   }

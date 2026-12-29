@@ -23,7 +23,8 @@ async function shot(take: () => Promise<{ data: string }>, name: string) {
   await writeFile(join(EVIDENCE, name + ".png"), Buffer.from((await take()).data, "base64"));
 }
 const LINE = `[data-reading-key="noted"]`, said = (within: string) => `(document.querySelector(${JSON.stringify(`${within} ${LINE} summary`)})?.innerText.replace(/\\s+/g," ").trim() ?? null)`;
-const high = (within: string) => `document.querySelector(${JSON.stringify(`${within} ${LINE} summary`)}).getBoundingClientRect().height`;
+/** How high its words stand: on a touch screen the line around them is higher than one row. */
+const high = (within: string) => `document.querySelector(${JSON.stringify(`${within} ${LINE} summary .mw-process__text`)}).getBoundingClientRect().height`;
 
 test("the Assistant says under its latest answer what it kept, and it is taken back, brought back and widened there", { timeout: 150_000 }, async t => {
   const page = await sendBrowser(t, true, ["pages"], { script: [{ name: "remember", input: { text: LONG, said: LONG, kind: "convention" } }, { text: "记住了，这份就照这样写。" }] });
@@ -42,15 +43,15 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   assert.equal(await evaluate(`document.querySelectorAll(${JSON.stringify(`${round} ${LINE}`)}).length`), 1);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(`${round} ${LINE} details`)}).open`), false, "folded");
   const oneLine = await evaluate<number>(high(round));
-  assert.ok(oneLine <= 32, `long words keep to one line: ${oneLine}`);
+  assert.ok(oneLine <= 24, `long words keep to one line: ${oneLine}`);
   assert.equal(await evaluate(`(() => { const line = document.querySelector(${JSON.stringify(`${round} ${LINE}`)}), reply = [...document.querySelectorAll(${JSON.stringify(`${round} .assistant-msg--assistant`)})].at(-1); return line.getBoundingClientRect().top >= reply.getBoundingClientRect().bottom; })()`), true, "under the answer");
   await shot(take, "assistant-noted");
   await click(`${round} ${LINE} summary`);
   await waitFor(`document.querySelector(${JSON.stringify(`${round} [data-memory-noted="undo"]`)})?.checkVisibility()`);
-  assert.equal(await evaluate(`(() => { const undo = document.querySelector(${JSON.stringify(`${round} [data-memory-noted="undo"]`)}).getBoundingClientRect(); return !!document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2)?.closest("[data-memory-noted]"); })()`), true, "what came under it is in view");
+  await waitFor(`(() => { const undo = document.querySelector(${JSON.stringify(`${round} [data-memory-noted="undo"]`)}).getBoundingClientRect(); return !!document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2)?.closest("[data-memory-noted]"); })()`); // What came under it is brought into view, once the line has opened.
   await shot(take, "assistant-noted-open");
   await wide(390);
-  await waitFor(`${high(round)} <= 32`); // Narrow, long words still keep to one line, and are read whole behind it.
+  await waitFor(`${high(round)} <= 24`); // Narrow, long words still keep to one line, and are read whole behind it.
   await shot(take, "assistant-noted-open-390"); await wide(1440);
   await click(`${round} [data-memory-noted="undo"]`);
   await waitFor(`${said(round)} === "已撤销，没有记录"`);
@@ -106,7 +107,21 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   const [slot, place] = [await page.evaluate<number>(`document.querySelector(${JSON.stringify(SLOT)}).firstElementChild.getBoundingClientRect().height`), await frame.evaluate<number>(`document.querySelector("[data-coding-kept]").getBoundingClientRect().height`)];
   assert.ok(Math.abs(slot - place) <= 1, `the place is as high as what stands on it: ${slot}, ${place}`);
   await shot(take, "coding-noted-open");
-  // A press right as it comes is not taken for one of the person's; it stands still for a moment first.
+  // A press right as it comes is not taken for one of the person's; it stands still for a moment first. So it is too when the page has cut its
+  // place away and brings it back right where it was, under a press meant for what the page showed there.
+  await new Promise(resolve => setTimeout(resolve, 900));
+  const cut = (away: boolean) => frame.evaluate(`(() => { const kept = document.querySelector("[data-coding-kept]"), block = kept.parentElement, high = kept.getBoundingClientRect().height;
+    block.style.cssText = ${away} ? "overflow:hidden;box-sizing:border-box;height:" + (kept.getBoundingClientRect().top - block.getBoundingClientRect().top) + "px;margin-bottom:" + (high + (block.getBoundingClientRect().bottom - kept.getBoundingClientRect().bottom)) + "px" : ""; })()`);
+  const undoAt = () => page.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector(${JSON.stringify(`${SLOT} [data-memory-noted="undo"]`)}).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  const stood = await undoAt();
+  await cut(true); await page.wait(`(() => { const slot = document.querySelector(${JSON.stringify(SLOT)}), box = slot.getBoundingClientRect(); return getComputedStyle(slot).visibility === "hidden" || box.height < 1; })()`, { timeoutMs: 5_000 });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  await cut(false); await page.wait(`${where}.shown`, { timeoutMs: 5_000 });
+  const back = await undoAt();
+  assert.ok(Math.abs(back.x - stood.x) < 1 && Math.abs(back.y - stood.y) < 1, `back where it was: ${JSON.stringify([stood, back])}`);
+  await page.click(`${SLOT} [data-memory-noted="undo"]`);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await home.web.get<MemoryBoard>("/api/memory/board")).rows.length, 1, "brought back under the press, it is not pressed");
   await new Promise(resolve => setTimeout(resolve, 900));
   await page.click(`${SLOT} [data-memory-noted="undo"]`);
   await page.wait(`${said(SLOT)} === "已撤销，没有记录"`, { timeoutMs: 15_000 });
@@ -117,7 +132,7 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   await new Promise(resolve => setTimeout(resolve, 900));
   await page.click(`${SLOT} [data-memory-noted="again"]`);
   await page.wait(`${said(SLOT)}?.startsWith("已记录")`, { timeoutMs: 15_000 });
-  await page.viewport(390, 844); await page.wait(`${high(SLOT)} <= 32`, { timeoutMs: 5_000 }); await shot(take, "coding-noted-390"); await page.viewport(1440, 900);
+  await page.viewport(390, 844); await page.wait(`${high(SLOT)} <= 24`, { timeoutMs: 5_000 }); await shot(take, "coding-noted-390"); await page.viewport(1440, 900);
   const next = await at.start("看一下当前目录", "discuss", { original_input: { input_id: randomUUID(), text: "看一下当前目录" } });
   await home.ended(next);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");

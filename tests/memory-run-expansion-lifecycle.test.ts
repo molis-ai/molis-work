@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -29,26 +29,24 @@ async function start(f: Fixture, task: string, definition: MemorySearchAction = 
   });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.run;
 }
-function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>, asked: { asked_for?: true } = {}) {
+function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>, asked: { card_id?: string; query?: string; asked_for?: true } = { query: "EXPLICIT_PAYLOAD" }) {
   return async (given: CodingProviderRequest) => {
     const request = given as Request;
     seen.push(request);
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
-      return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: { query: "EXPLICIT_PAYLOAD", ...asked } } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: asked } });
     }
     return cogniaScriptedResponse(undefined, "已核对完成。");
   };
 }
 
-for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${definition.capability_id}: what is kept from coming up by itself is selected through the actual SDK and only Context records use`, { timeout: 40_000 }, async t => {
-  // The person asked what is remembered: only then does the list look where nothing comes up by itself.
-  const asked = definition.capability_id === memoryActions.list.capability_id ? { asked_for: true as const } : {};
-  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition, 1, undefined, asked)), manager = person(f);
+test("C1 memory.list: what is kept from coming up by itself is selected through the actual SDK once the person asks, and only Context records use", { timeout: 40_000 }, async t => {
+  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, memoryActions.list, 1, undefined, { query: "EXPLICIT_PAYLOAD", asked_for: true })), manager = person(f);
   const kept = await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: BODY_ONLY_FROM_CONTEXT" });
   assert.ok(kept.memory);
   await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });
-  const handle = await start(f, "核对这个项目的所选能力", definition), view = await f.ended(handle.ref);
+  const handle = await start(f, "核对这个项目的所选能力"), view = await f.ended(handle.ref);
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 2);
   assert.doesNotMatch(JSON.stringify(seen[0]), /BODY_ONLY_FROM_CONTEXT/);
   assert.doesNotMatch(JSON.stringify(receipts(seen[1]!)), /BODY_ONLY_FROM_CONTEXT/);
@@ -59,6 +57,17 @@ for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${
     assert.equal(ledger.lastUse(kept.memory.memory_id)?.at, view.started_at, "the answer that had it is its last use");
   } finally { ledger.close(); }
   const read = await manager.invoke(memoryActions.list, {}); assert.match(read.items[0]!.text, /BODY_ONLY_FROM_CONTEXT/);
+});
+
+// `memory.recall` has no such argument: only the person's own entry reads what they keep from coming up by itself.
+test("C1 memory.recall: a round's AI is not brought what the person keeps from coming up by itself", { timeout: 40_000 }, async t => {
+  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, memoryActions.recall, 1, undefined, { card_id: MEMORY_UNFILED })), manager = person(f);
+  await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: KEPT_BACK_BY_THE_PERSON" });
+  await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });
+  const handle = await start(f, "核对这个项目的所选能力", memoryActions.recall), view = await f.ended(handle.ref);
+  assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 2);
+  assert.doesNotMatch(f.providerRequests.join("\n"), /KEPT_BACK_BY_THE_PERSON/);
+  assert.equal(receipts(seen[1]!)[0]!.outcome, "none");
 });
 
 test("C1 what a conversation opened and what the round opens share one budget and repeated refs spend zero again", { timeout: 40_000 }, async t => {

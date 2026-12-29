@@ -9,7 +9,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isExpired, pairKey } from "./facts.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
-import { usedIn } from "./spaces.js";
+import { placeKey, stillMeet, usedIn } from "./spaces.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 import { ONLY, pendingUpkeepSteps, readTask, saveTask } from "./tasks.js";
 import {
@@ -31,7 +31,6 @@ export interface MemoryUpkeepOptions {
 
 /** Memories are tidied together only with those used in the very same places: merging or comparing any others would tell one place what another holds. */
 interface Place { spaces: string[]; character_id: string | null }
-const placeKey = (place: Place): string => JSON.stringify({ spaces: [...place.spaces].sort(), character_id: place.character_id });
 
 interface UpkeepRunContext {
   readonly step: UpkeepStepContext;
@@ -215,7 +214,7 @@ async function listPendingPairs(ports: MemoryUpkeepPorts, caller: MemoryCaller, 
     const a = live.get(pair.a.memory_id), b = live.get(pair.b.memory_id);
     if (!a || !b || a.meta.state !== "active" || b.meta.state !== "active" || isExpired(a.meta, now) || isExpired(b.meta, now)) continue;
     // One of them has since been given other places: they no longer meet anywhere, or not only here.
-    if (placeKey(a.meta) !== placeKey(b.meta)) continue;
+    if (!stillMeet(a.meta, b.meta)) continue;
     const { state: _state, ...view } = pair;
     out.push({ ...view, spaces: a.meta.spaces, a: { ...pair.a, text: a.entry.text }, b: { ...pair.b, text: b.entry.text } });
   }

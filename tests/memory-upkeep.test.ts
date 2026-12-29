@@ -53,7 +53,7 @@ test("SLIM-20-L1q upkeep considers all scoped memories and preserves the full mo
     const { memory: saved } = await memory.write(person(), { spaces: ["*"], text });
     expected.set(saved!.memory_id, text);
   }
-  const recalled = await memory.recall(assistant(), { query: "reference" });
+  const recalled = await memory.recall(assistant(), { card_id: "unfiled" });
   assert.deepEqual(new Map(recalled.items.map(item => [item.memory_id, item.text])), expected);
   const ids = [...expected.keys()];
   const why = "范围不同".repeat(75);
@@ -402,7 +402,7 @@ test("contradictions the model finds go to the person; until settled, recall tak
   assert.equal(report.basis_gone, 1);
   const [pair] = await memory.pairs(person());
   assert.equal(pair!.kind, "conflict");
-  const recalled = await memory.recall(assistant("work-9"), { query: "写周报" });
+  const recalled = await memory.recall(assistant("work-9"), { card_id: "unfiled" });
   assert.ok(recalled.items.some(item => item.memory_id === bullets.memory_id));
   assert.ok(!recalled.items.some(item => item.memory_id === table.memory_id));
   assert.deepEqual(recalled.omitted.find(item => item.memory_id === table.memory_id)?.reason, "conflict");
@@ -410,7 +410,7 @@ test("contradictions the model finds go to the person; until settled, recall tak
   const off = (await memory.list(person())).items.find(item => item.memory_id === doc.memory_id)!;
   assert.equal(off.state, "disabled");
   assert.equal(off.state_reason, "basis-gone");
-  assert.ok(!(await memory.recall(assistant("work-9"), { query: "方案结构" })).items.some(item => item.memory_id === doc.memory_id));
+  assert.ok(!(await memory.recall(assistant("work-9"), { card_id: "unfiled" })).items.some(item => item.memory_id === doc.memory_id));
   // The object is back: it resumes.
   const again = await memory.upkeep(person(), { objectState: async () => "ok" });
   assert.equal(again.resumed, 1);
@@ -466,7 +466,7 @@ test("a deleted memory does not come back through upkeep, a merge record or a re
   await env.close();
   memory = await env.open();
   assert.equal((await memory.list(person())).items.length, 0);
-  assert.equal((await memory.recall(assistant(), { query: "发布 回归" })).items.length, 0);
+  assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).items.length, 0);
 });
 
 test("a reader that says the object is gone, archived or not ours pauses what rests on it; a failing service changes nothing", () => {

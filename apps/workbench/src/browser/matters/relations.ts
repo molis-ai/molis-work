@@ -46,8 +46,8 @@ export function linkedNow(found: RelationsFindResult | undefined, view: Mainline
 const SLOT = "\u0000";
 const around = (words: string, name: string): MatterLinkView["words"] => { const [before = "", after = ""] = words.split(SLOT); return [before, name, after]; };
 
-/** What the page says of it at the end of the later one's row. */
-export function linkView({ relation, a, passed }: Linked, nameOf: NameOf): MatterLinkView {
+/** What the page says of it in the row of `at`: the one that rests on the other is told that its source changed, the one that changed it who uses it. */
+export function linkView({ relation, a, passed }: Linked, nameOf: NameOf, at = relation.b.item_id): MatterLinkView {
   const { relation_id: id, kind, reason } = relation, thing = reason.subject?.title ?? "";
   // The conversation that stopped for it is on its way again: there is nothing to take back.
   if (passed && wanted(relation)) return { id, words: around(t.text("workbench.matters.link-goes-on", { name: SLOT }), nameOf(wantsOf(relation)!.item_id)), settled: true };
@@ -55,7 +55,7 @@ export function linkView({ relation, a, passed }: Linked, nameOf: NameOf): Matte
   if (passed) return { id, undo: true, words: [t.text(kind === "affected" ? "workbench.matters.link-checked" : "workbench.matters.link-none"), "", ""] };
   if (relation.read) return { id, suggested: true, words: ["", "", reason.words ?? ""] };
   if (kind === "order") return { id, order: true, words: around(t.text("workbench.matters.link-first", { name: SLOT }), nameOf(a)) };
-  return { id, words: around(t.text(kind === "affected" ? "workbench.matters.link-basis" : wanted(relation) ? "workbench.matters.link-wants" : "workbench.matters.link-both", { thing: SLOT }), thing) };
+  return { id, words: around(t.text(kind === "affected" ? at === relation.b.item_id ? "workbench.matters.link-basis" : "workbench.matters.link-basis-other" : wanted(relation) ? "workbench.matters.link-wants" : "workbench.matters.link-both", { thing: SLOT }), thing) };
 }
 /** One of the two has not changed it yet: it stopped, for the person to say which goes first. */
 export const wantsOf = ({ evidence }: Relation): RelationEvidence | undefined => evidence.find(({ did }) => did === "wants");

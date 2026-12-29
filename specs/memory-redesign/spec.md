@@ -525,8 +525,8 @@
 **116-4 换召回时：**
 - **打开卡片走 SDK 的 `expand`，不要把正文直接写进工具结果。** 走 `expand` 的内容逐条有回执，忘掉、改动或撤权后能从对话里撤下来；写进工具结果的撤不掉。
 - **打开卡片不设条数、字符和 token 上限。** SDK 的 `maxItems`（默认 8）、`maxChars`（默认 32,768）和 `budgetTokens`（默认 2,048）都按整次运行累计，常驻规律和所有打开过的卡共用，开到第二、三张就给不全。在 Work 的记忆策略 `budgets` 里都放开，不用改 SDK。和读文件一样，占多少由 AI 翻多少决定；花了多少在新旧对照里看。
-- **关掉开轮召回**：`forRun` 不再要求按任务召回，常驻规律按编号走 `resident`。删 `prologueMemoryRecaller`、`modelMemorySelection`、`memory.recall.md`、记忆后端的 `rank`，和 116-2 加的「最多 100 条」。后端的 `rank` 等 `memory.recall` 改成按场景取卡时一起删（下一条）。`rankTextCandidates` 留着，插件的检索服务还在用（`apps/local-host/src/plugin-host-services.ts`）。
-- **`memory.recall` 改成按场景和对象取卡**，`query` 不再参与筛选。字面查找归 `memory.list` 已有的 `query`。选中内容的推荐和外部工具一起改。
+- **关掉开轮召回**：`forRun` 不再要求按任务召回，常驻规律按编号走 `resident`。删 `prologueMemoryRecaller`、`modelMemorySelection`、`memory.recall.md`、记忆后端的 `rank`，和 116-2 加的「最多 100 条」。后端的 `rank` 随 `memory.recall` 改成取卡一起删了（下一条）。`rankTextCandidates` 留着，插件的检索服务还在用（`apps/local-host/src/plugin-host-services.ts`）。
+- **`memory.recall` 改成按场景和对象取卡**，没有 `query` 了：什么都不给就回目录，给卡片就开那张卡，给场景就取这个插件自己的卡、「工作方式」那张和专门记给这个插件或对象的。字面查找归 `memory.list` 已有的 `query`。选中内容的推荐和外部工具一起改了，本人选中的文字不再发给它。
 - **目录和「打开卡片」照技能目录的做法来**：技能现在就是名字加一句说明常带、正文按需读（`apps/local-host/src/agent-continuation-starts.ts` 的 `roundSkillCatalog`）。用同一套材料和工具接法，不另搭框架。
 - **先核对每个带记忆的 AI 都拿得到「打开卡片」工具。** 没有授予记忆动作的 Coding 和插件，现在全靠开轮自动带上；只给目录不给工具，它们就等于没有记忆。
 - **目录按「这个空间、这个使用方读得到」来列。** 一张卡里一条都读不到时，整张卡不出现。目录每轮都按当时的样子准备，变了才在资料区再说一次。目录里只有卡片名字和主题说明，没有记忆内容，所以忘掉、抹掉以后不用撤目录；常驻规律是记忆本身，由 SDK 撤下。

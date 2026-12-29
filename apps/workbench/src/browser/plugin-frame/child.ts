@@ -212,7 +212,8 @@ function bindChildMessages(ctx: {
   // Until then the centre counted from the right edge holds at both widths.
   const placeColumn = () => {
     if (!waiting || (fromRight && waiting.center !== null && Math.abs(innerWidth - waiting.frame) >= 1)) return;
-    const { center, width, gap } = waiting;
+    const { center, width, gap, side } = waiting;
+    page.toggleAttribute("data-page-side", !!side);
     waiting = undefined; fromRight = false;
     page.style.setProperty("--mw-page-center", center === null ? null : center + "px");
     page.style.setProperty("--mw-page-width", center === null ? null : width + "px");

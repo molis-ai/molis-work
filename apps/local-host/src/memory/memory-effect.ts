@@ -7,7 +7,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { memoryStorePlace, type AgentMemoryCandidateEntry, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { isUnreadableRow, MemoryService, memoryErrors, purgeProjectMemories, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { hasStorageBusinessFiles, rankTextCandidates } from "@molis-ai/molis-work-storage";
+import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "../project-deleted-hooks.js";
@@ -163,7 +163,6 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
   const view = ({ scope: _scope, owner: _owner, ...entry }: AgentMemoryEntry) => entry;
   const candidateView = ({ scope: _scope, owner: _owner, ...entry }: AgentMemoryCandidateEntry) => entry;
   return {
-    rank: rankTextCandidates,
     previewSessionPurge: async input => {
       const memory = await store();
       if (!memory.previewSessionPurge) throw memoryErrors.unavailable("Session purge preview is unavailable", { key: "common.error.unavailable" });

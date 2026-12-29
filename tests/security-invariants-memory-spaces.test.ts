@@ -8,6 +8,7 @@ import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { recallEveryCard } from "./fixtures/recall-every-card.js";
 
 // MR-15, MR-20, MR-21, MR-27, MR-30: where a memory is used is one tag on it, and it is the only thing that decides who may read it. Every read
 // here goes through the real SDK store, so a memory of another space is refused there, not left out by the page that shows it.
@@ -27,7 +28,7 @@ async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   return { ...f, service, linked, closed, keep,
     /** The ways an AI is handed memories: listing, recall, and the store's own read for a round. */
     async reads(caller: MemoryCaller, store = true) {
-      const listed = texts((await service.list(caller, { card_id: "unfiled" })).items), recalled = texts((await service.recall(caller)).items);
+      const listed = texts((await service.list(caller, { card_id: "unfiled" })).items), recalled = texts((await recallEveryCard(request => service.recall(caller, request))).items);
       const { spaces: bound, directory } = (await service.forRun(caller, {}))!;
       const stored = store ? await f.raw({ ...caller, spaces: bound, purpose: "task" }).list().then(rows => texts(rows), () => []) : listed;
       assert.deepEqual([recalled, stored], [listed, listed], "every way in gives the same memories");

@@ -209,7 +209,7 @@ test("MEM-32 a Run carries no memory nobody opened in the final HTTP Context, ex
     assert.deepEqual(quiet.view.memory_recalled?.contexts?.map(context => [context.status, context.tokens, context.references.length]), [["response-observed", 0, 0]],
       "the final Context the model saw holds no memory");
     assert.deepEqual(memoryUses(rig.home, { work_id: "quiet" }), []);
-    const explicit = await rig.service.recall(person, { query: "Release checklist" });
+    const explicit = await rig.service.recall(person, { card_id: "unfiled" });
     assert.ok(explicit.items.some(item => item.memory_id === coded.memory_id), "explicit recall is still readable while the Run read none");
     rig.opened(coded.memory_id, other.memory_id);
     const next = await start("next");
@@ -239,8 +239,8 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
     try {
       shared = await molis.save("Release checklist: SHARED_ONLY", { classification: { scenes: ["coding", "assistant"], lifecycle: "long-term" } });
       const assistant = { actor_id: caller.actor_id, project_id: project, consumer: "assistant", current_scene: "assistant", purpose: "task" } as const;
-      const fromCoding = await molis.service.recall(caller, { query: "Release checklist" });
-      const fromAssistant = await molis.service.recall(assistant, { query: "Release checklist" });
+      const fromCoding = await molis.service.recall(caller, { card_id: "unfiled" });
+      const fromAssistant = await molis.service.recall(assistant, { card_id: "unfiled" });
       assert.deepEqual(fromCoding.items.map(item => item.memory_id), [shared.memory_id]);
       assert.deepEqual(fromAssistant.items.map(item => item.memory_id), [shared.memory_id], "both scenes read the one reference");
       assert.equal((await molis.backend.withCaller(person).list()).length, 1, "no per-scene copy is stored");

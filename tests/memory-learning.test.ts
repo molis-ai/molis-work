@@ -63,10 +63,10 @@ test("said once is enough: kept by itself, tidied into a sentence, with the pers
   assert.deepEqual(await service.candidates(person), [], "and asks nothing");
   const [change] = await service.changes(person, { spaces: ["project-q4"] });
   assert.equal(change!.kind, "auto_kept"); assert.match(change!.reason!, /checked against your own words/);
-  assert.ok((await service.recall(inWork("work-3", "周报 10/7"), { query: "写周报" })).items.some(item => item.memory_id === kept!.memory_id));
+  assert.ok((await service.recall(inWork("work-3", "周报 10/7"), { card_id: "unfiled" })).items.some(item => item.memory_id === kept!.memory_id));
   // Undo: gone from the store, never recalled again.
   await service.undo(person, change!.change_id);
-  assert.deepEqual([(await service.list(person)).items, (await service.recall(inWork("work-3", "周报 10/7"), { query: "写周报 风险" })).items], [[], []]);
+  assert.deepEqual([(await service.list(person)).items, (await service.recall(inWork("work-3", "周报 10/7"), { card_id: "unfiled" })).items], [[], []]);
 });
 
 test("background, a lesson and a guess are kept the same way, the guess marked as one; with 自己记 off it waits, and is asked about once however often it is said", { timeout: 60_000 }, async t => {

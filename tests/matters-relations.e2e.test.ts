@@ -202,6 +202,14 @@ test("122-3 what a conversation worked from changes for another matter: the pers
   await change("改成周日。");
   await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link')`);
   assert.deepEqual([await f.kinds(), await said(LINK)], [["affected open"], ["引用的「活动方案」已修改"]]);
+  // Whichever of the two stands lower says what is so of itself.
+  const { mainline: { groups: [group] } } = await f.post<{ mainline: { groups: { group_id: string }[] } }>("mainline/items/read", {}), place = (index: number) => f.post("mainline/items/move", { item_id: signup, group_id: group!.group_id, index });
+  await place(0);
+  await waitFor(`document.querySelector('[data-mt-item="${guide}"] .mt-link[data-at=later]')?.textContent === '引用「活动方案」的事项待核对'`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-mt-item="${signup}"] .mt-link')].map(one => one.textContent)`), ["引用的「活动方案」已修改"], "where there is no room at the end, it is under the first of the two");
+  await shot("link-10-turned");
+  await place(1);
+  await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
   await click(LINK); await waitFor(`!${away} && !document.querySelector('${SCENE}[data-calm]')`);
   assert.deepEqual(await evaluate(FRONT), { names: ["改活动方案今天 HH:MM 修改", "报名页今天 HH:MM 引用"], on: "报名页", about: ["「报名页」引用的内容已修改", "活动方案"],
     says: ["由对话「照方案改报名页」引用，用的是修改前的版本。", "请核对「报名页」是否需要跟着修改。"], acts: ["打开「活动方案」", "标为已核对"] });

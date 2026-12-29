@@ -30,14 +30,14 @@ for (const state of ["active", "disabled"] as const) test(`MEM-15 explicit renew
     memory_id: original.memory_id, expected_version: original.version, operation_id: "original-state", reason: "Original state reason" });
   f.advance();
   const task = caller("task", { person: false, consumer: "assistant", purpose: "task", current_scene: "assistant" });
-  assert.deepEqual((await f.service.recall(task, {})).items, []);
+  assert.deepEqual((await f.service.recall(task, { card_id: "unfiled" })).items, []);
   const request = renewal(original.memory_id, original.version), who = caller("renewal");
   const result = await f.service.change(who, request), stored = (await raw.list())[0]!;
   assert.deepEqual(stored, { ...original, version: original.version + 1, updated_at_ms: f.now().getTime(),
     meta: { ...original.meta, expires_at_ms: START + DAY } });
   assert.equal(result.memory!.state, state); assert.equal(result.memory!.expires_at, request.expires_at);
   assert.equal(result.change.kind, "edited"); assert.equal(result.change.undoable, false);
-  assert.equal((await f.service.recall(task, {})).items.length, state === "active" ? 1 : 0);
+  assert.equal((await f.service.recall(task, { card_id: "unfiled" })).items.length, state === "active" ? 1 : 0);
   await f.close(); const reopened = await f.open();
   assert.deepEqual((await f.raw().list())[0], stored);
   const replayed = await reopened.change(who, request); assert.equal(replayed.memory!.version, stored.version);
@@ -58,14 +58,14 @@ test("MEM-29 recall, Run recipes and listing never extend a short-term deadline,
   const task = caller("task", { person: false, consumer: "assistant", purpose: "task", current_scene: "assistant", work: { work_id: "w", title: "Week" } });
   for (let round = 0; round < 3; round += 1) {
     f.advance(START + (round + 1) * 3_600_000);
-    assert.ok((await f.service.recall(task, { query: "staging host" })).items.some(item => item.memory_id === short.memory_id));
+    assert.ok((await f.service.recall(task, { card_id: "unfiled" })).items.some(item => item.memory_id === short.memory_id));
     assert.ok(await f.service.forRun(task, {}));
     await f.service.list(caller("list"), { spaces: ["project-a"] });
   }
   assert.deepEqual((await raw.list()).find(row => row.memory_id === short.memory_id), before, "reads change neither deadline, version nor update time");
   assert.equal(f.ledger().revisions(short.memory_id).length, 1);
   f.advance(START + DAY);
-  assert.ok(!(await f.service.recall(task, { query: "staging host" })).items.some(item => item.memory_id === short.memory_id),
+  assert.ok(!(await f.service.recall(task, { card_id: "unfiled" })).items.some(item => item.memory_id === short.memory_id),
     "at the deadline the entry is out of recall without any maintenance pass");
   assert.deepEqual((await raw.list()).find(row => row.memory_id === short.memory_id), before);
 });

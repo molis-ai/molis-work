@@ -320,7 +320,7 @@ function priceEditor(root: HTMLElement, refresh: () => void) {
 }
 
 function choices<K extends string>(field: string, name: string, labels: Record<K, string>, current: K): string {
-  return `<div class="mw-toggle-group settings-segmented" role="group" aria-label="${esc(name)}">${(Object.keys(labels) as K[]).map((value) => `<button type="button" data-usage-${field}="${value}" aria-pressed="${value === current}">${esc(labels[value])}</button>`).join("")}</div>`;
+  return `<div class="mw-toggle-group settings-segmented" data-view-switch role="group" aria-label="${esc(name)}">${(Object.keys(labels) as K[]).map((value) => `<button type="button" data-usage-${field}="${value}" aria-pressed="${value === current}">${esc(labels[value])}</button>`).join("")}</div>`;
 }
 
 function filters(state: UsageState) {

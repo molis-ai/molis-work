@@ -289,7 +289,7 @@ export { renderProjectHome } from "./project-home.js";
 export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitives, "icon">, options: { home?: boolean } = {}): string {
   const label = options.home ? uiText("workbench.immersive-shell.search-everywhere") : uiText("workbench.immersive-shell.search-project");
   // Where to look, as one segmented choice; the palette's script keeps the pressed one (browser/shell/global-search.ts).
-  const scopes = `<div class="global-search-scopes" data-global-search-scopes>${renderToggleGroup({ label: uiText.text("workbench.immersive-shell.search-scope"), items: [
+  const scopes = `<div class="global-search-scopes" data-global-search-scopes>${renderToggleGroup({ viewSwitch: true, label: uiText.text("workbench.immersive-shell.search-scope"), items: [
     { value: "everywhere", label: uiText.text("workbench.immersive-shell.everywhere"), current: true, attrs: { "data-global-search-scope-option": "everywhere" } },
     { value: "project", label: uiText.text("workbench.immersive-shell.project"), attrs: { "data-global-search-scope-option": "project", hidden: Boolean(options.home) } },
     { value: "personal", label: uiText.text("workbench.immersive-shell.personal-2"), attrs: { "data-global-search-scope-option": "personal" } },
@@ -366,7 +366,7 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
     <div class="plugin-market-status-row"><p class="plugin-market-status" data-market-status role="status"></p><button class="mw-btn mw-btn--secondary" type="button" data-market-retry hidden>${uiText("common.control.retry")}</button></div>
     ${renderPluginEventRecovery(readText)}
     <details class="plugin-market-installed" data-market-installed hidden><summary>${uiText("workbench.immersive-shell.added")} <span data-market-installed-count></span></summary><div class="plugin-market-installed-row" data-market-installed-row></div></details>
-    <div class="plugin-market-scope mw-toggle-group" role="group" aria-label="${uiText("workbench.immersive-shell.filter-plugins")}"><button class="mw-toggle is-current" type="button" data-market-scope="all" aria-pressed="true">${uiText("workbench.immersive-shell.all")}</button><button class="mw-toggle" type="button" data-market-scope="added" aria-pressed="false">${uiText("workbench.immersive-shell.added")}</button></div>
+    <div class="plugin-market-scope mw-toggle-group" data-view-switch role="group" aria-label="${uiText("workbench.immersive-shell.filter-plugins")}"><button class="mw-toggle is-current" type="button" data-market-scope="all" aria-pressed="true">${uiText("workbench.immersive-shell.all")}</button><button class="mw-toggle" type="button" data-market-scope="added" aria-pressed="false">${uiText("workbench.immersive-shell.added")}</button></div>
     <div class="plugin-market-catalog" data-market-catalog>${groups}</div>
     <p class="plugin-market-empty" data-market-empty hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>
   </div>`;

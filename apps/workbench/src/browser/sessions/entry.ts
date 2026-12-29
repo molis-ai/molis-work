@@ -62,6 +62,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   listed?: { view: SessionsSurfaceMutable["view"]; tool: string; query: string };
   nextCursor: string | null;
   detailSeq: number;
+  newestSeq: number;
   readonly liveSuggestions: Map<string, ExternalSessionSuggestion>;
 }
 
@@ -295,17 +296,23 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
 async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string): Promise<void> {
   const seq = ctx.detailSeq;
   if (ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
+  // Delivery and completion both request the newest page, sometimes before the other read returns.
+  const request = ++ctx.newestSeq;
+  const current = () => seq === ctx.detailSeq && request === ctx.newestSeq;
   try {
     const hist = await sessionsApi.history({ session_key: sessionKey });
-    if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
+    if (!current() || ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
     const first = hist.entries[0]?.position, joined = ctx.detail.entries.findIndex(entry => entry.position === first);
     const el = ctx.detailEl, top = el.scrollTop, low = el.scrollHeight - top - el.clientHeight < 80;
     ctx.detail = { ...ctx.detail, row: hist.session, history: hist, error: null,
-      ...(joined > 0 ? { entries: [...ctx.detail.entries.slice(0, joined), ...hist.entries] } : { entries: hist.entries, olderCursor: hist.older_cursor }) };
+      ...(joined > 0 ? { entries: [...ctx.detail.entries.slice(0, joined), ...hist.entries] } : {
+        entries: hist.entries, olderCursor: hist.older_cursor,
+        loadingEarlier: ctx.detail.loadingEarlier && ctx.detail.olderCursor === hist.older_cursor,
+      }) };
     paintReader(ctx);
     el.scrollTop = low ? el.scrollHeight : top;
   } catch (error) {
-    if (seq === ctx.detailSeq) showError(error);
+    if (current()) showError(error);
   }
 }
 
@@ -348,10 +355,10 @@ async function loadEarlierEntries(ctx: SurfaceCtx): Promise<void> {
   paintReader(ctx);
   try {
     const hist = await sessionsApi.history({ session_key: key, from: { before: olderCursor } });
-    if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== key) return;
+    if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== key || ctx.detail.olderCursor !== olderCursor) return;
     ctx.detail = { ...ctx.detail, entries: [...hist.entries, ...ctx.detail.entries], olderCursor: hist.older_cursor, loadingEarlier: false };
   } catch (err) {
-    if (seq !== ctx.detailSeq || !ctx.detail) return;
+    if (seq !== ctx.detailSeq || ctx.detail?.olderCursor !== olderCursor) return;
     ctx.detail = { ...ctx.detail, loadingEarlier: false };
     showError(err);
   }
@@ -499,7 +506,7 @@ function mountSessionsSurface(
     unfiledBadge: q("[data-sessions-unfiled-count]"), attrDialog: ensureAttributionDialog(), poller,
     view: projectId && projectId !== PERSONAL_SPACE_PROJECT_ID ? "project" : "all", toolFilter: "", searchQuery: "",
     rows: [], droidRows: null, sources: [], toolMeta: [], projects: [],
-    selectedKey: null, detail: null, listRead: null, total: 0, pageCursors: [null], nextCursor: null, detailSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
+    selectedKey: null, detail: null, listRead: null, total: 0, pageCursors: [null], nextCursor: null, detailSeq: 0, newestSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
   };
   ctx.handoff = createSessionHandoff({
     paneEl: q("[data-sessions-handoff]"), detailEl: ctx.detailEl, control: () => ctx.control?.view() ?? null, refresh: async () => { await ctx.control?.refresh(); }, signal,

@@ -181,10 +181,13 @@ export function createSessionControl({ detailEl, reload, handoff, mount, signal 
     } as BarReceiver);
   }
 
-  /** `read`: asked for just now. An action's own answer may be older than what following the run has brought since; then the page looks again. */
-  function take(next: ExternalSessionControlView, read = false): void {
+  /** A fresh read may find a restarted Host. An update received during that read already supersedes an older revision. */
+  function take(next: ExternalSessionControlView, atRead?: ExternalSessionControlView | null): void {
     if (next.session_key !== row?.session_key) return;
-    if (!read && view && next.revision < view.revision) { void load(); return; }
+    if (view && atRead !== view && next.revision < view.revision) {
+      if (atRead === undefined) void load(); // An action's own reply arrived late.
+      return;
+    }
     const before = view, ended = live(before) && !live(next);
     view = next;
     error = undefined;
@@ -216,31 +219,19 @@ export function createSessionControl({ detailEl, reload, handoff, mount, signal 
     const mine = reading;
     if (following === mine) return;
     following = mine;
-    try { await followed(mine); } finally { if (following === mine) following = null; }
-  }
-
-  async function followed(mine: AbortController): Promise<void> {
-    while (row && view && live(view) && mine === reading && !signal?.aborted) {
-      try {
-        const next = await sessionsApi.control({ session_key: key(), after_revision: view.revision }, mine.signal);
-        if (mine !== reading) return;
-        take(next, true);
-      } catch (failure) {
-        if (mine !== reading || mine.signal.aborted) return;
-        lost(failure);
-        return;
-      }
-    }
+    try {
+      while (row && view && live(view) && mine === reading && !signal?.aborted) await load(view.revision);
+    } finally { if (following === mine) following = null; }
   }
 
   function lost(failure: unknown): void { view = null; error = failure; handle?.setRunning(false); receive(); paint(); }
 
-  async function load(): Promise<void> {
-    const mine = reading;
+  async function load(after?: number): Promise<void> {
+    const mine = reading, atRead = view;
     try {
-      const next = await sessionsApi.control({ session_key: key() }, mine.signal);
-      if (mine === reading) take(next, true);
-    } catch (failure) { if (mine === reading && !mine.signal.aborted) lost(failure); }
+      const next = await sessionsApi.control({ session_key: key(), ...(after === undefined ? {} : { after_revision: after }) }, mine.signal);
+      if (mine === reading) take(next, atRead);
+    } catch (failure) { if (mine === reading && !mine.signal.aborted && view === atRead) lost(failure); }
   }
 
   async function send(sessionKey: string, sent: Pick<ComposerSubmission, "text" | "request_id">, replaces?: string): Promise<ComposerOutcome> {
@@ -254,8 +245,9 @@ export function createSessionControl({ detailEl, reload, handoff, mount, signal 
       if ((failure as { status?: number }).status) { void load(); return { state: "failed", message: (failure as Error).message }; }
       return { state: "unknown", check: async () => {
         try {
+          const mine = reading, atRead = view;
           const now = await sessionsApi.control({ session_key: sessionKey });
-          take(now, true);
+          if (mine === reading) take(now, atRead);
           return now.delivered === sent.request_id || now.messages.some(one => one.message_id === sent.request_id) ? "sent" : "not-sent";
         } catch { return "unknown"; }
       } };

@@ -1559,7 +1559,6 @@ test("project rename keeps the saved name and the next draft when the menu canno
 const guidanceForm = `<section class="guidance-document" data-route-prefix="/projects/p1">
     <script data-project-guidance-json></script><button data-guidance-edit="g1"></button>
     <button data-guidance-new></button><p data-current></p>
-    <button data-guidance-action="deactivate" data-guidance-id="g1"></button><p data-guidance-proposal-error hidden></p>
     <div data-guidance-receipt hidden><span data-guidance-receipt-text></span><button data-guidance-undo hidden></button></div>
     <div data-guidance-editor hidden>
       <h2 data-guidance-editor-title></h2><p data-guidance-editor-description></p>
@@ -1594,7 +1593,7 @@ async function guidanceEditor(t: import("node:test").TestContext, search?: strin
       return inputs.length === 1 ? { items: [{ memory_id: "first", spaces: ["*"], version: 1, text: "Other" }], exhausted: false, cursor: "next" } : page.promise;
     }
     writes.push([url, init?.body]);
-    return (init?.body as { action: string }).action === "deactivate" ? { changed: true, entry: { guidance_id: "g1" } } : { changed: false };
+    return { changed: false };
   };
   const { mount } = await import("../apps/workbench/src/browser/settings/project/guidance.js");
   mount(document.body.firstElementChild as HTMLElement, { search });
@@ -1639,19 +1638,6 @@ test("project guidance can still start from the selected memory", async t => {
   assert.equal(draft.content.value, "Earlier  memory");
   assert.equal(draft.form.querySelector("[name=kind]")!.value, "convention");
   assert.deepEqual(draft.writes, []);
-});
-
-test("project guidance reports a failed reread and releases the deactivate button", async t => {
-  const failure = new Error("reread failed");
-  override(t, globalThis, { molisWorkRereadSettings: async () => { throw failure; } });
-  const draft = await guidanceEditor(t);
-  await draft.finish();
-  const stop = doc.querySelector("[data-guidance-action=deactivate]")!;
-  await clickAndWait(stop);
-  assert.deepEqual(draft.writes, [["/projects/p1/api/project-guidance/g1", { action: "deactivate" }]]);
-  assert.equal(stop.disabled, false);
-  assert.deepEqual(shownCalls.map(call => call.error), [failure]);
-  assert.equal(doc.querySelector("[data-guidance-proposal-error]")!.hidden, false);
 });
 
 test("project guidance reports a changed memory version", async t => {
@@ -1779,38 +1765,95 @@ async function guidancePage(t: import("node:test").TestContext, locale: string, 
   const render = createProjectGuidanceDocumentRenderer({ escapeHtml: sdkUi.escapeHtml, formatDate: String, icon: sdkUi.icon });
   const page = new FakeDocument(), storage = new Map<string, string>();
   const path = "/projects/p1/api/project-guidance/";
-  const requests: { path: string; body: GuidanceRequest }[] = [];
-  function mount(handle: (body: GuidanceRequest) => unknown) {
-    const client = browserModule("settings/project/guidance", {
-      document: page, HTMLElement: FakeElement, location: { search: "" }, t: { text }, queueMicrotask, URLSearchParams,
-      setTimeout, clearTimeout, matchMedia: () => ({ matches: true }),
+  const requests: { path: string; body: GuidanceRequest }[] = [], reads: string[] = [];
+  const update = (body: GuidanceRequest) => {
+    assert.ok("action" in body);
+    return guidance.update("p1", "me", { ...body, guidance_id, idempotency_key: body.idempotency_key ?? "edit-" + requests.length });
+  };
+  function mount(handle: (body: GuidanceRequest) => unknown, beforeRead?: () => void) {
+    const html = () => '<main class="settings-content">' + render(guidance.read("p1")) + '</main>';
+    const parse = (source: string) => {
+      const root = page.createElement("div");
+      root.innerHTML = source;
+      const main = root.querySelector("main")!;
+      Object.assign(main, { childNodes: main.children });
+      Object.assign(main.querySelector("form")!, { reset() {} });
+      return root;
+    };
+    const realm = {
+      document: Object.assign(page, { importNode: (node: FakeElement) => node }), HTMLElement: FakeElement, CustomEvent: FakeEvent,
+      location: { pathname: "/projects/p1/settings/guidance", search: "" }, t: { text }, queueMicrotask, URLSearchParams,
+      DOMParser: class { parseFromString = parse; }, setTimeout, clearTimeout, matchMedia: () => ({ matches: true }),
       sessionStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
-      molisWorkRereadSettings: async () => load(),
-      molisWorkRequest: Object.assign(async (path: string, { body }: { body: GuidanceRequest }) => {
+      molisWorkRequest: Object.assign(async (path: string, { body, method = "GET" }: { body?: GuidanceRequest; method?: string }) => {
+        if (method === "GET") { reads.push(path); beforeRead?.(); return html(); }
+        assert.ok(body);
         requests.push({ path, body: structuredClone(body) });
         return handle(body);
       }, molisWorkRequestMock),
-    });
-    function load() {
-      page.body.dataset.routePrefix = "/projects/p1";
-      page.body.innerHTML = render(guidance.read("p1"));
-      Object.assign(page.querySelector("[data-guidance-form]")!, { reset() {} });
-      client.mount(page.body);
-    }
-    load();
+    };
+    browserModule("settings/reread", realm);
+    const client = browserModule("settings/project/guidance", realm);
+    Object.assign(realm, { molisWorkBindProjectGuidance: client.mount });
+    page.body.dataset.routePrefix = "/projects/p1";
+    page.body.className = "settings-page";
+    page.body.append(parse(html()).firstElementChild!);
+    client.mount(page.body.firstElementChild);
   }
   const undo = () => page.querySelector("[data-guidance-undo]")!;
   const notice = () => page.querySelector("[data-guidance-receipt-text]")!.textContent;
-  return { db, guidance, added, guidance_id, path, page, requests, text, mount, undo, notice };
+  return { db, guidance, added, guidance_id, path, page, requests, reads, text, mount, update, undo, notice };
 }
 
+for (const action of ["edit", "deactivate"]) test("standalone project guidance retries only the read after a saved " + action, async t => {
+  const { guidance, guidance_id, page, requests, reads, text, mount, update, notice, undo } = await guidancePage(t, "en");
+  const reports = shownCalls.length;
+  mount(update, () => { if (reads.length <= 2) throw new Error("Read failed " + reads.length); });
+  const { get, click } = settingsControls(page);
+  const form = get("form"), stop = get("[data-guidance-action=deactivate]");
+  if (action === "edit") {
+    await click("[data-guidance-edit]");
+    setField(get("[name=content]"), "My edit");
+    form.dispatchEvent(new FakeEvent("submit"));
+    await flush();
+  } else await clickAndWait(stop);
+  const saved = action === "edit" ? text("workbench.settings.new-project-guidance-revision-active") : text("workbench.settings.project-guidance-was-deactivated-will-no-longer-be");
+  for (const attempt of [1, 2]) {
+    if (action === "edit") form.dispatchEvent(new FakeEvent("submit"));
+    else stop.click();
+    await flush();
+    assert.equal(requests.length, 1, "a successful write cannot be resubmitted");
+    assert.equal(get("[data-guidance-editor]").hidden, true);
+    assert.equal(get(".guidance-document").hasAttribute("data-editing"), false);
+    const receipt = get("[data-guidance-receipt]");
+    assert.equal(receipt.hidden, false);
+    assert.equal(notice(), saved);
+    assert.ok(receipt.textContent.includes("Read failed " + attempt));
+    assert.equal(shownCalls.length, reports + attempt);
+    assert.equal(receipt.querySelector("button")!.textContent, text("common.control.retry"));
+    assert.equal((action === "edit" ? get('button[type="submit"]') : stop).disabled, true);
+    if (action === "deactivate" && attempt === 1) guidance.update("p1", "other", { guidance_id, action: "edit", kind: "context", content: "Newer", idempotency_key: "other" });
+    await click("[data-guidance-receipt] button");
+  }
+  assert.deepEqual(reads, Array(3).fill("/projects/p1/settings/guidance"));
+  assert.equal(requests.length, 1);
+  assert.equal(get("[data-guidance-entry] p").textContent, action === "edit" ? "My edit" : "Newer");
+  assert.equal(undo().hidden, action !== "edit");
+  if (action === "edit") {
+    assert.equal(notice(), saved);
+    await clickAndWait(undo());
+    assert.equal(notice(), text("workbench.project-guidance.undone"));
+    assert.equal(get("[data-guidance-entry] p").textContent, "Original");
+  } else assert.equal(notice(), text("workbench.project-guidance.error.undo-changed"));
+  assert.equal(guidance.read("p1").revisions.length, 3);
+});
+
 for (const changed of [true, false]) test("project guidance edited while disabled offers undo only for a new revision, changed " + changed, async t => {
-  const { guidance, guidance_id, path, page, requests, text, mount, undo, notice } = await guidancePage(t, "zh", "旧的");
+  const { guidance, guidance_id, path, page, requests, text, mount, update, undo, notice } = await guidancePage(t, "zh", "旧的");
   guidance.update("p1", "me", { guidance_id, action: "deactivate", idempotency_key: "off" });
   mount(body => {
-    assert.ok("action" in body);
-    const result = guidance.update("p1", "me", { ...body, guidance_id, idempotency_key: body.idempotency_key ?? "edit" });
-    if (body.action === "undo" && !result.replayed) throw new Error("Lost reply");
+    const result = update(body);
+    if ("action" in body && body.action === "undo" && !result.replayed) throw new Error("Lost reply");
     return result;
   });
   page.querySelector("[data-guidance-edit]")!.click();

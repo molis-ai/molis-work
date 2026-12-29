@@ -7,7 +7,7 @@ import type {
   DecideProjectGuidanceProposalResult as Result,
   UpdateProjectGuidanceResult,
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { ownPage, type SettingsContainer, type RetainedSettingsPage } from "../elements.js";
+import { actionButton, element, ownPage, type SettingsContainer, type RetainedSettingsPage } from "../elements.js";
 
 function copyGuidanceReceipt(mode: string | null) {
   if (mode === "edit") return globalThis.t.text("workbench.settings.new-project-guidance-revision-active");
@@ -278,6 +278,11 @@ export function mount(scope: SettingsContainer, options: { search?: string; page
       submit: globalThis.t.text("workbench.settings.save-new-revision"),
     },
   };
+  const hideEditor = () => {
+    clearTimeout(focusTimer);
+    editor.hidden = true;
+    editor.closest(".guidance-document")?.removeAttribute("data-editing");
+  };
   const ctx: GuidanceCtx = {
     scope,
     editor,
@@ -304,8 +309,26 @@ export function mount(scope: SettingsContainer, options: { search?: string; page
       // The settings directory may detach this page before the write or its reread completes.
       const panel = form.closest<HTMLElement>('[data-settings-panel="guidance"]');
       if (panel) panel.dataset.settingsNeedsRead = "1";
-      await globalThis.molisWorkRereadSettings?.(form);
-      ctx.saving = false;
+      const reread = async () => {
+        try {
+          await globalThis.molisWorkRereadSettings?.(form);
+          ctx.saving = false;
+        } catch (failure) {
+          // A standalone page still shows the old revision. Only a read can restore its controls.
+          if (!receipt || !form.isConnected) return;
+          hideEditor();
+          const saved = receipt.querySelector<HTMLElement>("[data-guidance-receipt-text]")!;
+          saved.textContent = text;
+          const error = element("span");
+          molisWorkRequest.show(error, failure, globalThis.t.text("common.error.setting-unreadable"));
+          const retry = actionButton(globalThis.t.text("common.control.retry"));
+          retry.addEventListener("click", () => { retry.disabled = true; void reread(); });
+          receipt.replaceChildren(saved, " ", error, " ", retry);
+          receipt.hidden = false;
+          receipt.scrollIntoView({ block: "nearest" });
+        }
+      };
+      await reread();
     },
     openEditor(mode, guidanceId = "", trigger = null) {
       if (ctx.saving) return;
@@ -369,10 +392,8 @@ export function mount(scope: SettingsContainer, options: { search?: string; page
   };
   const closeEditor = () => {
     if (ctx.saving) return;
-    clearTimeout(focusTimer);
     const focusTarget = returnFocus;
-    editor.hidden = true;
-    editor.closest(".guidance-document")?.removeAttribute("data-editing");
+    hideEditor();
     form.reset();
     ctx.errorBox.hidden = true;
     returnFocus = null;

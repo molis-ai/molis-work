@@ -1,6 +1,6 @@
 {
-  "revision": "47c68e4c1ac1b36efb606fa9ed73f5f6bc66407d",
-  "generatedAt": "2026-12-29T00:54:10Z",
+  "revision": "50202f5f73b8e80d30989447af13b156627f3630",
+  "generatedAt": "2026-12-29T01:01:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8980,7 +8980,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/47c68e4c1ac1b36efb606fa9ed73f5f6bc66407d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/50202f5f73b8e80d30989447af13b156627f3630/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10166,10 +10166,6 @@
     {
       "number": 4551,
       "title": "重启后答完帮手的问题，原对话可以继续"
-    },
-    {
-      "number": 4556,
-      "title": "测试工作台的成果入口只出现在项目菜单"
     },
     {
       "number": 4557,

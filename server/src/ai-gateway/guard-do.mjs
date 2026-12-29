@@ -1,4 +1,3 @@
-import { enqueue } from '../serial-work.mjs';
 import { canonicalOr } from './amounts.mjs';
 import { buildRenewRequest, renewHold } from './billing-client.mjs';
 import { GatewayError, jsonResponse } from './errors.mjs';
@@ -67,8 +66,15 @@ export class AIBillingGuard {
     this.tail = Promise.resolve();
   }
 
+  enqueue(work) {
+    const op = this.tail.then(work);
+    this.tail = op.catch(() => {});
+    return op;
+  }
+
   async fetch(request) {
-    return enqueue(this, () => this.handleRequest(request));
+    const op = this.enqueue(() => this.handleRequest(request));
+    return op;
   }
 
   async handleRequest(request) {
@@ -307,7 +313,7 @@ export class AIBillingGuard {
   }
 
   async alarm() {
-    await enqueue(this, () => this.handleAlarm());
+    await this.enqueue(() => this.handleAlarm());
   }
 
   async handleAlarm() {

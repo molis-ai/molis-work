@@ -10,7 +10,7 @@ import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUG
 import { datasetErrors } from "./errors.js";
 import { fixedDatasetContent, fixedDatasetCsv, pageFields, readFixedDataset, toCsv, type DatasetStore, type DatasetStores } from "./store.js";
 import { datasetDisplayTitle } from "./display-title.js";
-import { bindDatasetBlocks, bindDatasetPresentation, datasetFigureBlock, datasetPresentationValues, datasetTallyBlock } from "./presentation.js";
+import { bindDatasetBlocks, bindDatasetPresentation, datasetFigureBlock, datasetPresentationOverview, datasetPresentationValues, datasetTallyBlock } from "./presentation.js";
 
 const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
 const columnFields = { id: text, name: text, type: { enum: ["text", "number", "date"] } } as const;
@@ -170,7 +170,7 @@ export const datasetActions = {
   edit: define<{ dataset: DatasetTable; rows: DatasetRow[]; removed?: DatasetTaken }>()("edit", "修改数据表的部分内容", "Change a few cells, add or remove rows, or change the title, description or columns. Send only the rows added or changed and list the changed cells in edited_cells; every other row stays as it is. Returns the table without its rows, and the rows sent as they are now stored. With keep_removed it also returns the columns and rows it took out as removed; pass that back as restore to undo the removal.", "local_write", editInput, object({ dataset: table, rows: array(row), removed: taken }, ["dataset", "rows"])),
   append: define<{ dataset: DatasetTable; row_ids: string[]; skipped: number; revision?: number }>()("rows.append", "追加数据行", "Add rows at the end of a table. Name each cell by column ID, or by column name when it is unique. Give a row a key to add that item only once: a key already in the table is skipped. Existing rows and columns stay as they are.", "local_write", appendInput,
     object({ dataset: table, row_ids: array(id), skipped: count, revision: { ...version, description: "The table's new version. Absent when every row was already there." } }, ["dataset", "row_ids", "skipped"])),
-  delete: define<{ ok: true }>()("delete", "删除数据表", "Permanently delete a table and its local rollback snapshots. Fixed versions remain in Artifacts.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  delete: define<{ ok: true }>()("delete", "删除数据表", "Permanently delete a table and its local rollback snapshots. Fixed versions remain in Artifacts. For a new table, pass discard_version from creation to refuse deletion after changes.", "destructive", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true } })),
   generate: define<{ dataset: DatasetRecord }>()("columns.add", "手动添加列", "Append a text column locally using prompt as its name, with a default for blank input. No model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   generateAi: define<{ dataset: DatasetRecord }>()("columns.ai", "由 AI 命名并添加列", "Send only the naming request to the configured text model. Append the proposed text column to the latest table, preserving changes made while waiting. A failed call adds nothing.", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
   import: define<Replaced>()("import", "导入 CSV", "Replace the current columns and rows with the headers and data from a CSV string. The table as it was is kept as a version: replaced_version_id, for dataset.rollback.", "local_write", object({ ...identity, csv: text }, ["id", "csv"]), replaced),
@@ -181,6 +181,7 @@ export const datasetActions = {
   searchEntries: datasetSearchActions.entries,
   directoryList: defineDirectoryListAction("dataset.directory.list", read),
   presentation: datasetPresentationValues,
+  overview: datasetPresentationOverview,
   tallyBlock: datasetTallyBlock,
   figureBlock: datasetFigureBlock,
   subject: datasetSearchActions.subject,
@@ -257,7 +258,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       const added = store.append(input.id, input);
       return { ...added, ...(added.row_ids.length ? { revision: added.dataset.version } : {}) };
     })),
-    bindActionHandler(datasetActions.delete, (input) => write(store => { store.delete(input.id); return { ok: true }; })),
+    bindActionHandler(datasetActions.delete, (input) => write(store => { store.delete(input.id, input.discard_version); return { ok: true }; })),
     bindActionHandler(datasetActions.generate, (input) => write(store => ({ dataset: store.generateColumn(input.id, input.prompt) }))),
     bindActionHandler(datasetActions.generateAi, async (input, caller) => {
       read(store => store.get(input.id));

@@ -78,7 +78,6 @@ export interface FormPage {
   readonly titleInput: HTMLTextAreaElement;
   readonly descriptionInput: HTMLTextAreaElement;
   readonly questionsEl: HTMLElement;
-  readonly typeSelect: HTMLSelectElement | null;
   readonly aiPrompt: HTMLTextAreaElement;
   readonly note: HTMLElement | null;
   readonly previewEl: HTMLElement;
@@ -132,7 +131,6 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     titleInput: one<HTMLTextAreaElement>("[data-form-title]")!,
     descriptionInput: one<HTMLTextAreaElement>("[data-form-description]")!,
     questionsEl: one("[data-form-questions]")!,
-    typeSelect: one<HTMLSelectElement>("[data-form-question-type]"),
     aiPrompt: one<HTMLTextAreaElement>("[data-form-ai-prompt]")!,
     note: one("[data-form-note]"),
     previewEl: one("[data-form-preview]")!,
@@ -209,7 +207,9 @@ const paintCollect = (page: FormPage, record: FormRecord) => {
     state.title = collecting ? uiText.text("form.collect.on") : "";
   }
   const start = one("[data-form-publish]");
-  if (start) { start.hidden = collecting; start.textContent = record.status === "closed" ? uiText.text("form.collect.restart") : uiText.text("form.collect.start"); }
+  const hasQuestions = page.questionsEl.childElementCount > 0;
+  if (hasQuestions && page.noteScope === "empty-collection") showNote(page, "", false);
+  if (start) { start.hidden = collecting || !hasQuestions; start.textContent = record.status === "closed" ? uiText.text("form.collect.restart") : uiText.text("form.collect.start"); }
   const fill = one("[data-form-fill]");
   if (fill) fill.hidden = !collecting;
   const close = one("[data-form-close]");

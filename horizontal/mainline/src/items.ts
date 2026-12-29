@@ -6,13 +6,15 @@ import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, 
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
   type WorkItemBelongingResult, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { isPresentationValuesAction, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { LINKS_SCHEMA, putLinksBack, takeLinksOf, type LinkRow } from "./links.js";
+import { untilCancelled } from "./sources.js";
+import { LINKS_SCHEMA, pluginBehind, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
@@ -119,7 +121,7 @@ function insertHoldRow(store: MainlineStore, scope: StoreScope, itemId: string, 
 export class MainlineStore {
   readonly scope: StoreScope;
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly projectId: string,
-    private readonly now: () => string = () => new Date().toISOString(), changed?: (projectId: string) => void) {
+    private readonly now: () => string = () => new Date().toISOString(), changed?: (projectId: string) => void, private readonly tellsOrders = true) {
     if (!actorId || !projectId) throw new ActionError("actions.scope_mismatch", "Mainline access requires a person in a project", { text_key: "common.error.forbidden" });
     this.scope = { db, actorId, projectId, now, ...(changed ? { changed } : {}) };
   }
@@ -141,7 +143,8 @@ export class MainlineStore {
     const named = new Set([...arrangement.groups.flatMap(group => group.items.map(entry => entry.item_id)), ...completed]);
     const items = (this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? ORDER BY created_at, item_id")
       .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(row => ({ ...itemOfRow(row), ...(arrangement.detached?.[row.item_id] ? { was: arrangement.detached[row.item_id]! } : {}) }));
-    return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent, first: arrangement.first ?? null };
+    return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent, first: arrangement.first ?? null,
+      orders: this.tellsOrders ? readOrders(this.scope).flatMap(order => named.has(order.first) && named.has(order.then) && !completed.includes(order.then) ? [{ ...order, ...(completed.includes(order.first) ? { first_done: true as const } : {}) }] : []) : [] };
   }
   held(itemId: string): ActionSubject[] {
     if (!this.item(itemId)) throw missing();
@@ -354,8 +357,12 @@ export class MainlineStore {
     });
   }
   hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => { if (insertHoldRow(this, this.scope, itemId, subject)) this.moved(); }); }
-  /** What an item holds is part of what a page shows of the matters: a change of it moves their revision too. */
-  moved(): void { const { revision, arrangement } = loadArrangement(this.scope); saveArrangement(this.scope, revision, arrangement); }
+  /** What an item holds is part of what a page shows of the matters: a change of it moves their revision too. `unchosen`: no longer what the person does first. */
+  moved(unchosen: ActionSubject | null = null): void {
+    const { revision, arrangement } = loadArrangement(this.scope);
+    if (unchosen && arrangement.first && subjectKey(arrangement.first) === subjectKey(unchosen)) delete arrangement.first;
+    saveArrangement(this.scope, revision, arrangement);
+  }
   checkHold(itemId: string, subject: ActionSubject): void {
     if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot nest work items", { text_key: "workbench.mainline.error.nested-item-forbidden" });
     if (!this.item(itemId)) throw missing();
@@ -397,7 +404,7 @@ export interface MainlineItemPorts {
 export function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
   const projectId = caller.project_id;
   if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
-  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now, ports.changed)));
+  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now, ports.changed, !pluginBehind(caller))));
 }
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 
@@ -468,15 +475,48 @@ export function taskBelongsToItem(task: { subject: ActionSubject; serves: readon
   return subjects.has(subjectKey(task.subject)) || task.serves.some(served => subjects.has(subjectKey(served)));
 }
 
+/** A plugin that takes longer holds nothing else up: the page draws its cards with the same patience. */
+const SAYS_WITHIN_MS = 3_000;
+/**
+ * Which of these matters are objects their own plugin calls done: the state it declares stands on the ring's `done` family. `unread`: it did not
+ * answer, or not in time, so whether they are is not known.
+ */
+export async function calledDone(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, items: readonly WorkItem[], directory?: readonly ActionView[]): Promise<{ readonly done: ReadonlySet<string>; readonly unread: ReadonlySet<string> }> {
+  const bound = items.flatMap(({ item_id, source }) => source ? [{ item_id, source }] : []), done = new Set<string>(), unread = new Set<string>();
+  if (!bound.length) return { done, unread };
+  const [declarations, views] = await Promise.all([ports.declarations(caller), directory ?? client.discover(caller)]), limit = AbortSignal.any([AbortSignal.timeout(SAYS_WITHIN_MS), ...(caller.signal ? [caller.signal] : [])]);
+  await Promise.all([...new Set(bound.map(({ source }) => source.kind))].map(async kind => {
+    const declared = declarations.find(object => object.kind === kind), status = declared?.status;
+    const view = status && views.find(one => one.availability.available && one.provider.provider_id === declared.provider_id && isPresentationValuesAction(one.action) && one.action.subject_kinds.includes(kind));
+    if (!status || !view) return;
+    const subjects = bound.flatMap(({ source }) => source.kind === kind ? [source] : []);
+    try {
+      const { items: read } = await untilCancelled(limit, signal => client.invoke({ ...caller, query_only: true, signal }, referenceOf(view), { subjects, fields: [status.field] })) as PresentationValues;
+      for (const { subject, state, values } of read) {
+        const raw = values?.[status.field], ring = state === "ok" && typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]!.ring : undefined;
+        if (ring && STATE_RING_FAMILIES.some(family => family.key === "done" && family.states.some(state => state === ring))) for (const one of bound) if (subjectKey(one.source) === subjectKey(subject)) done.add(one.item_id);
+      }
+    } catch { caller.signal?.throwIfAborted(); for (const one of bound) if (one.source.kind === kind) unread.add(one.item_id); }
+  }));
+  return { done, unread };
+}
+
+/** The orders as they stand now, with what plugins say of the matters in them. */
+async function ordersAsOf(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, { orders, items }: Pick<Mainline, "orders" | "items">, directory: readonly ActionView[]): Promise<Mainline["orders"]> {
+  const within = new Set(orders.flatMap(({ first, then }) => [first, then])), { done, unread } = await calledDone(caller, client, ports, items.filter(item => within.has(item.item_id)), directory);
+  return orders.flatMap(order => done.has(order.then) ? [] : [done.has(order.first) ? { ...order, first_done: true as const } : unread.has(order.first) && !order.first_done ? { ...order, first_unread: true as const } : order]);
+}
+
 export async function readMainline(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineReadRequest,
   taskTable?: (directory: readonly ActionView[]) => Promise<{ tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }> }>): Promise<MainlineReadResult> {
   const directory = await client.discover(caller);
-  const [mainline, held] = withMainlineStore(ports, caller, store => {
+  const [stored, held] = withMainlineStore(ports, caller, store => {
     const read = store.read();
     const holds = request.counts ? new Map(read.items.map(item => [item.item_id, store.held(item.item_id)])) : new Map<string, ActionSubject[]>();
     return [read, holds] as const;
   });
-  const sources = await itemSources(caller, client, ports, directory);
+  // Only who puts the line in order needs it: a read for a revision or a name waits for no plugin.
+  const mainline = request.counts ? { ...stored, orders: await ordersAsOf(caller, client, ports, stored, directory) } : stored, sources = await itemSources(caller, client, ports, directory);
   const listed: MainlineItemSource[] = sources.map(source => ({ kind: source.kind, owner: source.owner, create: !!source.parts.create, next: !!source.parts.next,
     complete: !!source.parts.complete, ...(source.date ? { date: source.date } : {}) }));
   if (!request.counts || !taskTable) return { mainline, sources: listed };

@@ -663,4 +663,3 @@ export function peekSealedEntry(authRef: string): string | null {
   // Only the file's own entries: a reference named like an object's member (`toString`) is not one.
   return Object.hasOwn(file.entries, authRef) ? file.entries[authRef]! : null;
 }
-

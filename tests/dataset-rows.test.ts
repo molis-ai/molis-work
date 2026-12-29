@@ -218,7 +218,7 @@ test("restore rejects blank ids at schema and deduplicates keys while keeping sy
   assert.equal(b.table(table.id).row_count, 4);
 });
 
-// Decision 130: what another page may put of a table. The figures are the table's own, added up by its own reads.
+// Decision 132: what another page may put of a table. The figures are the table's own, added up by its own reads.
 test("a table gives its counts by group and its figures as display blocks, each answering the variant asked for", async t => {
   const { store, id, name, show, people } = openStore(t), subject = { kind: "dataset", id };
   const handlers = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });

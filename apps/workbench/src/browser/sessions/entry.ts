@@ -3,6 +3,7 @@ import type {
   ExternalSessionRow,
   ExternalSessionSuggestion,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { toastFailure } from "../browser-utils.js";
@@ -483,6 +484,7 @@ function mountSessionsSurface(
   host: SessionsHost,
 ): void {
   const q = <T extends HTMLElement = HTMLElement>(sel: string): T => root.querySelector<T>(sel)!;
+  const projectId = currentProjectId();
   let ctx: SurfaceCtx;
   let lifecycle!: ReturnType<typeof createScopeLifecycle>;
   const poller = createDiscoveryPoller({
@@ -495,7 +497,7 @@ function mountSessionsSurface(
     toolSelect: q("[data-sessions-tool-filter]"), searchInput: q("[data-sessions-search]"),
     droidBar: q("[data-sessions-droid-bar]"), droidHint: q("[data-sessions-droid-hint]"),
     unfiledBadge: q("[data-sessions-unfiled-count]"), attrDialog: ensureAttributionDialog(), poller,
-    view: currentProjectId() ? "project" : "all", toolFilter: "", searchQuery: "",
+    view: projectId && projectId !== PERSONAL_SPACE_PROJECT_ID ? "project" : "all", toolFilter: "", searchQuery: "",
     rows: [], droidRows: null, sources: [], toolMeta: [], projects: [],
     selectedKey: null, detail: null, listRead: null, total: 0, pageCursors: [null], nextCursor: null, detailSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
   };
@@ -520,7 +522,7 @@ function mountSessionsSurface(
     },
   });
   const organizer = createSessionOrganizer(root, {
-    projectId: currentProjectId(),
+    projectId,
     rows: () => (ctx.view === "project" ? ctx.droidRows ?? ctx.rows : []),
     more: () => {
       if (ctx.view !== "project" || ctx.droidRows || ctx.total <= ctx.rows.length) return undefined;
@@ -601,7 +603,7 @@ function mountSessionsSurface(
     toast: (msg, err) => showToast?.(msg, err),
   }, signal);
   scopeSheet.onSaved(lifecycle.scopeSaved, signal, lifecycle.permitChanged);
-  watchSessionChanges(signal, currentProjectId(), () => void lifecycle.recheck(), (scope) => scope ? lifecycle.scopeSaved() : lifecycle.permitChanged());
+  watchSessionChanges(signal, projectId, () => void lifecycle.recheck(), (scope) => scope ? lifecycle.scopeSaved() : lifecycle.permitChanged());
   void organizer.refresh();
   paintSurfaceList(ctx);
   void loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx));

@@ -1,0 +1,19 @@
+import type { HomePlatformBlock } from "../platform/presentation.js";
+import type { HomeBlock, HomeLayout } from "./surface-composition.js";
+
+/** The page's own blocks in the order a home nobody arranged has them. Its type keeps the list whole when the contract's changes. */
+const PLATFORM_BLOCKS = { lede: true, since: true, going: true, outline: true } as const satisfies Record<HomePlatformBlock, true>;
+
+/**
+ * The blocks the page holds, in order: the saved arrangement, then any of the page's own blocks or newly installed plugins it does not name
+ * yet (shown by default, User 12-06 #13). A block that stands there by itself keeps the same id, so an arrangement saved later finds it.
+ * The page and the Host read it here; it stands by itself so a page that needs it loads none of the schemas.
+ */
+export function homeBlocks(layout: HomeLayout | null | undefined, plugins: readonly string[]): HomeBlock[] {
+  const blocks: HomeBlock[] = [...layout?.blocks ?? []];
+  for (const block of Object.keys(PLATFORM_BLOCKS) as HomePlatformBlock[]) {
+    if (!blocks.some(held => held.kind === "platform" && held.block === block)) blocks.push({ id: "platform:" + block, kind: "platform", block });
+  }
+  for (const plugin_id of plugins) if (!blocks.some(held => held.kind === "plugin" && held.plugin_id === plugin_id)) blocks.push({ id: "plugin:" + plugin_id, kind: "plugin", plugin_id });
+  return blocks;
+}

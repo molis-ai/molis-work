@@ -11726,6 +11726,7 @@
     "workbench.settings-sync.copy-local-empty": "No copyable projects in local space",
     "workbench.settings-sync.copy-local-projects": "Copy local project structure",
     "workbench.settings-sync.copy-preview": "Preview project structure",
+    "workbench.settings-sync.copy-selection-changed": "Your project selection changed. Preview the project structure again.",
     "workbench.settings-sync.copy-summary": {
       "plural_arg": "projects",
       "forms": {

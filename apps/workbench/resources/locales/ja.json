@@ -10704,6 +10704,7 @@
     "workbench.settings-sync.copy-local-empty": "ローカルスペースにコピーできるプロジェクトがありません",
     "workbench.settings-sync.copy-local-projects": "ローカルからプロジェクト構成をコピー",
     "workbench.settings-sync.copy-preview": "プロジェクト構成をプレビュー",
+    "workbench.settings-sync.copy-selection-changed": "選択したプロジェクトが変わりました。もう一度プロジェクト構成をプレビューしてください。",
     "workbench.settings-sync.copy-summary": "個人スペースにプロジェクトを {projects} 件作成します。コピーするのはプロジェクト名と、個人スペースで使えるプラグインの一覧と有効・無効の状態のみです。文書や添付ファイルなどはローカルの元のプロジェクトに残ります。",
     "workbench.settings-sync.group-platform": "プラットフォームとプロジェクト",
     "workbench.settings-sync.group-plugins": "プラグインデータ",

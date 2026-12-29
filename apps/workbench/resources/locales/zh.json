@@ -10834,6 +10834,7 @@
     "workbench.settings-sync.copy-local-empty": "本地空间还没有可复制的项目",
     "workbench.settings-sync.copy-local-projects": "从本地复制项目结构",
     "workbench.settings-sync.copy-preview": "预览项目结构",
+    "workbench.settings-sync.copy-selection-changed": "所选项目已更改。请重新预览项目结构。",
     "workbench.settings-sync.copy-summary": "将在个人空间创建 {projects} 个项目。只复制项目名称、个人空间可用的插件清单及其启用或停用状态。文档、附件等内容仍留在本地原项目中。",
     "workbench.settings-sync.group-platform": "平台与项目",
     "workbench.settings-sync.group-plugins": "插件内容",

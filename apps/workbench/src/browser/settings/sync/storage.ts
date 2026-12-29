@@ -25,6 +25,10 @@ interface Quota {
   historyBytes: number;
   reservedAttachmentBytes: number;
 }
+interface CopyProject {
+  project_id: string;
+  display_name: string;
+}
 interface Trash {
   items: {
     key: string;
@@ -282,7 +286,7 @@ export function bindStorage(
     try {
       const spaceId = space();
       const title = "workbench.settings-sync.copy-local-projects";
-      const { projects } = await request<{ projects: { project_id: string; display_name: string }[] }>("/copy/projects");
+      const { projects } = await request<{ projects: CopyProject[] }>("/copy/projects");
       const body = node("div");
       if (!root.isConnected || space() !== spaceId) return;
       if (!projects.length) {
@@ -290,23 +294,37 @@ export function bindStorage(
         sheet(title, body, []);
         return;
       }
+      let selection = 0;
+      body.addEventListener("change", () => { selection++; });
+      const name = (project: CopyProject, tag: "span" | "li" = "span") => {
+        const label = node(tag, "", project.display_name);
+        label.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
+        return label;
+      };
       for (const p of projects) {
         const l = node("label", "mw-check-row");
-        l.append(node("input", "mw-check", null, { type: "checkbox", value: p.project_id }), node("span", "", p.display_name));
+        l.append(node("input", "mw-check", null, { type: "checkbox", value: p.project_id }), name(p));
         body.append(l);
       }
       sheet(title, body, [
         [
           readText("workbench.settings-sync.copy-preview"),
           async () => {
+            const turn = selection;
             const ids = [...body.querySelectorAll<HTMLInputElement>("input:checked")].map((el) => el.value);
-            const res = await request<{ projects: unknown[]; preview: { fingerprint: string } }>("/copy/preview", { projectIds: ids }, "POST");
+            const res = await request<{ projects: CopyProject[]; preview: { fingerprint: string } }>("/copy/preview", { projectIds: ids }, "POST")
+              .catch((failure) => { if (turn === selection) throw failure; });
             if (!body.isConnected || space() !== spaceId) return;
+            if (!res || turn !== selection) throw new Error(readText("workbench.settings-sync.copy-selection-changed"));
             const op = crypto.randomUUID();
-            sheet("workbench.settings-sync.copy-local-projects", node("p", "settings-muted", readText("workbench.settings-sync.copy-summary", { projects: res.projects.length })), [
+            const preview = node("div"), list = node("ul");
+            for (const project of res.projects) list.append(name(project, "li"));
+            preview.append(node("p", "settings-muted", readText("workbench.settings-sync.copy-summary", { projects: res.projects.length })), list);
+            sheet(title, preview, [
               [
                 readText("workbench.settings-sync.copy-confirm"),
                 async () => {
+                  if (!preview.closest("dialog")?.open) return;
                   await request("/copy/execute", { projectIds: ids, fingerprint: res.preview.fingerprint, operationId: op }, "POST");
                   void refresh();
                 },

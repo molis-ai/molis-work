@@ -716,7 +716,7 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(0, 3), list.attachments);
     assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(3).map(({ title, round: at }) => [title, at]), [["Second letter", 3]]);
     const results = (JSON.parse(fourth.sent.at(-1)!) as { messages: Array<{ content: Array<{ type: string; content?: string }> }> }).messages.at(-1)!.content.filter(item => item.type === "tool_result");
-    const refused = homePrompts(home).inForce("system:agent-host", "tool.read-text.unavailable").body;
+    const refused = homePrompts(home).inForce("system:agent-host", "tool.feedback.round-missing").body.replace("{{last}}", "4");
     assert.deepEqual(results.map(item => String(item.content).includes(refused)), [true, false, true, true, true], JSON.stringify(results));
     assert.ok(String(results[1]!.content).includes("555-0199"), "the same material id in another round is that round's own text");
     assert.doesNotMatch(JSON.stringify(results), /555-0142|SESSION_ONLY_TEXT/);

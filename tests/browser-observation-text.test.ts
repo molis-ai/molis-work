@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
-import { TOOL_PROMPTS } from "../horizontal/agent-host/dist/gateway-prompts.js";
+import { feedbackFor } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -176,7 +176,7 @@ test("a read-only Agent round can follow a browser observation reference through
       });
     });
     assert.equal(view.phase, "completed", view.stop_reason);
-    assert.ok(absent.includes(TOOL_PROMPTS.textMissing.body), `an unknown material must receive the round reader's own response, got ${absent}`);
+    assert.ok(absent.includes(feedbackFor()("roundMissing", { last: 1 })), `an unknown material must receive the round reader's own response, got ${absent}`);
     assert.ok(restored.length > tail.length && restored.endsWith(tail), "the model reads beyond the initial preview");
   } finally { await adapter.close(); }
 });

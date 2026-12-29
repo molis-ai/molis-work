@@ -39,7 +39,7 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   prompt("assistant-work"),
   prompt("assistant-delegated"),
   prompt("assistant-arrange"),
-  // The working snapshot is internal to the round.
+  // What is written of earlier work is internal to the round.
   prompt("assistant-compaction", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-compaction.purpose" } }),
 ];
 
@@ -57,7 +57,7 @@ export const ASSISTANT_AGENT: AgentManifest = {
     role_id: ASSISTANT_ROLE_ID,
     // The Host freezes the chosen Character version in the work's own scope. These roles answer for one thing each and stay themselves.
     own_role_only: ["thread-reply", ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ARRANGE_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID],
-    // A long conversation carries one updated working snapshot alongside the person's protected instructions.
+    // A long conversation carries summaries of its earlier work and a page on how things stand alongside the person's protected instructions.
     full: { prompt_id: "assistant-compaction" },
   },
   roles: [{ role_id: "thread-reply", name: "Assistant in comments", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {

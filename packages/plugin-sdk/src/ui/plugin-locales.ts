@@ -207,7 +207,8 @@ type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_te
   readonly connections?: PluginManifest["connections"];
   readonly read_groups?: PluginManifest["read_groups"];
   readonly notifications?: PluginManifest["notifications"];
-  readonly memory?: PluginManifest["memory" | "prompts"];
+  readonly memory?: PluginManifest["memory"];
+  readonly prompts?: PluginManifest["prompts"];
   readonly actions?: PluginManifest["actions"];
   readonly judgment_uses?: PluginManifest["judgment_uses"];
   readonly overview_projection?: PluginManifest["overview_projection"];

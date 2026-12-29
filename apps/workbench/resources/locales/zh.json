@@ -9754,6 +9754,7 @@
     "workbench.settings-models.connection-check-passed-saved-applies-next-run": "连接检查通过，已保存。配置会用于下一轮执行。",
     "workbench.settings-models.connection-unavailable": "连接不可用",
     "workbench.settings-models.key-change-failed": "未能更新密钥，请刷新后重试。",
+    "workbench.settings-models.key-selected-in-draft": "当前表单选中了这把密钥。如需移除，请先选择其他密钥。",
     "workbench.settings-models.custom-providers": "服务",
     "workbench.settings-models.default-used-wherever-no-model-chosen": "默认模型：未单独指定模型时默认使用此模型",
     "workbench.settings-models.default-used-for-images": "默认生图模型：未单独指定生图模型的位置都将使用此模型",

@@ -1067,6 +1067,9 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     const box = find("[data-model-released]");
     const id = row?.dataset.modelSavedKey ?? box.dataset.connection!;
     const action = button.dataset.modelKeyAction ?? "remove";
+    // Unsaved choices are visible only here. Removing the selected option would silently change the draft.
+    if (action === "remove" && detail && !fields.noKey() && find<HTMLSelectElement>("[data-model-connection]")?.value === id)
+      return view.status(globalThis.t.text("workbench.settings-models.key-selected-in-draft"), true);
     const name = row?.querySelector("[data-model-key-name]")?.textContent ?? "";
     if (row && action === "remove") {
       view.released(id, name);

@@ -10578,6 +10578,7 @@
     "workbench.settings-models.connection-check-passed-saved-applies-next-run": "Connection check passed. Settings saved for the next run.",
     "workbench.settings-models.connection-unavailable": "Connection unavailable",
     "workbench.settings-models.key-change-failed": "Couldn’t update the key. Refresh and try again.",
+    "workbench.settings-models.key-selected-in-draft": "This key is selected in the form. Choose another key before removing it.",
     "workbench.settings-models.custom-providers": "Services",
     "workbench.settings-models.default-used-wherever-no-model-chosen": "Default model: used wherever no specific model is chosen",
     "workbench.settings-models.default-used-for-images": "Default for images: used wherever no image model is chosen",

@@ -449,6 +449,43 @@ test("3C #3 UI submits expected_connection_updated_at on save, refuses key rotat
   assert.equal(await evaluate("document.querySelector('[data-model-status]').hasAttribute('data-failed')"), false);
 });
 
+test("a released model key selected again in the unsaved provider form stays available", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { web, navigate, command, sessionId, origin, homeDirectory, evaluate, waitFor, click } = browser;
+  const saved = withConnectorConnections(homeDirectory, store => store.createToken({
+    serviceId: "model-api", displayName: "Original", token: "fixture-old-provider-key",
+  }));
+  const other = withConnectorConnections(homeDirectory, store => store.createToken({
+    serviceId: "model-api", displayName: "Second", token: "fixture-other-provider-key",
+  }));
+  await web.post("/api/settings/models/key-choice", {
+    display_name: "Key choice", base_url: "http://127.0.0.1:9/v1", api_format: "openai-chat-completions",
+    enabled: true, models: [{ model_id: "local-a", enabled: true }], connection_id: saved.connection_id, check_connection: false,
+  });
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/models?provider=key-choice" }, sessionId));
+  const field = "document.querySelector('[data-model-connection]')";
+  const choose = (id: string) => evaluate(`(() => { const select = ${field}; select.value = ${JSON.stringify(id)};
+    for (const type of ['input', 'change']) select.dispatchEvent(new Event(type, { bubbles: true })); })()`);
+  const ready = "!document.querySelector('[data-model-settings]').hasAttribute('aria-busy')";
+  await waitFor(`${field}?.value === ${JSON.stringify(saved.connection_id)}`);
+  await choose(other.connection_id);
+  await click("[data-model-save]");
+  await waitFor(`document.querySelector('[data-model-released]')?.dataset.connection === ${JSON.stringify(saved.connection_id)} && ${ready}`);
+  await choose(saved.connection_id);
+  await click("[data-model-released-remove]");
+  await waitFor(ready);
+  assert.equal(await evaluate(field + ".value"), saved.connection_id);
+  assert.equal(await evaluate("document.querySelector('[data-model-status]').hasAttribute('data-failed')"), true);
+  assert.ok(withConnectorConnections(homeDirectory, store => store.get(saved.connection_id)));
+  // Only the draft selection blocks removal. Choosing the other key again lets the person finish.
+  await choose(other.connection_id);
+  await click("[data-model-released-remove]");
+  await waitFor(`document.querySelector('[data-model-released]').hidden && ${ready}`);
+  assert.equal(withConnectorConnections(homeDirectory, store => store.get(saved.connection_id)), null);
+  assert.equal(await evaluate(field + ".value"), other.connection_id);
+});
+
 test("P2-5 renaming a model ID drops its stale display_name while keeping display_name when unchanged", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;

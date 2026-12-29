@@ -9624,6 +9624,7 @@
     "workbench.settings-models.connection-check-passed-saved-applies-next-run": "接続確認に通って保存しました。次の実行から反映されます。",
     "workbench.settings-models.connection-unavailable": "接続利用不可",
     "workbench.settings-models.key-change-failed": "キーを更新できませんでした。再読み込みして、もう一度お試しください。",
+    "workbench.settings-models.key-selected-in-draft": "このキーはフォームで選択中です。削除するには、先に別のキーを選択してください。",
     "workbench.settings-models.custom-providers": "サービス",
     "workbench.settings-models.default-used-wherever-no-model-chosen": "既定モデル：モデル未指定の箇所すべてで使われます",
     "workbench.settings-models.default-used-for-images": "既定の画像モデル：画像モデル未指定の箇所すべてで使われます",

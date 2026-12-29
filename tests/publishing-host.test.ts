@@ -15,6 +15,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
+import { todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { publishingProject } from "./fixtures/published-object.js";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PACKAGE_NOTE_KIND, packageNotePermissions, packageNotes, publishingBundle } from "./fixtures/code-package-publishing.js";
 import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -45,6 +47,39 @@ async function fixture(t: test.TestContext) {
   };
   return { home, host, origin, controlToken, a, b, at, me, personal, personalRef, subject, publish, edit, document };
 }
+
+test("restarting the host cannot retarget a copy request or relabel an existing copy", async t => {
+  const initial = await publishingProject(t, todoManifest);
+  const publish = async (title: string) => {
+    const { item } = await initial.personal.invoke(todoActions.create, { title, notes: "Notes for " + title });
+    const { here, version_uuid } = await initial.publish("todo_item", item.id);
+    return { ...here, version_uuid };
+  };
+  const first = await publish("First"), second = await publish("Second"), request_id = randomUUID();
+  const original = await initial.me.invoke(publishingActions.saveCopy, { ...first, request_id });
+  await assert.rejects(initial.me.invoke(publishingActions.saveCopy, { ...second, request_id }), { code: "actions.conflict" });
+  await initial.close();
+  await initial.host.close();
+
+  const { host } = await openTestHome(t, { homeDirectory: initial.home });
+  const person = await host.localPersonContext(initial.reference);
+  const permissions = [...new Set([...person.permissions, PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, ...todoManifest.permissions.map(p => p.permission)])];
+  const me = bindActionClient(host.homeActionClient(), () => ({ ...person, project_id: null, permissions }));
+  const project = bindActionClient(host.actionClient(initial.reference), () => ({ ...person, project_id: initial.project_id, permissions }));
+  await assert.rejects(me.invoke(publishingActions.saveCopy, { ...second, request_id }), { code: "actions.conflict" });
+  const check = async (object: typeof original.object, title: string, referenceId: string) => {
+    const { item } = await project.invoke(todoActions.get, { id: object.id });
+    const { associations } = await me.invoke(placementActions.describe, { object });
+    assert.deepEqual([item.title, item.notes], [title, "Notes for " + title]);
+    assert.deepEqual(associations.filter(link => link.type === "copied_from").map(link => link.target.kind === "object" && link.target.object.id), [referenceId]);
+  };
+  await check(original.object, "First", first.reference_id);
+  assert.deepEqual((await me.invoke(publishingActions.saveCopy, { ...first, request_id })).object, original.object);
+  const other = await me.invoke(publishingActions.saveCopy, { ...second, request_id: randomUUID() });
+  assert.notEqual(other.object.id, original.object.id);
+  await check(other.object, "Second", second.reference_id);
+  assert.equal((await project.invoke(todoActions.list, { view: "all" })).total, 2);
+});
 
 test("a document published to a project opens there, gets a new version, is saved as a copy and is withdrawn", async t => {
   const { a, b, at, me, personal, subject, publish, edit, document } = await fixture(t);

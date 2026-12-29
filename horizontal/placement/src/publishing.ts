@@ -48,12 +48,11 @@ CREATE TABLE IF NOT EXISTS push_reference_versions (
   withdrawn_at TEXT,
   PRIMARY KEY (reference_id, version_uuid)
 );
--- A retry on this device must use the same version even after a new choice. This is not a read grant.
+-- Like the plugin's copy ID, the request is unique in the destination project, even across restarts.
 CREATE TABLE IF NOT EXISTS push_copy_requests (
   reference_id TEXT NOT NULL,
-  request_id TEXT NOT NULL,
+  request_id TEXT NOT NULL PRIMARY KEY,
   version_uuid TEXT NOT NULL,
-  PRIMARY KEY (reference_id, request_id),
   FOREIGN KEY (reference_id, version_uuid) REFERENCES push_reference_versions(reference_id, version_uuid) ON DELETE CASCADE
 );
 `;
@@ -146,8 +145,10 @@ export function publishingReferences(db: PublishingDatabase, partitionId: string
     get,
     list: (): PushReference[] => (db.prepare(`${REFERENCE} ORDER BY v.published_at DESC, r.reference_id`).all() as ReferenceRow[]).map(referenceOf),
     copyVersion(referenceId: string, requestId: string) {
-      const row = db.prepare("SELECT version_uuid FROM push_copy_requests WHERE reference_id = ? AND request_id = ?")
-        .get(referenceId, requestId) as { version_uuid: string } | undefined;
+      const row = db.prepare("SELECT reference_id, version_uuid FROM push_copy_requests WHERE request_id = ?")
+        .get(requestId) as { reference_id: string; version_uuid: string } | undefined;
+      if (row && row.reference_id !== referenceId)
+        throw new ActionError("actions.conflict", "Save request is bound to another reference", { text_key: "common.error.request-reused" });
       return row?.version_uuid;
     },
     rememberCopy(referenceId: string, requestId: string, versionUuid: string) {

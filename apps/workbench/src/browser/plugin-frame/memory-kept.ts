@@ -38,6 +38,8 @@ export function childMemory(port: MessagePort, scope: FrameScope): UiPageMemory<
     if (id === undefined) {
       // One answer is the latest: the line on what was kept goes from the one before.
       if (!looked(about)) for (const other of [...kept]) close(other);
+      // More lines are open than the shell shows at once: the one opened first gives its place up.
+      else { const open = [...slots.keys()].filter(one => !kept.has(one)); if (open.length >= MOST_LOOKED) close(open[0]!); }
       id = ++sequence; if (!looked(about)) kept.add(id); slots.set(id, element); element.style.height = "0px"; places.track(id, element);
     }
     send({ type: "memory-kept-show", id, about });
@@ -78,7 +80,12 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     if (!lifetime) { holder.remove(); return undefined; }
     // The page moves its place as it likes: a press right after that, or on what something lies over, is not taken for the person's. Looked at while
     // the line is open, when there is something to press: each row of buttons with where the memory is used, for as much as can be seen of them.
-    const rows = () => { const seen = rect(holder.getBoundingClientRect()); return [...content.querySelectorAll<HTMLElement>("details[open] .memory-noted")].filter(row => { const box = rect(row.getBoundingClientRect()); return crosses(box, seen) && box.top >= seen.top - 1 && box.bottom <= seen.bottom + 1; }); };
+    const rows = () => {
+      const seen = rect(holder.getBoundingClientRect()), whole = (part: Element) => { const box = rect(part.getBoundingClientRect()); return crosses(box, seen) && box.top >= seen.top - 1 && box.bottom <= seen.bottom + 1; };
+      // What is pressed says nothing of which memory it is for: its first line has to be there to be read too.
+      const named = (row: Element) => { const words = row.closest("[data-memory-looked-row]")?.querySelector("summary")?.getBoundingClientRect(); return !words || crosses(rect(words), seen) && words.top >= seen.top - 1; };
+      return [...content.querySelectorAll<HTMLElement>("details[open] .memory-noted")].filter(row => whole(row) && named(row));
+    };
     let watching: AbortController | undefined, refused: ReturnType<typeof watchCover> | undefined;
     const watch = () => {
       if (!content.querySelector("details[open]")) { watching?.abort(); watching = undefined; return; }
@@ -97,13 +104,16 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     const tell = (opened?: true) => { if (scope.alive) port.postMessage({ type: "memory-kept-size", id, height: Math.ceil(content.getBoundingClientRect().height), ...(opened ? { opened } : {}) } satisfies MemoryKeptDown); };
     const observer = new ResizeObserver(() => tell());
     observer.observe(content); lifetime.own(() => observer.disconnect());
-    let line: ReturnType<typeof mountNoted> | undefined;
+    let line: ReturnType<typeof mountNoted> | undefined, mounted: { readonly of: string; readonly life: AbortController } | undefined;
     return { holder, content, lifetime, async show(about) {
       const session = { kind: about.scene, id: about.session_id, project_id: host.projectId?.() || null, plugin_id: pluginId };
       if (!looked(about)) { await (line ??= mountNoted(content, lifetime.signal, () => tell(true)))({ session, since: about.since }); return; }
-      const mounted = content.dataset.memoryLooked !== undefined;
+      const of = `${about.scene} ${about.session_id}`;
       content.classList.add("memory-looked"); content.dataset.memoryLooked = about.memory_ids.join(" ");
-      if (!mounted) globalThis.molisLookedMemories?.(content, { session }, lifetime.signal, () => tell(true));
+      if (mounted?.of === of) return;
+      // The page shows another conversation in the same place: what is pressed from now on is for that one.
+      mounted?.life.abort(); content.replaceChildren(); mounted = { of, life: new AbortController() };
+      globalThis.molisLookedMemories?.(content, { session }, AbortSignal.any([lifetime.signal, mounted.life.signal]), () => tell(true));
     } };
   };
   const receive = async (message: MemoryKeptUp) => {

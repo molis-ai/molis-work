@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { MemoryConversation, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 
@@ -33,9 +34,11 @@ export interface MemoryConversationsApi {
   /** 本次对话不用: what the person keeps out of this conversation, or out of the one that handed this work out. The memories themselves are as they were. */
   skipped(actorId: string, sessionId: string): string[];
   skip(caller: MemoryCaller, sessionId: string, memoryId: string, skip: boolean): void;
+  /** One memory took another's place under an id of its own (part of it was erased): what conversations opened and keep out goes by the new one. */
+  replaced(actorId: string, was: string, now: string): void;
 }
 
-export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsNote" | "savePrefsNote">, now: () => Date,
+export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote">, now: () => Date,
   answersTo: NonNullable<MemoryServicePorts["answersTo"]> = () => undefined): MemoryConversationsApi {
   // One choice for a whole conversation: what works for it has none of its own.
   const places = (sessionId: string) => answersTo(sessionId) ?? [[sessionId]];
@@ -86,7 +89,15 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
     skipped,
     skip: (caller, sessionId, memoryId, skip) => {
       personOnly(caller, "Only the person chooses what is kept out of a conversation");
+      // Work handed out goes by the conversation that handed it out: let back in here alone, nothing would change.
+      if (!skip && places(sessionId).slice(1).some(ids => skippedIn(caller.actor_id, ids).includes(memoryId))) throw memoryErrors.forbidden("The conversation that handed this work out keeps it out", { key: "workbench.memory.error.skip-follows" });
       setSkips(caller.actor_id, sessionId, [memoryId], skip);
+    },
+    replaced: (actorId, was, now) => {
+      for (const profile of [OPENED, SKIPPED]) for (const { name, body } of ledger.prefsNotes(actorId, profile)) {
+        const next = Object.fromEntries(Object.entries(body as Record<string, string[]>).map(([key, ids]) => [key, ids.map(id => id === was ? now : id)]));
+        if (!isDeepStrictEqual(next, body)) ledger.savePrefsNote(actorId, profile, name, next);
+      }
     },
   };
 }

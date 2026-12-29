@@ -232,6 +232,8 @@ export function createMemoryErase(ports: {
   scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi;
   bindTarget?(target: { spaces: readonly string[] }): void;
   purge(caller: MemoryCaller, target: MemoryPurgeTarget, version: number): Promise<void>;
+  /** The copy goes by its own id: what named the original names it from here on (`MemoryConversationsApi.replaced`). */
+  replaced(actorId: string, was: string, now: string): void;
   /** `target`: null when the copy is gone too, so that all there is to say is that the original was removed. */
   record(caller: MemoryCaller, target: Located | null, original: MemoryPurgeTarget): MemoryChangeRecord;
 }) {
@@ -311,6 +313,7 @@ export function createMemoryErase(ports: {
           ledger.addSources(caller.actor_id, created.entry.memory_id, ledger.sources(caller.actor_id, memory_id), stamp.at);
           // It takes the original's place on every card.
           for (const card of ledger.filed(caller.actor_id).get(memory_id) ?? []) ledger.file(caller.actor_id, card, created.entry.memory_id, stamp.at);
+          ports.replaced(caller.actor_id, memory_id, created.entry.memory_id);
         });
       } catch (error) { unfinished(error); }
     }

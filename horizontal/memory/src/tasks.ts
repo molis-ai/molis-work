@@ -25,7 +25,7 @@ export interface MemoryTaskBodies {
   "project-clear": SpaceClearPlan;
   "project-delete": { operation_id: string; complete: boolean };
   "upkeep-step": UpkeepStep;
-  /** The last daily upkeep and when this Home began its log, the session its queued tasks hang on, and what tidying last saw of what is used in the same places. */
+  /** The last daily upkeep, the session its queued tasks hang on, and what tidying last saw of what is used in the same places. */
   upkeep: MemoryUpkeepReport;
   "upkeep-session": { session_id: string };
   tidy: { fingerprint: string };

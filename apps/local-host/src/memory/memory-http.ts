@@ -238,7 +238,7 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
       cursor = page.cursor; more = !page.exhausted && !!cursor;
     }
     const [who, noted] = await Promise.all([readerCards(), context().then(caller => host.service.sessionClear.noted(host.caller(caller)))]);
-    return { status: 200, body: { used: host.service.usedInSession(session.session), noted, own, conversation: host.service.conversation(LOCAL_PERSON, session.session.session_id), skipped: host.service.skippedInSession(LOCAL_PERSON, session.session.session_id),
+    return { status: 200, body: { used: host.service.usedInSession(session.session), noted, own, conversation: host.service.conversation(LOCAL_PERSON, session.session.session_id),
       reader: who.find(one => one.reader === reader) ?? { reader, name: sessionOwner!.title ?? reader, opens: [], closed: [] } } satisfies MemoryRound };
   }
   if (parts.length === 2 && parts[0] === "items") {

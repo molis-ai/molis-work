@@ -170,6 +170,8 @@ export interface AgentRecalledMemory {
   character_id?: string;
   /** What every round is given by the person's choice, then what the conversation opened in an earlier round: those that may still be read, in the words they have now. */
   pinned: AgentPinnedMemory[];
+  /** What the person kept out of this conversation as the Run began (本次对话不用): never handed over in it. What they keep out later is for the next Run. */
+  skipped?: string[];
   /** Absent where nothing may be read, or the person keeps memories from coming up by themselves: the AI still opens what they name. */
   directory?: AgentMemoryDirectory;
   /** What is kept could not be read as the Run began, so it is told of no card. It may still look. */
@@ -319,6 +321,8 @@ export interface AgentMemoryCaller {
   plugin_id?: string | null;
   /** `AgentRecalledMemory.for_plugin`. */
   for_plugin?: string;
+  /** `AgentRecalledMemory.skipped`: present on a Run's own calls, also when it is none. */
+  skipped?: readonly string[];
   person?: boolean;
   session_id?: string;
   current_scene?: string;

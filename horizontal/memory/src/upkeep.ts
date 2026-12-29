@@ -46,7 +46,7 @@ interface UpkeepRunContext {
   waiting(one: Located): boolean;
 }
 
-async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<Map<string, Located>> {
+async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<void> {
   const { ports } = run.step, { caller, options, at, report, failures, aside } = run;
   const mergedAway = new Map<string, Located>();
   const raised = (a: Located, b: Located, kind: MemoryPair["kind"]) => {
@@ -85,12 +85,12 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   };
   const active = located.filter(one => one.meta.state === "active");
   const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
-  if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return mergedAway;
+  if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return;
   const byId = new Map(active.map(one => [one.entry.memory_id, one]));
   const found = await options.tidy(active.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces)
     .catch(error => { if (caller.signal?.aborted) throw error; return null; });
   caller.signal?.throwIfAborted();
-  if (!found || !on()) return mergedAway;
+  if (!found || !on()) return;
   report.tidied = true;
   const before = failures.length;
   for (const [x, y] of found.duplicates) {
@@ -107,7 +107,6 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
       fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|"),
     }, at);
   }
-  return mergedAway;
 }
 
 async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[]): Promise<void> {

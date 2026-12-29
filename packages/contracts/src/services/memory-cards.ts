@@ -147,6 +147,4 @@ export interface MemoryRound {
   /** Its AI, with the cards it may not open. */
   reader: MemoryReaderCards;
   conversation: MemoryConversation;
-  /** 本次对话不用: those the person keeps out of this conversation. */
-  skipped: string[];
 }

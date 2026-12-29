@@ -270,7 +270,7 @@ function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, re
  * The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened come first:
  * the runtime carries as many as the round has room for.
  */
-async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
+async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory" | "skipped">> {
   const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
   if (!automatic.length) return { pinned: [] };
   const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader), out = skippedHere(ctx.ports, caller);
@@ -279,7 +279,7 @@ async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: Me
   // Without the counts: one more memory on a card would have the whole directory said again.
   const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when })), unfiled: unfiled > 0 };
   const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], always = new Set(readable.flatMap(({ entry }) => isAlways(entry.meta) ? [entry.memory_id] : [])), there = new Set(readable.map(({ entry }) => entry.memory_id));
-  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(readable.length ? { directory } : {}) };
+  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(out.size ? { skipped: [...out] } : {}), ...(readable.length ? { directory } : {}) };
 }
 
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
@@ -368,7 +368,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
   };
 
   const item = (caller: MemoryCaller, one: Located): MemoryItem => {
-    const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id);
+    const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id), used = use?.work === LOOKED_BY_PERSON ? ports.ledger.lastUse(one.entry.memory_id, LOOKED_BY_PERSON) : use;
     const expired = meta.state === "active" && isExpired(meta, ports.now());
     return {
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
@@ -376,7 +376,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
       state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
-      last_used: use && use.work !== LOOKED_BY_PERSON ? { at: use.at, consumer: use.consumer, title: use.title, ...(use.work_id ? { work_id: use.work_id } : {}) } : null,
+      last_used: used ? { at: used.at, consumer: used.consumer, title: used.title, ...(used.work_id ? { work_id: used.work_id } : {}) } : null,
       looked_at: [use?.at, meta.updated_at, meta.created_at].reduce<string | null>((last, at) => at && !(last && last > at) ? at : last, null),
     };
   };

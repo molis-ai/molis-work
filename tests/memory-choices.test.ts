@@ -68,4 +68,23 @@ test("本次对话不用: from its next round on one conversation is not given i
   assert.deepEqual([service.skippedInSession(LOCAL_PERSON_ACTOR_ID, "talk"), await given("branch")], [[skipped], [skipped, kept]]);
   assert.deepEqual(service.skipInSession(person, "talk", skipped, false), []);
   assert.deepEqual(await given("talk"), [skipped, kept]);
+  // A part goes by the conversation that handed it out: let back in there alone, nothing would change, so it says so.
+  service.skipInSession(person, "talk", skipped, true);
+  assert.throws(() => service.skipInSession(person, "part", skipped, false), { code: "memory.forbidden", text_key: "workbench.memory.error.skip-follows" });
+  assert.deepEqual(service.skipInSession(person, "part", kept, true).sort(), [kept, skipped].sort(), "keeping out more is the part's own to choose");
+  assert.deepEqual(service.skipInSession(person, "part", kept, false), [skipped]);
+  // Part of it erased, it stands under an id of its own, and is kept out as it was.
+  const { memory: copy } = await service.change(person, { memory_id: skipped, action: "erase", passage: "赵敏" });
+  assert.notEqual(copy!.memory_id, skipped);
+  assert.deepEqual([service.skippedInSession(LOCAL_PERSON_ACTOR_ID, "talk"), await given("talk"), await given("other")], [[copy!.memory_id], [kept], [copy!.memory_id]]);
+});
+
+test("moved back to the list, a memory still says what it was last used for", { timeout: 60_000 }, async t => {
+  const env = await memoryServiceHome(t, { projects: [PROJECT] }), service = await env.open();
+  const { memory_id } = (await service.write(person, { spaces: [PROJECT], text: "周报先写风险" })).memory!, at = "2099-01-01T00:00:00.000Z";
+  const last = async () => (await service.list(person)).items[0]!.last_used;
+  await service.look(person, [memory_id]);
+  assert.equal(await last(), null, "looked at, never used");
+  env.ledger().noteUses([{ memory_id, memory_version: 1, work: "w", work_id: "w", at: "2026-12-01T00:00:00.000Z", consumer: "assistant", title: "周报" }]);
+  assert.deepEqual([(await last())?.title, at > (await service.list(person)).items[0]!.looked_at!], ["周报", true]);
 });

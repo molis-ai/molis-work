@@ -164,7 +164,7 @@ export interface MemoryItem {
   updated_at: string | null;
   /** The last work it was used in, which may be another project's: only the person is told. `null` for anyone else, and when it was not used yet. */
   last_used: MemoryUse | null;
-  /** When it was last looked at: opened by an AI, put back on the list, or made or changed. One given every round is not looked at by that. */
+  /** When it was last looked at: opened by an AI, put back on the list, or made or changed. One given again because the conversation opened it before is not looked at by that. */
   looked_at: string | null;
 }
 
@@ -953,12 +953,15 @@ export interface MemoryLedgerPort {
   deleteProjectPrefs(actorId: string, projectId: string): void;
   /** What a preference profile keeps beside its switches: its revision, and the receipts of the requests that changed it. */
   prefsNote(actorId: string, profile: string, name: string): unknown;
+  /** Every one of a profile, by name. */
+  prefsNotes(actorId: string, profile: string): Array<{ name: string; body: unknown }>;
   savePrefsNote(actorId: string, profile: string, name: string, body: unknown): void;
   /** Count one interface event once; `distinct` counts different occurrences under the same key. */
   countSignal(input: { actor_id: string; key: string; event_id: string; occurrence: string; at: string }): { state: "counted" | "duplicate"; count: number; distinct: number };
   /** Keeps the latest twenty pieces of work for each memory. */
   noteUses(uses: readonly MemoryUseRecord[]): void;
-  lastUse(memoryId: string): MemoryUseRecord | null;
+  /** `apartFrom`: not counting those for this work. */
+  lastUse(memoryId: string, apartFrom?: string): MemoryUseRecord | null;
   /** The memories one piece of work was given, the latest first. */
   usedIn(work: string): string[];
   /** The name a Character had when a memory of its own was last kept. */

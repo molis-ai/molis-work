@@ -247,7 +247,7 @@ test("what a conversation opened is that conversation's and a branch's of it, an
 });
 
 for (const who of ["assistant", "coding"] as const) test(`kept out of a conversation of ${who}'s after a round had it, a memory is in no later request there; one given every time is in each of the others from its start`, { timeout: 180_000 }, async t => {
-  const { f, sent, keep, round, manager } = await scripted(t), project = f.project.project_id, talk = async () => who === "coding" ? await codingTalk(f) : assistantTalk(f);
+  const { f, sent, during, keep, round, manager } = await scripted(t), project = f.project.project_id, talk = async () => who === "coding" ? await codingTalk(f) : assistantTalk(f);
   const out = await keep("对外的通知先给赵敏看一遍"), here = await talk();
   await keep("通知先写时间地点");
   const told = async (one: typeof here, calls: Parameters<typeof round>[1] = []) => { const view = await round(one, calls); assert.equal(view.phase, "completed", view.stop_reason ?? undefined); return { requests: sent.map(request => words(request).sort()), view }; };
@@ -267,4 +267,9 @@ for (const who of ["assistant", "coding"] as const) test(`kept out of a conversa
   assert.deepEqual([view.memory_recalled?.injected.map(one => one.memory_id), view.memory_carried], [[out], undefined], "and says so as its own, not as one carried along");
   assert.deepEqual((await skip(out, false)).body, { skipped: [] });
   assert.deepEqual((await told(here)).requests, [both], "let back in, it is given again");
+  // Pressed while a round is at work, that round goes on with all it has: it is for the next one.
+  during.at = async request => { if (request === 2) await skip(out, true); };
+  assert.deepEqual((await told(here, [open(CARDS[0]!), open(CARDS[0]!)])).requests, [both, both, both]);
+  during.at = undefined;
+  assert.deepEqual((await told(here)).requests, [rest]);
 });

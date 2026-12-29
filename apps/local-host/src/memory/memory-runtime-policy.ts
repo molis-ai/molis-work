@@ -164,9 +164,10 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
     const cards = state.owner.cards(readerOf(caller)), named = request.refs ?? [];
     if (!boundStill(caller, state)) return named.length ? withheld : deny;
     // One on no card open to this reader is not handed over by name either, nor one the person keeps out of its conversation: the runtime
-    // goes on carrying what an earlier round of it was given, and asks here before each request.
+    // goes on carrying what an earlier round of it was given, and asks here before each request. A round goes by what was kept out as it began:
+    // refused one of those it carries it would drop all of them, in the middle of its work.
     if (named.some(ref => cards.access(ref.id) === "none")) return withheld;
-    if (named.length && caller.session_id) { const out = state.owner.skipped(caller.actor_id, caller.session_id); if (named.some(ref => out.includes(ref.id))) return withheld; }
+    if (named.length && caller.session_id) { const out = caller.skipped ?? state.owner.skipped(caller.actor_id, caller.session_id); if (named.some(ref => out.includes(ref.id))) return withheld; }
     if (!reachesPlugin(caller)) return { allowed: true };
     // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
     // where what depends on the memory's spaces is checked for each one (the service's own reads); of the ones it names, by the

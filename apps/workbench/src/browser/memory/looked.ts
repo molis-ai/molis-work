@@ -13,40 +13,48 @@ export interface LookedAbout { readonly session: MemorySessionTarget }
 /** `place` names the memories (`data-memory-looked`): an answer still being written adds to them. */
 export type MountLooked = (place: HTMLElement, about: LookedAbout, signal: AbortSignal, opened?: () => void) => void;
 
+/** What one conversation keeps out, the same under each of its answers on the page. Undefined while it is not known. */
+const skips = new Map<string, { out: ReadonlySet<string> | undefined; asked: number; readonly shown: Set<() => void> }>();
+const skipsOf = (session: MemorySessionTarget) => { const key = conversationPath(session, "skip"), known = skips.get(key) ?? { out: undefined, asked: 0, shown: new Set() }; skips.set(key, known); return known; };
+
 const button = (label: string, act: string, pressed?: boolean, quiet = false) =>
   renderButton({ label, size: "sm", variant: quiet ? "ghost" : "secondary", ...(pressed ? { icon: "check" as const } : {}), attrs: { "data-memory-looked-act": act, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) } });
 
 export const mountLooked: MountLooked = (place, { session }, within, opened) => {
   // Goes with its place: an answer drawn anew, or a conversation left, takes it along.
   const own = new AbortController(), signal = AbortSignal.any([within, own.signal]);
-  const skipped = new Set<string>(), busy = new Set<string>();
-  let editing: { id: string; why?: string } | undefined, known = false;
+  const kept = skipsOf(session), busy = new Set<string>(), ids = () => place.dataset.memoryLooked!.split(" ");
+  let editing: { id: string; why?: string } | undefined;
   const path = (what: "skipped" | "skip") => conversationPath(session, what);
   const failed = (error: unknown) => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); };
   const body = (row: MemoryBoardRow): string => {
     if (store.leaving(row.memory_id)) return `<div class="memory-noted"><span>${e(say("workbench.memory-page.forgotten"))}</span>${button(say("common.control.undo"), "back")}</div>`;
     if (editing?.id === row.memory_id) return `<div class="memory-looked__edit"><textarea class="mw-input" rows="3" aria-label="${e(say("workbench.memory-page.words"))}">${e(row.text)}</textarea>${editing.why ? `<p class="memory-hint" role="alert">${e(editing.why)}</p>` : ""}
       <div class="memory-noted">${button(say("common.control.save"), "save")}${button(say("common.control.cancel"), "cancel", undefined, true)}</div></div>`;
-    const out = skipped.has(row.memory_id), off = row.state !== "active" || isOver(row);
-    return `${row.said && row.said !== row.text ? `<blockquote class="memory-said">${e(row.said)}</blockquote>` : ""}${out ? `<p class="memory-hint" role="status">${e(say("workbench.memory-page.skip-on"))}</p>` : ""}
-      <div class="memory-noted">${off ? "" : button(say("workbench.memory-page.every-time"), "always", !!row.always) + (known ? button(say("workbench.memory-page.skip"), "skip", out) : "") + button(say("workbench.memory-page.reword"), "edit", undefined, true)}${button(say("workbench.memory-page.forget-this"), "forget", undefined, true)}${button(say("workbench.memory-page.manage"), "more", undefined, true)}</div>`;
+    const out = !!kept.out?.has(row.memory_id), off = row.state !== "active" || isOver(row);
+    const since = place.dataset.memoryChanged?.split(" ").includes(row.memory_id);
+    return `${since ? `<p class="memory-hint">${e(say("workbench.memory-page.changed-since"))}</p>` : ""}${row.said && row.said !== row.text ? `<blockquote class="memory-said">${e(row.said)}</blockquote>` : ""}${out ? `<p class="memory-hint" role="status">${e(say("workbench.memory-page.skip-on"))}</p>` : ""}
+      <div class="memory-noted">${off ? "" : button(say("workbench.memory-page.every-time"), "always", !!row.always) + (kept.out ? button(say("workbench.memory-page.skip"), "skip", out) : "") + button(say("workbench.memory-page.reword"), "edit", undefined, true)}${button(say("workbench.memory-page.forget-this"), "forget", undefined, true)}${button(say("workbench.memory-page.manage"), "more", undefined, true)}</div>`;
   };
   const line = (id: string): string => {
     const row = store.row(id);
-    if (!row) return store.board ? `<p class="memory-hint" data-reading-key="${e(id)}">${e(say("workbench.memory-page.gone"))}</p>` : "";
-    const tag = skipped.has(id) ? say("workbench.memory-page.skip-tag") : tagOf(row);
+    if (!row) return `<p class="memory-hint" data-reading-key="${e(id)}">${e(say(store.reading ? "workbench.memory-page.reading" : "workbench.memory-page.gone"))}</p>`;
+    const tag = kept.out?.has(id) ? say("workbench.memory-page.skip-tag") : tagOf(row);
     return `<details class="memory-looked__row" data-reading-key="${e(id)}" data-memory-looked-row="${e(id)}"><summary><span class="memory-looked__words">${e(row.text)}</span>${tag ? `<span class="memory-row__tag">${e(tag)}</span>` : ""}</summary>${body(row)}</details>`;
   };
   const draw = () => {
     if (signal.aborted) return;
     if (!place.isConnected) { own.abort(); return; }
-    paintReading(place, store.board ? place.dataset.memoryLooked!.split(" ").map(line).join("") : `<p class="memory-hint" role="${store.failure ? "alert" : "status"}">${e(say(store.failure ? "workbench.memory-page.unread" : "workbench.memory-page.reading"))}</p>`);
+    paintReading(place, store.board ? ids().map(line).join("") : `<p class="memory-hint" role="${store.failure ? "alert" : "status"}">${e(say(store.failure ? "workbench.memory-page.unread" : "workbench.memory-page.reading"))}</p>`);
   };
-  const setSkip = async (id: string, skip: boolean) => {
-    const answer = await molisWorkRequest<{ skipped: string[] }>(path("skip"), { body: { memory_id: id, skip, operation_id: crypto.randomUUID() } });
-    skipped.clear(); for (const one of answer.skipped) skipped.add(one);
-    draw();
+  /** Only the latest question's answer counts: one pressed after another settles on what is so in the end. */
+  const settleSkips = async (ask: Promise<{ skipped: string[] }>) => {
+    const mine = ++kept.asked, answer = await ask;
+    if (mine === kept.asked) { kept.out = new Set(answer.skipped); for (const shown of [...kept.shown]) shown(); }
   };
+  const setSkip = (id: string, skip: boolean) => settleSkips(molisWorkRequest<{ skipped: string[] }>(path("skip"), { body: { memory_id: id, skip, operation_id: crypto.randomUUID() } }));
+  /** One noted since the memories were last read is not on that reading yet. */
+  const readMissing = () => { if (!store.reading && (!store.board || ids().some(id => !store.row(id)))) void store.load(); };
   const save = async (id: string, row: HTMLElement) => {
     const text = row.querySelector("textarea")!.value.trim();
     if (!text || text === store.row(id)?.text) { editing = undefined; draw(); return; }
@@ -57,7 +65,7 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   };
   const ACTS: Record<string, (id: string, row: HTMLElement) => unknown> = {
     always: id => change({ memory_id: id, action: "always", always: !store.row(id)?.always }).then(done => { if (done) store.patch(id, { always: done.memory?.always }); }),
-    skip: id => setSkip(id, !skipped.has(id)), forget: id => forget([id]), back: id => takeBack(id), save, more: id => { openSide({ view: "one", id }); },
+    skip: id => setSkip(id, !kept.out?.has(id)), forget: id => forget([id]), back: id => takeBack(id), save, more: id => { openSide({ view: "one", id }); },
     edit: (id, row) => { editing = { id }; draw(); row.querySelector("textarea")?.focus(); }, cancel: () => { editing = undefined; draw(); },
   };
   place.addEventListener("click", event => {
@@ -67,11 +75,11 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
     void Promise.resolve(ACTS[pressed.dataset.memoryLookedAct!]?.(id, row)).catch(failed).finally(() => busy.delete(id));
   }, { signal });
   place.addEventListener("toggle", event => { if ((event.target as HTMLDetailsElement).open) opened?.(); }, { signal, capture: true });
-  store.watch(draw, signal);
-  const named = new MutationObserver(draw);
-  named.observe(place, { attributes: true, attributeFilter: ["data-memory-looked"] });
-  signal.addEventListener("abort", () => named.disconnect(), { once: true });
-  if (!store.board && !store.reading) void store.load(); else draw();
+  store.watch(draw, signal); kept.shown.add(draw);
+  const named = new MutationObserver(() => { readMissing(); draw(); });
+  named.observe(place, { attributes: true, attributeFilter: ["data-memory-looked", "data-memory-changed"] });
+  signal.addEventListener("abort", () => { named.disconnect(); kept.shown.delete(draw); }, { once: true });
+  readMissing(); draw();
   // Not known just now, whether one is kept out is not offered: a press must not say the opposite of what is so.
-  void molisWorkRequest<{ skipped: string[] }>(path("skipped"), { signal }).then(answer => { for (const one of answer.skipped) skipped.add(one); known = true; draw(); }, () => undefined);
+  void settleSkips(molisWorkRequest<{ skipped: string[] }>(path("skipped"), { signal })).catch(() => undefined);
 };

@@ -252,6 +252,14 @@ test("what it hands out, and the new chat it goes on in, are in it too", { timeo
   const next = await f.call<{ work_id: string }>(project, at, { revision: preview.body.revision, omit: [] });
   assert.equal(next.status, 200, JSON.stringify(next.body));
   assert.deepEqual((await f.call<AssistantWorkView>(project, `/api/assistant/works/${next.body.work_id}`)).body.remembering, choice);
+  // What they keep out of a conversation goes along too, also where it never was in 无痕.
+  const { memory_id } = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "对外的通知先给赵敏看", kind: "convention", spaces: [project] })).memory!;
+  const plain = (await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "再看一下" })).body.work.work_id;
+  await finished(f, plain);
+  assert.deepEqual((await f.call(project, `/api/memory/sessions/assistant/${plain}/skip`, { memory_id, skip: true })).body, { skipped: [memory_id] });
+  const from = `/api/assistant/works/${plain}/handoff`, there = await f.call<AssistantHandoffPreview>(project, from), on = await f.call<{ work_id: string }>(project, from, { revision: there.body.revision, omit: [] });
+  assert.equal(on.status, 200, JSON.stringify(on.body));
+  assert.deepEqual((await f.call(project, `/api/memory/sessions/assistant/${on.body.work_id}/skipped`)).body, { skipped: [memory_id] });
 });
 
 // The brief is the AI's: what the person said in 无痕 may be in it, and that is no message of theirs from afterwards.

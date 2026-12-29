@@ -3,6 +3,7 @@ import type { ConnectorMethodOption, ConnectorSetupLink, ConnectorMethodKind } f
 import type { ConnectorSettingsCardView } from "./settings-view.js";
 
 export interface ConnectorPrimitives {
+  localConnections?: boolean;
   readText(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
   icon(name: "link" | "mail" | "back" | "tree"): string;
@@ -175,6 +176,10 @@ export function renderCapabilities(card: ConnectorSettingsCardView, p: Connector
 
 const WAY: Record<string, string> = { oauth: "workbench.settings-connector-guide.sign-own-provider-app", token: "workbench.settings-connector-guide.paste-api-key", cli: "workbench.settings-connector-guide.sign-official-client-machine", mcp: "workbench.settings-connector-guide.connect-provider-s-official-tools" };
 
+function localConnectionNotice(p: ConnectorPrimitives): string {
+  return p.localConnections ? `<p class="mw-muted">${uiText("workbench.settings-connector-guide.local-scope")}</p>` : "";
+}
+
 /**
  * The service's path on its row (ASC-45～47): the one click that connects it; or, when there is none yet, why, and the ways that
  * work now, each under 高级 — never a form passed off as one-click, nor a button that cannot work.
@@ -183,10 +188,10 @@ export function renderConnectorConnect(card: ConnectorSettingsCardView, p: Conne
   const { escapeHtml: e } = p;
   if (card.availability === "placeholder") return `<div class="settings-connector-pending"><p>${e(card.unavailable_reason || uiText.text("workbench.settings-connector-guide.service-isn-t-integrated-yet-can-read-official"))}</p>${officialLinks(card.setup_links ?? [], p)}</div>`;
   const recommended = recommendedMethod(card);
-  if (recommended) return `${renderCapabilities(card, p)}${renderMethodGuide(card, recommended, p, undefined, undefined, "main")}`;
+  if (recommended) return `${localConnectionNotice(p)}${renderCapabilities(card, p)}${renderMethodGuide(card, recommended, p, undefined, undefined, "main")}`;
   const provider = card.card?.provider ?? connectorName(card);
   const ways = [...new Set((card.method_options ?? []).map(m => m.kind))].filter(kind => Object.hasOwn(WAY, kind)).map(kind => uiText.text(WAY[kind]!, { provider }));
-  return `<div class="settings-connector-pending"><p>${e(uiText.text("workbench.settings-connector-guide.not-one-click-yet-molis-work-hasn-t", { name: connectorName(card) }))}</p>
+  return `${localConnectionNotice(p)}<div class="settings-connector-pending"><p>${e(uiText.text("workbench.settings-connector-guide.not-one-click-yet-molis-work-hasn-t", { name: connectorName(card) }))}</p>
     <p>${e(ways.length ? uiText.text("workbench.settings-connector-guide.what-works-now-ways-all-under-advanced-below", { ways: listArg(ways) }) : uiText.text("workbench.settings-connector-guide.there-no-other-way-yet-can-connect-another"))}</p></div>
     ${renderCapabilities(card, p)}${ways.length ? `<button class="mw-btn mw-btn--secondary" type="button" data-connector-advanced-open>${uiText("workbench.settings-connector-guide.see-other-ways-connect")}</button>` : ""}`;
 }
@@ -248,6 +253,7 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
     <div data-connectors-list hidden></div>
     <section class="settings-connector-detail" data-connector-detail="${e(card.connector_id)}">
       <header class="settings-heading"><h2 tabindex="-1">${e(plan.display_name)}</h2><p>${e(plan.local_setup ? uiText.text("workbench.settings-connector-request.local-mcp") : connectorName(card))}</p></header>
+      ${prepared || pending ? localConnectionNotice(p) : ""}
       <p data-connector-feedback>${e(message)}</p><div class="settings-body">
       ${prepared ? `${plan.local_setup ? renderLocalConnectorPlan(plan, p) : renderMethodGuide(card, selected!, p, plan, request.presentation?.cli_job, requestGuideVariant(selected!))}<input data-connector-new-name type="hidden" value="${e(plan.display_name)}">` : ""}
       ${pending ? `<div data-protocol="${e(plan.method)}" data-protocol-service="${e(card.connector_id)}" data-pending-setup="${e(request.id)}" data-setup-expires="${request.expires_at}"><div data-protocol-result></div>

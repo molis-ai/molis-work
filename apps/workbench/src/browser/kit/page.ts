@@ -187,6 +187,8 @@ interface KitRuntime {
 function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const { root, body, notice, project, pluginsHref, view, writing } = rt;
   if (rt.disposed) return;
+  const create = root.querySelector<HTMLButtonElement>('[data-kit-act="skill-new"]');
+  if (create) create.disabled = Boolean(view.workshop?.saving);
   if (rt.failure) {
     body.innerHTML = renderEmpty({ icon: "alert", title: readText("workbench.kit.read-failed"), body: readText("workbench.kit.host-did-not-respond"), className: "mw-empty--error",
       action: stepOf(rt.failure) ? undefined : `<div class="kit-chips">${button(readText("common.control.retry"), { icon: "refresh", attrs: act("retry") })}</div>` });

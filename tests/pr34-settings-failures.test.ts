@@ -4270,3 +4270,41 @@ test("Scene target can retry a failed preview and return to the submitted choice
   await ui.click("Apply 2 selected");
   assert.deepEqual(ui.applies.map(a => a.preview_id), ["preview3"]);
 });
+
+test("The New Skill toolbar preserves an in-flight save, a rejection and the edited retry", async t => {
+  const ui = await inlineKitPrompt(t);
+  const create = "[data-kit-act=skill-new]";
+  await ui.click(create);
+  await ui.click("[data-kit-act=au-self]");
+  const type = (name: string, text: string) => {
+    const input = ui.get("[data-au-field=" + name + "]");
+    input.value = text;
+    input.dispatchEvent(new FakeEvent("input"));
+  };
+  const body = "Notes\n\nFrom  me";
+  type("name", "Notes");
+  type("description", "Summarize");
+  type("body", body);
+  await ui.click("[data-kit-act=sk-save]");
+  assert.equal(ui.writes[0]!.path, "/projects/p/api/plugin-trust/skills/authored/save");
+  assert.equal((ui.writes[0]!.body as { fields: { body: string } }).fields.body, body);
+  assert.equal(ui.get(create).disabled, true);
+  ui.get(create).click();
+  ui.writes[0]!.pending.reject(new Error("Offline"));
+  await flush();
+  assert.equal(ui.get(create).disabled, false);
+  assert.equal(ui.get("[data-au-field=body]").textContent, body);
+  assert.ok(ui.get(".au-failure").textContent.includes("Offline"));
+  type("body", body + " and more");
+  await ui.click("[data-kit-act=sk-save]");
+  assert.equal(ui.get(create).disabled, true);
+  assert.equal((ui.writes[1]!.body as { fields: { body: string } }).fields.body, body + " and more");
+  ui.writes[1]!.pending.resolve({ skill_id: "notes" });
+  await flush();
+  ui.lists[0]!.resolve(ui.catalog);
+  await flush();
+  assert.equal(ui.get(create).disabled, false);
+  await ui.click(create);
+  assert.equal(ui.get("[data-au-field=intent]").value, "");
+  assert.equal(ui.writes.length, 2);
+});

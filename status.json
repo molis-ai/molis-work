@@ -1,6 +1,6 @@
 {
   "revision": "ebc5d349dbbde1a7d1afe5c10ab1e7b33aebe575",
-  "generatedAt": "2026-12-29T14:11:48Z",
+  "generatedAt": "2026-12-29T14:20:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10153,6 +10153,10 @@
     {
       "number": 4618,
       "title": "docs(skill): 补齐历史治理 5 项通用审查原则，校准决定口径并精简 molis-code-review 重复条款"
+    },
+    {
+      "number": 4621,
+      "title": "关应用时被强杀，没交还的帮手步骤重开后也收尾，对话接着做"
     }
   ]
 }

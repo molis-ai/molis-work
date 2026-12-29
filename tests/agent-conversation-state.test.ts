@@ -308,7 +308,10 @@ test("a goal of the whole board: ending the conversation with steps still to do 
   await adapter.conversation!.setGoal(c.session, { description: "提醒贴在门口", with_open_steps: true });
   await ended(adapter, await c.start("开始吧"));
   assert.deepEqual(await standing(adapter, c.session), { state: "open", done: 1, total: 3, open: ["print", "post"], stopped: 0 });
-  await adapter.sessionLifecycle!.end(c.session);
+  // A page has the board open meanwhile: what it reads across the archive stands, and is no failure.
+  const failures: unknown[] = [];
+  t.after(adapter.conversationBoard!.observe(c.session, () => {}, error => { failures.push(error); }));
+  await adapter.sessionLifecycle!.archive(c.session);
   await adapter.sessionLifecycle!.unarchive(c.session);
   assert.deepEqual(await standing(adapter, c.session), { state: "open", done: 0, total: 0, open: [], stopped: 0 }, "what was left was cancelled with the conversation, not done");
   await ended(adapter, await c.start("接着做"));
@@ -318,6 +321,21 @@ test("a goal of the whole board: ending the conversation with steps still to do 
   await adapter.sessionLifecycle!.end(c.session);
   await adapter.sessionLifecycle!.unarchive(c.session);
   assert.deepEqual(await standing(adapter, c.session), { state: "met", done: 1, total: 1, open: [], stopped: 0 });
+  assert.deepEqual(failures, []);
+});
+
+test("a session read across its archive is read once more as it stands, and one that takes no reading refuses", async () => {
+  const { readAsItStands } = await import("../horizontal/agent-host/dist/adapters/prologue-session-index.js");
+  const refused = Object.assign(new Error("changed while read"), { code: "SESSION_NOT_ACTIVE" }), other = Object.assign(new Error("broken"), { code: "OTHER" });
+  let reads = 0;
+  assert.equal(await readAsItStands(async () => { if (!reads++) throw refused; return "kept"; }), "kept");
+  assert.equal(reads, 2);
+  reads = 0;
+  await assert.rejects(readAsItStands(async () => { reads++; throw refused; }), refused);
+  assert.equal(reads, 2, "asked twice, not for ever");
+  reads = 0;
+  await assert.rejects(readAsItStands(async () => { reads++; throw other; }), other);
+  assert.equal(reads, 1, "any other failure is told at once");
 });
 
 test("a goal of the whole board: the person's own end of the last step reaches it at once, and a question after they stopped the work is only answered", { timeout: 60_000 }, async t => {

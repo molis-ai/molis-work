@@ -1,10 +1,9 @@
-import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pluginBehind, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, toldOnce, waitingAsks, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginBehind } from "@molis-ai/molis-work-service-mainline";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";

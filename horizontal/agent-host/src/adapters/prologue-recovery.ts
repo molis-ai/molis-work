@@ -15,7 +15,7 @@ import { recordRecoveredRun } from "./prologue-effects.js";
 import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
 import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { type createPrologueCheckpoints, inspectReviewEffect } from "./prologue-checkpoints.js";
-import { claimsRun, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
+import { claimsRun, readAsItStands, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
@@ -143,14 +143,10 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
    * What waits for the next round, without the platform's reminders (taken back here, where every page reads the queue); a session
    * that cannot be opened leaves it unknown (undefined), never empty.
    */
-  const queued = (index: SessionIndex) => {
-    const read = async () => {
-      const session = await runtime.sessions.open(index.ref);
-      return session ? (await queuedForLater(index, session)).map(input => queuedInput(index, input)) : undefined;
-    };
-    // Put away, or taken up again, while it was being read: it reads as it stands now. One that takes no reading at all refuses again.
-    return read().catch((error: { code?: string }) => { if (error.code !== "SESSION_NOT_ACTIVE") throw error; return read(); });
-  };
+  const queued = (index: SessionIndex) => readAsItStands(async () => {
+    const session = await runtime.sessions.open(index.ref);
+    return session ? (await queuedForLater(index, session)).map(input => queuedInput(index, input)) : undefined;
+  });
 
   const inspect = async (sessionId: string): Promise<AgentRecoveryReport> => {
     const index = await sessionIndex.read(sessionId);

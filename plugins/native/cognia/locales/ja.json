@@ -265,6 +265,7 @@
     "cognia.edit.keeps-yours": "再度取り込んでも、編集した内容は残ります。",
     "cognia.edit.merged": "本文は別の場所でも編集されていたため、両方の変更を統合して保持しました。",
     "cognia.edit.title-kept": "別の場所でタイトルが「{title}」に変更されましたが、ここで入力したタイトルを保持しました。",
+    "cognia.edit.title-kept-short": "別の場所でもタイトルが変更されました。ここで入力したタイトルを残しました。",
     "cognia.edit.kept": "未保存の変更は次回編集時に復元されます。",
     "cognia.edit.discard": "未保存の変更を破棄しますか？",
     "cognia.edit.discard-note": "未保存の変更は失われます。",

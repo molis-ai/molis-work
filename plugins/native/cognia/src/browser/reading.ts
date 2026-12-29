@@ -431,10 +431,14 @@ function sayMerged(page: CogniaPage, sent: Words, base: Words, previous: Materia
   const merged = sent.body !== base.body && material.body !== sent.body, theirs = previous.title !== base.title && previous.title !== material.title;
   if (!merged && !theirs) return;
   const said = [...(merged ? [uiText.text("cognia.edit.merged")] : []), ...(theirs ? [uiText.text("cognia.edit.title-kept", { title: previous.title })] : [])];
+  // A toast longer than the frame limit would lose its undo button. Keep the complete title for undo.
+  if (said.join(" ").length > 4_000) said[said.length - 1] = uiText.text("cognia.edit.title-kept-short");
   const undo = async (): Promise<void> => {
     const read = { title: material.title, body: material.body, domain_id: material.domain_id };
-    await page.api(`/materials/${encodeURIComponent(material.id)}/update`, { ...read, ...(merged && { body: sent.body }), ...(theirs && { title: previous.title }), read });
-    if (!page.editing && page.cur?.material.id === material.id) await openMaterial(page, material.id);
+    await page.api(`/materials/${encodeURIComponent(material.id)}/update`, { ...read, ...(merged && { body: sent.body }), ...(theirs && { title: previous.title }), read: { ...read, undo_merge: true } });
+    if (!page.editing && !page.opening && page.fixedRevision === undefined && page.cur?.material.id === material.id) {
+      await openMaterial(page, material.id, undefined, { refresh: page.host.scope.signal });
+    }
     await reload(page);
   };
   page.host.showToast(said.join(" "), { duration: "long", undo: () => void undo().catch((error: unknown) => noticeFailure(page, error)) });

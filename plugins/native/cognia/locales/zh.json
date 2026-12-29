@@ -265,6 +265,7 @@
     "cognia.edit.keeps-yours": "重新导入时会保留你的修改。",
     "cognia.edit.merged": "正文已在其他位置修改，双方的更改已自动合并保留。",
     "cognia.edit.title-kept": "标题已在其他位置改为「{title}」，当前保留了你输入的标题。",
+    "cognia.edit.title-kept-short": "标题在其他位置也有修改，已保留你输入的标题。",
     "cognia.edit.kept": "未保存的修改已暂存，下次编辑时会自动恢复。",
     "cognia.edit.discard": "放弃未保存的修改？",
     "cognia.edit.discard-note": "放弃后，未保存的修改将不会保留。",

@@ -364,9 +364,10 @@ export class CogniaStore {
     requireCognia(canEditMaterial(current), "Imported attachments are read-only", { key: "cognia.error.attachment-edit-source" });
     const title = stringField(input.title, "A material needs a title", { key: "cognia.error.title-required" }), { body: mine, read } = input;
     // What was saved since the writer read it is merged, not overwritten (D6).
-    const kept = read && title === read.title ? current.title : title;
+    const kept = read && (title === read.title || read.undo_merge && current.title !== read.title) ? current.title : title;
     const domain_id = read && (input.domain_id ?? null) === read.domain_id ? current.domain_id : resolveDomain(this.db, input.domain_id);
     const body = read ? mergeWritten({ base: read.body, mine, theirs: current.body }) : mine;
+    if (read?.undo_merge && kept === current.title && body === current.body && domain_id === current.domain_id) return current;
     const next = { ...current, title: kept, domain_id, revision: current.revision + 1, updated_at: new Date().toISOString() };
     if (current.role === "attachment") {
       requireCognia(body === current.body, "Attachment content is read-only", { key: "cognia.error.attachment-fields-only" });

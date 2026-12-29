@@ -74,6 +74,23 @@ test("D6 Cognia merges what was saved since the writer read it, and keeps both s
   assert.equal(both.material.body, "one again\none mine\ntwo\nfrom elsewhere\n");
 });
 
+test("D6 Cognia undo preserves the writer's later rename and does not create an empty revision", async t => {
+  const f = await fixture(t), body = "Same text";
+  const { material: { id } } = await f.bound.invoke(actions.createMaterial, { title: "Original", body });
+  const read = { title: "Original", body, domain_id: null };
+  await f.bound.invoke(actions.updateMaterial, { id, title: "Elsewhere", body });
+  const merged = await f.bound.invoke(actions.updateMaterial, { id, title: "Mine", body, read });
+  assert.equal(merged.previous.title, "Elsewhere");
+  assert.equal(merged.material.title, "Mine");
+  const latest = await f.bound.invoke(actions.updateMaterial, { id, title: "New title\n甲  乙", body });
+  const undo = await f.bound.invoke(actions.updateMaterial, { id, title: merged.previous.title, body,
+    read: { title: merged.material.title, body, domain_id: null, undo_merge: true } });
+  assert.deepEqual(undo.material, latest.material);
+  assert.deepEqual((await f.bound.invoke(actions.read, { id })).material, latest.material);
+  const renamed = await f.bound.invoke(actions.updateMaterial, { id, title: "Another title", body, read });
+  assert.equal(renamed.material.title, "Another title");
+});
+
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {
   const f = await fixture(t);
   await f.read();

@@ -95,6 +95,7 @@ function mount(t: TestContext) {
     },
   };
   const gate = Promise.withResolvers<void>();
+  let nextWrite: Promise<void> | undefined;
   let hold = true, fail = false, readStatus = 0;
   const writes: Material[] = [];
   const page = {
@@ -103,7 +104,7 @@ function mount(t: TestContext) {
       showToast: (message: string, options?: { undo?: () => void }) => toast.push({ message, ...options }) },
     state: { domains: [], materials: [], rechecks: [], sources: [], drafts: [] },
     work: { track: (fn: () => unknown) => fn(), press: (_el: unknown, fn: () => unknown) => fn() },
-    drafts: {} as object, editing: null as { follow(): void } | null, cur: null as ReturnType<CogniaStore["detail"]> | null,
+    drafts: {} as object, editing: null as { follow(): void } | null, cur: null as ReturnType<CogniaStore["detail"]> | null, fixedRevision: undefined as number | undefined,
     async api(key: string, input?: { title: string; body: string }) {
       if (key.startsWith("?")) return store.workspacePage({}, {});
       if (key.startsWith("/rechecks")) return store.rechecks({}, {});
@@ -111,6 +112,7 @@ function mount(t: TestContext) {
       if (readStatus && key.includes("?revision=")) throw Object.assign(new Error("Cannot read earlier version"), { status: readStatus });
       if (!input) return store.detail(id!, Number(key.split("?revision=")[1]) || undefined);
       if (fail) { fail = false; throw new Error("Save failed"); }
+      if (nextWrite) { const wait = nextWrite; nextWrite = undefined; await wait; }
       const result = id ? await boundActions.invoke(cogniaActions.updateMaterial, { ...input, id }) : await boundActions.invoke(cogniaActions.createMaterial, input);
       writes.push(result.material);
       if (hold) { hold = false; await gate.promise; }
@@ -123,6 +125,9 @@ function mount(t: TestContext) {
   const field = (key: string) => sheet.querySelector("[name=" + key + "]")!;
   return {
     store, writes, errors, retries, toast, reload, button, drafts: () => [...local.values()],
+    holdWrite() { const ready = Promise.withResolvers<void>(); nextWrite = ready.promise; return ready.resolve; },
+    fixed(id: string, revision: number) { page.cur = store.detail(id, revision); page.fixedRevision = revision; },
+    viewed: () => page.cur?.material,
     refuseVersion(status: number) { readStatus = status; },
     async open(id?: string) { page.cur = id ? store.detail(id) : null; await editor.openEditor(page, page.cur?.material ?? null); await settle(); },
     read: (key: string) => field(key)?.value,
@@ -330,4 +335,63 @@ test("D6 Cognia discarding or returning to the starting text drops both draft an
   await p.discard();
   await settle();
   assert.deepEqual(p.drafts(), []);
+});
+
+async function merge(t: TestContext, title = "Theirs") {
+  const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });
+  await p.open(id);
+  p.write("title", "Mine");
+  p.write("body", "Sent");
+  p.store.updateMaterial(id, { title, body: "Other" });
+  await p.save();
+  p.leave();
+  await p.release();
+  const merged = p.store.read(id), receipt = p.toast.find(one => one.undo);
+  assert.deepEqual([merged.title, merged.body], ["Mine", "Sent\nOther"]);
+  assert.ok(receipt?.undo);
+  return { p, merged, undo: receipt.undo, message: receipt.message };
+}
+
+test("D6 Cognia undo preserves a rename, an added line and a domain change during the request", async t => {
+  const { p, merged, undo } = await merge(t);
+  const { id } = merged, title = "Later\r\n新  标题", domain = p.store.createDomain("Shared");
+  const release = p.holdWrite();
+  undo();
+  await settle();
+  assert.deepEqual(p.store.read(id), merged);
+  p.fixed(id, 1);
+  p.store.updateMaterial(id, { title, body: merged.body + "\nAdded later", domain_id: domain.id });
+  release();
+  await settle();
+  const current = p.store.read(id);
+  assert.deepEqual([current.title, current.body, current.domain_id], [title, "Sent\nAdded later", domain.id]);
+  assert.equal(p.viewed()?.revision, 1);
+  undo();
+  await settle();
+  assert.deepEqual(p.store.read(id), current);
+  assert.deepEqual(p.errors, []);
+});
+
+test("D6 Cognia undo keeps its action and restores the exact long title", async t => {
+  const title = "甲  乙\n" + "長".repeat(3_999);
+  const { p, merged, undo, message } = await merge(t, title);
+  assert.ok(message.length > 0 && message.length <= 4_000, "the host must accept the undo toast");
+  undo();
+  await settle();
+  const current = p.store.read(merged.id);
+  assert.deepEqual([current.title, current.body], [title, "Sent"]);
+  assert.deepEqual(p.errors, []);
+});
+
+test("D6 Cognia undo leaves another title being typed in the editor intact", async t => {
+  const { p, merged, undo } = await merge(t);
+  await p.open(merged.id);
+  p.write("title", "我的  新标题\nSecond");
+  undo();
+  await settle();
+  assert.equal(p.read("title"), "我的  新标题\nSecond");
+  await p.save();
+  assert.equal(p.store.read(merged.id).title, "我的  新标题\nSecond");
+  assert.equal(p.store.read(merged.id).body, "Sent");
+  assert.deepEqual(p.errors, []);
 });

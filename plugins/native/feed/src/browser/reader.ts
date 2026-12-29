@@ -10,7 +10,7 @@ export function sourceIconName(kind: FeedUiProvider) {
 
 export function readerBar(p: FeedUiPrimitives, actions = ""): string {
   return `<div class="feed-reader-bar">
-    <button class="plugin-stage-back mw-btn mw-btn--ghost feed-reader-back" type="button" data-feed-collapse aria-label="${uiText("feed.ui.back-feed-list")}" title="${uiText("feed.ui.back-feed-list")}">${p.icon("chevron-left")}<span>${uiText("feed.reader.list")}</span></button>
+    <button class="plugin-stage-back mw-btn mw-btn--ghost feed-reader-back" type="button" data-feed-collapse aria-label="${uiText("feed.ui.back-feed-list")}" title="${uiText("feed.ui.back-feed-list")}">${p.icon("chevron-left")}<span class="feed-reader-back-label">${uiText("feed.reader.list")}</span></button>
     ${actions ? `<div class="feed-reader-actions" data-feed-actions>${actions}</div><p class="feed-reader-status" data-feed-action-status role="alert" hidden></p>` : ""}
   </div>`;
 }

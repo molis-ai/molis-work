@@ -1,41 +1,24 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 async function panel(t: TestContext, request: object = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  class Control {
-    value = "";
-    focused = false;
-    readonly dataset: Record<string, string>;
-    constructor(dataset: Record<string, string>) { this.dataset = dataset; }
-    matches(selector: string) { return selector === "[data-make-find]" && this.dataset.find !== undefined || selector === "input:not([type=checkbox])"; }
-    closest(selector: string) { return selector === "[data-make]" ? this : null; }
-    focus() { this.focused = true; }
-  }
-  const field = new Control({ find: "" }), take = new Control({ make: "take", at: "0" });
-  const list = { innerHTML: "" }, foot = { innerHTML: "" };
-  const document = new EventTarget();
-  const handlers = new Map<string, (event: unknown) => void>();
-  const root = {
-    style: {}, offsetHeight: 150, innerHTML: "",
-    setAttribute() {}, contains: () => false, remove() {}, querySelectorAll: () => [],
-    querySelector(selector: string) {
-      if (selector === "footer") return foot;
-      if (selector === "[data-make-targets]") return list;
-      if (selector === "[data-make-find]") return field;
-      if (selector === "[data-make=take]" && list.innerHTML.includes("<button")) return take;
-      return null;
-    },
-    addEventListener(type: string, handle: (event: unknown) => void) { handlers.set(type, handle); },
-  };
+  const root = new MiniElement("section"), document = new EventTarget();
+  const field = () => root.querySelector("[data-make-find]")!;
+  const targets = () => root.querySelector("[data-make-targets]")!;
+  let previous: MiniElement | null;
   const text = pageTextForPacks("zh", chinesePagePacks());
   const realm = {
-    Element: Control, HTMLInputElement: Control, window: new EventTarget(), AbortController, crypto, setTimeout, clearTimeout,
+    Element: MiniElement, HTMLInputElement: MiniElement, window: new EventTarget(), AbortController, crypto, setTimeout, clearTimeout,
     matchMedia: () => ({ matches: false }), t: Object.assign(text, { text }), molisWorkRequest: { text: (error: Error) => error.message },
-    document: Object.assign(document, { createElement: () => root, body: { dataset: {}, append() {} }, adoptedStyleSheets: [] }),
+    document: Object.assign(document, { createElement: () => root, body: new MiniElement("body"), adoptedStyleSheets: [] }),
     listArg: (items: string[]) => items.join("、"),
     addEventListener() {}, innerWidth: 1200, innerHeight: 800, CSSStyleSheet: class { replaceSync() {} },
     molisWorkMake: undefined as { open(options: object): void } | undefined,
@@ -63,22 +46,79 @@ async function panel(t: TestContext, request: object = {}) {
     ...request,
   });
   await settle();
-  const click = (make: string, key = "") => handlers.get("click")!({ target: make === "take" ? take : new Control({ make, key, row: "0", field: "link" }) });
-  const type = (text: string) => { field.value = text; handlers.get("input")!({ target: field }); };
-  const enter = () => handlers.get("keydown")!({ key: "Enter", target: field, preventDefault() {} });
+  const click = (make: string, key = "") => {
+    const button = root.querySelector(`[data-make="${make}"]${key ? `[data-key="${key}"]` : ""}`);
+    if (!button && make === "take" && previous) root.dispatchEvent({ type: "click", target: previous });
+    else { assert.ok(button, make); button.click(); }
+  };
+  const input = (node: MiniElement, value: string | boolean) => {
+    if (typeof value === "string") node.value = value; else node.checked = value;
+    node.dispatchEvent({ type: "input" });
+  };
+  const type = (value: string) => input(field(), value);
+  const lookup = (value: string) => { type(value); t.mock.timers.runAll(); };
+  const keydown = (key: string, target: MiniElement) => {
+    const event = { type: "keydown", target, key, stopPropagation() {} };
+    root.dispatchEvent(event);
+  };
   const reply = async (query: string) => {
     searches.get(query)!.resolve({ targets: [{ subject: { id: query }, title: query, plugin_title: "文档", verb: "添加" }] });
     await settle();
+    previous = root.querySelector("[data-make=take]");
   };
-  const escape = () => handlers.get("keydown")!({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+  const escape = () => keydown("Escape", root);
+  const enter = () => {
+    const target = root.querySelector("[data-make=take]");
+    let focused = false;
+    if (target) target.focus = () => { focused = true; };
+    keydown("Enter", field());
+    return focused;
+  };
   const leave = () => document.dispatchEvent(new Event("molis-work:place-changed"));
-  const keep = (at: number, checked: boolean) => handlers.get("input")!({ target: Object.assign(new Control({ row: String(at), keep: "" }), { checked }) });
-  const edit = (at: number, value: string) => handlers.get("input")!({ target: Object.assign(new Control({ row: String(at), field: "title" }), { value }) });
-  return { list, added, made, searches, take, click, type, enter, reply, root, keep, edit, escape, leave };
+  const keep = (at: number, checked: boolean) => input(root.querySelector(`[data-row="${at}"][data-keep]`)!, checked);
+  const edit = (at: number, value: string) => input(root.querySelector(`[data-row="${at}"][data-field=title]`)!, value);
+  const make = async () => { click("make"); await settle(); };
+  return { targets, added, made, searches, lookup, click, type, enter, reply, root, keep, edit, escape, leave, make };
 }
 
 type Entry = { title: string; request_id: string };
 type Card = { title: string; detail: string; actions: { label: string; run(): Promise<void> }[]; dismiss?(): void };
+
+const line = (title: string, request_id: string) => ({
+  input: { title, request_id }, form: [{ field: "title", value: title, label: "标题", kind: "line", state: "ready" }],
+});
+
+for (const split of [false, true]) test(`a lost to-do receipt survives editing away and back (${split ? "matching rows" : "one row"})`, async t => {
+  const { openTodoStore } = await import("./fixtures/plugin-home-stores.js");
+  const home = mkdtempSync(join(tmpdir(), "contextual-todo-")), store = openTodoStore(home, undefined, "alpha");
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const access = { actor: "user", actorId: "test" } as const, attempts: Entry[][] = [];
+  const page = await panel(t, { api: {
+    draft: async ({ request_id, several }: { request_id: string; several?: boolean }) => ({
+      ...line("甲", request_id), title: "记成待办", multiple: true,
+      items: several ? [line("甲", request_id + ":1"), line("甲", request_id + ":2")] : undefined,
+    }),
+    make: async (_: unknown, rows: Entry[]) => {
+      attempts.push(Array.from(rows));
+      if (attempts.length === 2) throw new Error("未能创建");
+      const made = rows.map(row => ({ subject: { kind: "todo_item", id: store.create(row, access).item.id } }));
+      if (attempts.length === 1) throw new Error("回执丢失");
+      return { made };
+    },
+  } });
+  if (split) { page.click("split"); await settle(); }
+  await page.make();
+  const saved = store.list(access);
+  assert.deepEqual(saved.map(row => row.title), split ? ["甲", "甲"] : ["甲"]);
+  assert.ok(page.root.textContent.includes("回执丢失"));
+  page.edit(0, "乙"); await page.make();
+  page.edit(0, "甲"); await page.make();
+  assert.equal(page.root.isConnected, false);
+  assert.deepEqual(store.list(access).map(row => row.id), saved.map(row => row.id));
+  assert.deepEqual(attempts[1]!.map(row => row.title), split ? ["乙", "甲"] : ["乙"]);
+  assert.notEqual(attempts[1]![0]!.request_id, attempts[0]![0]!.request_id);
+  assert.deepEqual(attempts[2], attempts[0]);
+});
 
 async function splitMove(t: TestContext, onlySecond = false) {
   const cards: Card[] = [], attempts: Entry[][] = [], undos: string[] = [], dismissed: string[] = [];
@@ -89,8 +129,7 @@ async function splitMove(t: TestContext, onlySecond = false) {
   const gate = Promise.withResolvers<void>();
   const original = "甲与乙与丙";
   const draft = (title: string) => ({
-    title: "记下", provider_title: "随手记", input: { title, request_id: crypto.randomUUID() },
-    form: [{ field: "title", value: title, label: "标题", kind: "line", state: "ready" }], multiple: true,
+    title: "记下", provider_title: "随手记", ...line(title, crypto.randomUUID()), multiple: true,
     destinations: [{ key: "test", title: "记下", plugin_title: "随手记", multiple: true }, { key: "other", title: "添加", plugin_title: "待办" }],
   });
   const state = { changed: false, wait: false, offline: false };
@@ -123,15 +162,14 @@ async function splitMove(t: TestContext, onlySecond = false) {
     entry.dismiss?.();
     await settle();
   };
-  const make = async () => { page.click("make"); await settle(); };
-  await make();
+  await page.make();
   await run(cards.pop()!, "workbench.make.move");
   page.click("split");
   await settle();
   page.keep(3, false);
   if (onlySecond) { page.keep(0, false); page.keep(2, false); }
-  await make();
-  return { ...page, cards, text, run, make, lives, refused, attempts, gate, state, original, undos, dismissed };
+  await page.make();
+  return { ...page, cards, text, run, lives, refused, attempts, gate, state, original, undos, dismissed };
 }
 
 test("moving a split waits for every originally checked row and retries only outstanding choices", async t => {
@@ -150,7 +188,7 @@ test("moving a split waits for every originally checked row and retries only out
   await p.make();
   assert.deepEqual([...p.lives], [p.original, "甲", "乙"]);
   assert.ok(p.root.innerHTML.includes(p.text("workbench.make.move-progress", { made: 2, left: 1 })));
-  assert.ok(p.root.innerHTML.includes("data-keep") && !p.root.innerHTML.includes("data-keep checked"));
+  assert.equal(p.root.querySelector("[data-keep]")?.checked, false);
   await p.make();
   assert.equal(p.attempts.length, 4);
   p.keep(0, true);
@@ -258,23 +296,19 @@ test("a retry can be edited without resending confirmed entries or removing the 
 for (const entry of ["attach", "pick"]) test(`contextual ${entry} keeps the selection tied to the current search`, async t => {
   const page = await panel(t);
   page.click(entry);
-  page.type("甲");
-  t.mock.timers.runAll();
+  page.lookup("甲");
   await page.reply("甲");
-  assert.ok(page.list.innerHTML.includes("甲"));
+  assert.ok(page.targets().textContent.includes("甲"));
   page.type("乙");
-  page.enter();
-  assert.equal(page.take.focused, false);
+  assert.equal(page.enter(), false);
   page.click("take");
   assert.deepEqual(page.added, []);
   t.mock.timers.runAll();
-  page.type("丙");
-  t.mock.timers.runAll();
+  page.lookup("丙");
   await page.reply("乙");
-  assert.ok(!page.list.innerHTML.includes("乙"));
+  assert.ok(!page.targets().textContent.includes("乙"));
   await page.reply("丙");
-  page.enter();
-  assert.ok(page.take.focused);
+  assert.ok(page.enter());
   page.click("take");
   if (entry === "pick") page.click("make");
   await settle();
@@ -289,12 +323,10 @@ test("leaving the contextual search cancels a queued lookup and a late response 
   t.mock.timers.runAll();
   assert.equal(page.searches.size, 0);
   page.click("attach");
-  page.type("乙");
-  t.mock.timers.runAll();
+  page.lookup("乙");
   page.click("back");
   page.click("attach");
-  page.type("丙");
-  t.mock.timers.runAll();
+  page.lookup("丙");
   await page.reply("丙");
   await page.reply("乙");
   page.click("take");
@@ -304,32 +336,26 @@ test("leaving the contextual search cancels a queued lookup and a late response 
 test("a failed search leaves no target, then a fresh search can be cleared and retried", async t => {
   const page = await panel(t);
   page.click("attach");
-  page.type("甲");
-  t.mock.timers.runAll();
+  page.lookup("甲");
   await page.reply("甲");
-  page.type("乙");
-  t.mock.timers.runAll();
+  page.lookup("乙");
   page.searches.get("乙")!.reject(new Error("离线"));
   await settle();
-  assert.ok(page.list.innerHTML.includes("离线"));
+  assert.ok(page.targets().textContent.includes("离线"));
   page.click("take");
   assert.deepEqual(page.added, []);
   page.type("无");
-  assert.ok(!page.list.innerHTML.includes("离线"));
+  assert.ok(!page.targets().textContent.includes("离线"));
   t.mock.timers.runAll();
   page.searches.get("无")!.resolve({ targets: [] });
   await settle();
-  assert.ok(page.list.innerHTML.includes(pageTextForPacks("zh", chinesePagePacks())("workbench.make.find-none")));
-  page.enter();
-  assert.equal(page.take.focused, false);
-  page.type("丙");
-  t.mock.timers.runAll();
+  assert.ok(page.targets().textContent.includes(pageTextForPacks("zh", chinesePagePacks())("workbench.make.find-none")));
+  assert.equal(page.enter(), false);
+  page.lookup("丙");
   await page.reply("丙");
   page.type("");
-  page.enter();
-  assert.equal(page.take.focused, false);
-  page.type("乙");
-  t.mock.timers.runAll();
+  assert.equal(page.enter(), false);
+  page.lookup("乙");
   await page.reply("乙");
   page.click("take");
   assert.deepEqual(page.added, ["乙"]);

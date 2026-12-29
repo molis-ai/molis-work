@@ -45,7 +45,7 @@ export const MAKE_STYLES = `
   @media (prefers-reduced-motion: reduce) { .mw-make { animation: none; } }
 `;
 
-/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `sent` is the input last tried;
+/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `pending` belongs to this row alone;
  *  `moved` is the field standing in for words written in another entry's first field, until the person writes in it here. */
 export interface MakeRow {
   draft: ContextualDraft;
@@ -54,7 +54,7 @@ export interface MakeRow {
   names: Record<string, string>;
   keep: boolean;
   error?: string;
-  sent?: string;
+  pending?: Map<string, string>;
   moved?: string;
 }
 
@@ -138,11 +138,7 @@ export function reread(before: MakeRow, draft: ContextualDraft, wrote: Wrote | u
   const first = stays.filter(item => item.field === before.draft.form[0]!.field);
   if (stays.length) after.draft = { ...draft, form: [...first, ...draft.form, ...stays.filter(item => !first.includes(item))] };
   after.names = before.names;
-  // A try whose answer may have been lost keeps its request, so the same words are not made twice.
-  if (before.sent !== undefined && "request_id" in before.draft.input) {
-    after.sent = before.sent;
-    after.draft = { ...after.draft, input: { ...after.draft.input, request_id: before.draft.input.request_id } };
-  }
+  after.pending = before.pending;
   return after;
 }
 
@@ -158,15 +154,16 @@ function inputOf(row: MakeRow): Record<string, unknown> {
   return input;
 }
 
-/** The input to send. Words changed since a try whose answer may have been lost are a new request: the old one would give back what it made. */
+/** A lost receipt can be retried after other edits. Keep a request per input until this row is confirmed or discarded. */
 export function sending(row: MakeRow): Record<string, unknown> {
-  let input = inputOf(row);
-  if (row.sent !== undefined && row.sent !== JSON.stringify(input) && "request_id" in input) {
-    const request_id = newRequestId();
-    row.draft = { ...row.draft, input: { ...row.draft.input, request_id } };
-    input = { ...input, request_id };
-  }
-  row.sent = JSON.stringify(input);
+  const input = inputOf(row);
+  if (typeof input.request_id !== "string") return input;
+  const { request_id, ...fields } = input;
+  const key = JSON.stringify(Object.keys(fields).sort().map(name => [name, fields[name]]));
+  const pending = row.pending ??= new Map<string, string>();
+  const id = pending.get(key) ?? (pending.size ? newRequestId() : request_id);
+  pending.set(key, id);
+  input.request_id = id;
   return input;
 }
 

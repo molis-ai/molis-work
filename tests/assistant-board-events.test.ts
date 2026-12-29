@@ -110,7 +110,9 @@ test("Assistant board reads a plugin reply then late memory at the same revision
       return card.querySelectorAll("button").map(button => button.textContent);
     };
     const erased = { ...change, text: "", now: null }, writes: unknown[] = [];
-    const actions = context.notedAnswers({ conversation: () => session.curId, reload: async () => { draw(erased); },
+    const notedAnswers: typeof import("../apps/workbench/src/browser/memory/noted.js").notedAnswers = context.notedAnswers;
+    let reloads = 0;
+    const actions = notedAnswers({ conversation: () => session.curId, kept: () => session.view.memory_changes, reload: async () => { reloads++; draw(erased); },
       post: async (path: string, body: { memory_ids: string[] }) => {
         writes.push([path, ...body.memory_ids]);
         return { forget_id: "forgot", memory_ids: ["m"], until: new Date(Date.now() + 60_000).toISOString() };
@@ -134,6 +136,7 @@ test("Assistant board reads a plugin reply then late memory at the same revision
     assert.deepEqual(buttons(), [words("workbench.memory-page.ack-again")]);
     scheduled.shift()!();
     await setImmediate();
+    assert.equal(reloads, 2, "reread after forgetting and again when the grace period expires");
     assert.deepEqual(buttons(), []);
   });
 });

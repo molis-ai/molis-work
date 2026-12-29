@@ -12208,6 +12208,8 @@
     "workbench.assistant-done-when.met": "完了しました",
     "workbench.assistant-done-when.met-except": "完了しました（あなたが止めた {n} 件は除く）",
     "workbench.assistant-done-when.stalled": "「{title}」で止まっています。3 回続けて進まなかったため中断しました",
+    "workbench.assistant-done-when.unsaved": "完了の条件が保存されたか確認できません。入力した内容はこのウィンドウに残っています。",
+    "workbench.assistant-done-when.review-unconfirmed": "完了の条件を保存しました。アシスタントが再確認を始めたかどうか、元の会話でお確かめください。",
     "workbench.assistant-done-when.look": "完了の条件を書きました。今の結果と照らし合わせて、足りないものは追加し、足りていれば項目ごとに何ができたか教えてください。",
     "workbench.assistant-side-path.ask-each-step": "手順ごとに確認",
     "workbench.assistant-side-path.ask-each-step-hint": "1 つの手順が終わるたびに、次へ進む前に確認を求めます",

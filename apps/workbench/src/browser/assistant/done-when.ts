@@ -43,38 +43,82 @@ const OVER = new Set<string>(["done", "failed", "skipped"]);
  */
 export function createDoneWhen({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal }: DoneWhenOptions) {
   const box = island.querySelector<HTMLElement>("[data-info-done-when]"), field = box?.querySelector("textarea");
-  /** What the person has in the field and is not kept yet, and for which conversation. `sent`: it is on its way. */
-  let typed: { readonly of: string | null; readonly at: string; readonly words: string; sent?: boolean } | undefined;
+  const note = box?.ownerDocument.createElement("p");
+  if (box && note) { note.hidden = true; note.setAttribute("role", "status"); box.append(note); }
+
+  interface Edit { of: string; words: string; left?: boolean; failed?: boolean; confirmed?: number }
+  const edits = new Map<string, Edit>(), saves = new Map<string, Promise<void>>();
+  // A first-message receipt can arrive after the new conversation was already opened and edited.
+  const edited = new Set<string>();
   const here = () => session.curId ?? newDraftKey();
-  /** Undefined: this conversation keeps none, or it is not read yet. */
-  const kept = () => session.curId === null ? targeting.nextDoneWhen.words() : session.view?.work.work_id === session.curId ? session.view.done_when : undefined;
+  let shown = here(), typing: Edit | undefined;
   const allOver = () => { const tasks = verified(session.board) ? boardOf(session.board)?.tasks : undefined; return Boolean(tasks?.length && tasks.every(task => OVER.has(task.state))); };
+
+  const finish = () => {
+    const entry = typing; typing = undefined;
+    if (entry) void keep(entry);
+  };
   const paint = () => {
     if (!box || !field) return;
-    // Another conversation came to the front with the field never left: what stands in it is the last one's.
-    if (typed && typed.at !== here()) { const left = typed; typed = undefined; void keep(left); }
-    const now = kept();
-    box.hidden = now === undefined && !typed;
-    if (now !== undefined && !typed && field.value !== now) { field.value = now; window.molisFit?.(field); }
+    if (shown !== here()) {
+      const previous = edits.get(shown);
+      if (previous) previous.left = true;
+      shown = here();
+      finish(); // Keyboard navigation may switch conversations without blurring the field.
+    }
+    const view = session.view?.work.work_id === session.curId ? session.view : null;
+    let local = edits.get(shown);
+    // The subscription can still be showing a snapshot from before our successful save.
+    if (local?.confirmed !== undefined && view && view.work.revision >= local.confirmed) {
+      edits.delete(shown); local = undefined;
+    }
+    const kept = session.curId === null ? targeting.nextDoneWhen.words() : view?.done_when;
+    box.hidden = kept === undefined && (!local || !!view);
+    const words = local?.words ?? kept ?? "";
+    if (field.value !== words) { field.value = words; window.molisFit?.(field); }
+    if (note) { note.hidden = !local?.failed; note.textContent = local?.failed ? readText("workbench.assistant-done-when.unsaved") : ""; }
   };
-  const keep = async (entry: NonNullable<typeof typed>) => {
+  const save = async (entry: Edit) => {
     const { of, words } = entry;
-    if (of === null) { if (typed === entry) typed = undefined; return; }
-    if (entry.sent) return;
-    entry.sent = true;
+    const current = () => edits.get(of) === entry && !signal.aborted;
+    if (!current()) return;
+    if (session.curId !== of) entry.left = true;
+    let view: View;
     try {
-      const view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: words });
-      if (typed === entry) typed = undefined;
-      if (!adoptView(of, view)) return;
-      paint();
-      if (view.done_when && ["completed", "failed"].includes(view.work.state) && atRest(view) && allOver()) await api("/send", "POST", goOnRequest(session, readText("workbench.assistant-done-when.look")));
-    } catch (error) { entry.sent = false; host.showToast?.(error); }
+      view = await api<View>(workApiPath(of, "/done-when"), "POST", { done_when: words });
+    } catch (error) {
+      if (current()) { entry.failed = true; if (session.curId === of) { paint(); host.showToast?.(error); } }
+      return;
+    }
+    if (!current()) return;
+    entry.confirmed = view.work.revision;
+    if (!adoptView(of, view)) { edits.delete(of); if (session.curId === of) paint(); return; }
+    paint();
+    const now = session.view;
+    if (entry.left || session.curId !== of || now?.work.work_id !== of || now.work.revision > view.work.revision
+      || now.rounds.at(-1)?.run_id !== view.rounds.at(-1)?.run_id || !view.done_when || view.done_when !== words.trim()
+      || !["completed", "failed"].includes(view.work.state) || !atRest(view) || !allOver()) return;
+    // Review is a separate request. Its failure cannot undo or retry an already confirmed save.
+    void api("/send", "POST", goOnRequest(session, readText("workbench.assistant-done-when.look"))).catch(() => {
+      if (!signal.aborted) host.showToast?.(readText("workbench.assistant-done-when.review-unconfirmed"), true);
+    });
+  };
+  const keep = (entry: Edit) => {
+    const prior = saves.get(entry.of) ?? Promise.resolve();
+    const pending = prior.then(() => save(entry)).finally(() => {
+      if (saves.get(entry.of) === pending) saves.delete(entry.of);
+    });
+    saves.set(entry.of, pending);
+    return pending;
   };
   field?.addEventListener("input", () => {
-    typed = { of: session.curId, at: here(), words: field.value };
-    if (session.curId === null) targeting.nextDoneWhen.write(field.value);
+    if (session.curId === null) { targeting.nextDoneWhen.write(field.value); return; }
+    edited.add(session.curId);
+    typing = { of: session.curId, words: field.value };
+    edits.set(typing.of, typing);
+    if (note) note.hidden = true;
   }, { signal });
-  field?.addEventListener("change", () => { if (typed) void keep(typed); }, { signal });
+  field?.addEventListener("change", finish, { signal });
   /** From the board's own line: the field, wherever 信息 is. */
   const open = () => {
     if (!layout.sideOpen()) layout.setSide(true);
@@ -82,8 +126,9 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
   };
   /** The conversation the words were typed for has begun meanwhile. The person may still be in the field. */
   const write = (of: string, words: string) => {
-    const entry = { of, at: of, words };
-    if (typed?.of === null && typed.words === words) typed = entry;
+    if (edited.has(of)) return Promise.resolve();
+    const entry = { of, words };
+    edits.set(of, entry);
     return keep(entry);
   };
   return { paint, open, write };

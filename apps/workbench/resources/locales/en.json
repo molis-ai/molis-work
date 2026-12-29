@@ -13452,6 +13452,8 @@
     "workbench.assistant-done-when.met": "Done",
     "workbench.assistant-done-when.met-except": "Done, not counting {n} you stopped",
     "workbench.assistant-done-when.stalled": "Stuck on “{title}”. Stopped after three tries without progress",
+    "workbench.assistant-done-when.unsaved": "We couldn’t confirm whether the completion criteria were saved. Your text is still in this window.",
+    "workbench.assistant-done-when.review-unconfirmed": "Completion criteria saved. Check the original conversation to see if the assistant started the review.",
     "workbench.assistant-done-when.look": "I’ve written the completion criteria. Check the current results against them: add what’s missing, or tell me what was achieved for each one.",
     "workbench.assistant-side-path.ask-each-step": "Confirm before each step",
     "workbench.assistant-side-path.ask-each-step-hint": "Asks for your confirmation before starting the next step",

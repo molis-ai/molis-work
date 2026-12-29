@@ -12338,6 +12338,8 @@
     "workbench.assistant-done-when.met": "已办到",
     "workbench.assistant-done-when.met-except": "已办到，你停掉的 {n} 件不算在内",
     "workbench.assistant-done-when.stalled": "卡在「{title}」。连续三次没有进展，先停下了",
+    "workbench.assistant-done-when.unsaved": "还没确认完成条件是否已保存。你写的内容仍在这个窗口里。",
+    "workbench.assistant-done-when.review-unconfirmed": "完成条件已保存。还没确认助理是否开始复查，请先查看原对话。",
     "workbench.assistant-done-when.look": "我写好了完成条件。对照现在的结果看一眼，缺什么就补上，不缺就告诉我逐项做成了什么。",
     "workbench.assistant-side-path.ask-each-step": "每步执行前确认",
     "workbench.assistant-side-path.ask-each-step-hint": "每完成一步，在开始下一步前先征求你的确认",

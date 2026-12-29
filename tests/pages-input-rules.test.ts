@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
+import { leaveEmptyCodeLine, markdownBlock, pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { pagesInputRules, confirmCodeFence } from "../plugins/native/pages/dist/input-rules.js";
 
 const localRequire = createRequire(new URL('../plugins/native/pages/package.json', import.meta.url));
@@ -79,6 +79,77 @@ test("ordered-list shortcuts leave padded and overlong identifiers intact and re
   const next = editor(doc, doc.content.size - 1);
   next.type("4. continue");
   assert.equal(next.view.state.doc.firstChild.childCount, 2);
+});
+
+test("typed block shortcuts keep a note with its original words and Backspace restores the syntax", () => {
+  const note = "保留\n  原注";
+  for (const [input, kind] of [
+    ["# ", "heading"], ["## ", "heading"], ["### ", "heading"], ["[x] ", "task_list"],
+    ["[ ] ", "task_list"], ["> ", "blockquote"], ["---", "horizontal_rule"], ["```js ", "code_block"],
+  ]) {
+    for (const tail of ["", "原  文"]) {
+      const source = s.node("paragraph", { note }, tail ? s.text(tail) : undefined);
+      const { view, type } = editor(s.node("doc", null, source));
+      type(input);
+      const result = view.state.doc;
+      assert.equal(result.firstChild.type.name, kind);
+      const kept = kind === "horizontal_rule" && tail ? result.lastChild : result.firstChild;
+      assert.equal(kept.attrs.note, note, input);
+      assert.equal(kept.textContent, tail);
+      if (kind === "horizontal_rule") assert.equal(result.child(kept === result.firstChild ? 1 : 0).attrs.note, "");
+      assert.ok(undoInputRule(view.state, view.dispatch));
+      assert.ok(view.state.doc.eq(s.node("doc", null, s.node("paragraph", { note }, s.text(input + tail)))));
+    }
+  }
+});
+
+test("heading shortcuts still require a supported level and a parent that accepts headings", () => {
+  const row = s.node("paragraph", { note: "原注" });
+  for (const level of [1, 2, 3, 4]) {
+    const { type, view } = editor(s.node("doc", null, row));
+    const input = "#".repeat(level) + " ";
+    type(input);
+    const first = view.state.doc.firstChild;
+    assert.equal(first.attrs.note, "原注");
+    assert.equal(first.type.name, level < 4 ? "heading" : "paragraph");
+    if (level < 4) assert.equal(first.attrs.level, level);
+    else assert.equal(first.textContent, input);
+  }
+  const list = s.node("bullet_list", null, s.node("list_item", null, row));
+  const { type, view } = editor(s.node("doc", null, list), 3);
+  type("# ");
+  assert.equal(view.state.doc.textContent, "# ");
+  assert.equal(view.state.selection.$from.parent.attrs.note, "原注");
+});
+
+test("confirmed Markdown blocks keep notes through undo and redo", () => {
+  const note = "重读";
+  for (const input of ["```js", "___", "> "]) {
+    const paragraph = s.node("paragraph", { note }, s.text(input));
+    const original = s.node("doc", null, paragraph);
+    const { view } = editor(original, paragraph.nodeSize - 1);
+    if (input === "```js") assert.ok(confirmCodeFence(view.state, view.dispatch));
+    else view.dispatch(markdownBlock(view.state, 1)!);
+    const after = view.state.doc;
+    assert.equal(after.firstChild.attrs.note, note, input);
+    assert.ok(undo(view.state, view.dispatch) && view.state.doc.eq(original));
+    assert.ok(redo(view.state, view.dispatch) && view.state.doc.eq(after));
+  }
+});
+
+test("leaving an empty code block moves its note only when the block disappears", () => {
+  for (const text of ["", "保留\n"]) {
+    const original = s.node("doc", null, s.node("code_block", { note: "代码说明" }, text ? s.text(text) : undefined));
+    const { view } = editor(original, original.content.size - 1);
+    assert.ok(leaveEmptyCodeLine(view.state, view.dispatch));
+    const after = view.state.doc;
+    assert.equal(after.childCount, text ? 2 : 1);
+    assert.equal(after.firstChild.attrs.note, "代码说明");
+    assert.equal(after.lastChild.type.name, "paragraph");
+    assert.equal(after.lastChild.attrs.note, text ? "" : "代码说明");
+    assert.equal(after.textContent, text ? "保留" : "");
+    assert.ok(undo(view.state, view.dispatch) && view.state.doc.eq(original));
+  }
 });
 
 test('fence waits for a delimiter, supports language and does not interpret code contents', () => {

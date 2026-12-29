@@ -1,4 +1,4 @@
-import { InputRule, inputRules, wrappingInputRule, textblockTypeInputRule } from "prosemirror-inputrules";
+import { InputRule, inputRules, wrappingInputRule } from "prosemirror-inputrules";
 import { EditorState, type Command, type Transaction } from "prosemirror-state";
 import { markdownBlock, markdownLink, markdownTask, markdownWrapMark } from "./commands.js";
 import { pagesSchema } from "./schema.js";
@@ -61,9 +61,12 @@ export function pagesInputRules() {
     // The Markdown parser recognizes at most nine digits. Keep zero-padded identifiers as typed.
     wrappingInputRule(/^([1-9]\d{0,8})\.\s$/u, pagesSchema.nodes.ordered_list, match => ({ order: Number(match[1]) }),
       (match, before) => Number(before.attrs.order) + before.childCount === Number(match[1])),
-    textblockTypeInputRule(/^#\s$/u, pagesSchema.nodes.heading, { level: 1 }),
-    textblockTypeInputRule(/^##\s$/u, pagesSchema.nodes.heading, { level: 2 }),
-    textblockTypeInputRule(/^###\s$/u, pagesSchema.nodes.heading, { level: 3 }),
+    new InputRule(/^(#{1,3})\s$/u, (state, match, start, end) => {
+      const $start = state.doc.resolve(start);
+      const heading = pagesSchema.nodes.heading;
+      if (!$start.node(-1).canReplaceWith($start.index(-1), $start.indexAfter(-1), heading)) return null;
+      return state.tr.delete(start, end).setBlockType(start, start, heading, { level: match[1].length, note: $start.parent.attrs.note });
+    }),
     rule(/^(?:---|___|\*\*\*|>\s)$/u, markdownBlock),
     rule(/^```[A-Za-z0-9_+#-]* $/u, codeFence),
     rule(/\*\*([^*]+)\*\*$/u, (state, start, end) => markdownWrapMark(state, start, end, "**", "**", "strong")),

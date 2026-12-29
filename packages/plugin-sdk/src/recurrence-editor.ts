@@ -201,10 +201,19 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
       rows.querySelector<HTMLElement>(`[data-rec="${CSS.escape(held.dataset.rec)}"]${value}`)?.focus({ preventScroll: true });
     }
   };
+  // A reading belongs to the sentence and draft it started with. A later edit wins even when the reader ignores cancellation.
+  const stopReading = () => {
+    reading?.abort();
+    reading = undefined;
+    if (said.state !== "idle") {
+      said = { state: "idle" };
+      if (read) part("said").innerHTML = saidHtml(said);
+    }
+  };
   const change = (next: Partial<Fields>): void => {
+    stopReading();
     fields = { ...fields, ...next };
     if (fields.unit === "year") fields.date = Math.min(fields.date, new Date(Date.UTC(2028, fields.month, 0)).getUTCDate());
-    if (said.state !== "reading") said = { state: "idle" };
     paint();
     onChange?.(draft());
   };
@@ -218,6 +227,7 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
     let answer: RecurrenceReading | null = null;
     try { answer = await read(text, AbortSignal.any([signal, own.signal])); } catch { /* said below: the sentence stays in the box */ }
     if (signal.aborted || own.signal.aborted) return;
+    reading = undefined;
     if (answer?.rule) {
       const timed = answer.time !== null && fields.time !== null && !timeElsewhere;
       fields = fieldsOf({ rule: answer.rule, start: fields.start, time: timed ? answer.time : fields.time, time_zone: fields.zone });
@@ -237,6 +247,11 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
       // At least one day stays: a week with none would repeat on nothing.
       if (!on || fields.weekdays.length > 1) change({ weekdays: on ? fields.weekdays.filter(item => item !== day) : [...fields.weekdays, day] });
     }
+  }, { signal });
+  // Typing can precede a change event by an entire request. Keep the focused control and its uncommitted value in place.
+  root.addEventListener("input", event => {
+    const field = event.target;
+    if (field instanceof HTMLInputElement && (field.dataset.recSay !== undefined || field.dataset.rec !== undefined)) stopReading();
   }, { signal });
   root.addEventListener("change", event => {
     const control = event.target as HTMLInputElement | HTMLSelectElement, name = control.dataset.rec, value = control.value;
@@ -260,6 +275,7 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
   return {
     value: draft, usable,
     set(value) {
+      if ((value.start !== undefined && value.start !== fields.start) || (value.time !== undefined && value.time !== fields.time)) stopReading();
       fields = { ...fields, ...value };
       if (fields.until < fields.start) fields.until = fields.start;
       paint();

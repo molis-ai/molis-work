@@ -294,7 +294,7 @@
     "cognia.manage.sources": "导入来源",
     "cognia.manage.add-domain": "新建领域",
     "cognia.manage.dropped": "未关联本机文件夹",
-    "cognia.manage.no-sources": "暂无导入来源",
+    "cognia.manage.no-sources": "还没有导入来源",
     "cognia.reading.cite": "出处 {number}：{title}",
     "cognia.reading.edited-kept": "库内已改，重新导入时保留",
     "cognia.reading.version": "第 {number} 版",

@@ -87,6 +87,12 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
 
     const sheet = await admit("plan.xlsx", xlsx([["Task", "Owner"], ["Launch", "Alice"]]));
     const deck = await admit("plan.pptx", pptx("Quarterly Review"));
+    const presentation = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    assert.equal(deck.mime, presentation);
+    const generic = await admit("draft.PPTX", pptx("Opening slide"), "application/octet-stream");
+    const file = await person.invoke(shelfActions.fileContent, { subject: { kind: "shelf_item", id: generic.item_id } });
+    assert.equal(file.media_type, presentation);
+    assert.equal(file.encoding, "base64");
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: sheet.item_id })).content.includes("Alice"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id })).content.includes("Quarterly Review"));
     const old = await admit("report.doc", office97("report.doc"));

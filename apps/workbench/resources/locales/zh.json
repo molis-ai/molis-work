@@ -10870,7 +10870,7 @@
     "workbench.side-panel-files.imported-files-documents-saved-project-where-its-agents": "导入的文件保存在本项目，供 AI 搜索和参考。系统会提取文档和图片中的文字，音视频仅保存原件。你的原文件不会改动。",
     "workbench.side-panel-files.kept-agents": "不让 AI 读取",
     "workbench.side-panel-files.keyword": "关键词",
-    "workbench.side-panel-files.kind-file-type-cannot-be-previewed-here-can": "这种文件（{type}）不能在侧栏里预览，可以在插件中打开。",
+    "workbench.side-panel-files.format-unavailable": "这里暂时无法预览 {format} 文件。",
     "workbench.side-panel-files.load-more": "加载更多",
     "workbench.side-panel-files.loading-materials": "正在读取资料…",
     "workbench.side-panel-files.local-file": "本地文件",

@@ -1,8 +1,7 @@
 import type { UiKeptMemoryAbout, UiPageMemory } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountNoted } from "../memory/noted.js";
-import { COVER_WORDS, watchCover } from "./card-cover.js";
-import { crosses, rect } from "./card-cover.js";
+import { COVER_WORDS, crosses, rect, watchCover } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame } from "./over-frame.js";
 import { checkPageGrant, isSafePositiveId, validBox } from "./port-rpc.js";
 import type { FrameHost, FrameScope, MemoryKeptDown, MemoryKeptUp } from "./types.js";

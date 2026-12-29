@@ -75,7 +75,7 @@ function writingPage() {
     },
   });
   const view: import("../apps/workbench/src/browser/kit/view.js").View = {
-    query: "", kind: "all", group: "all", detail: true, item: "first",
+    query: "", kind: "skill", group: "all", item: "first",
   };
   const entry = { key: "first", kind: "skill", name: "First",
     skill: { ref: { install_id: "notes", skill_id: "first" }, pack: { scope: "project", authored_here: true } } };

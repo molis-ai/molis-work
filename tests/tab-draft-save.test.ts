@@ -14,7 +14,7 @@ function setup() {
   )));
   const state = ops.create(), pane = ops.focused(state);
   const realm = {
-    structuredClone, document: { querySelector: () => null, addEventListener() {} }, window: {}, MutationObserver: class {},
+    structuredClone, document: { activeElement: {}, body: {}, querySelector: () => null, addEventListener() {} }, window: {}, MutationObserver: class {},
     t: { text: (key: string) => key },
   };
   const transition = browserModule("account-transition", realm).accountTransition({ scope: null });
@@ -36,14 +36,39 @@ function setup() {
     return { node, dispose };
   }
   const places = browserModule("shell/tab-workspace-places", realm).createPlaces({
-    ops, state, tabHistory: new Map(), panesEl: { querySelectorAll: () => roots.values() },
+    ops, state, tabHistory: new Map(), persistHistory() {}, panesEl: { querySelectorAll: () => roots.values() },
     panes: { paneById: () => pane, apply() {}, persist() { events.push("persist"); } },
+    strip: { focusActiveTab: () => events.push("focus " + pane.activeTabId) },
     pluginGroups: { close: () => ops.closePluginGroup(state, pane.id, docs) },
     showToast: () => events.push("notice"),
   });
   const close = (id: string) => places.closeTabBack(pane.id, id);
-  return { close, ops, state, pane, events, mount };
+  return { close, ops, state, pane, events, mount, places, document: realm.document };
 }
+
+test("PTG-05 close returns focus to the surviving tab after saving, unless the person moved on", async () => {
+  for (const result of ["saved", "moved", "failed"]) {
+    const { places, ops, state, pane, mount, events, document } = setup();
+    const other = ops.openItem(state, goals, "C", "Next year");
+    places.rememberTab(pane);
+    const item = ops.openItem(state, docs, "A", "Programme");
+    places.rememberTab(pane);
+    const saving = Promise.withResolvers<boolean>();
+    mount(item.id, () => saving.promise);
+    const closing = places.closeTabAndFocus(pane.id, item.id);
+    assert.deepEqual(events, []);
+    if (result === "moved") document.activeElement = {};
+    saving.resolve(result === "failed");
+    await closing;
+    assert.equal(pane.tabs.includes(item), result === "failed");
+    if (result === "failed") assert.deepEqual(events, ["resume " + item.id, "notice"]);
+    else {
+      assert.equal(pane.activeTabId, other.id);
+      const saved = ["resume " + item.id, "persist"];
+      assert.deepEqual(events, result === "saved" ? [...saved, "focus " + other.id] : saved);
+    }
+  }
+});
 
 test("PTG-05 a group waits for every draft, including the background tab, and retries as a whole", async () => {
   const { close, ops, state, pane, events, mount } = setup();

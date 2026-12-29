@@ -55,6 +55,8 @@
 
 整组保存成功才执行一次关闭或合并，沿用原有撤销和焦点规则。保存失败、超时或还有未保留的输入时提示并留在原处，重试沿用原动作。等待时换了目标、组成员变化、离开当前项目或页面被替换时不提交旧操作。验收在上述构建后运行 `node scripts/run-tests.mjs tests/tab-draft-save.test.ts tests/tab-workspace-ops.test.ts`，另在 GitHub 验证工作台关闭、分组和文档读回。
 
+用关闭按钮、Delete、关闭快捷键或已移除页面的返回入口关页时，等保存成功并重绘标签栏，再把键盘焦点交给接下来的标签。撤销入口消失后，Tab 仍能到达该标签的关闭按钮。保存失败或等待时本人已经点进别的输入框，不抢走焦点。用 `tests/tab-draft-save.test.ts` 延迟保存并切换焦点，另由 CI 运行 `tests/workbench-frame.e2e.test.ts` 实际关页、等待撤销过期并按 Tab。
+
 ## 视觉
 
 - 标签条放在桌面（`--desk`）上。普通标签透明，悬停 `--nav-hover`；当前标签是纸面（`--paper`）加 `--lift-1`，与 `DESIGN.md` 的当前标签一致。

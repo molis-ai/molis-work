@@ -386,6 +386,12 @@ export function createPlaces(workspace: PlacesWorkspace) {
     coverLabel,
     leaveCoverDirectory,
     closeTabBack: (paneId: string, tabId?: string) => closeTabBackInWorkspace(workspace, paneId, tabId),
+    async closeTabAndFocus(paneId: string, tabId?: string) {
+      const initial = document.activeElement;
+      if ((await closeTabBackInWorkspace(workspace, paneId, tabId)) === false) return;
+      // Saving may take a while. Return to the new tab only if focus stayed put or left with the old strip.
+      if (document.activeElement === initial || document.activeElement === document.body) workspace.strip.focusActiveTab();
+    },
     rememberTab,
     announcePlace,
     // Only applying the saved place is a restore. A press while its source is loading is still a new visit.
@@ -496,8 +502,8 @@ function bindTabStripAndCoverShortcuts(workspace: ShortcutsWorkspace) {
       : tabs[n === 9 ? tabs.length - 1 : n - 1];
     if (!paneId || !tab) return;
     event.preventDefault();
-    if (close) places.closeTabBack(paneId, tab.dataset.tabId);
-    else strip.activate(paneId, tab.dataset.tabId);
+    if (close) return void places.closeTabAndFocus(paneId, tab.dataset.tabId);
+    strip.activate(paneId, tab.dataset.tabId);
     strip.focusActiveTab();
   });
   window.addEventListener("mousedown", (event) => {

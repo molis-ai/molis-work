@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { HOME_DOCK_USE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -6,7 +6,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWork
 import { judgmentRecommendationKeys, subjectOfferChoices, subjectOfferMismatch, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json, errorCode, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
@@ -317,9 +317,9 @@ export interface HomeJudgmentServices {
 export const HOME_JUDGMENT_USES: readonly JudgmentUse[] = [homeDockUse];
 export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(homeSlotActions), ...HOME_PLATFORM_ACTIONS, ...Object.values(draftReferenceActions)];
 
-const offerRevision = (offers: HomeActionOffer[]) => createHash("sha256").update(canonicalJsonText(offers
+const offerRevision = (offers: HomeActionOffer[]) => sha256CanonicalJson(offers
   .map(({ recommendation_key, source, action, input }) => ({ recommendation_key, source, action, input }))
-  .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)))!).digest("hex");
+  .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)), "omit");
 
 const referenceAvailable = (directory: readonly ActionView[], reference: ActionReference) => directory.some(action =>
   isExactAction(action, reference) && action.availability.available);
@@ -403,7 +403,7 @@ async function judgeHomeSubject(dock: HomeDockRuntime, caller: ActionExecutionCo
     caller.signal?.throwIfAborted();
     // With no model to ask, or a rule edited or withdrawn meanwhile, there was no judgment, so nothing is recorded as one.
     if (judgmentNotAnswered(error)) throw error;
-    result = { status: "needs_review", suggested_behavior_ids: [], error_code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed" };
+    result = { status: "needs_review", suggested_behavior_ids: [], error_code: errorCode(error) ?? "actions.judgment_failed" };
   }
   return recordHomeDockJudgment(dock, caller, state, slot, result);
 }

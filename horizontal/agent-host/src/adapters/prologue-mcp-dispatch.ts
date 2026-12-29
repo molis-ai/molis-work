@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { canonicalJsonText, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError, isRecord, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { redactMcpError, type PrologueError } from "@prologue/sdk";
@@ -162,7 +161,7 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       }
       if (!name.startsWith("mcp:")) return;
       const ref = refs.get(name), key = origin?.toolCall;
-      if (!ref || !key || !origin?.run || origin.session !== input.session_id || !args || typeof args !== "object" || Array.isArray(args)) {
+      if (!ref || !key || !origin?.run || origin.session !== input.session_id || !isRecord(args)) {
         throw new Error("MCP tool not selected or call unavailable");
       }
       if (calls.has(key)) throw new Error("MCP call ID already in use");
@@ -305,7 +304,7 @@ export const mcpConnectionId = (ref: AgentMcpSourceRef) => `${ref.server}@${ref.
  * order never counts.
  */
 export const mcpToolVersion = (tool: { readonly name: string; readonly inputShape: unknown }) =>
-  createHash("sha256").update(canonicalJsonText({ name: tool.name, input: tool.inputShape }, "null")).digest("hex");
+  sha256CanonicalJson({ name: tool.name, input: tool.inputShape });
 export interface Saved extends Omit<AgentMcpServerInput, "auth" | "expected_version">, AgentSkillOwner {
   id: string; credential_ref?: ExactRef<"credential">; auth_connection_id?: string; removed?: boolean;
   /** Canonical HTTP URL used for dispatch and credential binding. `endpoint` is the person's spelling. */

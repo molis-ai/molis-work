@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {
   AddProjectGuidanceResult,
   ProjectGuidanceEntryRecord as Entry,
@@ -320,7 +321,7 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       ctx.reasonInput.value = "";
       editor.hidden = false;
       editor.closest(".guidance-document")?.setAttribute("data-editing", "");
-      const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      const reduceMotion = isCraftStill();
       editor.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
       focusTimer = setTimeout(() => { if (!editor.hidden) ctx.contentInput.focus(); }, reduceMotion ? 0 : 220);
     },

@@ -1,9 +1,10 @@
 /** Ordinary content packages shipped alongside the application. Reading this directory performs no installation. */
+import { lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, errorCode } from '@molis-ai/molis-work-contracts/platform/actions';
 import { declaresOnly, pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import { SKILL_LIMITS } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
@@ -54,7 +55,7 @@ function readReleaseFile(file: string): string | undefined {
   let fd: number;
   try { fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if (errorCode(error) === 'ENOENT') return undefined;
     throw error;
   }
   try {
@@ -83,7 +84,7 @@ const refusal = (error: unknown): ActionError => error instanceof ActionError ? 
 /** Read and validate each release file independently. */
 export async function readBundledPackages(directory: string): Promise<{ packages: BundledPackage[]; refused: BundledRefusal[] }> {
   const packages: BundledPackage[] = [], refused: BundledRefusal[] = [];
-  const folder = await lstat(directory).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error; });
+  const folder = await lstatOrNull(directory);
   if (!folder) return { packages, refused };
   if (!folder.isDirectory()) return { packages, refused: [{ file: '.', error: pluginErrors.package_invalid("Bundled plugin location is not a directory", { key: "common.error.invalid" }) }] };
   const files = (await readdir(directory)).sort();

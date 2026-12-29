@@ -536,7 +536,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
 
 /** A command's named extra access, as the runtime recorded it for review; null when it is not that shape. */
 function commandGrants(value: unknown): import("@molis-ai/molis-work-contracts/services/agent-host").AgentCommandGrants | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isRecord(value)) return null;
   const { paths = [], network = false } = value as { paths?: unknown; network?: unknown };
   if (!Array.isArray(paths) || typeof network !== "boolean") return null;
   const named = paths.map(item => item && typeof item === "object" && typeof (item as { path?: unknown }).path === "string" && ["read", "write"].includes((item as { access?: unknown }).access as string)

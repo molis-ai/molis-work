@@ -1,4 +1,4 @@
-import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference, type FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -100,16 +100,14 @@ export function shelfRuntimeActionHandlers(
   });
   const read = async (ref: ArtifactReference, projectId: string | null | undefined, caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => {
     const control = controlOf(caller);
-    control.signal?.throwIfAborted();
-    control.assert_authority_current?.();
+    assertCallerCurrent(control);
     const record = await refused(() => services?.artifacts?.read(ref));
     if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") {
       throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "shelf.error.artifact-unavailable" });
     }
     if (!dependencies || !projectId) throw shelfErrors.unavailable("Artifact intake needs a project and an action directory", { key: "common.error.invalid" });
     const views = await refused(() => dependencies.discover());
-    control.signal?.throwIfAborted();
-    control.assert_authority_current?.();
+    assertCallerCurrent(control);
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
     const project = { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` };
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));

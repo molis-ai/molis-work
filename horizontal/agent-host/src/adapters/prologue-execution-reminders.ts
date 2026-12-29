@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { QueuedInput } from "@prologue/sdk";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { compareCodeUnits, isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, isRecord, parseJson, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentExecutionReminderFacts, AgentExecutionReminders, AgentStructureChange } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { LIVING_DOCUMENT, MACRO_REMINDER, SCOPE_REMINDER, hostNote } from "../run-prompts.js";
 import { supplementIdentity } from "../material-instructions.js";
@@ -307,7 +307,7 @@ export async function queuedForLater(index: Pick<SessionIndex, "supplements">, s
     const context = input.source === "app" && input.key ? index.supplements?.[supplementIdentity(input.key, input.text)] : undefined;
     if (!context?.reminder && !context?.this_round) { kept.push(input); continue; }
     await session.withdrawQueuedInput?.(input.inputId).catch((error: unknown) => {
-      if (!LEFT_AS_IS.has((error as { code?: string }).code ?? "")) throw error;
+      if (!LEFT_AS_IS.has(errorCode(error) ?? "")) throw error;
     });
   }
   return kept;

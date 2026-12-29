@@ -222,6 +222,7 @@ function molisStreamText(container: HTMLElement, html: string, { reveal: show = 
   if (show) {
     container.dataset.streamed = "";
   }
+  // Not `isCraftStill`: an automated page still reveals text, and its tests read the reveal.
   const shown = show && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pending = queued.get(container);
   if (pace && shown && typeof requestAnimationFrame === "function") {

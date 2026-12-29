@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiLanguageCatalog, UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -71,7 +72,7 @@ function inLocaleScope<T>(locale: string | null, fn: () => T, options?: Partial<
   const end = () => { scope.ended = true; };
   let result: T;
   try { result = scopeStore.run(scope, fn); } catch (error) { end(); throw error; }
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(end, end);
+  if (isThenable(result)) void result.then(end, end);
   else end();
   return result;
 }

@@ -9,16 +9,9 @@ import type {
   PluginEventSubscriberIdentity,
   PluginEventsRepository,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
+import { withSavepoint, type PluginRuntimeDatabase } from "./repository.js";
 
-export interface PluginEventsDatabase {
-  exec(sql: string): unknown;
-  prepare(sql: string): {
-    get(...parameters: unknown[]): unknown;
-    all(...parameters: unknown[]): unknown[];
-    run(...parameters: unknown[]): unknown;
-  };
-}
+export type PluginEventsDatabase = Pick<PluginRuntimeDatabase, "exec" | "prepare">;
 
 function cursorKey(
   projectId: string,
@@ -327,8 +320,7 @@ export class SqlitePluginEventsRepository implements PluginEventsRepository {
   }
 
   resolveCursor(previous: PluginEventCursorRecord, next: PluginEventCursorRecord, resolution: PluginEventResolutionRecord): boolean {
-    this.db.exec("SAVEPOINT plugin_event_resolution");
-    try {
+    return withSavepoint(this.db, "plugin_event_resolution", () => {
       const changed = this.db.prepare(`UPDATE plugin_event_cursors SET delivered_sequence = ?, state = ?, retry_at = ?,
         last_error_code = ?, updated_at = ?, revision = ? WHERE project_id = ? AND subscriber_plugin_id = ?
         AND subscriber_install_id = ? AND subscriber_generation = ? AND source_plugin_id = ? AND event_type_id = ?
@@ -336,18 +328,11 @@ export class SqlitePluginEventsRepository implements PluginEventsRepository {
         next.last_error_code, next.updated_at, next.revision, previous.project_id, previous.subscriber_plugin_id,
         previous.subscriber_install_id, previous.subscriber_generation, previous.source_plugin_id, previous.event_type_id,
         previous.type_version, previous.revision) as { changes: number };
-      if (changed.changes !== 1) {
-        this.db.exec("RELEASE plugin_event_resolution");
-        return false;
-      }
+      if (changed.changes !== 1) return false;
       this.db.prepare("INSERT INTO plugin_event_resolutions (resolution_id, project_id, subscriber_plugin_id, record_json) VALUES (?, ?, ?, ?)")
         .run(next.revision, resolution.project_id, resolution.subscriber_plugin_id, JSON.stringify(resolution));
-      this.db.exec("RELEASE plugin_event_resolution");
       return true;
-    } catch (error) {
-      rollbackPreservingError(error, () => this.db.exec("ROLLBACK TO plugin_event_resolution; RELEASE plugin_event_resolution"));
-      throw error;
-    }
+    });
   }
 
   resolutions(projectId: string, subscriberPluginId?: string): PluginEventResolutionRecord[] {

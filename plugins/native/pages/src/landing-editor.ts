@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Node } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { placeOverlay, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { headingPath } from "./focus.js";
 import { wholeEnds } from "./whole-characters.js";
 
@@ -143,7 +143,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
   let flashing = false;
   port.bench.addEventListener("molis:surface-landing-flash", () => {
     const view = port.view(), { key, from, to } = shown;
-    if (flashing || !view || !key || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (flashing || !view || !key || isCraftStill()) return;
     flashing = true;
     let clear = () => {};
     if (from === to) {

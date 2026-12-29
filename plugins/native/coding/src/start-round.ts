@@ -2,7 +2,7 @@ import { type CodingRound, goneOn, readRoundStand, saveRoundStand, saveRound, sa
 import { tellSessionChanged, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
-import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers, type GitCommitsRead } from "./git-actions.js";
 import { codingDraft } from "./drafts.js";
@@ -409,7 +409,7 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, session: { run
     return { started: true };
   } catch (error) {
     rethrowIfCancelledOrDenied(error);
-    const busy = (error as { code?: unknown }).code === "agent.session_busy";
+    const busy = errorCode(error) === "agent.session_busy";
     if (tried || !busy) return { started: false, reason: codingRefusalText(error, busy ? "coding.error.session-recovering" : "coding.server.answer-followup-unknown") };
     await actions.invoke(agent.inspectRecovery, [session]).catch(problem => { rethrowIfCancelledOrDenied(problem); return undefined; });
   }

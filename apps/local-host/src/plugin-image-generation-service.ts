@@ -2,7 +2,7 @@ import { modelEndpointUrl, type ImageModelApiFormat } from "@molis-ai/molis-work
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginDefinition, pluginErrors, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, type PluginImageGenerationPort } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { withConnectorRequest } from "@molis-ai/molis-work-service-connectors";
 import { homeKey } from "@molis-ai/molis-work-storage";
@@ -103,7 +103,7 @@ async function generate(home: string, request: PluginImageGenerationRequest, dis
 
 function providerFailure(error: unknown): Error {
   // The caller's own cap refused the batch before anything was copied: the pictures exist but are not delivered here (BL-918).
-  const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  const code = errorCode(error);
   if (code === "agent.inference.image_too_large") return imagePortErrors.image_too_large("Generated images exceed delivery limits", { key: "workbench.plugin-image.error.delivery-limit" });
   const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
   if (typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599) {

@@ -19,7 +19,7 @@ import type { PagesAiResult } from "./schema-attrs.js";
 import { isDeepStrictEqual } from "node:util";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createActionDefinition, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, isActionError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { OnboardingDocumentsInput, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
@@ -293,7 +293,7 @@ function appendix(record: PagesGenerationRecord) {
 }
 
 function isConfigurationChanged(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "actions.configuration_changed";
+  return errorCode(error) === "actions.configuration_changed";
 }
 
 function draftBody(text: string, materials: ReturnType<typeof appendix>): PagesBody {
@@ -481,7 +481,7 @@ function bodies(convert: (markdown: string) => PagesBody, text: string): PagesBo
   const add = (part: string): void => {
     let body: PagesBody | null = null;
     try { body = convert(part); }
-    catch (error) { if ((error as { code?: unknown }).code !== "pages.body_too_large" || part.length < 2) throw error; }
+    catch (error) { if (errorCode(error) !== "pages.body_too_large" || part.length < 2) throw error; }
     if (body && (part.length < 2 || pagesBodyChars(body) <= MAX_BODY_CHARS)) { out.push(body); return; }
     const half = cutHead(part, Math.ceil(part.length / 2)).length;
     add(part.slice(0, half)); add(part.slice(half));

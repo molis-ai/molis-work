@@ -1,3 +1,4 @@
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -601,20 +602,6 @@ function assertStatusCurrent(home: string, lease: ManagedAccountLease, cache: St
   }
 }
 
-async function waitForStatus<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  let abort: (() => void) | undefined;
-  const cancelled = new Promise<never>((_, reject) => {
-    abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) abort();
-  });
-  try {
-    return await Promise.race([promise, cancelled]);
-  } finally {
-    if (abort) signal.removeEventListener("abort", abort);
-  }
-}
-
 function readStatus(home: string, lease: ManagedAccountLease, cache: StatusCache, url: URL, options: ManagedSettingsOptions): StatusRead {
   const forced = options.bypassCache === true;
   if (cache.inFlight && !cache.inFlight.controller.signal.aborted && (!forced || cache.inFlight.forced)) return cache.inFlight;
@@ -642,7 +629,7 @@ function readStatus(home: string, lease: ManagedAccountLease, cache: StatusCache
     }
     return parseStatusPayload(await response.json());
   });
-  const promise = waitForStatus(request, signal).then(value => {
+  const promise = untilAborted(request, signal).then(value => {
     const freshUntil = (options.now ?? Date.now)() + STATUS_CACHE_TTL_MS;
     signal.throwIfAborted();
     assertStatusCurrent(home, lease, cache);
@@ -669,7 +656,7 @@ async function joinStatus(read: StatusRead, signal?: AbortSignal): Promise<Manag
   read.waiters.count++;
   try {
     for (;;) {
-      const value = await (signal ? waitForStatus(read.promise, signal) : read.promise);
+      const value = await (signal ? untilAborted(read.promise, signal) : read.promise);
       signal?.throwIfAborted();
       if (!read.replacement) return value;
       read = read.replacement;

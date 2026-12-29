@@ -10,7 +10,6 @@ import type { DiscussionObjectBridge } from "../apps/workbench/src/browser/proje
 import type { DiscussionGiven, DiscussionIntake, DiscussionPlace } from "../apps/workbench/src/browser/side-tools/discussion/given.js";
 import { renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { runInNewContext } from "node:vm";
 
 test("the discussion stands in one place, on the right, in every language, and a space without one offers none", () => {
   installHostUiText();

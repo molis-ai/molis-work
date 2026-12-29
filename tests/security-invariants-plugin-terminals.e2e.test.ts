@@ -108,6 +108,8 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
   // SC-2 (D3): the terminal's output is not kept; the run itself stays listed.
   assert.equal(await child.evaluate<boolean>("document.querySelector('[data-character-run-output]') === null"), true);
   assert.equal(await child.evaluate<boolean>("document.querySelector('[data-characters]').textContent.includes('TYPED_THROUGH_RESTRICTED_CHANNEL')"), false);
+  // The project page itself keeps making live reads. Leave it before checking the now idle project.
+  await browser.navigate(() => browser.command("Page.navigate", { url: "about:blank" }, browser.sessionId));
   for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
     if (await host.sleepIfIdle(project, 0)) break;
     await new Promise(resolve => setTimeout(resolve, 50));

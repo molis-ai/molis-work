@@ -2,7 +2,7 @@ import type { PresentationBlockChoice } from "@molis-ai/molis-work-contracts/pla
 import type { HomeBlock, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 export type HomeFigure = (SurfaceBlockResult & { stale?: true }) | {
-  state: "loading"; title: SurfaceBlockResult["title"]; choices: readonly PresentationBlockChoice[];
+  state: "loading"; owner_prefix: string; title: SurfaceBlockResult["title"]; choices: readonly PresentationBlockChoice[];
 };
 
 interface Request { id: string; block: SurfaceBlockRequest }
@@ -30,7 +30,7 @@ export function createHomeFigures(port: FigurePort) {
         // Another column may still be chosen while this one loads. Only the choices, never the old figures, carry over.
         const prior = same ? values.get(id) : undefined;
         const choices = prior?.state === "ok" ? prior.answer.choices : prior?.state === "loading" ? prior.choices : undefined;
-        if (choices) values.set(id, { state: "loading", title: prior?.title, choices });
+        if (choices && prior && "owner_prefix" in prior) values.set(id, { state: "loading", owner_prefix: prior.owner_prefix, title: prior.title, choices });
         else values.delete(id);
       }
       const request = { id, block: { plugin_id, block_id, ...(subject ? { subject } : {}), ...(choice === undefined ? {} : { choice }) } };

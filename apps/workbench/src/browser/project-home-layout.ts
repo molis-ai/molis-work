@@ -1,7 +1,8 @@
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
-import type { HomeBlock, HomeLayout, HomeLayoutSave } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { proposedLayout } from "./home/proposal.js";
+import type { HomeBlock, HomeLayout, HomeLayoutSave, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { rowOverridesOf } from "./home/layout.js";
+
+const proposedLayout = (blocks: HomeBlock[], rows: readonly HomeRowOverride[]): HomeLayout => rows.length ? { blocks, row_overrides: [...rows] } : { blocks };
 
 /** Remember explicit fields as well as the decision. Typing the initial wording again is still a new edit. */
 export interface TextChoice { fields?: readonly string[]; copy?: string | null }

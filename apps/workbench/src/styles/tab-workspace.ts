@@ -40,7 +40,7 @@ const TAB_WORKSPACE_HEAD = /* @__PURE__ */ (() => `
     & .tab-item-trigger { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; color: inherit; background: transparent; font: inherit; cursor: pointer; text-align: left; }
     & .tab-item-trigger span { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     & .tab-item:has(.tab-item-trigger:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-    & .tab-item-trigger:focus-visible { outline: none; }
+    & .tab-item > .tab-item-trigger:focus-visible { outline: none; }
     & .tab-item-close { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); display: grid; place-items: center; flex: none; cursor: pointer; }
     & .tab-item-close:hover { background: var(--nav-active); color: var(--ink); }
     & .tab-item-close svg { width: 12px; height: 12px; }

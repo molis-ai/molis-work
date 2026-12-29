@@ -68,7 +68,9 @@ export async function readBlocks(requests: readonly SurfaceBlockRequest[], ports
       }
       const problems = "value" in result ? presentationBlockProblems(block, input, result.value) : [];
       if ("value" in result && title && !problems.length) {
-        results[place] = { state: "ok", title, gives: block.gives, owner_prefix: plugin.text_owner.prefix, answer: result.value, looks: presentationBlockLooks(block.gives, result.value as never) };
+        const looks = presentationBlockLooks(block.gives, result.value as never);
+        // The look its owner declared opens it, where this answer can take it.
+        results[place] = { state: "ok", title, gives: block.gives, owner_prefix: plugin.text_owner.prefix, answer: result.value, looks: [...looks.filter(look => look === block.look), ...looks.filter(look => look !== block.look)] };
         return;
       }
       ports.diagnostic?.("block_unavailable", { plugin_id: plugin.plugin_id, provider_id: view.provider.provider_id, ref: viewRef(view),

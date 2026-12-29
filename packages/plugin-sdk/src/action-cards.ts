@@ -460,7 +460,9 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
   const readText: ActionFieldTextReader = reader ?? tryUiText;
   const readTitle = (title: TextRef) => { const own = card.text_owner && tryOwnedTextRef(title, card.text_owner); return own ? "literal" in own ? own.literal : tryUiText(own.key) : undefined; };
   const labelOf = (key: string, declared: SchemaProperties[string] | undefined) => actionFieldLabel(key, declared, readText, readTitle);
-  const valueOf = (key: string, value: unknown, declared: unknown) => actionFieldValue(key, value, declared, readText, readTitle);
+  // What would be emptied is said in words: a blank beside a name, or no line at all, would leave the person agreeing to something they were not told.
+  const empties = (value: unknown) => value === null || value === "" || Array.isArray(value) && !value.length;
+  const valueOf = (key: string, value: unknown, declared: unknown) => empties(value) ? readText("common.action-field.left-empty") || "Empty" : actionFieldValue(key, value, declared, readText, readTitle);
   const properties = (card.input_schema.properties ?? {}) as SchemaProperties;
   const input = plainObject(card.input) ? card.input : null;
   const missingField = (key: string) => card.missing.some(item => item.field === key);
@@ -479,11 +481,11 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       if (plainObject(value) || needed.length) {
         const parent = plainObject(value) ? value : {};
         for (const child of new Set([...Object.keys(parent), ...needed])) {
-          const inner = parent[child], empty = inner === undefined || inner === null || inner === "";
-          if (empty && !needed.includes(child)) continue;
+          const inner = parent[child], required = needed.includes(child);
+          if (inner === undefined && !required) continue;
           const declared = actionFieldChild(properties[key], child);
-          fields.push({ key: `${key}.${child}`, label: labelOf(child, declared), value: empty ? "" : recurrenceValueText(declared, inner) ?? valueOf(child, inner, declared),
-            editable: editable || needed.includes(child) || card.editable.includes(`${key}.${child}`),
+          const open = required || inner !== null && (editable || card.editable.includes(`${key}.${child}`));
+          fields.push({ key: `${key}.${child}`, label: labelOf(child, declared), value: inner === undefined || open && empties(inner) ? "" : recurrenceValueText(declared, inner) ?? valueOf(child, inner, declared), editable: open,
             ...choices(declared, inner, readText, readTitle) });
         }
         continue;
@@ -496,7 +498,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
           ...(isArrayField(declared) ? { multiple: true, raw: JSON.stringify(now) } : now[0] !== undefined ? { raw: now[0] } : {}) });
         continue;
       }
-      fields.push({ key, label: labelOf(key, properties[key]), value: value !== undefined ? valueOf(key, value, properties[key]) : "", editable, ...choices(properties[key], value, readText, readTitle) });
+      fields.push({ key, label: labelOf(key, properties[key]), value: value === undefined || editable && empties(value) ? "" : valueOf(key, value, properties[key]), editable, ...choices(properties[key], value, readText, readTitle) });
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || UI_TEXT_UNAVAILABLE, value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,

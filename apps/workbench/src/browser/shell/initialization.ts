@@ -241,8 +241,8 @@ function mountHomeAndDeferred(
     globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
-    read: (suffix, body, signal) =>
-      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+    read: (suffix, body, signal, readOnly) =>
+      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
     navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),

@@ -109,7 +109,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-rich pre { padding: 8px 12px; border-radius: 8px; background: var(--surface-soft); overflow-x: auto; }
 .pr-rich table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .pr-rich :is(th, td) { padding: 4px 8px; border: 1px solid var(--line); text-align: start; vertical-align: top; }
-.pr-rich a { color: var(--accent); }
+.pr-rich a { color: var(--accent-strong); }
 .pr-body { margin: 0 0 12px; color: var(--ink-soft); }
 .pr-check + .pr-check { margin-top: 12px; }
 .pr-check > header { display: flex; align-items: center; gap: 12px; min-height: 28px; font-size: 13px; }
@@ -131,7 +131,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-in > .pr-talk:last-child { padding-bottom: 0; }
 .pr-talk > .pr-hint { margin-block: 8px 0; }
 [data-pull-diff] [data-line-side] { display: block; width: 100%; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: inherit; font: inherit; text-align: inherit; }
-[data-pull-diff] [data-line-side]:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent); }
+[data-pull-diff] [data-line-side]:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent-strong); }
 /* The platform draws its card over this place and gives it its height. */
 .pr-card { margin: 12px 0 4px; border-radius: var(--r-card, 12px); }
 .pr-hang > .pr-card { max-width: 640px; }
@@ -156,7 +156,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-talk > header > small { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .pr-talk > :not(header) { margin-left: 32px; }
 .pr-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--control-fill, var(--surface-soft)); color: var(--ink-soft); font-size: 11px; font-weight: var(--weight-control, 500); }
-.pr-face[data-me] { background: var(--accent-soft); color: var(--accent); }
+.pr-face[data-me] { background: var(--accent-soft); color: var(--accent-strong); }
 .pr-at { min-width: 0; padding: 0 4px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 12px/20px var(--font-mono, ui-monospace, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .pr-at:hover { background: var(--nav-hover); color: var(--ink); }
 .pr-words { margin-top: 4px; }
@@ -188,8 +188,8 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-file > button > small { flex: 1; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .pr-file .mw-diff-counts { display: inline-flex; gap: 4px; flex: none; font: 11px/18px var(--font-mono, ui-monospace, monospace); }
 .pr-file .mw-diff-counts > span { padding: 0 6px; border-radius: 6px; }
-.pr-file .mw-diff-counts > [data-sign="insert"] { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
-.pr-file .mw-diff-counts > [data-sign="delete"] { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); }
+.pr-file .mw-diff-counts > [data-sign="insert"] { background: var(--hue-green-soft); color: var(--green); }
+.pr-file .mw-diff-counts > [data-sign="delete"] { background: var(--red-soft); color: var(--red); }
 .pr-file > [data-pull-diff] { container-type: inline-size; margin: 4px 0 12px; }
 .pr-c { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--muted); }
 .pr-c > svg { width: 13px; height: 13px; }
@@ -227,9 +227,9 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-wait strong { font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); }
 .git-wait small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-wait > svg:last-child { flex: none; width: 12px; height: 12px; color: var(--muted); }
-.git-bad { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 0 8px; margin-bottom: 12px; padding: 12px 8px 12px 12px; border-radius: 10px; background: color-mix(in srgb, var(--red) 7%, transparent); }
+.git-bad { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 0 8px; margin-bottom: 12px; padding: 12px 8px 12px 12px; border-radius: 10px; background: var(--red-soft); }
 .git-bad > .mw-state-ring { margin-top: 3px; }
-.git-bad p { margin: 0; font-size: 12px; line-height: 18px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.git-bad p { margin: 0; font-size: 12px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
 .git-bad strong { display: block; font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--red); }
 .git-bad > .mw-btn--icon-only { width: 24px; min-height: 24px; border: 0; background: transparent; box-shadow: none; color: var(--muted); }
 /* One thing done, and what usually follows it: it never stands in the way of going on. */
@@ -237,7 +237,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-good > p { flex: 1; display: grid; min-width: 0; margin: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 .git-good strong { font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--ink); }
 .git-good > p > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.git-good a { color: var(--accent); }
+.git-good a { color: var(--accent-strong); }
 [data-git-good-next]:empty { display: none; }
 .git-good > .mw-btn--icon-only { width: 28px; min-height: 28px; border: 0; background: transparent; box-shadow: none; color: var(--muted); }
 .git-set-read-write { margin-inline-start: 6px; vertical-align: baseline; }
@@ -248,8 +248,8 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-path > h1 > span { font-weight: 400; color: var(--muted); }
 .git-path > .mw-diff-counts { display: flex; gap: 4px; flex: none; font: 11px/18px var(--font-mono, ui-monospace, monospace); }
 .git-path > .mw-diff-counts > span { padding: 0 6px; border-radius: 6px; }
-.git-path [data-sign="insert"] { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
-.git-path [data-sign="delete"] { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); }
+.git-path [data-sign="insert"] { background: var(--hue-green-soft); color: var(--green); }
+.git-path [data-sign="delete"] { background: var(--red-soft); color: var(--red); }
 .plugin-stage-detail-bar > .git-tools { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
 .git-tools > .mw-btn--icon-only { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
 .git-tools > .mw-btn--icon-only:hover { background: var(--nav-hover); color: var(--ink); }
@@ -319,7 +319,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-pr .git-title { min-height: 0; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; }
 .git-pr .git-text { min-height: 160px; margin-bottom: 16px; font-size: 15px; line-height: 1.8; }
 
-.git-log a { color: var(--accent); overflow-wrap: anywhere; }
+.git-log a { color: var(--accent-strong); overflow-wrap: anywhere; }
 .git-log { display: grid; gap: 2px; margin-block: 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px; }
 .git-log > li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; min-height: 40px; padding: 6px 12px; border-radius: 8px; }
 .git-log > li:hover { background: var(--nav-hover); }

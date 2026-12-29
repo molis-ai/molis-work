@@ -506,6 +506,8 @@
     "feed.actions.rules-slots-change.title": "Change judgment rule or disable capture rule",
     "feed.actions.rules-slots-change.description": "Give a capture rule another judgment rule, or turn the capture rule off. Existing messages aren’t judged again.",
     "feed.capture.title": "Message filtering",
+    "feed.capture.trigger": "When a source adds or updates a message, or you process existing messages",
+    "feed.capture.description": "Evaluate messages that match a capture rule, then suggest an action or add them to Inbox.",
     "feed.capture.rule.title": "Decide whether to add to Inbox",
     "feed.capture.rule.description": "Use the message and related materials to suggest whether to add it to Inbox.",
     "feed.actions.artifacts-preview.title": "Preview captured message",

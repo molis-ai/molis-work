@@ -30,8 +30,18 @@ async function readSession(page: Page, id: string, ticket: number, fresh: boolea
   return stale() ? null : data;
 }
 
+type PageOfRuns = Pick<SessionData, "runs" | "round_plans" | "subagents">;
+const readPage = (page: Page, id: string, before: number, limit: number) =>
+  api<PageOfRuns>(page, sessionPath(id) + "/runs?before=" + before + "&limit=" + limit);
+
+/** An earlier reply can be over while one of its helpers is still changing. Read only those loaded rounds. */
+function changingRounds(page: Page) {
+  const { s } = page, target = s.records.find(tab => tab.key === s.record)?.target;
+  return s.subagentGroups.filter(group => page.refs.subagents.needsRead(group) || target?.kind === "child" && target.run === group.run_id);
+}
+
 /** Takes the read's rounds as the ones shown, and what the session needs from them (recovery, the results panel's label). */
-function adoptRuns(page: Page, id: string, data: SessionData) {
+function adoptRuns(page: Page, id: string, data: SessionData, changed: PageOfRuns[]) {
   const { q, s } = page;
   if (data.earlier) {
     s.earlierRuns = data.earlier;
@@ -39,8 +49,13 @@ function adoptRuns(page: Page, id: string, data: SessionData) {
   }
   // A round that leaves the window keeps its full view: it is already drawn and settled.
   for (const run of s.windowRuns) if (!data.runs.some(next => next.ref.run_id === run.ref.run_id)) s.olderViews.set(run.ref.run_id, run);
+  for (const read of changed) for (const run of read.runs) s.olderViews.set(run.ref.run_id, run);
   s.windowRuns = data.runs;
   s.allRuns = [...s.earlierRuns.map(summary => s.olderViews.get(summary.ref.run_id) || summary), ...data.runs];
+  // Keep a single group per loaded parent, including one that just moved out of the latest window.
+  const groups = new Map(s.subagentGroups.filter(group => s.olderViews.has(group.run_id)).map(group => [group.run_id, group]));
+  for (const read of [...changed, data]) for (const group of read.subagents ?? []) groups.set(group.run_id, group);
+  s.subagentGroups = [...groups.values()];
   s.recovery = Boolean(data.recovery_required);
   s.checkpointBusy = Boolean(data.checkpoint_busy);
   // Said just now: the round that was the latest then is where the way on stands, until another begins.
@@ -150,7 +165,7 @@ export async function showWaitingReview(page: Page) {
 }
 
 /** Draws the session: its rounds, the meters, the queue, the reviews and the checkpoints. */
-function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) {
+function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, changed: PageOfRuns[]) {
   const { q, root, s } = page, { mail, plans, stepReports, subagents, usageMeter } = page.refs;
   s.runtimeSessionId = data.session.runtime_session_id;
   const { runtime_id, runtime_session_id } = data.session;
@@ -159,7 +174,6 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   s.queuedInputs = data.session.queued_inputs;
   page.refs.inputReceipts.observe(id, (s.queuedInputs ?? []).map(input => input.key));
   s.planEntries = [...s.olderPlanEntries, ...(data.round_plans || [])];
-  s.subagentGroups = [...s.olderSubagents, ...(data.subagents || [])];
   const loadHistory = async (before: number) => {
     const found = await api<{ saved_history: SavedHistory }>(page, sessionPath(id) + "/runs?history_before=" + before + "&limit=20");
     if (id === s.current) showSavedHistory(page, found.saved_history, loadHistory, true);
@@ -168,7 +182,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   if (data.saved_history?.total && !s.allRuns.length) s.follow.release();
   s.reviewsOf = "";
   s.lastData = data;
-  page.refs.hooks.renderRuns(page, data.runs, s.allRuns);
+  page.refs.hooks.renderRuns(page, [...changed.flatMap(read => read.runs), ...data.runs], s.allRuns);
   renderEarlier(page);
   usageMeter.render(data, s.lastRun);
   followMemory(page);
@@ -233,14 +247,21 @@ async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
   s.loading = true; s.readAgain = false;
   let end: ReadEnd = "gone";
   try {
+    const changing = changingRounds(page);
     const read = await readSession(page, id, ticket, fresh);
     if (!read) return end;
+    const changed = read.unreadable ? [] : await Promise.all(changing.flatMap(group => {
+      if (read.runs.some(run => run.ref.run_id === group.run_id)) return [];
+      const index = s.allRuns.findIndex(run => run.ref.run_id === group.run_id);
+      return index < 0 ? [] : [readPage(page, id, index + 1, 1)];
+    }));
+    if (s.current !== id || ticket !== s.generation) return end;
     const data = { ...read, runs: withLive(page, read.runs) };
-    adoptRuns(page, id, data);
+    adoptRuns(page, id, data, changed);
     adoptHeader(page, id, data);
     adoptChoices(page, id, data, fresh, asOf);
     claimDraft(page, id, data, fresh);
-    drawSession(page, id, data, fresh);
+    drawSession(page, id, data, fresh, changed);
     // The session came, its rounds could not be read: that is a read to try again, never a session without them.
     end = data.unreadable ? "failed" : "read";
     // Back on a conversation left with words in doubt: this read is the check.
@@ -438,14 +459,13 @@ export async function loadEarlier(page: Page) {
   s.pageLoading = true;
   renderEarlier(page);
   try {
-    const older = await api<{ runs: readonly RunView[]; round_plans?: typeof s.planEntries; subagents?: typeof s.subagentGroups }>(page, sessionPath(id) + "/runs?before=" + start + "&limit=" + SESSION_PAGE);
+    const older = await readPage(page, id, start, SESSION_PAGE);
     if (s.current !== id || ticket !== s.generation) return;
     older.runs.forEach(run => s.olderViews.set(run.ref.run_id, run));
     s.olderPlanEntries.push(...(older.round_plans || []));
-    s.olderSubagents.push(...(older.subagents || []));
     s.allRuns = s.allRuns.map(run => run.light && s.olderViews.get(run.ref.run_id) || run);
     s.planEntries = [...s.olderPlanEntries, ...s.planEntries.filter(entry => !s.olderPlanEntries.includes(entry))];
-    s.subagentGroups = [...s.olderSubagents, ...s.subagentGroups.filter(group => !s.olderSubagents.includes(group))];
+    s.subagentGroups.unshift(...(older.subagents ?? []));
     // The results panel lists every loaded round's subtasks, so an earlier round's "评价并整合成果" finds its row.
     subagents.update(id, s.subagentGroups);
     // Drawn two rounds a frame, nearest first, so scrolling never waits on a whole page; renderRuns keeps the part being read put.

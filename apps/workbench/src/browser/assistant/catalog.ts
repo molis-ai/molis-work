@@ -102,8 +102,8 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
           input.dispatchEvent(new InputEvent("input", { bubbles: true, data: before.length === 1 ? before : null, inputType: "insertText" }));
       }).finally(() => { if (seq === catalogSeq) catalog = null; });
   };
-  compose.addEventListener("focusin", (event) => { if (isInput(event) || !catalogReady()) void readCatalog(); void choices.ensureExecutors(); });
-  compose.addEventListener("pointerenter", () => { if (!catalogReady()) void readCatalog(); void choices.ensureExecutors(); });
+  compose.addEventListener("focusin", (event) => { if (isInput(event) || !catalogReady()) void readCatalog(); });
+  compose.addEventListener("pointerenter", () => { if (!catalogReady()) void readCatalog(); });
   compose.addEventListener("input", (event) => { if (!catalogReady() && ((event as InputEvent).data === "/" || (event as InputEvent).data === "、") && isInput(event)) void readCatalog(); });
   const choose = (material: Omit<AssistantMaterial, "material_id" | "explicit">, same: (file: AssistantMaterial) => boolean) => () => {
     if (!tray.files.some((file) => file.kind === material.kind && same(file))) tray.files.push({ material_id: material.kind + "-" + uuid(), explicit: true, ...material });

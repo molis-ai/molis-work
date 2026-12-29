@@ -172,8 +172,8 @@ export async function startAuthority(
   const given = [...new Set([...(outer?.caller.answers_plugins ?? []), ...(enclosingPluginsOf(outer?.caller, pluginId).enclosing_plugins ?? [])])];
   const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
   const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
-  const starter = startedBy(invocation, !!handed?.scheduled);
-  const instruction = handed?.scheduled ?? handed?.pageInstruction;
+  const starter = startedBy(invocation);
+  const instruction = handed?.pageInstruction;
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The round's tools read the project's files, and what they read comes back to the plugin: without that permission it is given no folder (decision 127).
   const permissions = localHost.permissions?.service;
@@ -191,7 +191,6 @@ export async function startAuthority(
     call_id: callId,
     ...(instruction ? { round_instructions: [instruction] } : {}),
     ...(handed?.task ? { executor_task: handed.task } : {}),
-    ...(handed?.opened ? { conversationOpened: handed.opened } : {}),
     ...(handed?.tells ? { caller_tells: handed.tells } : {}),
     undone: session_ids => undoneFor(homeDirectory ?? resolveConfiguredHome(), session_ids),
     assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
@@ -207,7 +206,7 @@ export async function startAuthority(
     // Read again before each look and act, so the person taking it back holds for a round under way.
     ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
       ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
-    ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation, !!handed?.scheduled) ? { nobody_there: true as const } : {}), ...behind,
+    ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation) ? { nobody_there: true as const } : {}), ...behind,
     ...(caller && record ? { sessionInstallation: {
       generation: record.installation_generation,
       ...(localHost.assistantStore ? {

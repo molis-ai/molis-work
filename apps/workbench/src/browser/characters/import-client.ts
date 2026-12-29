@@ -1,3 +1,4 @@
+import { ASSISTANT_HAND_EVENT, type AssistantHandTo, type AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiTerminalEvent, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   el,
@@ -84,6 +85,8 @@ export interface ImportHost {
   runtimeNames: Record<string, string>;
   request: CharacterRequest;
   current: () => CharacterRecord | undefined;
+  /** What @ calls this role: a member of this project, or an original only the personal space has. */
+  named: () => AssistantNamed & { personal?: true };
   load: () => Promise<void>;
   select: (id: string | null, focus?: boolean) => void;
   act: (action: () => Promise<unknown>) => Promise<void>;
@@ -102,14 +105,6 @@ interface Candidate { candidate_id: string; label: string; executable: string | 
 interface Selection { rule_paths: string[]; skill_ids: string[] }
 interface RunRecord { run_id: string; panel_id: string; created_at: string; character_id: string; status: "starting" | "dispatched" | "failed"; status_message: string | null }
 interface Execution { workspaces: Array<{ workspace_id: string; canonical_path: string }>; notice: string; executable: boolean }
-
-function skillChoice(skill: SnapshotSkill): HTMLLabelElement {
-  const label = el("label"), check = el("input");
-  label.className = "mw-check-row"; check.type = "checkbox"; check.className = "mw-check";
-  check.value = skill.id; check.disabled = skill.compatibility !== "portable";
-  label.append(check, el("span", check.disabled ? globalThis.t.text("workbench.characters.skill-needs-native", { name: skill.name }) : skill.name));
-  return label;
-}
 
 function warningsOf(warnings: string[]): HTMLDetailsElement {
   const box = el("details");
@@ -328,24 +323,22 @@ class ImportView {
     for (const item of execution.workspaces) { const option = el("option", item.canonical_path); option.value = item.workspace_id; workspaces.append(option); }
     const snapshot = record.import_snapshot;
     q("native-name").textContent = snapshot ? uiText.text("workbench.characters.local-engine", { name: host.runtimeNames[snapshot.runtime_id] }) : uiText.text("workbench.characters.local-agent");
-    q("native-notice").textContent = execution.notice + (execution.executable ? "" : " " + uiText.text("workbench.characters.no-cli"));
+    q("native-notice").textContent = [execution.notice, ...(execution.executable ? [] : [uiText.text("workbench.characters.no-cli")]), ...(execution.workspaces.length ? [] : [uiText.text("workbench.characters.no-working-directory")])].join(" ");
+    // It works with all it was imported with, so one skill that only its own tool can run keeps it there.
     const incompatible = (snapshot?.skills || []).filter(s => s.compatibility !== "portable");
-    q("internal-status").textContent = uiText.text("workbench.characters.choose-run-skills") + (incompatible.length ? " " + uiText.text("workbench.characters.skills-require-native", { count: incompatible.length }) : "");
-    q("run-skills").replaceChildren();
-    for (const skill of snapshot?.skills || []) q("run-skills").append(skillChoice(skill));
-    q<HTMLButtonElement>("run-internal").disabled = false;
+    q("internal-status").textContent = incompatible.length ? uiText.text("workbench.characters.skills-require-native", { count: incompatible.length }) : "";
+    q<HTMLButtonElement>("run-internal").disabled = incompatible.length > 0;
     q<HTMLButtonElement>("run-native").disabled = !execution.executable || !execution.workspaces.length;
-    q("run-notice").textContent = execution.workspaces.length ? "" : uiText.text("workbench.characters.no-working-directory");
+    q("run-notice").textContent = "";
     this.runDialog.showModal();
   }
 
+  /** A new conversation of the Assistant's that names this role, with the task as it is written: the person looks it over and sends it. */
   private runInternal(): void {
-    const { q } = this;
-    if (!document.querySelector("[data-character-run-target]")) { q("run-notice").textContent = globalThis.t.text("workbench.characters.no-run-target"); return; }
-    const skillIds = [...q("run-skills").querySelectorAll<HTMLInputElement>("input:checked")].map(input => input.value);
-    window.dispatchEvent(new CustomEvent("molis-work:character-run-open", {
-      detail: { character_id: this.runContent?.character_id, title: this.runContent?.title, task: q<HTMLTextAreaElement>("run-task").value, workspace_id: q<HTMLSelectElement>("run-workspace").value, skill_ids: skillIds },
-    }));
+    const { q } = this, { personal, ...name } = this.host.named();
+    const detail: AssistantHandTo = { name, text: q<HTMLTextAreaElement>("run-task").value, ...(personal ? { personal } : {}) };
+    // Not cancelled: no Assistant is on this page.
+    if (document.dispatchEvent(new CustomEvent(ASSISTANT_HAND_EVENT, { cancelable: true, detail }))) { q("run-notice").textContent = globalThis.t.text("common.error.unavailable"); return; }
     this.runDialog.close();
   }
 

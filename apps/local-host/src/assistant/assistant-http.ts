@@ -37,7 +37,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -53,7 +53,8 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { liveSessions } from "../sessions-actions.js";
-import { type ReadMaterial, SESSIONS_SURFACE_ID } from "./assistant-external-sessions.js";
+import type { SessionsService } from "@molis-ai/molis-work-service-sessions";
+import { type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID } from "./assistant-external-sessions.js";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type BoundActionClient, type EffectClass, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services/memory";
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
@@ -272,7 +273,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         const projectRows = await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db));
         const homeRows = () => [...(ports.localHost.shelf?.records() ?? [])];
         const gone = () => assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" });
-        // One the person turned off in this project is not offered here either, and one turned off since is refused at the handover.
+        // One the person turned off in this project is not offered here either, and one turned off since is refused as a part is handed out.
         const off = () => pluginRolesOff(ports.homeDirectory, WEB_ACTOR, project.project_id), now = off();
         const keyOf = (role: { owner_id: string; role_id: string }) => characterRefKey({ kind: "plugin", plugin_id: role.owner_id, role_id: role.role_id });
         return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(view === "model" ? "en" : undefined), gone)
@@ -303,6 +304,13 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
     // The words around the place are the object's own: one the person keeps from AI is not told of at all.
+    // Whoever reads it here does so for the person's own handoff, which the owner checks once more with the read scope as it is now.
+    handedSession: async (work_id, { material_id, handed_over }) => {
+      const { plugin_id, ...handoff } = handed_over!, sessions = liveSessions(ports.homeDirectory);
+      if (!sessions || !plugin_id) return undefined;
+      const brief = await sessions.service.handoffs.brief({ ...handoff, work_id, to: { kind: "plugin", plugin_id } }, await personContext(undefined)).catch(error => { if (error instanceof ActionError) return null; throw error; });
+      return brief ? handedMaterials(brief, "", handed_over!).find(one => one.material_id === material_id)?.text : undefined;
+    },
     readReferences: async (projectId, picked) => ports.localHost.search && !picked.some(subject => ports.localHost.search!.keptFromAi(projectId, subject))
       ? ports.localHost.search.readReferences(projectId, picked) : picked.map(() => null),
     spacePlugins: projectId => spacePlugins(projectId, ports.homeDirectory),
@@ -559,8 +567,6 @@ export const assistantPanelActions = {
     }, false, true),
   rename: panel("works.rename", "local_write", "改工作名", ofWork,
     async (entry, input) => ({ work: await of(entry).service.rename(input.work_id, String(input.body.title ?? "")) })),
-  mode: panel("works.mode", "local_write", "设定执行方的后续模式", ofWork,
-    (entry, input) => of(entry).service.dispatcher.setExecutorMode(input.work_id, String(input.body.mode ?? ""))),
   takeBack: panel("works.take_back", "local_write", "收回委托的子任务", ofWork,
     (entry, input, caller) => of(entry).service.takeBack(input.work_id, pageBody<AssistantTakeBack>(input.body), assistantPermissionCaller(caller, entry.page))),
   undo: panel("works.undo", "local_write", "撤销一项已做的操作", ofItem,
@@ -590,8 +596,6 @@ export const assistantPanelActions = {
     if (entry.page) throw assistantErrors.scope("Only the workbench can check a handoff", { key: "common.error.forbidden" });
     return of(entry).service.handoff.check(input.work_id, (await pagePartition(entry)).project_id, input.body.index, assistantPermissionCaller(caller));
   }),
-  handover: panel("works.handover", "local_write", "转交给执行方", ofWork, (entry, input, caller) => of(entry).service.dispatcher.handover(input.work_id,
-    { to: pageBody<Pick<AssistantHandover, "to">>(input.body).to, ...(typeof input.body.mode === "string" ? { mode: input.body.mode } : {}) }, assistantPermissionCaller(caller, entry.page))),
   recovery: panel("works.recovery", "local_write", "关闭中断的一轮", ofWork, async (entry, input, caller): Promise<object> => typeof input.body.check === "string"
     ? of(entry).service.checkSteps(input.work_id, input.body.check, assistantPermissionCaller(caller, entry.page)) : typeof input.body.run_id === "string"
     ? of(entry).service.closeInterrupted(input.work_id, { run_id: input.body.run_id, version: Number(input.body.version) }) : of(entry).service.recovery(input.work_id)),
@@ -693,8 +697,8 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   const work_id = parts[1];
   if (parts.length === 3 && parts[2] === "steps") return run(a.steps.definition, { work_id, change: body.change as InferActionInput<typeof AGENT_BOARD_CHANGE_SCHEMA> });
   if (parts.length === 3) {
-    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, mode: a.mode, "take-back": a.takeBack, "ask-each-step": a.askEachStep, remembering: a.remembering, terminal: a.terminal,
-      results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, handover: a.handover, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
+    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, "take-back": a.takeBack, "ask-each-step": a.askEachStep, remembering: a.remembering, terminal: a.terminal,
+      results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }
   if (parts.length === 7 && parts[2] === "sdk-subtasks" && parts[5] === "reviews") return run(a.subtaskReview.definition, { work_id, parent_run_id: parts[3]!, child_id: parts[4]!, item: parts[6]!, body });
@@ -781,23 +785,32 @@ function checkPageScope(scope: unknown): void {
 }
 
 /** The Send HTTP input, before invoking its owner. */
-/** What the person handed over from an external session, for the one start that handoff waits for: the same request, the same receiver, a new work. */
+/** What a handed-over session says, as the materials it goes as: what the person kept of it, and the whole conversation if they gave it. */
+function handedMaterials(brief: Awaited<ReturnType<SessionsService["handoffs"]["brief"]>>, title: string, handed_over: HandedSession): ReadMaterial[] {
+  const source = { surface: SESSIONS_SURFACE_ID, title: brief.title };
+  return [
+    ...(brief.carried.length ? [{ material_id: `handoff-${handed_over.handoff_id}`, kind: "text" as const, title, text: brief.carried.map(item => `- ${item}`).join("\n"), explicit: true, source, handed_over }] : []),
+    ...(brief.conversation === null ? [] : [{ material_id: `session-${brief.session_key}`, kind: "text" as const, title: brief.title, text: brief.conversation, explicit: true, source, handed_over }]),
+  ];
+}
+
+/**
+ * What the person handed over from an external session, for the one start that handoff waits for: the same request, the same receiver, a new work. The
+ * Assistant takes it; a plugin it was handed to is the one this message names, which is given it with its part.
+ */
 async function handedOver(entry: AssistantPageEntry, body: Record<string, unknown>, caller: ActionCallContext): Promise<ReadMaterial[]> {
   if (entry.page) throw assistantErrors.scope("Only the workbench can start a session handoff", { key: "common.error.forbidden" });
-  const { session_handoff: named, executor, request_id, work_id } = body as Partial<AssistantSendInput>, sessions = liveSessions(entry.ports.homeDirectory);
-  if (!sessions || !named || typeof named !== "object" || typeof named.handoff_id !== "string" || typeof named.title !== "string" || typeof request_id !== "string" || work_id !== undefined) {
+  const { session_handoff: named, hand_to = [], request_id, work_id } = body as Partial<AssistantSendInput>, sessions = liveSessions(entry.ports.homeDirectory);
+  const [plugin_id, ...others] = Array.isArray(hand_to) ? hand_to.map(one => /^plugin:([^/]+)$/u.exec(String(one?.id))?.[1] ?? "") : [""];
+  if (!sessions || plugin_id === "" || others.length || !named || typeof named !== "object" || typeof named.handoff_id !== "string" || typeof named.title !== "string" || typeof request_id !== "string" || work_id !== undefined) {
     throw assistantErrors.invalid("Invalid session handoff", { key: "common.error.invalid" });
   }
-  const brief = await sessions.service.handoffs.brief({ handoff_id: named.handoff_id, request_id, to: executor ?? { kind: "assistant" } }, caller);
+  const brief = await sessions.service.handoffs.brief({ handoff_id: named.handoff_id, request_id, to: plugin_id ? { kind: "plugin", plugin_id } : { kind: "assistant" } }, caller);
   // It goes on where the person started it, whichever page finds it waiting.
   if ((brief.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== (entry.ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID)) {
     throw assistantErrors.scope("The session handoff belongs to another project", { key: "common.error.forbidden" });
   }
-  const source = { surface: SESSIONS_SURFACE_ID, title: brief.title };
-  return [
-    ...(brief.carried.length ? [{ material_id: `handoff-${named.handoff_id}`, kind: "text" as const, title: named.title, text: brief.carried.map(item => `- ${item}`).join("\n"), explicit: true, source, handed_over: true as const }] : []),
-    ...(brief.conversation === null ? [] : [{ material_id: `session-${brief.session_key}`, kind: "text" as const, title: brief.title, text: brief.conversation, explicit: true, source, handed_over: true as const }]),
-  ];
+  return handedMaterials(brief, named.title, { handoff_id: named.handoff_id, request_id, ...(plugin_id ? { plugin_id } : {}) });
 }
 
 function checkSendRequest(body: Record<string, unknown>): void {

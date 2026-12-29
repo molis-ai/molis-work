@@ -74,6 +74,19 @@ export async function digestPaths(root: string, entries: readonly string[]): Pro
   return hash.digest("hex");
 }
 
+/**
+ * node-pty ships this macOS helper without its execute bit, and the terminal adds the bit on first use, possibly in the very source being
+ * installed. So a release always carries the helper executable, and the digest reads it that way in both states.
+ */
+const isTerminalHelper = (file: string) => path.basename(file) === "spawn-helper";
+
+/** Makes the terminal's helpers in one copied package executable, so the terminal never has to change an installed release. */
+export async function makeTerminalHelpersExecutable(directory: string): Promise<void> {
+  for (const entry of await fs.readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && isTerminalHelper(entry.name)) await fs.chmod(path.join(entry.parentPath, entry.name), 0o755);
+  }
+}
+
 async function appendPath(hash: ReturnType<typeof createHash>, root: string, target: string): Promise<void> {
   const relative = path.relative(root, target).split(path.sep).join("/");
   const state = await fs.lstat(target);
@@ -87,7 +100,7 @@ async function appendPath(hash: ReturnType<typeof createHash>, root: string, tar
     return;
   }
   if (!state.isFile()) return;
-  hash.update(`file\0${relative}\0${state.mode & 0o777}\0`);
+  hash.update(`file\0${relative}\0${isTerminalHelper(target) ? 0o755 : state.mode & 0o777}\0`);
   hash.update(await fs.readFile(target));
   hash.update("\0");
 }

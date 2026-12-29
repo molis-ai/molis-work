@@ -109,18 +109,18 @@ async function finish(page: InboxPage, inFlight: Set<string>, result: Outcome, u
   if (!page.host.scope.alive) return [];
   const applied = result.applied.filter(change => stillShowing(page.rowOf(change.key), change));
   const changed = result.keys.length - applied.length;
-  const [one, many] = NOTE[applied[0]?.to ?? "done"]!;
-  const done = !applied.length || undoing ? "" : applied.length === 1 ? uiText.text(one, { title: applied[0]!.title }) : uiText.text(many, { count: applied.length });
+  const note = !undoing && applied.length ? NOTE[applied[0]!.to] : undefined;
+  const done = !note ? "" : applied.length === 1 ? uiText.text(note[0], { title: applied[0]!.title }) : uiText.text(note[1], { count: applied.length });
   const count = result.errors.length;
   const reason = count ? molisWorkRequest.text(result.errors[0]) : "";
   const message = (success: string) => [
     !count ? success : success ? uiText.text("inbox.note.partial", { done: success, count, reason }) : uiText.text("inbox.note.failed-count", { count, reason }),
     changed ? refreshFailed ? uiText.text("inbox.error.entry-changed") : uiText.text("inbox.note.changed", { count: changed }) : "",
-    refreshFailed && applied.length ? uiText.text(undoing ? "inbox.note.undone-refresh-failed" : "inbox.client.could-not-refresh-inbox-list") : "",
+    refreshFailed && applied.length ? uiText.text(undoing && !count ? "inbox.note.undone-refresh-failed" : "inbox.client.could-not-refresh-inbox-list") : "",
   ].filter(Boolean).join(" ");
   // The frame accepts at most 4000 UTF-16 units for the entire toast. Use the count instead of cutting a title.
   let words = message(done);
-  if (words.length > 4000 && done && applied.length === 1) words = message(uiText.text(many, { count: 1 }));
+  if (words.length > 4000 && note && applied.length === 1) words = message(uiText.text(note[1], { count: 1 }));
   const { advancedTo } = result;
   const undo = !undoing && applied.length ? () => { void takeBackChanges(page, inFlight, applied, advancedTo); } : undefined;
   if (words) page.host.showToast(words, { ...(count || refreshFailed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
@@ -138,20 +138,33 @@ async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: 
       continue;
     }
     inFlight.add(change.key);
+    const back = { ...change, from: change.to, to: change.from };
+    let reopened: InboxActionEntry | undefined;
     try {
-      const to = isActive(change.from) ? "open" : change.from;
-      const entry = await page.write(change.key, to, change.revision);
+      // A handled entry can only return through open. The source must still be the one the person saw.
+      if (back.to === "in_progress" && !isActive(back.from)) {
+        reopened = await page.write(change.key, "open", change.revision);
+        if (!host.scope.alive) return;
+        const row = page.rowOf(change.key);
+        if (reopened.revision !== change.revision || reopened.status !== "open"
+          || !(stillShowing(row, change) || stillShowing(row, { ...change, to: "open" }))) {
+          result.keys.push(change.key);
+          continue;
+        }
+      }
+      const entry = await page.write(change.key, back.to, change.revision);
       if (!host.scope.alive) return;
-      settle(page, result, { ...change, from: change.to, to }, entry);
+      settle(page, result, back, entry);
     } catch (error) {
       if (isAbort(error)) return;
+      if (reopened && host.scope.alive) settle(page, result, { ...back, to: "open" }, reopened);
       result.errors.push(error);
     } finally { inFlight.delete(change.key); }
   }
   if (!host.scope.alive) return;
   page.applyView(); page.paintPicks();
   const restored = await finish(page, inFlight, result, true);
-  if (restored.length === 1 && advancedTo?.key === state.selected && advancedTo.epoch === page.selectionEpoch)
+  if (!result.errors.length && restored.length === 1 && advancedTo?.key === state.selected && advancedTo.epoch === page.selectionEpoch)
     page.open(restored[0]!.key, true);
 }
 

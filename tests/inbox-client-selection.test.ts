@@ -571,6 +571,40 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
   }
 });
 
+test("IPRV-01 undo restores in-progress entries through open on the same source revision", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  for (const mode of ["open", "in_progress", "newer", "refreshed", "failed"] as const) {
+    const from = mode === "open" ? "open" : "in_progress";
+    const writes: [string, number][] = [];
+    const m = mountInteractive({ still: true, onRefreshEntries: readFailed, onWrite: async (_key, status, seen) => {
+      writes.push([status, seen]);
+      if (mode === "newer" && status === "open") return { revision: 2, status };
+      if (mode === "refreshed" && status === "open") row.dataset.inboxRevision = "2";
+      if (mode === "failed" && status === "in_progress") throw new Error("Disconnected");
+      return { revision: seen, status };
+    } });
+    const { row, mark } = m.rows[0]!;
+    row.dataset.inboxStatus = from;
+    m.clickTarget(m.list, mark);
+    await drain();
+    assert.deepEqual(writes, [["done", 1]], mode);
+    const undo = m.undo();
+    assert.ok(undo, "handling an entry offers the way back");
+    undo();
+    await drain();
+    const newer = mode === "newer" || mode === "refreshed";
+    const back = mode === "open" || newer ? [["open", 1]] : [["open", 1], ["in_progress", 1]];
+    assert.deepEqual(writes.slice(1), back, mode);
+    if (newer) {
+      assert.ok(m.toasts.at(-1)?.message.includes(m.text("inbox.error.entry-changed")));
+    } else {
+      assert.equal(row.dataset.inboxStatus, mode === "failed" ? "open" : from);
+      assert.equal(row.hidden, false);
+      assert.equal(m.toasts.at(-1)?.message.includes(m.text("inbox.note.undone-refresh-failed")), mode !== "failed");
+    }
+  }
+});
+
 const readFailed = async () => { throw new Error("Disconnected"); };
 
 test("IPRV-01 Inbox keeps the entry open when a source update wins while the detail is being handled", async () => {

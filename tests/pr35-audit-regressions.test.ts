@@ -2,6 +2,9 @@
 // and P1-43 (side-enable accountRegistration barrier, project-home custom block release_text).
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { createProjectGuidance, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -839,37 +842,82 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
 });
 
 test("118-2 saving a switched-off guidance entry can be undone in full, and saving it unchanged offers no undo", async t => {
-  for (const { name, changed, receipt, steps } of [
-    { name: "changed", changed: true, receipt: "workbench.settings.new-project-guidance-revision-active", steps: [{ action: "edit", kind: "context", content: "旧的" }, { action: "deactivate" }] },
-    { name: "unchanged", changed: false, receipt: "workbench.project-guidance.unchanged", steps: null },
+  for (const { name, changed, receipt } of [
+    { name: "changed", changed: true, receipt: "workbench.settings.new-project-guidance-revision-active" },
+    { name: "unchanged", changed: false, receipt: "workbench.project-guidance.unchanged" },
   ]) await t.test(name, async st => {
     const { doc, setGlobal } = installFakeDom(st);
-    const scope = doc.createElement("div"), editor = doc.createElement("div"), form = doc.createElement("form");
-    scope.dataset.routePrefix = "/projects/p1";
-    editor.setAttribute("data-guidance-editor", ""); editor.hidden = true;
-    form.setAttribute("data-guidance-form", "");
-    const marked = (tag: string, attribute: string) => { const el = doc.createElement(tag); el.setAttribute(attribute, ""); return el; };
-    const submit = doc.createElement("button"); submit.type = "submit"; submit.setAttribute("type", "submit");
-    const fields = Object.fromEntries(["action", "guidance_id", "kind", "content", "reason"].map(field => { const input = doc.createElement("input"); input.setAttribute("name", field); return [field, input]; }));
-    form.append(marked("div", "data-guidance-editor-error"), submit, ...Object.values(fields));
-    editor.append(marked("h2", "data-guidance-editor-title"), marked("p", "data-guidance-editor-description"), form);
-    const data = marked("script", "data-project-guidance-json");
-    data.textContent = JSON.stringify({ entries: [], inactive_entries: [{ guidance_id: "g1", kind: "context", content: "旧的", active: false }], proposals: [] });
-    const edit = doc.createElement("button"); edit.setAttribute("data-guidance-edit", "g1"); edit.dataset.guidanceEdit = "g1";
-    scope.append(editor, data, edit);
-    doc.body.append(scope);
-    const saved: string[] = [];
-    setGlobal("sessionStorage", { getItem: () => null, setItem: (_key: string, value: string) => saved.push(value), removeItem() {} });
-    setGlobal("molisWorkRereadSettings", async () => {});
-    setGlobal("molisWorkRequest", Object.assign(async () => ({ entry: { guidance_id: "g1", kind: "context", content: "新的", active: true }, changed }), { show() {}, text: (e: unknown) => String(e) }));
-    mountGuidance(scope as unknown as Parameters<typeof mountGuidance>[0]);
+    const library = new LocalSqliteStorage(":memory:");
+    st.after(() => library.close());
+    const { db } = library;
+    db.exec(PROJECT_ROOT_SCHEMA_SQL + LOCAL_JOURNAL_SCHEMA_SQL + PROJECT_GUIDANCE_SCHEMA_SQL);
+    writeProjectRoot(db, "p1", "2026-11-18T00:00:00.000Z");
+    const guidance = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), requestHash: JSON.stringify });
+    const added = guidance.add("p1", "me", { kind: "context", content: "旧的", source_refs: ["source:1"], idempotency_key: "add" });
+    const { guidance_id } = added.entry;
+    guidance.update("p1", "me", { guidance_id, action: "deactivate", idempotency_key: "off" });
+    const address = "/projects/p1/api/project-guidance/" + guidance_id;
+    let saved = "";
+    const requests: { path: string; body: UpdateProjectGuidanceInput }[] = [];
+    setGlobal("sessionStorage", { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; }, removeItem() { saved = ""; } });
+    setGlobal("molisWorkRequest", Object.assign(async (path: string, { body }: { body: UpdateProjectGuidanceInput }) => {
+      requests.push({ path, body });
+      const result = guidance.update("p1", "me", { ...body, guidance_id, idempotency_key: body.idempotency_key ?? "edit" });
+      if (body.action === "undo" && !result.replayed) throw new Error("Lost reply");
+      return result;
+    }, { show() {}, text: (e: unknown) => String(e) }));
+    const render = () => {
+      const scope = doc.createElement("div"), editor = doc.createElement("div"), form = doc.createElement("form");
+      scope.dataset.routePrefix = "/projects/p1";
+      editor.setAttribute("data-guidance-editor", ""); editor.hidden = true;
+      form.setAttribute("data-guidance-form", "");
+      const marked = (tag: string, attribute: string) => { const el = doc.createElement(tag); el.setAttribute(attribute, ""); return el; };
+      const submit = doc.createElement("button"); submit.type = "submit"; submit.setAttribute("type", "submit");
+      const fields = Object.fromEntries(["action", "guidance_id", "kind", "content", "reason"].map(field => { const input = doc.createElement("input"); input.setAttribute("name", field); return [field, input]; }));
+      form.append(marked("div", "data-guidance-editor-error"), submit, ...Object.values(fields));
+      editor.append(marked("h2", "data-guidance-editor-title"), marked("p", "data-guidance-editor-description"), form);
+      const data = marked("script", "data-project-guidance-json");
+      data.textContent = JSON.stringify(guidance.read("p1"));
+      const edit = doc.createElement("button"); edit.setAttribute("data-guidance-edit", guidance_id); edit.dataset.guidanceEdit = guidance_id;
+      const notice = marked("div", "data-guidance-receipt"), undo = marked("button", "data-guidance-undo");
+      undo.hidden = notice.hidden = true;
+      notice.append(marked("span", "data-guidance-receipt-text"), undo);
+      scope.append(editor, data, edit, notice);
+      doc.body.replaceChildren(scope);
+      mountGuidance(document.body.querySelector("div")!);
+      return { edit, fields, form };
+    };
+    setGlobal("molisWorkRereadSettings", async () => { render(); });
+    const { edit, fields, form } = render();
     edit.click();
     assert.equal(doc.querySelector("[data-guidance-editor-description]")!.textContent, "workbench.project-guidance.edit-restores", "the person is told that saving puts it back in force");
     fields.content!.value = "新的";
+    if (!changed) guidance.update("p1", "other", { guidance_id, action: "edit", kind: "context", content: "新的", idempotency_key: "same" });
     form.dispatchEvent(new FakeEvent("submit", {}));
     await new Promise(resolve => setImmediate(resolve));
-    const { text, undo } = JSON.parse(saved[0]!) as { text: string; undo: { path: string; steps: unknown } | null };
-    assert.equal(text, receipt);
-    assert.deepEqual(undo && undo.steps, steps);
+    const message = () => doc.querySelector("[data-guidance-receipt-text]")!.textContent;
+    assert.equal(message(), receipt);
+    const undo = doc.querySelector("[data-guidance-undo]")!;
+    assert.equal(undo.hidden, !changed);
+    const view = guidance.read("p1");
+    assert.equal(view.entries[0]?.content, "新的");
+    if (!changed) return;
+    undo.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests.map(call => call.path), [address, address], "one undo request restores text and disabled state together");
+    const body = requests[1]!.body;
+    assert.equal(body.action, "undo");
+    assert.equal(body.undo_revision_id, view.revisions[0]?.revision_id);
+    assert.ok(body.idempotency_key);
+    const after = guidance.read("p1");
+    assert.deepEqual(after.entries, []);
+    assert.deepEqual(after.inactive_entries.map(e => [e.kind, e.content, e.source_refs, e.revision]), [["context", "旧的", ["source:1"], 4]]);
+    assert.equal(undo.disabled, false);
+    undo.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests.slice(1), [{ path: address, body }, { path: address, body }]);
+    assert.deepEqual(guidance.read("p1"), after);
+    assert.equal(message(), "workbench.project-guidance.undone");
+    assert.equal(doc.querySelector("[data-guidance-undo]")!.hidden, true);
   });
 });

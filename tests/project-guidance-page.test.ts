@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import type { AddProjectGuidanceResult } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import type { AddProjectGuidanceResult, ProjectGuidanceView, UpdateProjectGuidanceResult } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // 118-2: the project settings' guidance page, served by the real Host over a library with one damaged row.
@@ -21,4 +21,22 @@ test("118-2 the guidance page marks only the row whose sources cannot be read, a
   assert.ok(row(plain).includes("没有来源") && !row(plain).includes("暂时无法读取来源"), "an entry with no sources is not marked");
   const inactive = html.split("guidance-inactive-list")[1]!.split("</ul>")[0]!;
   assert.ok(inactive.includes(`data-guidance-edit="${off}"`) && inactive.includes(`data-guidance-action="restore" data-guidance-id="${off}"`));
+});
+
+test("the project settings route undoes only the displayed guidance revision and keeps earlier versions readable", async t => {
+  const { web, createProject } = await openTestHome(t), project = await createProject("Guidance");
+  const base = `/projects/${project.project_id}/api/project-guidance`;
+  const added = await web.post<AddProjectGuidanceResult>(base, { kind: "context", content: "Original", source_refs: ["source:1"] });
+  const path = base + "/" + added.entry.guidance_id;
+  const edit = { action: "edit", kind: "constraint", content: "Edited", source_refs: ["source:2"] };
+  const changed = await web.post<UpdateProjectGuidanceResult>(path, edit);
+  const undo = { action: "undo", undo_revision_id: changed.revision.revision_id, idempotency_key: "undo" };
+  const restored = await web.post<UpdateProjectGuidanceResult>(path, undo);
+  assert.deepEqual([restored.entry.content, restored.entry.source_refs, restored.entry.revision], ["Original", ["source:1"], 3]);
+  assert.equal((await web.post<UpdateProjectGuidanceResult>(path, undo)).replayed, true);
+  const again = await web.post<UpdateProjectGuidanceResult>(path, edit);
+  await assert.rejects(web.post(path, { ...undo, idempotency_key: "earlier" }), { code: "projects.guidance.undo_changed" });
+  const current = await web.get<ProjectGuidanceView>(base);
+  assert.deepEqual(current.entries, [again.entry]);
+  assert.deepEqual(current.revisions.map(r => [r.revision, r.content]), [[4, "Edited"], [3, "Original"], [2, "Edited"], [1, "Original"]]);
 });

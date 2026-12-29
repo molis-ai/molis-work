@@ -240,7 +240,7 @@ function writeGuidanceRevision(
     eventId: randomUUID(), projectId, actorId, type: eventType,
     objectType: PROJECT_GUIDANCE_OBJECT_TYPE, objectId: entry.guidance_id, reason: entry.reason, payload, at,
   });
-  return cursor;
+  return { cursor, revisionId };
 }
 
 /** The entry as this write leaves it, or as it already was: `changed` says which. */
@@ -273,7 +273,7 @@ function changeGuidance(
   db.prepare(`UPDATE guidance_entries SET revision = ?, active = ?, kind = ?, content = ?, content_hash = ?, source_refs_json = ?,
     confirmation_summary = ?, reason = ?, updated_by = ?, updated_at = ? WHERE guidance_id = ? AND project_id = ?`)
     .run(revision, active ? 1 : 0, kind, content, contentHash, sourcesJson, confirmation_summary, reason, actorId, at, guidance_id, projectId);
-  const cursor = writeGuidanceRevision(ctx, projectId, actorId, { guidance_id, revision, kind, content, content_hash: contentHash, active, change_kind, confirmation_summary, reason },
+  const { cursor } = writeGuidanceRevision(ctx, projectId, actorId, { guidance_id, revision, kind, content, content_hash: contentHash, active, change_kind, confirmation_summary, reason },
     sourcesJson, at, `${PROJECT_GUIDANCE_EVENT_PREFIX}${change_kind}`,
     { revision, kind, content_hash: contentHash, active, source_refs: sourcesChanged ? next.source_refs : current.source_refs });
   return written(cursor, true);
@@ -296,21 +296,39 @@ function addGuidance(ctx: GuidanceContext, projectId: string, actorId: string, i
       const existing = matches.find(entry => entry.active) ?? matches[0];
       if (existing) {
         if (existing.active) return { entry: existing, created: false, changed: false, observed_event_cursor: journal.eventCursor(projectId) };
-        const { entry, changed, observed_event_cursor } = changeGuidance(ctx, projectId, actorId, existing, at,
+        const { entry, revision, changed, observed_event_cursor } = changeGuidance(ctx, projectId, actorId, existing, at,
           { kind, content, source_refs: null, active: true, reason, confirmation_summary });
-        return { entry, created: false, changed, observed_event_cursor };
+        return { entry, revision_id: revision.revision_id, created: false, changed, observed_event_cursor };
       }
       const guidanceId = randomUUID(), position = all.reduce((max, entry) => Math.max(max, entry.position), 0) + 1, sourcesJson = JSON.stringify(sourceRefs);
       db.prepare(insertValuesSql("guidance_entries", ENTRY_COLUMNS))
         .run(guidanceId, projectId, position, 1, 1, kind, content, contentHash, sourcesJson, actorId, confirmation_summary, reason, at, actorId, at);
-      const cursor = writeGuidanceRevision(ctx, projectId, actorId, {
+      const { cursor, revisionId } = writeGuidanceRevision(ctx, projectId, actorId, {
         guidance_id: guidanceId, revision: 1, kind, content, content_hash: contentHash,
         active: true, change_kind: "created", confirmation_summary, reason,
       }, sourcesJson, at, `${PROJECT_GUIDANCE_EVENT_PREFIX}added`, { kind, content_hash: contentHash, position, revision: 1, source_refs: sourceRefs });
-      return { entry: guidanceEntry(listEntries(db, projectId), guidanceId), created: true, changed: true, observed_event_cursor: cursor };
+      return { entry: guidanceEntry(listEntries(db, projectId), guidanceId), revision_id: revisionId, created: true, changed: true, observed_event_cursor: cursor };
     },
   );
   return { ...outcome, replayed };
+}
+
+/** Read both sides of the person's change under the same write lock that will append its undo. */
+function beforeRevision(db: ProjectsSqliteDatabase, current: ProjectGuidanceEntryRecord, actorId: string, revisionId: string) {
+  const [latest, previous] = db.prepare(`SELECT * FROM guidance_revisions WHERE project_id = ? AND guidance_id = ?
+    AND revision BETWEEN ? AND ? ORDER BY revision DESC`).all(current.project_id, current.guidance_id, current.revision - 1, current.revision) as Row[];
+  const unavailable = () => errors.undo_unavailable("Cannot read the previous guidance state", { key: "workbench.project-guidance.error.undo-unavailable" });
+  if (!latest || latest.revision !== current.revision) throw unavailable();
+  if (latest.revision_id !== revisionId || latest.changed_by !== actorId) {
+    throw errors.undo_changed("This guidance revision is no longer the person's current change", { key: "workbench.project-guidance.error.undo-changed" });
+  }
+  if (current.revision === 1) return { kind: current.kind, content: current.content, source_refs: null, active: false };
+  if (!previous) throw unavailable();
+  const before = revisionOf(previous);
+  // A write that left unreadable sources untouched can still be undone without replacing them with an empty list.
+  const sameSources = previous.source_refs_json === latest.source_refs_json;
+  if (!sameSources && before.sources_unreadable) throw unavailable();
+  return { kind: before.kind, content: before.content, source_refs: sameSources ? null : before.source_refs, active: before.active };
 }
 
 function updateGuidance(ctx: GuidanceContext, projectId: string, actorId: string, input: UpdateProjectGuidanceInput): UpdateProjectGuidanceResult {
@@ -320,7 +338,8 @@ function updateGuidance(ctx: GuidanceContext, projectId: string, actorId: string
   const kind = input.kind == null ? null : String(input.kind).trim();
   const content = input.content == null ? null : asWritten(input.content);
   const sourceRefs = input.source_refs == null ? null : normalizeSourceRefs(input.source_refs);
-  if (!(["edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid("Invalid project guidance action", { key: "common.error.invalid" });
+  if (!(["edit", "deactivate", "restore", "undo"] as const).includes(action)) throw errors.action_invalid("Invalid project guidance action", { key: "common.error.invalid" });
+  if (action === "undo" && !input.undo_revision_id) throw errors.invalid("Missing guidance revision to undo", { key: "common.error.invalid" });
   const guidanceId = input.guidance_id.trim();
   if (!guidanceId) throw errors.invalid("Missing project guidance ID", { key: "common.error.invalid" });
   if (action === "edit") {
@@ -329,9 +348,14 @@ function updateGuidance(ctx: GuidanceContext, projectId: string, actorId: string
   }
   const { outcome, replayed } = runIdempotentWrite<WriteOutcome<UpdateProjectGuidanceResult>>(
     ctx, projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.update, input.idempotency_key,
-    { project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason, confirmation_summary },
+    { project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason, confirmation_summary,
+      ...(action === "undo" && { undo_revision_id: input.undo_revision_id }) },
     (at) => {
       const current = guidanceEntry(listEntries(db, projectId), guidanceId), notes = { reason, confirmation_summary };
+      if (action === "undo") {
+        const before = beforeRevision(db, current, actorId, input.undo_revision_id!);
+        return changeGuidance(ctx, projectId, actorId, current, at, { ...notes, ...before });
+      }
       return changeGuidance(ctx, projectId, actorId, current, at, action === "edit"
         ? { ...notes, kind: kind as ProjectGuidanceKind, content: content!, source_refs: sourceRefs, active: true }
         : { ...notes, kind: current.kind, content: current.content, source_refs: null, active: action === "restore" });
@@ -383,14 +407,16 @@ function decideGuidance(ctx: GuidanceContext, projectId: string, actorId: string
     const key = `guidance-proposal:${proposalId}`, reason = proposal.reason;
     // Sources that cannot be read back are not passed on: an edit then keeps the entry's own.
     const sources = proposal.sources_unreadable ? {} : { source_refs: proposal.source_refs };
-    const { entry, changed } = proposal.action === "add"
+    const result = proposal.action === "add"
       ? addGuidance(ctx, projectId, actorId, { kind: proposal.kind!, content: proposal.content!, ...sources, reason, idempotency_key: key })
       : updateGuidance(ctx, projectId, actorId, {
         guidance_id: proposal.guidance_id!, action: proposal.action, reason, idempotency_key: key,
         ...(proposal.action === "edit" ? { kind: proposal.kind!, content: proposal.content!, ...sources } : {}),
       });
     drop();
-    return { decision: "accept", entry, applied: changed ? proposal.action : null };
+    const { entry, changed } = result;
+    const revisionId = "revision" in result ? result.revision.revision_id : result.revision_id;
+    return { decision: "accept", entry, applied: changed ? proposal.action : null, ...(changed && { revision_id: revisionId }) };
   });
 }
 

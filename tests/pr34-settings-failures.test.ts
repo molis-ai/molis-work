@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import type { DecideProjectGuidanceProposalInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // Minimal in-memory DOM + globalThis stubs installed before importing browser modules
@@ -1226,7 +1227,10 @@ async function guidanceDirectory(fromMemory = false) {
       parseFromString(current: string) {
         const temp = page.createElement("div");
         temp.innerHTML = guidanceForm;
-        temp.querySelector("[data-project-guidance-json]")!.textContent = JSON.stringify({ entries: [] });
+        temp.querySelector("[data-project-guidance-json]")!.textContent = JSON.stringify({
+          entries: [{ guidance_id: "fresh", revision: 1, content: current }],
+          revisions: [{ guidance_id: "fresh", revision: 1, revision_id: "first" }],
+        });
         temp.querySelector("[data-current]")!.textContent = current;
         Object.assign(temp.querySelector("form")!, { reset: () => {} });
         return temp;
@@ -1253,7 +1257,7 @@ async function guidanceDirectory(fromMemory = false) {
       if (url !== "/projects/p1/api/project-guidance" || !init.body) throw new Error("Unexpected request " + url);
       writes.push(init.body.content);
       await save.promise;
-      return { changed: true, entry: { guidance_id: "fresh", content: init.body.content } };
+      return { changed: true, entry: { guidance_id: "fresh", content: init.body.content }, revision_id: "first" };
     }, { show: (target: FakeElement, error: Error) => { target.textContent = error.message; } }),
   };
   browserModule("settings/reread", realm);
@@ -1273,6 +1277,100 @@ async function guidanceDirectory(fromMemory = false) {
   const content = form.querySelector("textarea")!;
   if (!fromMemory) content.value = "My  draft";
   return { open, form, content, root, save, writes, reads, takes, submit: () => form.dispatchEvent(new FakeEvent("submit")) };
+}
+
+async function guidanceProposal(t: import("node:test").TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
+  const { shippedPagePack, pageTextForPacks } = await import("./fixtures/page-text-packs.js");
+  const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const { createProjectGuidanceDocumentRenderer } = await import("../apps/workbench/src/project-settings-pages.js");
+  const { createProjectGuidance, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } = await import("@molis-ai/molis-work-module-projects");
+  const { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal, LocalSqliteStorage } = await import("@molis-ai/molis-work-storage");
+  const library = new LocalSqliteStorage(":memory:");
+  t.after(() => library.close());
+  const { db } = library;
+  db.exec(PROJECT_ROOT_SCHEMA_SQL + LOCAL_JOURNAL_SCHEMA_SQL + PROJECT_GUIDANCE_SCHEMA_SQL);
+  writeProjectRoot(db, "p1", "2026-11-18T00:00:00.000Z");
+  const guidance = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), requestHash: JSON.stringify });
+  const added = guidance.add("p1", "me", { kind: "context", content: "Original", source_refs: ["source:1"], idempotency_key: "add" });
+  const { guidance_id } = added.entry;
+  const { proposal } = guidance.propose("p1", "assistant", {
+    action: "edit", guidance_id, kind: "constraint", content: "Proposed", source_refs: ["source:2"], idempotency_key: "proposal",
+  });
+  const later = () => guidance.update("p1", "other", {
+    action: "edit", guidance_id, kind: "workflow", content: "Newer", source_refs: ["source:3"], idempotency_key: "other",
+  });
+  const render = createProjectGuidanceDocumentRenderer({ escapeHtml: sdkUi.escapeHtml, formatDate: String, icon: sdkUi.icon });
+  const page = new FakeDocument(), storage = new Map<string, string>(), requests: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  const path = "/projects/p1/api/project-guidance/";
+  const client = browserModule("settings/project/guidance", {
+    document: page, HTMLElement: FakeElement, location: { search: "" }, t: { text }, queueMicrotask, URLSearchParams,
+    sessionStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
+    molisWorkRereadSettings: async () => load(),
+    molisWorkRequest: Object.assign(async (url: string, { body }: { body: DecideProjectGuidanceProposalInput | UpdateProjectGuidanceInput }) => {
+      requests.push(url);
+      if ("decision" in body) {
+        const result = guidance.decide("p1", "me", { proposal_id: proposal.proposal_id, decision: body.decision });
+        if (when === "before-read") later();
+        return result;
+      }
+      await gate.promise;
+      return guidance.update("p1", "me", { ...body, guidance_id });
+    }, molisWorkRequestMock),
+  });
+  function load() {
+    page.body.dataset.routePrefix = "/projects/p1";
+    page.body.innerHTML = render(guidance.read("p1"));
+    client.mount(page.body);
+  }
+  load();
+  page.querySelector('[data-guidance-proposal-decide="accept"]')!.click();
+  await flush();
+  const undo = () => page.querySelector("[data-guidance-undo]")!;
+  const notice = () => page.querySelector("[data-guidance-receipt-text]")!.textContent;
+  if (when !== "before-read") {
+    assert.equal(undo().hidden, false);
+    assert.equal(page.querySelector("[data-guidance-entry] p")!.textContent, "Proposed");
+    undo().click();
+    assert.deepEqual(requests, [path + "proposals/" + proposal.proposal_id, path + guidance_id]);
+    if (when === "in-flight") later();
+    if (when === "damaged") db.prepare("UPDATE guidance_revisions SET source_refs_json = '{' WHERE revision_id = ?").run(added.revision_id!);
+    gate.resolve();
+    await flush();
+  } else assert.deepEqual(requests, [path + "proposals/" + proposal.proposal_id]);
+  assert.equal(undo().hidden, true);
+  const current = guidance.read("p1").entries.map(e => [e.kind, e.content, e.source_refs, e.revision]);
+  const history = page.querySelectorAll(".guidance-history-full").map(e => e.querySelector("dd")!.textContent);
+  if (when === "damaged") {
+    assert.deepEqual(history, ["Proposed", "Original"]);
+    assert.deepEqual(current, [["constraint", "Proposed", ["source:2"], 2]]);
+    return notice();
+  }
+  const expected = when === "none" ? "Original" : "Newer";
+  assert.equal(page.querySelector("[data-guidance-entry] p")!.textContent, expected);
+  assert.deepEqual(history, [expected, "Proposed", "Original"]);
+  assert.deepEqual(current, when === "none" ? [["context", "Original", ["source:1"], 3]] : [["workflow", "Newer", ["source:3"], 3]]);
+  return notice();
+}
+
+test("project guidance undo restores the proposal's preceding text, kind and sources in one write", async t => {
+  assert.equal(await guidanceProposal(t, "en", "none"), "Undone.");
+});
+
+test("project guidance undo reports an unreadable previous source without clearing it", async t => {
+  assert.equal(await guidanceProposal(t, "zh", "damaged"), "无法完整读取原版本，未撤销。可在「版本记录」查看已有内容。");
+});
+
+for (const [locale, expected] of [
+  ["zh", "这条项目说明已有新版本，未撤销。可在「版本记录」查看旧版。"],
+  ["en", "This guidance has changed. Nothing was undone. See Revision history for earlier versions."],
+  ["ja", "このガイドは更新されたため、元に戻しませんでした。以前の版は「改訂履歴」で確認できます。"],
+] as const) {
+  for (const when of ["before-read", "in-flight"] as const) {
+    test("project guidance undo keeps later edits and shows the earlier versions " + locale + " " + when, async t => {
+      assert.equal(await guidanceProposal(t, locale, when), expected);
+    });
+  }
 }
 
 test("project guidance keeps edits to a draft brought from memory after retrying and changing sections", async () => {

@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AddProjectGuidanceInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { projectGuidanceActions as actions, type AddProjectGuidanceInput, type UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { LocalProjectDatabase, projectGuidanceActionProvider } from "@molis-ai/molis-work-app-local-host/testing";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createProjectGuidance, writeProjectRoot, type ProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
@@ -193,6 +194,118 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
     (store.db.prepare("SELECT COUNT(*) AS count FROM project_review_decisions").get() as { count: number }).count,
     0,
   );
+});
+
+test("project guidance undo through the page's provider checks the current history before writing", async t => {
+  const { store, guidance } = fixture(t);
+  const project = "board-1";
+  let beforeWrite: (() => void) | undefined;
+  const service = new ActionService(undefined, { beforeEffect: () => { beforeWrite?.(); } });
+  service.registerProvider(projectGuidanceActionProvider(project, store.db));
+  const caller: ActionCallContext = {
+    actor_id: "me", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["projects:guidance-read", "projects:guidance"],
+  };
+  const page = bindActionClient(service, () => caller);
+  const original = await page.invoke(actions.add, { kind: "context", content: "Original", source_refs: ["source:1"], idempotency_key: "add" });
+  const guidance_id = original.entry.guidance_id;
+  const edit = { action: "edit" as const, guidance_id, kind: "constraint" as const, content: "New", source_refs: ["source:2"], idempotency_key: "edit" };
+  const { proposal } = guidance.propose(project, "assistant", edit);
+  const accepted = await page.invoke(actions.decide, { proposal_id: proposal.proposal_id, decision: "accept" });
+  const undo = { action: "undo" as const, guidance_id, undo_revision_id: accepted.revision_id, idempotency_key: "undo" };
+  const writeOnly = bindActionClient(service, () => ({ ...caller, permissions: ["projects:guidance"] }));
+  await assert.rejects(writeOnly.invoke(actions.update, undo), { code: "actions.forbidden" });
+  assert.deepEqual(guidance.read(project).entries, [accepted.entry]);
+  const restored = await page.invoke(actions.update, undo);
+  assert.deepEqual([restored.entry.content, restored.entry.source_refs], ["Original", ["source:1"]]);
+  const edited = await writeOnly.invoke(actions.update, edit);
+  beforeWrite = () => { guidance.update(project, "other", { ...edit, content: "Later", source_refs: ["source:3"] }); };
+  await assert.rejects(page.invoke(actions.update, { ...undo, undo_revision_id: edited.revision.revision_id, idempotency_key: "late" }),
+    { code: "projects.guidance.undo_changed" });
+  assert.deepEqual(guidance.read(project).entries.map(e => [e.content, e.source_refs]), [["Later", ["source:3"]]]);
+});
+
+test("project guidance undo restores only the preceding revision, including a sources-only change and a retry", t => {
+  const { guidance } = fixture(t);
+  const project = "board-1", person = "user-1";
+  const original = { kind: "context" as const, content: "Original\r\n  原文", source_refs: ["source:1"] };
+  const added = guidance.add(project, person, { ...original, idempotency_key: "add" });
+  const guidance_id = added.entry.guidance_id;
+  const propose = (key: string, source: string) => guidance.propose(project, "assistant", {
+    action: "edit", guidance_id, ...original, source_refs: [source], idempotency_key: key,
+  }).proposal.proposal_id;
+  const proposal_id = propose("suggest", "source:2");
+  const edit = { action: "edit" as const, guidance_id, ...original, source_refs: ["source:1b"], idempotency_key: "edit" };
+  guidance.update(project, "other", edit);
+  const accepted = guidance.decide(project, person, { decision: "accept", proposal_id });
+  assert.deepEqual(accepted.entry?.source_refs, ["source:2"]);
+  assert.equal(accepted.revision_id, guidance.read(project).revisions[0]!.revision_id);
+  const undo = { action: "undo" as const, guidance_id, undo_revision_id: accepted.revision_id, idempotency_key: "undo" };
+  const restored = guidance.update(project, person, undo);
+  assert.deepEqual([restored.entry.content, restored.entry.source_refs, restored.entry.revision], [original.content, ["source:1b"], 4]);
+  assert.deepEqual(guidance.read(project).revisions.map(r => r.source_refs), [["source:1b"], ["source:2"], ["source:1b"], ["source:1"]]);
+  const next = guidance.update(project, "other", { ...edit, content: "Later", idempotency_key: "later" });
+  assert.deepEqual(guidance.update(project, person, undo), { ...restored, replayed: true });
+  assert.deepEqual(guidance.read(project).entries, [next.entry], "a late retry can't write over a later edit");
+  assert.throws(() => guidance.update(project, person, { ...undo, undo_revision_id: added.revision_id }),
+    { code: "projects.guidance.idempotency_key_reused" });
+});
+
+test("project guidance undo checks the person, entry and exact current change even after the wording returns", t => {
+  const { guidance, store } = fixture(t);
+  const project = "board-1", person = "user-1";
+  const add = (content: string) => guidance.add(project, person, { kind: "context", content, idempotency_key: content });
+  const original = add("Original"), other = add("Another");
+  const guidance_id = original.entry.guidance_id;
+  const edit = { action: "edit" as const, guidance_id, kind: "constraint" as const, content: "New", source_refs: ["source:2"], idempotency_key: "edit" };
+  const changed = guidance.update(project, person, edit);
+  const undo = { action: "undo" as const, guidance_id, undo_revision_id: changed.revision.revision_id, idempotency_key: "undo" };
+  const events = () => store.db.prepare("SELECT COUNT(*) AS n FROM events").get();
+  const conflict = { code: "projects.guidance.undo_changed", text_key: "workbench.project-guidance.error.undo-changed" };
+  assert.throws(() => guidance.update(project, "other", undo), conflict);
+  assert.throws(() => guidance.update(project, person, { ...undo, guidance_id: other.entry.guidance_id }), conflict);
+  assert.throws(() => guidance.update(project, person, { ...undo, undo_revision_id: undefined }), { code: "projects.guidance.invalid" });
+  guidance.update(project, "other", { ...edit, content: "In between", source_refs: ["source:3"] });
+  const returned = guidance.update(project, person, { ...edit, idempotency_key: "back" });
+  assert.equal(returned.entry.content, changed.entry.content);
+  const before = guidance.read(project), cursor = events();
+  assert.throws(() => guidance.update(project, person, undo), conflict);
+  assert.deepEqual(guidance.read(project), before);
+  assert.deepEqual(events(), cursor);
+  const off = guidance.update(project, person, { guidance_id, action: "deactivate", idempotency_key: "stop" });
+  assert.equal(guidance.update(project, person, { ...undo, undo_revision_id: off.revision.revision_id }).entry.active, true);
+  const undoneAdd = guidance.update(project, person, { ...undo, guidance_id: other.entry.guidance_id, undo_revision_id: other.revision_id, idempotency_key: "undo-add" });
+  assert.equal(undoneAdd.entry.active, false);
+  const again = guidance.add(project, person, { kind: "context", content: "Another", idempotency_key: "again" });
+  assert.equal(again.created, false);
+  assert.equal(again.entry.active, true);
+  assert.equal(guidance.update(project, person, { ...undo, guidance_id: other.entry.guidance_id, undo_revision_id: again.revision_id, idempotency_key: "undo-restore" }).entry.active, false);
+});
+
+test("project guidance undo preserves unreadable sources in place and refuses a missing or unreadable prior version", t => {
+  const { guidance, store } = fixture(t);
+  const project = "board-1", person = "user-1";
+  const added = guidance.add(project, person, { kind: "context", content: "Original", source_refs: ["source:1"], idempotency_key: "add" });
+  const guidance_id = added.entry.guidance_id;
+  const broken = '{"broken":';
+  for (const table of ["guidance_entries", "guidance_revisions"]) {
+    store.db.prepare(`UPDATE ${table} SET source_refs_json = ? WHERE guidance_id = ?`).run(broken, guidance_id);
+  }
+  const edit = { action: "edit" as const, guidance_id, kind: "context" as const, content: "Edited", idempotency_key: "edit" };
+  const changed = guidance.update(project, person, edit);
+  const undo = { action: "undo" as const, guidance_id, undo_revision_id: changed.revision.revision_id, idempotency_key: "undo" };
+  const restored = guidance.update(project, person, undo);
+  assert.equal(restored.entry.content, "Original");
+  assert.equal(restored.entry.sources_unreadable, true);
+  assert.deepEqual(store.db.prepare("SELECT source_refs_json FROM guidance_entries WHERE guidance_id = ?").get(guidance_id), { source_refs_json: broken });
+  const replaced = guidance.update(project, person, { ...edit, source_refs: ["source:2"], idempotency_key: "replace" });
+  const unavailable = { code: "projects.guidance.undo_unavailable", text_key: "workbench.project-guidance.error.undo-unavailable" };
+  const revert = () => guidance.update(project, person, { ...undo, undo_revision_id: replaced.revision.revision_id, idempotency_key: "revert" });
+  assert.throws(revert, unavailable);
+  assert.deepEqual(guidance.read(project).entries, [replaced.entry]);
+  store.db.prepare("DELETE FROM guidance_revisions WHERE revision_id = ?").run(restored.revision.revision_id);
+  assert.throws(revert, unavailable);
+  assert.deepEqual(guidance.read(project).entries, [replaced.entry]);
 });
 
 test("project guidance rejects an unknown kind and empty content, and sets no project total", t => {

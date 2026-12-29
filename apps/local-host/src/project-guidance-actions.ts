@@ -31,7 +31,16 @@ export function projectGuidanceActionProvider(projectId: string, db: SqliteDatab
   const handlers: ActionHandlerBinding[] = [
     bindActionHandler(a.read, (_input, caller) => { actor(caller); return store.read(projectId); }),
     bindActionHandler(a.add, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.add(projectId, who, input); }),
-    bindActionHandler(a.update, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.update(projectId, who, input); }),
+    bindActionHandler(a.update, async (input, caller) => {
+      const who = actor(caller);
+      // Only undo reads the preceding revision. Keep the same history access the settings page uses through the last await.
+      const history = input.action === "undo" ? caller.retainAuthority?.([pinnedProjectGuidanceRead]) : undefined;
+      if (input.action === "undo" && !history) throw new ActionError("actions.forbidden", "Guidance history access unavailable", { text_key: "common.error.forbidden" });
+      if (history) await history();
+      await caller.beforeEffect();
+      history?.assertCurrent();
+      return store.update(projectId, who, input);
+    }),
     // The Assistant, an Agent or a workflow only proposes; the person's decide writes (user 2026-12-06, C-05).
     bindActionHandler(a.propose, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.propose(projectId, who, input); }),
     bindActionHandler(a.withdraw, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.withdraw(projectId, who, input); }),

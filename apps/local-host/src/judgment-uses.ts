@@ -4,6 +4,7 @@ import type { PluginJudgmentRule } from "@molis-ai/molis-work-contracts/platform
 import { actionSchemaAccepts, judgmentMismatchUnavailable, subjectOfferMismatch, type RegisteredJudgmentUses } from "@molis-ai/molis-work-kernel";
 import { isReadyToEvaluate, ruleFunctionAction, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
+import { actionProviderReaders, providerWord } from "./ui-text-provider.js";
 import { actionErrorKind, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
 
@@ -143,6 +144,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
     /** The declared uses whose owner lists its slots to this caller, each with those slots. */
     async places(caller: ActionCallContext, registered: readonly RegisteredJudgmentUses[], rule: ActionReference): Promise<JudgmentRulePlace[]> {
       const lists = await matchingActions(actions, caller, definition => judgmentSlotUse(definition, "slots") !== undefined);
+      const readers = actionProviderReaders(owner => ports.projectReaders?.get(owner), undefined, ports.homeDirectory);
       const found = await Promise.all(lists.filter(view => view.availability.available).map(async view => {
         let listed: Partial<JudgmentSlots> | null;
         // An owner that cannot list its places leaves the others' standing.
@@ -161,7 +163,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
           caller.signal?.throwIfAborted();
           if (error.code !== "actions.model_required") refused = { available: false, code: error.code, reason: error.message, ...(error.text_key ? { text_key: error.text_key } : {}), ...(error.text_args ? { text_args: error.text_args } : {}) } as ActionAvailability;
         }
-        return slots.map((slot): JudgmentRulePlace => ({ use_id: use.use_id, use_title: use.title, provider_id: source.provider.provider_id, provider_title: source.provider.title,
+        return slots.map((slot): JudgmentRulePlace => ({ use_id: use.use_id, use_title: modelReadsAction(caller) ? use.title : providerWord(readers, source.provider, use.title, use.title_text), provider_id: source.provider.provider_id, provider_title: source.provider.title,
           slot_id: slot.slot_id, title: slot.title, ...(slot.href ? { href: slot.href } : {}),
           state: !slot.rule ? "none" : sameReference(slot.rule, rule) ? slot.enabled ? "on" : "off" : slot.enabled ? "other" : "none",
           availability: refused.available ? slot.availability ?? refused : refused }));

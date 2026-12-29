@@ -10,13 +10,13 @@ import { INSTALL_DETAIL_STYLES } from "./install-details.js";
  * The middle can scroll when a package asks for more than the cap holds.
  * A tile that lists exact addresses (`[data-addresses]`: the sites a package reaches, a service it reaches with the person's account) is
  * its name and note, then one 16px monospaced line per address, at most three, the last folding the rest.
- * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and an
- * upgrade's three chips take two lines. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
+ * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and the
+ * named author has a separate line. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
  */
 export const PACKAGE_INSTALL_AREA_STYLES = `
 ${INSTALL_DETAIL_STYLES}
 .install-sheet__main > .install-facts { margin: 0 20px 8px; }
-.install-sheet__head > button { flex: none; }
+.install-sheet__head > button { grid-area: 1 / 3; }
 .install-sheet__lasting { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
 .install-sheet{position:relative;gap:0;padding:0;border-radius:16px;background:var(--paper);box-shadow:none}
 .install-sheet::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--line-strong);pointer-events:none}
@@ -24,19 +24,18 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__by{display:inline-flex;align-items:center;gap:6px;flex:none}.install-sheet__by svg{width:14px;height:14px}.install-sheet__by strong{font-weight:var(--weight-strong,600)}
 .install-sheet__guard{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.8}
 .install-sheet__main{min-height:0;overflow:auto;overscroll-behavior:contain}
-.install-sheet__head{display:flex;align-items:center;gap:12px;box-sizing:border-box;height:76px;padding:14px 20px 12px}
+.install-sheet__head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:14px 20px 12px}
 .install-sheet__app{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent)}
 .install-sheet__app svg{width:22px;height:22px}
-.install-sheet__id{flex:1;min-width:0;display:grid;gap:6px}
 .install-sheet__name{display:flex;align-items:center;gap:8px;min-width:0;height:22px}
 .install-sheet__name strong{min-width:0;overflow:hidden;font-size:17px;line-height:22px;font-weight:var(--weight-strong,600);text-overflow:ellipsis;white-space:nowrap}
 .install-sheet__ver{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--rail);color:var(--muted);font-size:11px;font-weight:var(--weight-strong,600);font-variant-numeric:tabular-nums}
 .install-sheet__ver[data-new]{background:var(--action);color:var(--action-ink)}
 .install-sheet__arrow{flex:none;display:inline-grid;color:var(--muted)}.install-sheet__arrow svg{width:12px;height:12px}
-.install-sheet__meta{display:flex;gap:6px;min-width:0;height:22px;overflow:hidden}
-.install-sheet__chips{flex:0 1 auto;display:flex;gap:6px;min-width:0;height:22px;overflow:hidden}
-.install-sheet__chips[data-center]{flex:none;flex-wrap:wrap;justify-content:center;max-width:100%}
-.install-sheet__author{flex:0 0 auto;max-width:100%;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:22px;text-overflow:ellipsis;white-space:nowrap}
+.install-sheet__meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.install-sheet__chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.install-sheet__chips[data-center]{flex:none;justify-content:center;max-width:100%}
+.install-sheet__author{color:var(--muted);font-size:12px;line-height:22px;overflow-wrap:anywhere}
 .install-chip{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--rail);color:var(--ink-soft);font-size:12px;white-space:nowrap}
 .install-chip svg{flex:none;width:12px;height:12px}.install-chip>span{overflow:hidden;text-overflow:ellipsis}
 .install-sheet__replacement{margin:0 20px 8px;color:var(--ink-soft);font-size:13px;line-height:18px;overflow-wrap:anywhere}
@@ -113,8 +112,8 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__line p{flex:1;min-width:0;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}.install-sheet__line p:focus{outline:none}
 @container (max-width:479.98px){
 .install-sheet__guard{display:none}
-.install-sheet__head{gap:10px;height:70px;padding:12px 12px 8px}.install-sheet__head:not([data-rows="1"]){align-items:flex-start}.install-sheet__head[data-rows="2"]{height:98px}
-.install-sheet__meta{flex-wrap:wrap;height:auto}.install-sheet__meta>*{flex:1 0 100%;max-width:none}
+.install-sheet__head{column-gap:10px;padding:12px 12px 8px}
+.install-sheet__author{flex-basis:100%}
 .install-sheet__app{width:36px;height:36px;border-radius:10px}.install-sheet__app svg{width:18px;height:18px}
 .install-sheet__replacement{margin:0 12px 6px}
 .install-sheet__news{margin:0 12px 8px}

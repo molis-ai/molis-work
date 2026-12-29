@@ -18,7 +18,8 @@ html body.immersive-workbench[data-assistant-max] {
   & [data-assistant-directory=open] { --talk-left:var(--conversation-width) }
   &[data-assistant-start] [data-assistant-directory] {
     /* In the middle, unless a tall draft needs the height below it. */
-    --talk-top:max(var(--conversation-top) + 8px,min(var(--conversation-top) + (100dvh - var(--conversation-top) - clamp(20px,9dvh,132px)) / 2 - 2px,100dvh - var(--talk-h,0px) - var(--talk-rise,0px) - var(--talk-note,0px) - var(--talk-rest)));
+    --talk-start:calc(var(--conversation-top) + 8px);
+    --talk-top:max(var(--talk-start),min(var(--conversation-top) + (100dvh - var(--conversation-top) - clamp(20px,9dvh,132px)) / 2 - 2px,100dvh - var(--talk-h,0px) - var(--talk-rise,0px) - var(--talk-note,0px) - var(--talk-rest)));
     --talk-foot:calc(100dvh - var(--talk-top) + 10px);
   }
   & .workbench-bar :is(.work-line-slot,.bar-center:not(.work-line-slot *)) { position:fixed; left:calc(var(--talk-left) + var(--talk-l)); right:auto; top:auto; bottom:var(--talk-bottom); width:var(--talk-w); box-sizing:border-box }
@@ -202,6 +203,18 @@ html body.immersive-workbench[data-assistant-max] {
   }
   &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
     --capsule-pad:11px; --capsule-corner:24px;
+    /* Keep the editor and Send in reach. The files scroll in the space the other rows leave. */
+    &:has(> .assistant-composer .mw-composer__files:not(:empty)) {
+      display:flex; flex-direction:column; max-height:calc(100dvh - var(--talk-start) - var(--talk-bottom) - var(--talk-rise,0px));
+      & > :is(.assistant-context-strip,.assistant-next-row) { flex-shrink:0 }
+      & > .assistant-composer { display:grid; min-height:0 }
+      & > .assistant-composer > .mw-composer { min-height:0 }
+      & .mw-composer__files { align-self:stretch; overflow-y:auto }
+      /* Share the row with Send so a file still has a full touch target. */
+      @media (max-height:455px) {
+        & > .assistant-composer .mw-composer__text { grid-area:7/5/8/6; padding:0 var(--capsule-gap) }
+      }
+    }
     & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text { grid-area:5/1/6/-1; padding:7px 8px 11px }
     & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { max-height:min(154px,21dvh); font-size:16px; line-height:25px }
     & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height:27px; max-height:27px }

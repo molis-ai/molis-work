@@ -274,6 +274,36 @@ test("ASC-73 ASC-75: a ready official login is the row's one click; account mana
   assert.doesNotMatch(jiraMain, /<input[^>]* required/, "server-owned workspace settings must not block the browser login button");
 });
 
+test("show setup and usage conditions before filling a service form, including verification costs on replacement", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    for (const id of ["intercom", "brave-search", "tavily"]) {
+      const card = cards.find(row => row.connector_id === id)!;
+      const method = card.method_options!.find(option => option.kind === "token")!;
+      assert.ok(method.note && card.auth_help && method.note !== card.auth_help);
+      const settings = renderDirectory({ connectors: [card], connector_connections: [{
+        connection_id: "11111111-1111-4111-8111-111111111111", service_id: id, display_name: card.title,
+        account_label: "account", auth_method: "token", source: "managed", enabled: true, state: "connected",
+      }] }, locale);
+      const request = renderDirectory({ connectors: [card], connector_setup: {
+        id: "setup", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+        setup: { service_id: id, method: "token", display_name: card.title },
+      } }, locale);
+      const beforeInput = (html: string, form: string) => {
+        const markup = html.split(form)[1]?.split("</form>")[0];
+        assert.ok(markup && markup.includes("data-connector-token"), `${locale} ${id} ${form}`);
+        return markup.split("data-connector-token")[0]!;
+      };
+      for (const page of [settings, request]) {
+        const instructions = beforeInput(page, "data-connector-auth=");
+        assert.ok(instructions.includes(method.note), `${locale} ${id} setup`);
+        assert.ok(instructions.includes(card.auth_help), `${locale} ${id} usage`);
+      }
+      assert.ok(beforeInput(settings, "data-connection-replace=").includes(card.auth_help));
+    }
+  });
+});
+
 test("composite credentials keep separate labeled inputs when adding and replacing an account", () => {
   const card = HOST_CONNECTOR_DIRECTORY.find(c => c.connector_id === "jira")!;
   const html = renderDirectory({ connectors: [{ ...card }], connector_connections: [{

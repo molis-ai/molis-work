@@ -10434,7 +10434,6 @@
     "workbench.settings-connector-guide.open-official-console-prepare-app": "Open the official console and prepare an app",
     "workbench.settings-connector-guide.open-official-page-below-sign-create-key-need": "Sign in to the provider’s console to find or create the credentials listed below.",
     "workbench.settings-connector-guide.paste-api-key": "enter service credentials",
-    "workbench.settings-connector-guide.permission-requirements-help-filling": "Required permissions and setup help",
     "workbench.settings-connector-guide.register-callback-url": "Register the callback URL",
     "workbench.settings-connector-guide.registered-https-callback-optional": "Registered HTTPS callback (optional)",
     "workbench.settings-connector-guide.requires-official-client": "Requires the official client",

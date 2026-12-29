@@ -74,16 +74,18 @@ export function credentialInputs(card: ConnectorSettingsCardView, p: ConnectorPr
   const composite = card.card?.credential;
   const fields = composite ? composite.fields.map(({ label, type, placeholder }) => `<label class="settings-connector-field"><span>${e(label)}</span><input class="mw-input" data-credential-part type="${e(type)}" autocomplete="off" placeholder="${e(placeholder ?? "")}" required></label>`).join("")
     : `<label class="settings-connector-field"><span>${card.token_label ? e(card.token_label) : uiText("workbench.settings-connector-guide.api-key-access-token")}</span><input class="mw-input" type="password" autocomplete="off" data-connector-token="${e(card.connector_id)}" placeholder="${e(card.token_placeholder || "")}" required></label>`;
-  return { fields, separator: composite?.separator };
+  // Verification may use the service's quota, including when replacing a key.
+  const help = card.auth_help ? `<p class="mw-muted">${e(card.auth_help)}</p>` : "";
+  return { fields: help + fields, separator: composite?.separator };
 }
 
 function tokenGuide(card: ConnectorSettingsCardView, option: ConnectorMethodOption, p: ConnectorPrimitives): string {
   const { escapeHtml: e } = p;
   const { fields, separator } = credentialInputs(card, p);
+  const instructions = option.note && option.note !== card.auth_help ? e(option.note) : uiText("workbench.settings-connector-guide.open-official-page-below-sign-create-key-need");
   return `<form class="settings-connector-auth" data-connector-auth="${e(card.connector_id)}"${card.generation ? ` data-service-generation="${e(card.generation)}"` : ""}${card.declared_by === null ? " data-platform-key" : ""}${separator ? ` data-credential-separator="${e(separator)}"` : ""}>
-    <ol class="settings-connector-steps"><li><strong>${uiText("workbench.settings-connector-guide.get-credentials-official-console")}</strong><p>${uiText("workbench.settings-connector-guide.open-official-page-below-sign-create-key-need")}</p>${officialLinks(option.links, p)}</li>
+    <ol class="settings-connector-steps"><li><strong>${uiText("workbench.settings-connector-guide.get-credentials-official-console")}</strong><p>${instructions}</p>${officialLinks(option.links, p)}</li>
     <li><strong>${uiText("workbench.settings-connector-guide.come-back-here-enter-credentials")}</strong>${fields}</li></ol>
-    ${card.auth_help || option.note ? `<details class="settings-connector-help"><summary>${uiText("workbench.settings-connector-guide.permission-requirements-help-filling")}</summary><p>${e((card.auth_help || option.note))}</p></details>` : ""}
     <p>${uiText("workbench.settings-connector-guide.credentials-stored-only-computer-not-shown-again-after")}</p>
     <button class="mw-btn mw-btn--primary" type="submit">${uiText(card.declared_by === null ? "workbench.settings-connector-guide.save-continue" : "workbench.settings-connector-guide.save-check-connection")}</button>
     <div data-protocol-result hidden></div></form>`;

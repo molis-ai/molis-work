@@ -9640,7 +9640,6 @@
     "workbench.settings-connector-guide.open-official-console-prepare-app": "打开官方后台，准备应用",
     "workbench.settings-connector-guide.open-official-page-below-sign-create-key-need": "登录服务商的管理后台，查看或创建下方所需的凭据。",
     "workbench.settings-connector-guide.paste-api-key": "填写服务凭据",
-    "workbench.settings-connector-guide.permission-requirements-help-filling": "权限要求与填写帮助",
     "workbench.settings-connector-guide.register-callback-url": "登记回调地址",
     "workbench.settings-connector-guide.registered-https-callback-optional": "已注册的 HTTPS 回调（可选）",
     "workbench.settings-connector-guide.requires-official-client": "需安装官方客户端",

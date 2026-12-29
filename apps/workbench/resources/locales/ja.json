@@ -9510,7 +9510,6 @@
     "workbench.settings-connector-guide.open-official-console-prepare-app": "公式コンソールを開いてアプリを準備",
     "workbench.settings-connector-guide.open-official-page-below-sign-create-key-need": "サービスの管理画面にサインインし、下の入力欄に必要な認証情報を確認または作成してください。",
     "workbench.settings-connector-guide.paste-api-key": "サービスの認証情報を入力",
-    "workbench.settings-connector-guide.permission-requirements-help-filling": "必要な権限と入力ガイド",
     "workbench.settings-connector-guide.register-callback-url": "コールバックURLを登録",
     "workbench.settings-connector-guide.registered-https-callback-optional": "登録済みのHTTPSコールバック（任意）",
     "workbench.settings-connector-guide.requires-official-client": "公式クライアントが必要",

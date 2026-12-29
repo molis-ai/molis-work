@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { Slice } from "prosemirror-model";
 import { EditorState, type Plugin, TextSelection, type Transaction } from "prosemirror-state";
-import { mentionKey, mentionPlugin, slashPlugin } from "../plugins/native/pages/src/editor-insert-menu.js";
+import { insertSlashBelow } from "../plugins/native/pages/src/commands.js";
+import { handlePaste } from "../plugins/native/pages/src/editor-plugins.js";
+import { mentionKey, mentionPlugin, slashKey, slashPlugin } from "../plugins/native/pages/src/editor-insert-menu.js";
 import { mentionNodeView } from "../plugins/native/pages/src/editor-nodes.js";
 import { readPagesFocus } from "../plugins/native/pages/src/focus.js";
 import { documentMarkdown } from "../plugins/native/pages/src/markdown.js";
@@ -92,6 +95,123 @@ test("leaving a typed name or a code decorator preserves its text", () => {
     const moved = state.apply(state.tr.setSelection(TextSelection.atEnd(state.doc)));
     assert.equal(moved.doc.firstChild?.textContent, typed === "@" ? "" : typed);
   }
+});
+
+const { history, undo } = await import(new URL("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js", import.meta.url).href) as typeof import("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js");
+
+function menuEditor(t: TestContext, first = pagesSchema.node("paragraph"), from = first.nodeSize - 1, to = from) {
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => ({}) } });
+  t.after(() => Reflect.deleteProperty(globalThis, "document"));
+  const doc = pagesSchema.node("doc", null, [first, pagesSchema.node("paragraph", null, pagesSchema.text("另段"))]);
+  const slash = slashPlugin(key => key), mention = mentionPlugin({});
+  return {
+    state: EditorState.create({ doc, selection: TextSelection.create(doc, from, to), plugins: [history(), slash, mention] }),
+    dispatch(tr: Transaction) { this.state = this.state.apply(tr); },
+    leave() { this.dispatch(this.state.tr.setSelection(TextSelection.atEnd(this.state.doc))); },
+    escape(composing = false) {
+      const menu: Plugin = slashKey.getState(this.state)?.open ? slash : mention;
+      const keyDown = menu.props.handleKeyDown!;
+      return keyDown.call(menu, this as unknown as Parameters<typeof keyDown>[0], { key: "Escape", isComposing: composing } as KeyboardEvent);
+    },
+  };
+}
+
+for (const sign of ["/", "@"]) {
+  const key = sign === "/" ? slashKey : mentionKey;
+  const paragraph = (text: string) => pagesSchema.node("paragraph", null, pagesSchema.text(text));
+
+  test(`changing notes or other text leaves the existing ${sign} alone`, t => {
+    const original = paragraph(sign);
+    const editor = menuEditor(t, original);
+    editor.dispatch(editor.state.tr.setNodeMarkup(0, undefined, { ...original.attrs, note: "说明" }));
+    assert.equal(key.getState(editor.state)?.open, false);
+    editor.dispatch(editor.state.tr.insertText("改", original.nodeSize + 1));
+    assert.equal(key.getState(editor.state)?.open, false);
+    editor.leave();
+    assert.equal(editor.state.doc.firstChild?.attrs.note, "说明");
+    assert.equal(editor.state.doc.firstChild?.textContent, sign);
+    assert.equal(editor.state.doc.lastChild?.textContent, "改另段");
+    const merged = menuEditor(t);
+    merged.dispatch(merged.state.tr.insertText(sign).setMeta("pages-absorbed-blocks", true));
+    assert.equal(key.getState(merged.state)?.open, false);
+    merged.leave();
+    assert.equal(merged.state.doc.firstChild?.textContent, sign);
+    const restored = menuEditor(t, original);
+    restored.dispatch(restored.state.tr.delete(1, 2));
+    assert.ok(undo(restored.state, tr => restored.dispatch(tr)));
+    restored.leave();
+    assert.equal(restored.state.doc.firstChild?.textContent, sign);
+  });
+
+  test(`pasting ${sign} over a selection or into an empty paragraph keeps it literal`, t => {
+    const editor = menuEditor(t, paragraph("原文"), 1, 3);
+    const event = { shiftKey: true, clipboardData: { items: [], getData: () => sign }, preventDefault() {} };
+    assert.equal(handlePaste(editor as unknown as Parameters<typeof handlePaste>[0], event as unknown as ClipboardEvent, Slice.empty), true);
+    assert.equal(key.getState(editor.state)?.open, false);
+    editor.leave();
+    assert.equal(editor.state.doc.firstChild?.textContent, sign);
+    const plain = menuEditor(t);
+    plain.dispatch(plain.state.tr.insertText(sign).setMeta("paste", true).setMeta("uiEvent", "paste"));
+    assert.equal(key.getState(plain.state)?.open, false);
+    plain.leave();
+    assert.equal(plain.state.doc.firstChild?.textContent, sign);
+  });
+
+  test(`moving away or pressing Escape keeps ${sign} next to a break or a reference`, t => {
+    for (const node of [pagesSchema.node("hard_break"), pagesSchema.node("page_mention", { page_id: "p", title: "文档" })]) {
+      for (const escape of [false, true]) {
+        const editor = menuEditor(t, pagesSchema.node("paragraph", null, node), 1);
+        editor.dispatch(editor.state.tr.insertText(sign));
+        assert.equal(key.getState(editor.state)?.open, true);
+        if (escape) assert.ok(editor.escape());
+        editor.leave();
+        assert.ok(editor.state.doc.firstChild?.eq(pagesSchema.node("paragraph", null, [pagesSchema.text(sign), node])));
+      }
+    }
+  });
+
+  test(`deleting a query after an existing ${sign} preserves the original character`, t => {
+    const editor = menuEditor(t, paragraph(sign));
+    const query = sign === "@" ? "张" : "c";
+    editor.dispatch(editor.state.tr.insertText(query).setMeta("composition", 1));
+    assert.equal(key.getState(editor.state)?.open, true);
+    assert.equal(editor.escape(true), false);
+    assert.equal(editor.state.doc.firstChild?.textContent, sign + query);
+    editor.dispatch(editor.state.tr.delete(2, 3));
+    assert.equal(key.getState(editor.state)?.open, true);
+    editor.leave();
+    assert.equal(editor.state.doc.firstChild?.textContent, sign);
+  });
+
+  test(`leaving a newly typed bare ${sign} still dismisses the trigger`, t => {
+    const editor = menuEditor(t);
+    editor.dispatch(editor.state.tr.insertText(sign));
+    assert.equal(key.getState(editor.state)?.open, true);
+    editor.leave();
+    assert.equal(editor.state.doc.firstChild?.textContent, "");
+  });
+}
+
+test("the command menu returns when backspacing from a query without matches", t => {
+  const editor = menuEditor(t);
+  editor.dispatch(editor.state.tr.insertText("/code"));
+  assert.equal(slashKey.getState(editor.state)?.open, true);
+  editor.dispatch(editor.state.tr.insertText("多打了"));
+  assert.equal(slashKey.getState(editor.state)?.open, false);
+  editor.dispatch(editor.state.tr.delete(6, 9));
+  assert.equal(slashKey.getState(editor.state)?.open, true);
+  assert.ok(editor.escape());
+  assert.equal(editor.state.doc.firstChild?.textContent, "/code");
+});
+
+test("the add-block control still opens the slash menu and Escape clears its trigger", t => {
+  const editor = menuEditor(t, pagesSchema.node("paragraph", null, pagesSchema.text("保留")));
+  editor.dispatch(insertSlashBelow(editor.state, 0)!);
+  assert.equal(slashKey.getState(editor.state)?.open, true);
+  assert.ok(editor.escape());
+  assert.equal(editor.state.doc.child(0).textContent, "保留");
+  assert.equal(editor.state.doc.child(1).textContent, "");
+  assert.equal(editor.state.doc.child(2).textContent, "另段");
 });
 
 for (const [zone, instant] of [

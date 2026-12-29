@@ -1,6 +1,6 @@
 import { Fragment, Slice } from "prosemirror-model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "prosemirror-state";
-import type { PluginView } from "prosemirror-state";
+import type { PluginView, Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
 import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.js";
@@ -60,6 +60,11 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   };
 }
 
+// Keep the same input origin as ProseMirror's default paste path.
+function asPaste(tr: Transaction) {
+  return tr.setMeta("paste", true).setMeta("uiEvent", "paste");
+}
+
 export function handlePaste(current: EditorView, event: ClipboardEvent, slice: Slice): boolean {
   const file = clipboardImage(event.clipboardData);
   if (file) {
@@ -81,7 +86,7 @@ export function handlePaste(current: EditorView, event: ClipboardEvent, slice: S
     const replaced = nodes ? replaceSpanWithNodes(current.state, group.anchor, group.head, nodes) : null;
     if (replaced) {
       event.preventDefault();
-      current.dispatch(replaced.setMeta(hoverKey, { span: null, pos: -1 }));
+      current.dispatch(asPaste(replaced).setMeta(hoverKey, { span: null, pos: -1 }));
       return true;
     }
   }
@@ -89,13 +94,13 @@ export function handlePaste(current: EditorView, event: ClipboardEvent, slice: S
     const plain = pastePlain(current.state, text);
     if (!plain) return false;
     event.preventDefault();
-    current.dispatch(plain.scrollIntoView());
+    current.dispatch(asPaste(plain).scrollIntoView());
     return true;
   }
   const linked = pasteUrl(current.state, text);
   if (linked) {
     event.preventDefault();
-    current.dispatch(linked.scrollIntoView());
+    current.dispatch(asPaste(linked).scrollIntoView());
     return true;
   }
   const marks = /data-pages-ink|data-pages-wash|data-pages-image|<\s*u[\s>]|<\s*mark[\s>]/i.test(html);
@@ -104,14 +109,14 @@ export function handlePaste(current: EditorView, event: ClipboardEvent, slice: S
     const rich = nodes.length ? pasteHtml(current.state, nodes) : null;
     if (rich) {
       event.preventDefault();
-      current.dispatch(rich.scrollIntoView());
+      current.dispatch(asPaste(rich).scrollIntoView());
       return true;
     }
   }
   const pasted = pasteMarkdown(current.state, text);
   if (!pasted) return false;
   event.preventDefault();
-  current.dispatch(pasted.scrollIntoView());
+  current.dispatch(asPaste(pasted).scrollIntoView());
   return true;
 }
 
@@ -288,7 +293,7 @@ function provisionalField(translate: Translate | undefined, viewOf: () => Editor
     view.dispatch(view.state.tr.setMeta(chromeKey, { after: -1 }));
     view.focus();
   };
-  const commit = () => {
+  const commit = (paste = false) => {
     const view = viewOf();
     const value = field.textContent ?? "";
     if (!view || !value.trim()) return;
@@ -297,7 +302,7 @@ function provisionalField(translate: Translate | undefined, viewOf: () => Editor
     const tr = commitGap(view.state, after, value);
     if (!tr) return;
     field.replaceChildren();
-    view.dispatch(tr.setMeta(chromeKey, { after: -1 }).scrollIntoView());
+    view.dispatch((paste ? asPaste(tr) : tr).setMeta(chromeKey, { after: -1 }).scrollIntoView());
     view.focus();
   };
   field.addEventListener("compositionstart", () => { composing = true; });
@@ -328,7 +333,7 @@ function provisionalField(translate: Translate | undefined, viewOf: () => Editor
     const text = event.clipboardData?.getData("text/plain") ?? "";
     if (!text.trim()) return;
     field.textContent = text;
-    commit();
+    commit(true);
   });
   field.addEventListener("keydown", (event) => {
     if (composing || event.isComposing) return;

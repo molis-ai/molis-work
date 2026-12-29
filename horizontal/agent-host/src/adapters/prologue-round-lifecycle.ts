@@ -38,8 +38,6 @@ import { createHash } from "node:crypto";
 export interface CompactionConnection {
   current: ModelTarget;
   pending?: ModelTarget;
-  /** The person has thinking off for `current`: a cold call does not think either. Another model may refuse the field, so a switch drops it. */
-  thinking?: "disabled";
 }
 
 const SUMMARIES = { stretch: COMPACTION_STRETCH, page: COMPACTION_PAGE };
@@ -60,6 +58,8 @@ export function createPrologueCompactor(input: {
   prompt: string;
   /** Cold calls take this limit. Same-prefix calls inherit it from the round, including after a model switch. */
   maxOutputTokens?: number;
+  /** The person has thinking off for the model it starts on: a cold call to that one does not think either. Another model may refuse the field. */
+  thinking?: "disabled";
   /** How long one cold call may take. Absent: the runtime's own limit. */
   timeoutMs?: number;
   selectPrompt?(prompt: OwnedPrompt): void;
@@ -107,13 +107,17 @@ export function createPrologueCompactor(input: {
   };
   // On either path the SDK rejects a summary cut at the output limit and charges its usage to the round.
   const [stretch, page] = [COMPACTION_STRETCH, COMPACTION_PAGE].map(({ body }) => composePrompt(body, input.prompt));
+  const first = input.connection.current;
   const compact = createSameModelCompactor({
     sessions,
     target: () => input.connection.current,
     prompt: page!,
     segments: { stretch: stretch!, page: page! },
     maxOutputTokens: input.maxOutputTokens,
-    get params() { return input.connection.thinking && { thinking: input.connection.thinking }; },
+    get params() {
+      const { protocol, endpoint, model } = input.connection.current;
+      return input.thinking && protocol === first.protocol && endpoint === first.endpoint && model === first.model ? { thinking: input.thinking } : undefined;
+    },
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   return aroundSummaries(compact, (request, write, summary) => {
@@ -287,7 +291,6 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     if (event.type === "model-switched" && at.compactionConnection.pending) {
       at.compactionConnection.current = at.compactionConnection.pending;
       at.compactionConnection.pending = undefined;
-      delete at.compactionConnection.thinking;
     }
     observeSupplement(event);
     at.reminders?.observe(event);

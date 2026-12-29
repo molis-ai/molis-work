@@ -326,6 +326,18 @@ test("a switched round writes each stretch once and the page anew, preserves the
   } finally { release.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("a cold summary says that thinking is off only to the model it was turned off for, also once the round is back on that one", async t => {
+  const said: unknown[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => { const { model, thinking } = JSON.parse(init.body); said.push([model, thinking?.type]); return cogniaModelResponse("What was so then."); });
+  const root = await mkdtemp(join(tmpdir(), "molis-thinking-back-"));
+  const runtime = await sdkRuntime(t, root);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const at = (model: string) => ({ protocol: "anthropic-compatible" as const, endpoint, model }), connection = { current: at("first") };
+  const compact = createPrologueCompactor({ runtime, connection, prompt, thinking: "disabled", maxOutputTokens: 1_000 });
+  for (const model of ["first", "second", "first"]) { connection.current = at(model); await compact.segments!.page({ older, maxTokens: 500 }); }
+  assert.deepEqual(said, [["first", "disabled"], ["second", undefined], ["first", "disabled"]]);
+});
+
 test("thinking the person turned off stays off in a summary asked for by itself, and is not said to a model the round was switched to", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-thinking-off-"));
   await writeFile(join(root, "sample.txt"), "First line\nSecond line\n");

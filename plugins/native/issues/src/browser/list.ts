@@ -104,7 +104,7 @@ export function installList(page: IssuesPage): void {
 
   // Serialize a person's “Load more” with refreshes. A local save or undo can still finish during a read.
   let reading = Promise.resolve();
-  const load = (signal: AbortSignal, read: (rows: IssueSummary[]) => Promise<IssueListResult | undefined>) => {
+  const load = (signal: AbortSignal, mode: "refresh" | "more", read: (rows: IssueSummary[]) => Promise<IssueListResult | undefined>) => {
     const done = reading.then(async () => {
       while (!signal.aborted) {
         const rows = state.rows;
@@ -115,7 +115,7 @@ export function installList(page: IssuesPage): void {
         state.rows = [...result.items];
         state.next = result.next_cursor;
         state.pending = state.pending.filter(item => !item.restored || item.edited?.length || state.current === item || !state.rows.some(saved => saved.id === item.id));
-        unread = null;
+        if (mode === "refresh") unread = null;
         page.render();
         return;
       }
@@ -124,7 +124,7 @@ export function installList(page: IssuesPage): void {
     return done;
   };
   let more: Promise<void> | undefined;
-  page.loadMore = () => more ??= load(scope.signal, async rows => {
+  page.loadMore = () => more ??= load(scope.signal, "more", async rows => {
     if (state.next === null) return;
     const result = await readPage(state.next, scope.signal);
     return { items: [...rows, ...result.items], next_cursor: result.next_cursor };
@@ -142,8 +142,9 @@ export function installList(page: IssuesPage): void {
     } while (cursor !== null && items.length < count);
     return { items, next_cursor: cursor };
   };
-  page.refreshList = (signal, ids) => load(signal, async rows => {
-    if (!ids) return readWindow(rows.length, signal);
+  page.refreshList = (signal, ids) => load(signal, "refresh", async rows => {
+    // A single known row cannot fill a gap left by a failed refresh.
+    if (unread || !ids) return readWindow(rows.length, signal);
     const known = new Map(rows.map(row => [row.id, row]));
     if ([...ids].some(id => !known.has(id))) return readWindow(rows.length, signal);
     // A known row needs only its summary, including when it had screenshots.

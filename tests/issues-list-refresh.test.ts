@@ -180,3 +180,30 @@ test("a restored screenshot-only draft explains how to recover it, once, in its 
   assert.equal(list.innerHTML.split(nextStep).length, 2);
   assert.ok(list.innerHTML.includes("A previous capture was interrupted"));
 });
+
+test("Issues does not report a complete list from one changed row or an older page after a failed refresh", async () => {
+  const row = (id: string) => ({ id, title: id, type: "bug", created_at: "2026-12-19T10:00:00.000Z" } as IssueSummary);
+  const local = row("Local save"), earlier = row("Earlier"), newest = row("Added elsewhere");
+  let offline = true;
+  const { page, list, listError, count } = makePage(async path => {
+    if (path.startsWith("list?id=")) return { items: [local], next_cursor: null } as never;
+    if (path === "list?cursor=older") return { items: [earlier], next_cursor: null } as never;
+    if (offline) throw Object.assign(new Error("Unavailable"), { status: 500, recovery: "retry" });
+    return { items: [newest, local, earlier], next_cursor: null } as never;
+  });
+  await page.refreshList(page.scope.signal);
+  page.state.rows = [local];
+  await page.refreshList(page.scope.signal, new Set([local.id]));
+  assert.equal(listError.hidden, false);
+  assert.equal(count.textContent, "");
+  page.state.next = "older";
+  await page.loadMore();
+  assert.ok(list.innerHTML.includes(earlier.title));
+  assert.equal(listError.hidden, false);
+  assert.equal(count.textContent, "");
+  offline = false;
+  await page.refreshList(page.scope.signal, new Set([local.id]));
+  assert.ok(list.innerHTML.includes(newest.title));
+  assert.equal(listError.hidden, true);
+  assert.equal(count.textContent, "3");
+});

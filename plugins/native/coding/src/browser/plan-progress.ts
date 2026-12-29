@@ -85,21 +85,33 @@ const cellOf = (board: Board, node: StepNode) => `plan-${board.plan}.${node.id}`
 const taskOf = (d: Pick<Drawing, "ports" | "board">, node: StepNode) =>
   d.ports.tasks()?.filter(task => task.id === cellOf(d.board, node) || task.id.startsWith(`plan-${d.board.plan}.rerun--${node.id}--`)).at(-1);
 
+/** Only a successful reply to this exact form can close it. Retyping the same text is still another edit. */
+const submitting = new WeakMap<HTMLElement, { box: HTMLFormElement; edited: boolean }>();
+
 /** Sends one change of the board, then reads the session again. */
 async function send(ports: ProgressPorts, card: HTMLElement, change: AgentBoardChange) {
-  const { lifetime, current, status, refresh } = ports, id = current();
+  const { lifetime, current, status, refresh } = ports, id = current(), form = submitting.get(card);
+  if (card.dataset.busy === "true") return;
   card.dataset.busy = "true";
   try {
     const { told } = await ports.change(change);
-    status(uiText.text(told ? "common.board.told" : "common.board.saved"));
-    delete card.dataset.editing;
+    if (!lifetime.alive || id !== current()) return;
+    const same = form && form.box === card.querySelector(".coding-plan-form");
+    if (same && !form.edited) {
+      form.box.remove();
+      delete card.dataset.editing;
+    }
+    const saved = uiText.text(told ? "common.board.told" : "common.board.saved");
+    status(same && form.edited ? saved + " " + uiText.text("common.board.newer") : saved);
   } catch (error) {
-    if (!lifetime.alive) return;
-    status({ error });
+    if (lifetime.alive && id === current()) status({ error });
   } finally {
+    if (form) submitting.delete(card);
     delete card.dataset.busy;
     card.dataset.signature = "";
-    if (id === current()) await refresh();
+    const button = card.querySelector(".coding-plan-form")?.querySelector<HTMLButtonElement>("[type=submit]");
+    if (button) button.disabled = false;
+    if (lifetime.alive && id === current()) await refresh();
   }
 }
 
@@ -115,12 +127,17 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
     input.placeholder = placeholder;
     input.required = !optional;
     input.value = value || "";
+    lifetime.listen(input, "input", () => {
+      const request = submitting.get(card);
+      if (request?.box === box) request.edited = true;
+    });
     box.append(input);
     return input;
   });
   const actions = el("div", "", "coding-plan-form-actions"), cancel = el("button", uiText.text("coding.board.cancel"), "mw-btn mw-btn--ghost"), ok = el("button", label, "mw-btn mw-btn--primary");
   cancel.type = "button";
   ok.type = "submit";
+  ok.disabled = card.dataset.busy === "true";
   actions.append(cancel, ok);
   box.append(actions);
   const close = () => {
@@ -137,9 +154,16 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
   });
   lifetime.listen(box, "submit", event => {
     event.preventDefault();
-    if (inputs.some((input, idx) => !fields[idx]?.[3] && !input.value.trim())) return;
+    if (ok.disabled || inputs.some((input, idx) => !fields[idx]?.[3] && !input.value.trim())) return;
     ok.disabled = true;
-    void Promise.resolve(submit(inputs.map(input => input.value.trim()))).finally(() => { ok.disabled = false; });
+    const request = { box, edited: false };
+    submitting.set(card, request);
+    void submit(inputs.map(input => input.value.trim())).finally(() => {
+      if (submitting.get(card) === request) {
+        submitting.delete(card);
+        ok.disabled = false;
+      }
+    });
   });
   row.after(box);
   inputs[0]?.focus();

@@ -41,8 +41,8 @@ test("122-3 two things are said to be used together only when that is a habit, a
   for (const [what, views, matters, expected] of cases) assert.deepEqual(found(views, matters), expected, what);
   // One was open the whole morning: the time that is told is the one the other was opened at.
   const long = days.flatMap(day => [...Array.from({ length: 180 }, (_, minute) => view("plan", day, 9, minute)), view("list", day, 11, 5)]);
-  const [{ habit }] = openedTogether(apart, long.sort((one, other) => one.at < other.at ? -1 : 1), () => false) as [{ habit: NonNullable<ReturnType<typeof openedTogether>[number]["habit"]> }];
-  assert.deepEqual(habit.things.map(({ times }) => times), [days.map(day => at(day, 11, 5)), days.map(day => at(day, 11, 5))]);
+  const [pair] = openedTogether(apart, long.sort((one, other) => one.at < other.at ? -1 : 1), () => false);
+  assert.deepEqual(pair!.habit!.things.map(({ times }) => times), [days.map(day => at(day, 11, 5)), days.map(day => at(day, 11, 5))]);
 });
 
 /** The latest of the past days, on which both were looked at twenty minutes apart. */
@@ -85,7 +85,7 @@ test("122-3 what is opened together may go into one matter as well, stays in the
 });
 
 test("122-3 not wanted, the two are not told of again, whichever matters they are in and however long it goes on", { timeout: 90_000 }, async t => {
-  const f = await opened(t), [{ relation_id }] = (await f.find()).relations as [{ relation_id: string }];
+  const f = await opened(t), { relation_id } = (await f.find()).relations[0]!;
   await f.decide({ relation_id, choice: "dismiss" });
   assert.deepEqual(await f.told(), []);
   const other = await f.matter("布置场地");

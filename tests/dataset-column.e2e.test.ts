@@ -463,11 +463,29 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
   assert.equal(await evaluate("window.saves"), 3);
   assert.equal(Object.values((await stored()).rows[0]!.cells)[2], "10");
 
-  // A filter pages through its matches; a new row goes under the last one, with nothing filtered out.
+  // DPRV-05 The original page cannot be turned while its replacement is in transit.
+  await evaluate(`(() => {
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const answer = await original(url, init);
+      if (new URL(url, 'http://plugin.invalid').searchParams.get("query") === "夜场") {
+        window.molisWorkRequest = original;
+        await new Promise(resolve => { window.releaseMatches = resolve; });
+      }
+      return answer;
+    }, original);
+  })()`);
   await click("[data-dataset-filter]");
   await frameCommand("Input.insertText", { text: "夜场" });
+  await waitFor("typeof window.releaseMatches === 'function'");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-next]').disabled"), true);
+  await evaluate("window.releaseMatches()");
   await waitFor(`${range} === '1–50 / 60'`);
   assert.ok(await evaluate(`${foot}.includes(${JSON.stringify(words("dataset.total.label-all", { count: "120" }))})`));
+  await click("[data-dataset-next]");
+  await waitFor(`${range} === '51–60 / 60' && document.querySelector('[data-dataset-next]').disabled`);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-dataset-row]')].map(row => row.querySelectorAll('[data-cell]')[3].value)"), Array(10).fill("夜场"));
+  // A new row goes under the last one, with nothing filtered out.
   await click("[data-dataset-toolbar] [data-dataset-add-row]");
   await waitFor(`${range} === '101–121 / 121' && document.activeElement.matches('[data-dataset-row]:last-child [data-cell]')`);
   await frameCommand("Input.insertText", { text: "何川" });

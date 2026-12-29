@@ -26,6 +26,8 @@ export function installRows(page: DatasetPage): void {
   };
 
   page.turnTo = async (place, query = s.query) => {
+    // A cursor on the page still shown cannot cancel the rows requested for a different filter.
+    if (query !== el.filterInput.value.trim()) return false;
     const seq = ++s.pageSeq, epoch = s.editorSeq, id = s.selected?.id;
     const current = () => scope.alive && seq === s.pageSeq && epoch === s.editorSeq && s.selected?.id === id;
     if (!id) return false;

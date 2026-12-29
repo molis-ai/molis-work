@@ -440,11 +440,18 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
   const found = button.closest<HTMLElement>(command.selector)!, pressedOn = s.selected?.id;
-  const run = async () => { if (!command.open || s.selected && s.selected.id === pressedOn) await command.run(page, found, s.selected!); };
+  const paging = found.closest("[data-dataset-pager]") ? s.pageSeq : null;
+  const run = async () => {
+    if (paging !== null && paging !== s.pageSeq) return;
+    if (!command.open || s.selected && s.selected.id === pressedOn) await command.run(page, found, s.selected!);
+  };
   try {
     await (command.when === "here" ? run() : page.work.press(button, () => command.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
     showCommandFailure(page, error);
+  } finally {
+    // The busy button restores its earlier state. Its availability now belongs to the new page.
+    if (paging !== null && page.scope.alive) page.showView();
   }
 }
 
@@ -494,11 +501,11 @@ export function installCommands(page: DatasetPage): void {
     }
     if (target === el.filterInput) {
       // A pending result already belongs to the old text, even if this clears the filter back to the rows on screen.
-      s.pageSeq++;
+      const seq = ++s.pageSeq;
       clearTimeout(finding);
       finding = setTimeout(() => {
         const query = el.filterInput.value.trim();
-        if (scope.alive && s.selected && query !== s.query) void page.turnTo({}, query).catch(page.showSaveFailure);
+        if (scope.alive && s.selected && seq === s.pageSeq && query !== s.query) void page.turnTo({}, query).catch(page.showSaveFailure);
       }, 200);
       return;
     }

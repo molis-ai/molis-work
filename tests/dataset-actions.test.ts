@@ -1943,6 +1943,46 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   assert.deepEqual(f.readStored(f.b.id), f.b);
 });
 
+test("DPRV-05 the pager follows the rows for the filter in the field", async t => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let waiting = false;
+  const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
+    const answer = await next();
+    if (new URL(url, "http://localhost").searchParams.get("query") === "North") {
+      waiting = true;
+      await release.promise;
+    }
+    return answer;
+  } });
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  try { db.importCsv(f.a.id, "City\nNorth" + "\nSouth".repeat(50)); } finally { db.close(); }
+  const cells = () => f.bench.querySelectorAll("[data-cell]").map(node => node.value);
+  const field = f.bench.querySelector("[data-dataset-filter]")!, next = f.bench.querySelector("[data-dataset-next]")!, prev = f.bench.querySelector("[data-dataset-previous]")!;
+  const type = (value: string) => { field.value = value; field.dispatchEvent({ type: "input" }); };
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => cells().length === 50 && !next.disabled, "first page");
+  type("North");
+  await f.wait(() => waiting, "filter result in transit");
+  next.click();
+  const blocked = next.disabled;
+  release.resolve();
+  await f.wait(() => cells().length === 1, "one visible row");
+  assert.deepEqual([field.value, cells(), blocked], ["North", ["North"], true]);
+  type("");
+  await f.wait(() => cells().length === 50 && !next.disabled, "original rows");
+  next.click();
+  await f.wait(() => cells().length === 1 && !prev.disabled, "next page");
+  assert.deepEqual(cells(), ["South"]);
+  type("N");
+  assert.equal(prev.disabled, true);
+  type("");
+  assert.equal(prev.disabled, false);
+  prev.click();
+  await f.wait(() => cells().length === 50, "first page again");
+  assert.equal(cells()[0], "North");
+});
+
 async function openWithSharedRowAndColumnId(t: test.TestContext) {
   const f = await mountDatasetClient(t);
   const elsewhere = <T,>(write: (store: ReturnType<typeof openDatasetStore>) => T) => {

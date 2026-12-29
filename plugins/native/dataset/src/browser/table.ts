@@ -171,6 +171,15 @@ export function installTable(page: DatasetPage): void {
     page.showView();
   };
 
+  const previous = required<HTMLButtonElement>(el.pager, "[data-dataset-previous]");
+  const next = required<HTMLButtonElement>(el.pager, "[data-dataset-next]");
+  const updatePager = () => {
+    const at = s.selected?.at, pending = el.filterInput.value.trim() !== s.query;
+    previous.disabled = pending || !at?.start || previous.hasAttribute("aria-busy");
+    next.disabled = pending || !at?.next_cursor || next.hasAttribute("aria-busy");
+  };
+  el.filterInput.addEventListener("input", updatePager, { signal: page.scope.signal });
+
   /** One view at a time: the rows with their pages, or the same figures gathered by a column. */
   page.showView = () => {
     const table = s.selected;
@@ -189,8 +198,7 @@ export function installTable(page: DatasetPage): void {
     el.pager.hidden = s.grouped || !(table.at.start || table.at.next_cursor !== null);
     required(el.pager, "[data-dataset-range]").textContent = uiText.text("dataset.pager.range", {
       from: numberArg(table.at.start + 1, "decimal"), to: numberArg(table.at.start + shown, "decimal"), count: numberArg(count, "decimal") });
-    required<HTMLButtonElement>(el.pager, "[data-dataset-previous]").disabled = !table.at.start;
-    required<HTMLButtonElement>(el.pager, "[data-dataset-next]").disabled = table.at.next_cursor === null;
+    updatePager();
   };
 
   page.renderTotals = () => {

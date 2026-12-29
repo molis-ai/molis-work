@@ -53,6 +53,17 @@ test("DPRV-01 a filter in flight keeps an edit saved before the older reply land
   assert.deepEqual(reads.map(request => request.get("query")), ["North", "North"]);
 });
 
+test("DPRV-05 a pending filter wins over the previous result's page cursor", async t => {
+  const { page, input, search, held, names, reads } = editor(t);
+  await search();
+  const turning = page.turnTo({ cursor: "next" });
+  held.resolve();
+  assert.equal(await turning, false);
+  await setImmediate();
+  assert.deepEqual([input.value, page.s.query, names()], ["North", "North", ["North"]]);
+  assert.deepEqual(reads.map(params => params.get("cursor")), [null]);
+});
+
 test("DPRV-01 clearing the filter immediately cancels the pending result, including during the delay before a new query", async t => {
   const { page, search, type, held, names, reads } = editor(t);
   await search();

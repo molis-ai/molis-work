@@ -11,6 +11,8 @@ import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { buildPptx, createPptActionHandlers, PPT_DATABASE, PptStore, pptActions as actions, pptContentActions, pptManifest, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { holdPageRequest } from "./fixtures/page-request.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -605,99 +607,36 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   const deckA = (await f.bound.invoke(actions.create, { title: "演示 A" })).presentation;
   const deckB = (await f.bound.invoke(actions.create, { title: "演示 B" })).presentation;
 
-  const { FakeEl, doc, docRoot, root } = createPptDom();
-  const win = new EventTarget();
-  const stop = new AbortController();
-  const cleanups: Array<() => void> = [];
-  t.after(() => { stop.abort(); for (const c of cleanups) c(); });
-  let deliverRefresh: ((event: RefreshEvent) => Promise<void> | void) | undefined;
-  let heldSave = false;
-  const saveEntered = Promise.withResolvers<void>();
-  const releaseSave = Promise.withResolvers<void>();
-  t.after(() => releaseSave.resolve());
-  const timers = new Map<number, () => void>();
-  let nextTimer = 1;
-
-  const molisWorkRequest = async (url: string, init?: { method?: string; body?: unknown }) => {
-    const parsed = new URL(url, "http://plugin.invalid");
-    const method = init?.method ?? "GET";
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) : (init?.body ?? {});
-    const parts = parsed.pathname.replace(/^\/ppt\/?/u, "").split("/").filter(Boolean);
-    if (method === "GET" && parts.length === 0) {
+  const hold = holdPageRequest(t);
+  const { field, click, type, refresh, waitFor, win, stop } = await openPptClient(t, null, async ({ pathname, searchParams }, init) => {
+    if (init.method === "GET" && pathname === "/ppt") {
       return f.bound.invoke(actions.list, {
-        ...(parsed.searchParams.get("page_size") ? { page_size: Number(parsed.searchParams.get("page_size")) } : {}),
-        ...(parsed.searchParams.get("cursor") ? { cursor: parsed.searchParams.get("cursor")! } : {}),
+        ...(searchParams.has("page_size") ? { page_size: Number(searchParams.get("page_size")) } : {}),
+        ...(searchParams.has("cursor") ? { cursor: searchParams.get("cursor")! } : {}),
       });
     }
-    if (method === "GET" && parts.length === 1) {
-      return f.bound.invoke(actions.get, { id: decodeURIComponent(parts[0]!) });
+    const deck = [deckA, deckB].find(item => pathname === `/ppt/${item.id}` || pathname === `/ppt/${item.id}/pin`);
+    assert.ok(deck, pathname);
+    if (pathname.endsWith("/pin")) {
+      assert.equal(init.method, "POST");
+      return f.bound.invoke(actions.artifactPin, { subject_id: deck.id });
     }
-    if (method === "POST" && parts.length === 2 && parts[1] === "pin") {
-      return f.bound.invoke(actions.artifactPin, { subject_id: decodeURIComponent(parts[0]!) });
-    }
-    if (method === "POST" && parts.length === 1) {
-      const id = decodeURIComponent(parts[0]!);
-      const { project_id: _projectId, ...patch } = body as Record<string, unknown>;
-      const response = await f.bound.invoke(actions.update, { id, ...patch });
-      if (id === deckA.id && !heldSave) {
-        heldSave = true;
-        saveEntered.resolve();
-        await releaseSave.promise;
-      }
-      return response;
-    }
-    throw new Error(`Unhandled PPT request ${method} ${parsed.pathname}`);
-  };
+    if (init.method === "GET") return f.bound.invoke(actions.get, { id: deck.id });
+    assert.equal(init.method, "POST");
+    const { project_id: _projectId, ...patch } = init.body!;
+    const response = await f.bound.invoke(actions.update, { id: deck.id, ...patch });
+    if (deck.id === deckA.id && !hold.waiting()) await hold.wait();
+    return response;
+  }, { projectId: f.ref.project_id, confirmBox: async () => true });
+  const rowA = `[data-ppt-id="${deckA.id}"]`, rowB = `[data-ppt-id="${deckB.id}"]`;
+  await waitFor(() => Boolean(field(rowA)), "deck A is listed");
+  await click(rowA);
+  const titleInput = field("[data-ppt-title]");
+  await waitFor(() => titleInput.value === "演示 A", "deck A opened in editor");
 
-  const ctx = vm.createContext({
-    document: doc,
-    window: win,
-    HTMLElement: FakeEl,
-    Element: FakeEl,
-    CustomEvent,
-    Event,
-    AbortController,
-    AbortSignal,
-    URL,
-    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
-    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
-    clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), crypto: globalThis.crypto,
-    console,
-  });
-  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
-  const host = {
-    root,
-    pluginId: PPT_PLUGIN_ID,
-    projectId: () => f.ref.project_id,
-    pluginRoute: (path: string) => path,
-    scope: { signal: stop.signal, own: (fn: () => void) => { cleanups.push(fn); } },
-    onRefresh: (fn: (event: RefreshEvent) => Promise<void> | void) => { deliverRefresh = fn; return () => { deliverRefresh = undefined; }; },
-    actionAvailability: async () => ({ available: false, reason: "no model" }),
-    download: async () => true,
-    confirmBox: async () => true,
-  };
-  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
-  const waitUntil = async (predicate: () => boolean, label: string) => {
-    for (let i = 0; i < 100; i++) {
-      if (predicate()) return;
-      await new Promise<void>(resolve => setTimeout(resolve, 10));
-    }
-    const note = docRoot.querySelector("[data-ppt-note]")?.textContent ?? "";
-    assert.ok(predicate(), `${label} (note=${JSON.stringify(note)})`);
-  };
-
-  await waitUntil(() => docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`) !== null, "deck A is listed");
-  const rowA = docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!;
-  rowA.dispatchEvent(new Event("click", { bubbles: true }));
-  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
-  await waitUntil(() => titleInput.value === "演示 A", "deck A opened in editor");
-
-  // Type a title edit and flush the autosave debounce timer so POST /ppt/<deckA> commits and its reply waits in flight.
-  titleInput.value = "移走前标题";
-  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
-  for (const [id, fn] of [...timers]) { timers.delete(id); fn(); }
-  await saveEntered.promise;
+  // The debounce fires and the POST commits, but its reply is still in flight.
+  type("[data-ppt-title]", "移走前标题");
+  await waitFor(hold.waiting, "autosave committed");
 
   // Placement move removes deck A from this partition while the earlier autosave reply is still in flight.
   const subject = { kind: "presentation", id: deckA.id };
@@ -707,30 +646,27 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   await assert.rejects(f.bound.invoke(actions.update, { id: deckA.id, title: "迟到保存" }), { code: "ppt.not_found" });
 
   // Refresh observes deck A removed; then the delayed autosave response finally resolves.
-  const refreshing = deliverRefresh!({ trigger: "invalidated", target: { topics: ["self"], subjects: [subject] }, signal: new AbortController().signal });
-  await waitUntil(() => docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`) === null, "deck A removed from list");
-  releaseSave.resolve();
+  const refreshing = refresh({ trigger: "invalidated", target: { topics: ["self"], subjects: [subject] }, signal: stop.signal });
+  await waitFor(() => !field(rowA), "deck A removed from list");
+  hold.release();
   await refreshing;
-  await waitUntil(() => docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden === true, "editor closes after moved deck's delayed save settles");
+  await waitFor(() => field("[data-ppt-stage-workspace]").hidden, "editor closes after moved deck's delayed save settles");
 
-  assert.equal(docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`), null, "delayed autosave reply never resurrects moved deck A");
+  assert.equal(field(rowA), null, "delayed autosave reply never resurrects moved deck A");
   assert.deepEqual((await f.bound.invoke(actions.list, {})).items.map(row => row.id), [deckB.id]);
-
-  // Selecting deck B afterwards loads cleanly.
-  const rowB = docRoot.querySelector(`[data-ppt-id="${deckB.id}"]`);
-  assert.ok(rowB, "deck B remains listed");
-  rowB.dispatchEvent(new Event("click", { bubbles: true }));
-  await waitUntil(() => titleInput.value === "演示 B", "deck B opened cleanly");
+  assert.ok(field(rowB), "deck B remains listed");
+  await click(rowB);
+  await waitFor(() => titleInput.value === "演示 B", "deck B opened cleanly");
   // Pinning from the editor must now fix B, even while A's old row is gone.
   const pinned: string[] = [];
   win.addEventListener("molis:placement-result", event => { pinned.push((event as CustomEvent).detail.artifact.version_uuid); });
-  const idle = () => docRoot.querySelector("[data-ppt=workbench]")!.getAttribute("aria-busy") === "false";
+  const idle = () => field("[data-ppt=workbench]").getAttribute("aria-busy") === "false";
   for (const attempt of [1, 2]) {
-    await waitUntil(idle, "editor ready");
-    docRoot.querySelector("[data-ppt-artifact-bar]")!.dispatchEvent(new Event("click", { bubbles: true }));
-    await waitUntil(() => pinned.length === attempt && idle(), "fixed version reached the editor");
+    await waitFor(idle, "editor ready");
+    await click("[data-ppt-artifact-bar]");
+    await waitFor(() => pinned.length === attempt && idle(), "fixed version reached the editor");
   }
-  assert.ok(docRoot.querySelector(`[data-ppt-id="${deckB.id}"] [data-mw-state="saved"]`)?.textContent);
+  assert.ok(field(`${rowB} [data-mw-state="saved"]`)?.textContent);
   assert.deepEqual(await f.bound.invoke(actions.get, { id: deckB.id }), { presentation: deckB, fixed_ordinal: 1 });
   assert.equal(pinned[1], pinned[0]);
   assert.equal(openAssetBlobStore(f.home).record(pinned[0]!)?.partition_id, f.ref.project_id);
@@ -933,12 +869,11 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
   const confirmCalls: string[] = [];
 
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const molisWorkRequest = async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
-    const method = init?.method ?? "GET";
-    const pathname = new URL(url, "http://local").pathname;
+  const molisWorkRequest: PptRequest = async ({ pathname }, init) => {
+    const { method } = init;
     calls.push({ method, url: pathname, body: init?.body });
-    if (pathname.endsWith("/delete")) return { deleted: true };
-    if (pathname.endsWith("/outline-ai")) {
+    if (method === "POST" && pathname === `/ppt/${deckA.id}/delete`) return { deleted: true };
+    if (method === "POST" && pathname === `/ppt/${deckA.id}/outline-ai`) {
       // As the action answers: the output limit's shared words before the format error's (`ppt/src/actions.ts`).
       throw Object.assign(new Error(pageText("zh", "ppt")(truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline")), { code: "ppt.invalid",
         body: { details: { json_invalid: true, truncated, text: "PAID_RAW_OUTLINE_REPLY" } } });
@@ -960,8 +895,11 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
         };
         return { presentation: stored };
       }
+      assert.equal(method, "GET");
       return { presentation: stored };
     }
+    assert.equal(pathname, "/ppt");
+    assert.equal(method, "GET");
     return { items: [stored], next_cursor: null, ai_available: true };
   };
   const { click, field, settle, type } = await openPptClient(t, deckA.id, molisWorkRequest, {
@@ -1031,7 +969,10 @@ test("P1-72: molis-work:model-ready localizes availability via text_key and fall
   const mount = async (sub: test.TestContext, textScript: string) => {
     let availability: ActionAvailability = { available: true };
     const { field, doc, settle } = await openPptClient(sub, null,
-      async () => ({ items: [], next_cursor: null, ai_available: true, ai_unavailable_reason: null }),
+      async ({ pathname }) => {
+        assert.equal(pathname, "/ppt");
+        return { items: [], next_cursor: null, ai_available: true, ai_unavailable_reason: null };
+      },
       { textScript, actionAvailability: async () => availability });
     const aiBtn = field('[data-ppt-outline-mode="ai"]'), reasonEl = field("[data-ppt-outline-ai-reason]");
     return async (next: ActionAvailability, expected: string | null, forbidden?: string) => {
@@ -1122,9 +1063,10 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
   };
   let saveFailure: Error | null = null;
   let confirmCalls = 0;
-  const { field, type, click } = await openPptClient(t, deckA.id, async (url, init) => {
-    if (new URL(url, "http://local").pathname !== `/ppt/${deckA.id}`) return { items: [deckA], next_cursor: null, ai_available: true };
-    if (saveFailure && init?.method === "POST") throw saveFailure;
+  const { field, type, click } = await openPptClient(t, deckA.id, async ({ pathname }, { method }) => {
+    if (pathname === "/ppt" && method === "GET") return { items: [deckA], next_cursor: null, ai_available: true };
+    assert.equal(pathname, `/ppt/${deckA.id}`);
+    if (saveFailure && method === "POST") throw saveFailure;
     return { presentation: deckA };
   }, { confirmBox: async () => { confirmCalls += 1; return false; } });
 
@@ -1151,23 +1093,29 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
   assert.equal(note.textContent, "");
 });
 
-async function openPptClient(t: test.TestContext, id: string | null,
-  request: (url: string, init?: { method?: string; body?: Record<string, unknown> }) => Promise<unknown>,
-  options: { show?: UiFailureView["show"]; confirmBox?: UiPluginClientHost<Element, HTMLDialogElement>["confirmBox"]; textScript?: string; actionAvailability?: () => Promise<ActionAvailability> } = {}) {
+type PptRequest = (url: URL, init: { method: string; body?: Record<string, unknown>; key?: string }) => Promise<unknown>;
+
+async function openPptClient(t: test.TestContext, id: string | null, request: PptRequest,
+  options: { projectId?: string; show?: UiFailureView["show"]; confirmBox?: UiPluginClientHost<Element, HTMLDialogElement>["confirmBox"]; textScript?: string; actionAvailability?: () => Promise<ActionAvailability> } = {}) {
   const { FakeEl, doc, docRoot, root } = createPptDom();
-  const stop = new AbortController();
+  const stop = new AbortController(), win = new EventTarget();
   t.after(() => stop.abort());
+  // The page handles request failures. An assertion in the fixture must also fail the test.
+  const call = (url: string, init: Parameters<PptRequest>[1]) => request(new URL(url, "http://local"), init).catch(error => {
+    if (error instanceof assert.AssertionError) t.after(() => { throw error; });
+    throw error;
+  });
   let refresh!: (event: RefreshEvent) => Promise<void>;
   const toasts: { message: string; undo?: () => void }[] = [];
   const ctx = vm.createContext({
-    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
     HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
     AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v }, setTimeout, clearTimeout,
-    molisWorkRequest: Object.assign(request, { show: options.show ?? FAILURE_VIEW.show }),
+    molisWorkRequest: Object.assign(call, { show: options.show ?? FAILURE_VIEW.show }),
   });
   vm.runInContext(options.textScript ?? pageTextScript("zh", "ppt"), ctx);
   (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
-    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+    root, pluginId: PPT_PLUGIN_ID, projectId: () => options.projectId ?? "p", pluginRoute: (path: string) => path,
     onRefresh: (listener: typeof refresh) => { refresh = listener; return () => {}; },
     confirmBox: options.confirmBox, actionAvailability: options.actionAvailability,
     showToast: (message: string, options: { undo?: () => void }) => toasts.push({ message, undo: options.undo }),
@@ -1188,7 +1136,10 @@ async function openPptClient(t: test.TestContext, id: string | null,
     await Promise.all(pending);
     await settle();
   };
-  return { field, click, settle, refresh, stop, toasts, type, save, doc };
+  const waitFor = (ready: () => boolean, label?: string) => untilPasses(() => {
+    assert.ok(ready(), [label, field("[data-ppt-note]")?.textContent].filter(Boolean).join(": "));
+  }, { interval: 10 });
+  return { field, click, settle, refresh, stop, toasts, type, save, doc, win, waitFor };
 }
 
 async function editableDeck(t: test.TestContext, initial = slides) {
@@ -1204,20 +1155,35 @@ async function editableDeck(t: test.TestContext, initial = slides) {
       invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
     }],
   });
-  const posts: Record<string, unknown>[] = [], fault = { lost: false, offline: false };
-  const read = () => store.get(deck.id);
-  const client = await openPptClient(t, deck.id, async (url, init) => {
-    const path = new URL(url, "http://local").pathname;
-    if (path === "/ppt") return { items: [read()], next_cursor: null, ai_available: true };
+  const posts: Record<string, unknown>[] = [], fault = { lost: false, refused: false, offline: false };
+  const read = () => store.get(deck.id), route = "/ppt/" + deck.id;
+  const outlines: { key: string; input: unknown }[] = [];
+  const replies = new Map<string, unknown>();
+  const client = await openPptClient(t, deck.id, async ({ pathname }, init) => {
+    if (pathname === "/ppt" && init.method === "GET") return { items: [read()], next_cursor: null, ai_available: true };
+    const outline = pathname === route + "/outline";
+    assert.ok(pathname === route || outline, pathname);
     if (fault.offline) throw new Error("Offline");
-    if (init?.method !== "POST") return { presentation: read() };
+    if (!outline && init.method === "GET") return { presentation: read() };
+    assert.equal(init.method, "POST");
     const { project_id: _project, ...data } = structuredClone(init.body!);
     posts.push(data);
-    const result = await boundActions.invoke(path.endsWith("/outline") ? actions.outline : actions.update, { id: deck.id, ...data });
+    if (fault.refused) { fault.refused = false; throw Object.assign(new Error("Refused"), { status: 413 }); }
+    if (outline) {
+      assert.ok(init.key);
+      outlines.push({ key: init.key, input: data });
+      if (replies.has(init.key)) return replies.get(init.key);
+    }
+    const result = await boundActions.invoke(outline ? actions.outline : actions.update, { id: deck.id, ...data });
+    if (outline) replies.set(init.key!, result);
     if (fault.lost) { fault.lost = false; throw Object.assign(new Error("Interrupted"), { recovery: "check_result" }); }
     return result;
   });
-  return { ...client, store, deck, posts, fault, read };
+  const submitOutline = async () => {
+    client.field("[data-ppt-outline-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await client.settle();
+  };
+  return { ...client, store, deck, posts, fault, read, outlines, submitOutline };
 }
 
 test("PPT sends the space kept at the end of a deck or slide title once, not again with the next save", async t => {
@@ -1257,6 +1223,21 @@ test("PPT checks an interrupted save before reverting a deck and slide title wit
   assert.deepEqual([field("[data-ppt-title]").value, field("[data-ppt-description]").value], [deck.title, "Elsewhere"]);
 });
 
+for (const failure of ["lost", "refused"] as const) test(`PPT keeps the newest remote description when the title retry is ${failure}`, async t => {
+  const { type, save, field, deck, store, fault, posts, read } = await editableDeck(t);
+  for (const [title, description] of [["Draft", "New"], ["Revision", "Latest"]] as const) {
+    fault[title === "Draft" ? "lost" : failure] = true;
+    type("[data-ppt-title]", title);
+    await save();
+    assert.equal(read().title, failure === "refused" ? "Draft" : title);
+    store.update(deck.id, { description });
+  }
+  type("[data-ppt-title]", "Final");
+  await save();
+  assert.deepEqual(posts.map(post => [post.title, post.description]), [["Draft", undefined], ["Revision", undefined], ["Final", undefined]]);
+  assert.deepEqual([read().title, read().description, field("[data-ppt-description]").value], ["Final", "Latest", "Latest"]);
+});
+
 test("PPT checks do not overwrite another writer's changes to the same slide", async t => {
   const { type, save, deck, store, fault, read } = await editableDeck(t);
   fault.lost = true;
@@ -1270,7 +1251,7 @@ test("PPT checks do not overwrite another writer's changes to the same slide", a
 });
 
 for (const change of ["addition", "rename", "pending edit"]) test(`PPT outline replaces the reviewed deck only (${change})`, async t => {
-  const { click, type, field, deck, store, refresh, stop, settle, read } = await editableDeck(t);
+  const { click, type, field, deck, store, refresh, stop, submitOutline, read } = await editableDeck(t);
   if (change === "pending edit") type("[data-ppt-slide-title]", "My opening");
   await click("[data-ppt-outline-open]");
   field("[data-ppt-outline-text]").value = "## Plan";
@@ -1279,11 +1260,32 @@ for (const change of ["addition", "rename", "pending edit"]) test(`PPT outline r
     store.update(deck.id, change === "rename" ? { title: "Renamed" } : { slides: [...slides, { title: "Elsewhere", bullets: [], notes: "" }] });
     await refresh({ trigger: "manual", signal: stop.signal });
   }
-  field("[data-ppt-outline-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  await settle();
+  await submitOutline();
   const kept = change === "addition" ? ["开场", "后续计划", "Elsewhere"] : change === "rename" ? ["开场", "后续计划"] : [];
   assert.deepEqual(read().slides.map(slide => slide.title), [...kept, "Plan"]);
   if (change === "rename") assert.equal(read().title, "Renamed");
+});
+
+test("PPT retries an appended outline once across a background refresh without duplicating slides", async t => {
+  const { click, field, refresh, stop, submitOutline, fault, outlines, read, deck, store } = await editableDeck(t);
+  await click("[data-ppt-outline-open]");
+  field("[data-ppt-outline-text]").value = "## Plan";
+  fault.lost = true;
+  await submitOutline();
+  assert.ok(outlines[0]?.key);
+  assert.equal(read().slides.length, 3);
+  store.update(deck.id, { title: "Renamed elsewhere" });
+  await refresh({ trigger: "manual", signal: stop.signal });
+  await submitOutline();
+  assert.deepEqual(read().slides.map(slide => slide.title), ["开场", "后续计划", "Plan"]);
+  assert.deepEqual(outlines, [outlines[0], outlines[0]]);
+  assert.equal(field("[data-ppt-title]").value, "Renamed elsewhere");
+  assert.equal(field("[data-ppt-outline-dialog]").open, false);
+  await click("[data-ppt-outline-open]");
+  field("[data-ppt-outline-text]").value = "## Plan";
+  await submitOutline();
+  assert.notEqual(outlines[2]?.key, outlines[0].key, "an explicit repeat after success is a new request");
+  assert.deepEqual(read().slides.map(slide => slide.title), ["开场", "后续计划", "Plan", "Plan"]);
 });
 
 test("PPT deleting a long-titled slide still allows undo and restores the entire title", async t => {
@@ -1306,11 +1308,11 @@ test("PPT outline document retry reads fresh pages and keeps the exact source an
     page_source: { provider_id: provider, capability_id: "notes.read" } });
   let retry: (() => void) | undefined;
   const reads: (string | null)[] = [], writes: string[] = [];
-  const request = async (url: string, init?: { method?: string }) => {
-    const { pathname, searchParams } = new URL(url, "http://local");
-    if (init?.method !== "GET") writes.push(pathname);
+  const request: PptRequest = async ({ pathname, searchParams }, { method }) => {
+    if (method !== "GET") writes.push(pathname);
     if (pathname === "/ppt/deck") return { presentation: deck };
-    if (pathname !== "/ppt/outline-pages") return { items: [deck], next_cursor: null, ai_available: true };
+    if (pathname === "/ppt") return { items: [deck], next_cursor: null, ai_available: true };
+    assert.equal(pathname, "/ppt/outline-pages");
     const cursor = searchParams.get("cursor");
     reads.push(cursor);
     if (reads.length === 2) throw Object.assign(new Error("Offline"), { recovery: "retry" });
@@ -1352,28 +1354,25 @@ for (const whileSaving of [false, true]) test(`PPT fixed version from the editor
   t.after(() => release.resolve());
   let offline = false, saves = 0;
   const pinned: string[] = [];
-  const { field, click } = await openPptClient(t, id, async (url, init) => {
-    const { pathname } = new URL(url, "http://local");
-    if (pathname === "/ppt") {
+  const { field, click, waitFor, type } = await openPptClient(t, id, async ({ pathname }, init) => {
+    if (pathname === "/ppt" && init.method === "GET") {
       if (offline) throw new Error("Offline");
       return { items: [store.get(id)], next_cursor: null, ai_available: false };
     }
-    if (pathname.endsWith("/charts")) return { charts: [{ slide_id: slide, state: "detached" }] };
-    if (init?.method !== "POST") return { presentation: store.get(id) };
+    if (pathname === `/ppt/${id}/charts` && init.method === "GET") return { charts: [{ slide_id: slide, state: "detached" }] };
+    if (pathname === `/ppt/${id}` && init.method === "GET") return { presentation: store.get(id) };
+    assert.equal(init.method, "POST");
     const { project_id: _project, ...patch } = init.body!;
-    if (pathname.endsWith("/pin")) {
+    if (pathname === `/ppt/${id}/pin`) {
       const result = await bound.invoke(actions.artifactPin, { subject_id: id, ...patch });
       pinned.push(result.artifact.version_uuid);
       return result;
     }
+    assert.equal(pathname, `/ppt/${id}`);
     const presentation = store.update(id, patch);
     if (++saves === 1) await release.promise;
     return { presentation };
   });
-  const waitFor = async (ready: () => boolean) => {
-    for (let n = 0; n < 100 && !ready(); ++n) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(ready(), field("[data-ppt-note]").textContent);
-  };
   const save = () => click("[data-ppt-artifact-bar]");
   const idle = () => field("[data-ppt=workbench]").getAttribute("aria-busy") === "false";
   const title = field("[data-ppt-title]"), dialog = field("[data-ppt-final-dialog]");
@@ -1381,11 +1380,10 @@ for (const whileSaving of [false, true]) test(`PPT fixed version from the editor
   store.setCharts(id, new Map([[slide, { chart: { title: "Entries", points: [{ label: "A", value: "30" }], total: "30",
     source: { group: { key: "team", title: "Team" }, value: null }, taken_at: "2026-12-22T06:00:00.000Z" } }]]));
   if (whileSaving) {
-    const type = (words: string) => { title.value = words; title.dispatchEvent(new Event("input", { bubbles: true })); };
-    type("First edit");
+    type("[data-ppt-title]", "First edit");
     await save();
     assert.equal(saves, 1);
-    type("Second  edit");
+    type("[data-ppt-title]", "Second  edit");
     release.resolve();
   } else {
     offline = true;
@@ -1424,15 +1422,16 @@ const nextDeck = { ...directoryDeck, id: "second", title: "Second" };
 for (const operation of ["create", "open", "more", "search"]) test(`PPT directory keeps failed ${operation} visible and only retries reads`, async t => {
   let retry: (() => void) | undefined, writes = 0, fail = true;
   const reads: string[] = [];
-  const { field, click, settle } = await openPptClient(t, null, async (url, init) => {
-    const { pathname, searchParams } = new URL(url, "http://local");
-    const writing = init?.method === "POST";
+  const { field, click, settle } = await openPptClient(t, null, async ({ pathname, searchParams }, { method }) => {
+    const writing = method === "POST";
+    const presentation = [directoryDeck, nextDeck].find(deck => pathname === `/ppt/${deck.id}`);
+    assert.ok(pathname === "/ppt" || !writing && presentation, pathname);
     if (writing) ++writes;
     else reads.push(pathname + (searchParams.has("cursor") ? "?cursor=" + searchParams.get("cursor") : ""));
     if (!writing && reads.length === 1) return { items: [directoryDeck], next_cursor: "next", ai_available: false };
     if (fail) throw Object.assign(new Error("Offline"), { recovery: writing ? "check_result" : "retry" });
     if (pathname === "/ppt") return { items: searchParams.has("cursor") ? [nextDeck] : [directoryDeck, nextDeck], next_cursor: null, ai_available: false };
-    return { presentation: pathname === "/ppt/first" ? directoryDeck : nextDeck };
+    return { presentation };
   }, { show: (target, error, fallback, steps) => {
     FAILURE_VIEW.show(target, error, fallback);
     retry = operation === "create" ? steps?.check_result : steps?.retry;
@@ -1471,8 +1470,9 @@ test("PPT directory opens the created deck while the list is still loading", asy
   const released = Promise.withResolvers<void>();
   t.after(() => released.resolve());
   let reads = 0, writes = 0;
-  const { field, click, settle } = await openPptClient(t, null, async (_url, init) => {
-    if (init?.method === "POST") { ++writes; return { presentation: nextDeck }; }
+  const { field, click, settle, type } = await openPptClient(t, null, async ({ pathname }, { method }) => {
+    assert.equal(pathname, "/ppt");
+    if (method === "POST") { ++writes; return { presentation: nextDeck }; }
     if (++reads > 1) await released.promise;
     return { items: [directoryDeck], next_cursor: null, ai_available: false };
   });
@@ -1482,8 +1482,7 @@ test("PPT directory opens the created deck while the list is still loading", asy
   assert.equal(field("[data-ppt-title]").value, nextDeck.title);
   assert.equal(field("[data-ppt=workbench]").hasAttribute("data-stage-new"), true);
   const title = field("[data-ppt-title]");
-  title.value = "My  first change";
-  title.dispatchEvent(new Event("input", { bubbles: true }));
+  type("[data-ppt-title]", "My  first change");
   released.resolve();
   await settle();
   assert.equal(title.value, "My  first change");

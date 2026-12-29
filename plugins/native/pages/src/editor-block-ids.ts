@@ -157,6 +157,31 @@ export function editedBlocks(body: unknown, base: unknown): string[] | null {
   return edited;
 }
 
+/** A matching text edit alone cannot confirm a lost save: the same write may also delete or move blocks. */
+export function hasSavedEdits(body: unknown, base: unknown, saved: unknown): boolean {
+  const sent = docOf(body), prior = docOf(base), stored = docOf(saved);
+  if (!sent || !prior || !stored) return false;
+  const point = checkpoint(body);
+  if (point && point !== checkpoint(base) && point !== checkpoint(saved)) return false;
+  if (sent.eq(prior) || sent.eq(stored)) return true;
+  const before = blocksById(prior), wanted = blocksById(sent), now = blocksById(stored);
+  for (const id of before.keys()) if (!wanted.has(id) && now.has(id)) return false;
+  let added = false;
+  for (const [id, block] of wanted) {
+    const was = before.get(id), kept = now.get(id);
+    if (!was) added = true;
+    if ((!was || !sameBlock(was, block)) && (!kept || !sameBlock(kept, block))) return false;
+  }
+  // Only a move or insertion asks for an order. Ignore remote additions and removals in that comparison.
+  const inOrder = (other: Map<string, Node>) => {
+    const common = [...other.keys()].filter(id => wanted.has(id));
+    let index = 0;
+    for (const id of wanted.keys()) if (other.has(id) && common[index++] !== id) return false;
+    return true;
+  };
+  return (!added && inOrder(before)) || inOrder(now);
+}
+
 /**
  * Brings what a save returned into the editor (roadmap item 75): `sent` is the body that save sent, `saved` the merged body
  * it wrote. A block the person changed since `sent` keeps the person's text; any other block becomes the saved one: another

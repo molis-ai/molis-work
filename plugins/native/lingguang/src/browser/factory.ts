@@ -73,7 +73,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
         <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.assistant.hand")}</button>
         <p class="lingguang-hint">${uiText("lingguang.assistant.note", { limit: HANDOVER_MESSAGE_LIMIT })}</p>
       </form>
-      <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
+      <div class="lingguang-editor" data-lingguang-pane="editor">
         ${side ? "" : title}
         <textarea class="mw-textarea lingguang-body" data-lingguang-body data-fit rows="12" aria-label="${uiText("lingguang.editor.body-label")}" placeholder="${uiText("lingguang.editor.body-placeholder")}"></textarea>
       </div>

@@ -260,7 +260,12 @@ async function drainSaves(page: PptPage): Promise<Ppt | null> {
       const version = attempt && editedSlides(attempt.slides, read.slides).some(id => touched.has(id)) ? attempt.version : read.version;
       const payload = await page.request<{ presentation: Ppt }>("POST", deckUrl(page, savingId),
         { ...changed, slides: sentVisuals(read.slides, slides), read_version: version, edited }).catch((error: unknown) => {
-          if (stepOf(error) === "check_result" && seq === s.editorSeq) s.unconfirmed = { ...draft, version };
+          if (seq === s.editorSeq && (attempt || stepOf(error) === "check_result")) {
+            // Pair a failed retry with its own read. Fields adopted during the check are not our edits,
+            // and a conflicting slide must keep its earlier version even when the retry was refused.
+            s.read = read;
+            s.unconfirmed = { ...draft, version };
+          }
           throw error;
         });
       if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;

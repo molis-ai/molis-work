@@ -490,7 +490,7 @@ export { readSharedPage } from "./realtime-join.js";
 export { connectPageEditor } from "./realtime-room.js";
 export { mountComments } from "./comment-side-client.js";
 export { bindComments } from "./comment-editor-client.js";
-export { editedBlocks } from "./editor-block-ids.js";
+export { editedBlocks, hasSavedEdits } from "./editor-block-ids.js";
 export { endPagesTransients } from "./editor-ui.js";
 export type { PagesCommandPreset, PagesEditorHandle, PagesEditorMountOptions, PagesListItem, PagesToolGroup, PagesToolItem } from "./editor-ui.js";
 export { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";

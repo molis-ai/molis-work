@@ -1,6 +1,6 @@
 import { firstSparkLine } from "../first-line.js";
 import { isAbort, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { LingguangPage, SaveState, Spark } from "./page.js";
@@ -72,7 +72,7 @@ async function leaveBlankSpark(page: LingguangPage): Promise<void> {
 function setEditorSave(page: LingguangPage, state: SaveState): void {
   page.s.saveState = state;
   // The title and body save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
-  page.el.workbench.querySelector('[data-lingguang-pane="editor"]')?.toggleAttribute("data-draft-kept", state !== "failed");
+  keepDraft([page.el.titleInput, page.el.bodyInput], state !== "failed");
   publishEditorContext(page, state !== "saved");
 }
 
@@ -170,8 +170,10 @@ function saveOpenSpark(page: LingguangPage, follow: (write: Promise<unknown> | n
       const title = spark.title.replace(/\r\n?/gu, "\n"), body = spark.body.replace(/\r\n?/gu, "\n");
       const stored = (attempt.title.trim() || firstSparkLine(attempt.body)) === title;
       const titleKnown = stored || attempt.title.trim() === read.title.trim() || el.titleInput.value !== attempt.title && title !== read.title.trim();
-      const bodyKnown = el.bodyInput.value !== attempt.body && body !== read.body ||
-        mergeWritten({ base: read.body, mine: attempt.body, theirs: body }) === body;
+      // Typing another line does not prove that the first edit landed. A revert to the last read,
+      // however, is itself an edit against the attempted copy when the stored text has moved on.
+      const reverted = el.bodyInput.value === read.body && attempt.body !== read.body && body !== read.body;
+      const bodyKnown = reverted || mergeWritten({ base: read.body, mine: attempt.body, theirs: body }) === body;
       adopt(spark, { title: titleKnown ? attempt.title : undefined, body: bodyKnown ? attempt.body : undefined }, stored);
       if (stored && base.undoTitle?.shown === attempt.title) delete base.undoTitle;
       delete base.unconfirmed;
@@ -321,7 +323,6 @@ export function installEditor(page: LingguangPage): void {
     s.conversation = null;
     saveWatcher.dispose();
     s.autosave = null;
-    s.saveState = "saved";
     clearSaveStatus(el.saveStatus);
     s.picks.clear();
     el.workbench.setAttribute("data-expanded", "false");
@@ -330,7 +331,7 @@ export function installEditor(page: LingguangPage): void {
     page.showAsk(false);
     page.markSelected("");
     page.paintPicks();
-    publishEditorContext(page, false);
+    setEditorSave(page, "saved");
   };
   page.save = () => saveOpenSpark(page, follow, resetSaveLine);
   page.leaveEditing = async () => {

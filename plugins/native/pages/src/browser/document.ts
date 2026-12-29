@@ -311,9 +311,7 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
       if (document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
       assertReadable(page, document);
       if (document.version !== attempt.server_version) {
-        const changed = page.Editor.editedBlocks(attempt.body, attempt.base);
-        const missing = changed && page.Editor.editedBlocks(attempt.body, document.body);
-        if (missing && (!changed?.length || changed.some(id => missing.includes(id)))) {
+        if (!page.Editor.hasSavedEdits(attempt.body, attempt.base, document.body)) {
           unresolved = attempt;
         } else {
           // Keep a title not yet stored as well as any later typing.

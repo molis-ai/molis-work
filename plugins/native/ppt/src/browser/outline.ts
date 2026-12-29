@@ -19,7 +19,7 @@ interface OutlineContext {
   reviewed: Ppt | null;
   sourceRead: number;
   lastChoice: string;
-  asked: { readonly fingerprint: string; readonly key: string } | null;
+  asked: { readonly fingerprint: string; readonly key: string; readonly version: number } | null;
 }
 
 const endOutline = (page: PptPage): void => {
@@ -171,18 +171,21 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     await page.save();
     if (s.outline !== attempt || !box.open || s.selected?.id !== attempt.id || s.editRev !== attempt.revision) return;
     const record = page.open();
-    // Only a save of the deck already on screen may advance the version approved for replacement.
-    const changed = replace && reviewed.version !== record.version && !sameDeckContent(reviewed, record);
-    const body = { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: changed ? reviewed.version : record.version };
-    const fingerprint = JSON.stringify([record.id, attempt.mode, body]);
-    if (ctx.asked?.fingerprint !== fingerprint) ctx.asked = { fingerprint, key: crypto.randomUUID() };
+    const input = { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace };
+    const fingerprint = JSON.stringify([record.id, attempt.mode, input]);
+    // A refresh can already include this request's slides. Retry the same request, including its original version.
+    if (ctx.asked?.fingerprint !== fingerprint) {
+      const changed = replace && reviewed.version !== record.version && !sameDeckContent(reviewed, record);
+      ctx.asked = { fingerprint, key: crypto.randomUUID(), version: changed ? reviewed.version : record.version };
+    }
     const payload = await page.request<OutlineReply>("POST", deckUrl(page, record.id, attempt.mode === "ai" ? "/outline-ai" : "/outline"),
-      body, attempt.controller.signal, ctx.asked.key);
+      { ...input, read_version: ctx.asked.version }, attempt.controller.signal, ctx.asked.key);
     if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
     ctx.asked = null;
     // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
     s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
-    page.fillEditor(payload.presentation);
+    // A replay can return the original receipt after a newer edit has already reached the page.
+    page.fillEditor(record.version > payload.presentation.version ? record : payload.presentation);
     await page.loadList().catch(page.listFailed);
     if (s.outline !== attempt || !box.open) return;
     const unchanged = (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source

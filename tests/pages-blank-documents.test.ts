@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
-import { editedBlocks } from "../plugins/native/pages/dist/editor-block-ids.js";
-import { pagesManifest, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
+import { EditorState, type Transaction } from "prosemirror-state";
+import { absorbBlocks, editedBlocks, hasSavedEdits } from "../plugins/native/pages/dist/editor-block-ids.js";
+import { pagesManifest, pagesNodeJSON, pagesSchema, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
@@ -56,8 +57,11 @@ const click = (targetSelector: string, dataset: Record<string, string> = {}) => 
 const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
-const text = (value: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: value }] }] });
+const paragraph = (id: string, value: string) => ({
+  type: "paragraph", attrs: { note: "", id }, ...(value ? { content: [{ type: "text", text: value }] } : {}),
+});
+const text = (value: string, ...following: ReturnType<typeof paragraph>[]) => ({ type: "doc", content: [paragraph("first", value), ...following] });
+const EMPTY = text("");
 
 interface Doc { id: string; folder_id?: string; title: string; body: unknown; version: number; goal_id: string; fixed_ordinal: number }
 
@@ -113,7 +117,14 @@ async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | 
         emptyDoc: () => EMPTY, canShow: () => true,
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), // This fixture tests discard; real comments are covered by the editor/browser regressions.
         mount: (_host: unknown, given: EditorConfig) => { editorBody = given.doc; editor = given; return { id: "editor" }; },
-        destroy() { disposed++; }, endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks,
+        destroy() { disposed++; }, endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, getDoc: () => editorBody, editedBlocks, hasSavedEdits,
+        absorb(_editor: unknown, sent: unknown, saved: unknown) {
+          const view = {
+            state: EditorState.create({ doc: pagesSchema.nodeFromJSON(editorBody) }),
+            dispatch(tr: Transaction) { this.state = this.state.apply(tr); },
+          };
+          if (absorbBlocks(view as Parameters<typeof absorbBlocks>[0], sent, saved)) editorBody = pagesNodeJSON(view.state.doc);
+        },
       },
     },
   });
@@ -815,7 +826,7 @@ test("Pages sends a repeated create to its plugin path with the same draft reque
     const expected = { path: "/api/plugins/" + pagesManifest.plugin_uuid + "/pages", key: draft.request_id, id: draft.request_id };
     assert.deepEqual(attempts, [expected, expected]);
     assert.equal(page.store.get("N1")?.title, draft.title);
-    assert.deepEqual(page.store.get("N1")?.body, text(draft.text));
+    assert.deepEqual(page.store.get("N1")?.body, { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: draft.text }] }] });
   } finally { page.restore(); }
 });
 
@@ -889,23 +900,53 @@ test("Pages checks an interrupted save before reverting a title, preserving a co
   page.assertOpen({ title: "Original", body });
 });
 
-for (const committed of [true, false]) test(`Pages skips a redundant retry after ${committed ? "a lost receipt" : "a failed edit undone locally"}`, async t => {
-  const page = await documentPage(t, [existing("A", "Original", text("Before"))]);
-  await page.select("A");
+function interruptFirstWrite(committed: boolean) {
   let writes = 0;
   intercept("/pages/A", async (send, init) => {
     if (init.method !== "POST" || ++writes !== 1) return send();
     if (committed) await send();
     throw new Error("Lost reply");
   });
+  return () => writes;
+}
+
+for (const operation of ["delete", "move"]) test(`Pages keeps a pending ${operation} when another writer made the same text edit`, async t => {
+  const b = paragraph("b", "Second"), c = paragraph("c", "Third");
+  const doc = existing("A", "Original", text("Before", b, c));
+  const page = await documentPage(t, [doc, existing("B", "Other")]);
+  await page.select("A");
+  const writes = interruptFirstWrite(false);
+  const draft = { body: operation === "delete" ? text("After", c) : text("After", c, b) };
+  await page.write(draft);
+  page.store.set(doc.id, { ...doc, version: doc.version + 1, body: text("After", b, c) });
+  await page.select("B"); // leaving saves the pending draft, without asking the person to type again
+  assert.equal(writes(), 2);
+  assert.equal(page.context()?.object?.id, "B");
+  const retry = page.calls.find(call => call.method === "POST" && call.path.endsWith("/pages/A"))!.body;
+  assert.deepEqual([retry.read_version, retry.edited_blocks], [doc.version, ["first"]]);
+  assert.deepEqual(page.store.get("A")!.body, draft.body);
+  await page.select("A");
+  page.assertOpen({ title: doc.title, ...draft });
+});
+
+for (const result of ["lost receipt", "concurrent addition", "failed edit undone locally"]) test(`Pages skips a redundant retry after a ${result}`, async t => {
+  const committed = result !== "failed edit undone locally";
+  const page = await documentPage(t, [existing("A", "Original", text("Before"))]);
+  await page.select("A");
+  const writes = interruptFirstWrite(committed);
   const draft = { title: "Draft", body: text("After") };
   await page.write(draft);
   const final = committed ? draft : { title: "Original", body: text("Before") };
+  const expected = result === "concurrent addition" ? { ...final, body: text("After", paragraph("other", "Elsewhere")) } : final;
+  if (result === "concurrent addition") {
+    const saved = page.store.get("A")!;
+    page.store.set("A", { ...saved, ...expected, version: saved.version + 1 });
+  }
   await page.write(final);
-  page.assertOpen(final);
-  assert.equal(writes, 1);
-  assert.equal(page.store.get("A")!.title, final.title);
-  assert.deepEqual(page.store.get("A")!.body, final.body);
+  page.assertOpen(expected);
+  assert.equal(writes(), 1);
+  assert.equal(page.store.get("A")!.title, expected.title);
+  assert.deepEqual(page.store.get("A")!.body, expected.body);
 });
 
 test("P1-09 lightweight title edit omits body and saveOnDraftFlush persists dirty drafts before reload", async t => {

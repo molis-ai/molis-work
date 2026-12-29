@@ -5,7 +5,6 @@ import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { JELLY_PLUGIN_ID as id, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
-import { addLocalDays, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";

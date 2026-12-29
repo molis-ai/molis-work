@@ -54,10 +54,12 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
 }
 
 /** Starts a round for the words in the composer, once the person has said who goes first when other work names the same files. */
-export async function startFromComposer(page: Page, id: string, task: string, selection: RoundSelection, intent: string, modelValue: string, command_prompt?: true) {
+export async function startFromComposer(page: Page, id: string, task: string, selection: RoundSelection, intent: string, modelValue: string, command_prompt?: true, check?: () => void) {
   // Another session already working on the same files in this directory: the person decides who goes first.
   const { overlaps } = await api<{ overlaps: Overlap[] }>(page, sessionPath(id) + "/scope-check", "POST", { task, workspace_id: selection.workspace_id });
+  check?.();
   const choice = overlaps.length && await askOverlap(page, overlaps);
+  check?.();
   if (choice === "cancel") { status(page, uiText.text("coding.overlap.not-sent")); return false; }
   const wait = choice === "wait" ? overlaps[0] : undefined;
   await startRound(page, id, task, intent, modelValue, selection, { command_prompt, wait_for: wait?.runtime_session_id });

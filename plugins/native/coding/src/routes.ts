@@ -142,12 +142,13 @@ export type CodingPromptCommand = PromptCommandFile & { readonly origin: "projec
 export const commandRoutes = (a: CodingActivation): PluginRouteBinding[] => [
   a.route("coding.commands", async (request, _api, _execution, beforeWrite) => {
     const actions = codingActions(a.context, beforeWrite), workspace = typeof request.query?.workspace === "string" ? request.query.workspace : "";
-    // The person's own: none when this installation was not given `commands:read`; the project's: none for a folder that is not its.
-    const none = (error?: unknown) => { if (error !== undefined) rethrowIfCancelled(error); return [] as PromptCommandFile[]; };
-    const [project, mine] = await Promise.all([workspace ? actions.invoke(projectPromptCommandsCapability, { workspace_id: workspace }).then(found => found.commands, none) : none(),
-      actions.invoke(personalPromptCommandsCapability, {}).then(found => found.commands, none)]);
-    const commands: CodingPromptCommand[] = mergePromptCommands<CodingPromptCommand>(project.map(one => ({ ...one, origin: "project" as const })), mine.map(one => ({ ...one, origin: "mine" as const })));
-    return { commands };
+    // An empty folder is a successful read. Keep the other source available without reporting why a read failed.
+    const failed = (error: unknown) => { rethrowIfCancelled(error); return null; };
+    const [project, mine] = await Promise.all([workspace ? actions.invoke(projectPromptCommandsCapability, { workspace_id: workspace }).then(found => found.commands, failed) : [],
+      actions.invoke(personalPromptCommandsCapability, {}).then(found => found.commands, failed)]);
+    const commands = mergePromptCommands<CodingPromptCommand>((project ?? []).map(one => ({ ...one, origin: "project" as const })), (mine ?? []).map(one => ({ ...one, origin: "mine" as const })));
+    const unread = [...(project ? [] : ["project"]), ...(mine ? [] : ["mine"])];
+    return { commands, ...(unread.length ? { unread } : {}) };
   }),
 ];
 

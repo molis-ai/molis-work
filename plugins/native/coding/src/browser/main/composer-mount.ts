@@ -16,7 +16,7 @@ import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMateri
 import type { Page } from "./page.js";
 import { readCurrent, showWaitingReview } from "./read.js";
 import { goForModel } from "./configuration.js";
-import { api, openRoundSettings, sessionPath, status } from "./helpers.js";
+import { api, listedWorkspace, openRoundSettings, sessionPath, status } from "./helpers.js";
 import { select, surfaceChanged } from "./select.js";
 import { startFromComposer } from "./mount-submit.js";
 import type { RoundSelection } from "./shapes.js";
@@ -124,7 +124,7 @@ function missing(page: Page): string | ComposerRequirement | null {
       ? { label: readText("coding.round-settings.title"), run: () => openRoundSettings(page, "model") }
       : { label: readText("coding.model.open-settings"), run: () => void goForModel(page) }) };
   }
-  if (!s.state.workspaces?.some(workspace => workspace.workspace_id === s.workspaceId)) return readText("coding.workspace.choose-first");
+  if (!listedWorkspace(page)) return readText("coding.workspace.choose-first");
   return null;
 }
 
@@ -134,10 +134,11 @@ class Unready extends Error {
 }
 
 /** Starts a round for the composer's words, with these materials and pictures and the page's other choices as they stand; false when it was called off. */
-async function newRound(page: Page, id: string, task: string, materials: RoundSelection["materials"], images: RoundSelection["images"], commandPrompt: true | undefined): Promise<boolean> {
+async function newRound(page: Page, id: string, task: string, materials: RoundSelection["materials"], images: RoundSelection["images"], commandPrompt: true | undefined, check?: () => void): Promise<boolean> {
   const { refs, s } = page;
   if (!s.stateLoaded) {
     await refreshState(page);
+    check?.();
     const reason = missing(page);
     if (reason) throw new Unready(reason);
   }
@@ -146,7 +147,8 @@ async function newRound(page: Page, id: string, task: string, materials: RoundSe
   rememberConfiguration(page);
   // The start reads the session's saved choices, so they are saved first.
   await refs.draft.flush();
-  return page.lifetime.alive && s.current === id && startFromComposer(page, id, task, selection, intent, model, commandPrompt);
+  check?.();
+  return page.lifetime.alive && s.current === id && startFromComposer(page, id, task, selection, intent, model, commandPrompt, check);
 }
 
 /** Whether what the page has chosen for the next round is what the one under way has: its way of working and its model, and nothing given beside the words. */
@@ -165,8 +167,15 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   const { readText, refs, s } = page;
   if (s.current !== id || sessionSending(page, id)) return { state: "failed", message: readText("coding.composer.busy") };
   // A chosen prompt command (A2) makes the task: its text with what was typed as the argument.
+  const required = refs.prompts?.required();
+  if (required) return typeof required === "string" ? { state: "failed", message: required } : { state: "failed", message: required.text, feedback: "page" };
   const first = !s.sessionOnShow, command = refs.prompts?.take(input.text) ?? null, commandPrompt = command ? true : undefined;
   const run = roundActive(page) ? s.lastRun! : null, task = command?.task ?? input.text;
+  const runId = run?.ref.run_id;
+  const current = command?.current;
+  const check = current ? () => {
+    if (!current()) throw new Unready(s.current === id && refs.prompts?.required() || readText("coding.composer.cancelled"));
+  } : undefined;
   // Pictures go with the task of a new round; words sent into a round under way carry none (the round's own were fixed when it began).
   const images = refs.images?.take(input.materials) ?? [];
   if (run && images.length) return { state: "failed", message: readText("coding.images.next-round") };
@@ -196,15 +205,21 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   if (first) showTalk(page, true);
   controls(page);
   try {
+    if (command?.verify) {
+      await command.verify();
+      check?.();
+      if (runId !== (roundActive(page) ? s.lastRun!.ref.run_id : undefined)) throw new Unready(readText("coding.composer.cancelled"));
+    }
     if (run) {
       status(page, await refs.inputReceipts.steer(id, run.ref.run_id, task, input.delivery ?? "next-boundary", uniquePicks, arrived, commandPrompt));
       if (s.current === id) s.freshSentText?.add(task);
     } else {
       // What the person just sent is what they want to see, wherever they were reading.
       s.follow.resume();
-      const went = await refs.inputReceipts.open(id, task, arrived, () => newRound(page, id, task, structuredClone(given), images, commandPrompt)).catch(async (error: { code?: unknown }) => {
+      const went = await refs.inputReceipts.open(id, task, arrived, () => newRound(page, id, task, structuredClone(given), images, commandPrompt, check)).catch(async (error: { code?: unknown }) => {
         // The conversation went on by itself as they were being sent: they go into the round that just began. What was chosen with them, pictures too, waits for a round of its own.
         if (error.code !== "agent.session_busy" || await readCurrent(page) !== "read" || s.current !== id || !roundActive(page)) throw error;
+        check?.();
         if (images.length) throw new Unready(readText("coding.images.next-round"));
         if (!asUnderWay(page)) throw error;
         status(page, await refs.inputReceipts.steer(id, s.lastRun!.ref.run_id, task, input.delivery ?? "next-boundary", uniquePicks, arrived, commandPrompt));
@@ -327,7 +342,7 @@ export function mountCodingComposer(page: Page, id: string) {
     // A passage let go over the box from another page is kept as a material of this session, never as the person's own words.
     ...(id ? { excerpts: { keep: (excerpt, signal) => api<ComposerPickItem>(page, sessionPath(id) + "/excerpts", "POST", { ...excerpt }, signal) } } : {}),
     // Said in the composer's status line rather than by a send that does nothing.
-    required: () => refs.images?.waiting(refs.composer) || missing(page),
+    required: () => refs.images?.waiting(refs.composer) || refs.prompts?.required() || missing(page),
     notice: () => refs.images && refs.composer ? refs.images.notice(refs.composer) : null,
     submit: (input, _signal, acknowledge) => submit(page, id, input, acknowledge),
   });

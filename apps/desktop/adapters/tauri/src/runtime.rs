@@ -38,16 +38,25 @@ pub(crate) fn running_settings_source(label: &str, url: Option<&Url>) -> bool {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct RunningSettings {
-    launch_at_login: bool,
+    launch_at_login: Option<bool>,
     keep_running: bool,
 }
 
-fn running_settings(app: &tauri::AppHandle) -> RunningSettings {
-    RunningSettings {
-        // The system's own answer, read each time (the person may have changed it in System Settings).
-        launch_at_login: app.autolaunch().is_enabled().unwrap_or(false),
-        keep_running: keep_running(&crate::web_service::molis_work_home()),
+impl RunningSettings {
+    fn from_system<E>(launch_at_login: Result<bool, E>, keep_running: bool) -> Self {
+        Self {
+            // The login item may have changed in System Settings. A failed read leaves its state unknown.
+            launch_at_login: launch_at_login.ok(),
+            keep_running,
+        }
     }
+}
+
+fn running_settings(app: &tauri::AppHandle) -> RunningSettings {
+    RunningSettings::from_system(
+        app.autolaunch().is_enabled(),
+        keep_running(&crate::web_service::molis_work_home()),
+    )
 }
 
 /// What a runtime command does, run only for 设置 › 运行与更新 in the main window (RES-11): the check comes
@@ -116,6 +125,21 @@ fn change_running_setting(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_login_item_does_not_mean_off_or_hide_the_window_setting() {
+        for (answer, expected) in [
+            (Ok(true), Some(true)),
+            (Ok(false), Some(false)),
+            (Err(()), None),
+        ] {
+            let settings = RunningSettings::from_system(answer, true);
+            assert_eq!(
+                serde_json::to_value(settings).unwrap(),
+                serde_json::json!({ "launch_at_login": expected, "keep_running": true })
+            );
+        }
+    }
 
     // RES-08 / S-14: both commands go through `from_running_settings`; a refused caller runs nothing.
     #[test]

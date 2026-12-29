@@ -106,7 +106,8 @@ function runningSection(): string {
     title: uiText.text("workbench.settings-running.title"), className: "settings-section", attrs: { "data-running-switches": true, hidden: true },
     body: toggle("launch_at_login", "workbench.settings-running.launch-at-login", "workbench.settings-running.launch-at-login-hint")
       + toggle("keep_running", "workbench.settings-running.keep-running", "workbench.settings-running.keep-running-hint")
-      + `<p class="settings-form-error" role="alert" data-running-error hidden></p>`,
+      + `<p class="settings-form-error" role="alert" data-running-error hidden></p>`
+      + renderButton({ label: uiText.text("workbench.settings-running.read-again"), variant: "secondary", size: "sm", attrs: { "data-running-reread": true, hidden: true } }),
   });
 }
 

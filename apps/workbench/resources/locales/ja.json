@@ -11474,6 +11474,8 @@
     "workbench.settings-running.leave": "未保存の入力があります。このページを離れて起動とバックグラウンドの設定を開きますか？",
     "workbench.settings-running.title": "動作",
     "workbench.settings-running.launch-at-login": "ログイン時に起動",
+    "workbench.settings-running.login-unknown": "ログイン時の起動設定を確認できませんでした。",
+    "workbench.settings-running.read-again": "再確認",
     "workbench.settings-running.launch-at-login-hint": "このコンピューターにログインしたときに自動で Molis Work を開きます。",
     "workbench.settings-running.keep-running": "ウィンドウを閉じてもバックグラウンドで動作",
     "workbench.settings-running.keep-running-hint": "スケジュール実行、フィード、アシスタントの定期処理がバックグラウンドで動き続けます。オフにすると、ウィンドウを閉じたときにアプリが終了します。",

@@ -792,7 +792,13 @@ test("desktop runtime switches only use the standalone update document and retai
       if (name !== "runtime_settings_get" && name !== "runtime_settings_set") return;
       if (location.pathname !== "/settings/update" || window !== top) { sessionStorage.wrongRuntimePage = "1"; throw "Refused"; }
       const settings = JSON.parse(sessionStorage.testSettings || '{"launch_at_login":false,"keep_running":true}');
-      if (name === "runtime_settings_set") settings[args.key] = args.value;
+      if (name === "runtime_settings_set") {
+        settings[args.key] = args.value;
+        sessionStorage.testWrites = String(Number(sessionStorage.testWrites || 0) + 1);
+      } else if (sessionStorage.loginUnreadable) {
+        sessionStorage.removeItem("loginUnreadable");
+        return { ...settings, launch_at_login: null };
+      }
       sessionStorage.testSettings = JSON.stringify(settings);
       return settings;
     } } };` }, sessionId);
@@ -812,6 +818,15 @@ test("desktop runtime switches only use the standalone update document and retai
   await navigate(() => command("Page.reload", {}, sessionId));
   await browser.waitFor(ready);
   assert.deepEqual(await settings(), [true, false]);
+  await browser.evaluate("sessionStorage.loginUnreadable = '1'");
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await browser.waitFor("document.querySelector('[data-running-reread]')?.checkVisibility()");
+  assert.equal(await browser.evaluate(`document.querySelector('[data-running-setting="launch_at_login"]').checkVisibility()`), false);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-running-setting="keep_running"]:enabled')?.checkVisibility()`), true);
+  await browser.click("[data-running-reread]");
+  await browser.waitFor(ready);
+  assert.deepEqual(await settings(), [true, false]);
+  assert.equal(await browser.evaluate("sessionStorage.testWrites"), "2");
   assert.equal(await browser.evaluate("sessionStorage.getItem('wrongRuntimePage')"), null);
 });
 

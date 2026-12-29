@@ -8,7 +8,7 @@
  */
 import { confirmUnsavedLeave } from "./page-dialog.js";
 
-interface RunningSettings { launch_at_login: boolean; keep_running: boolean }
+interface RunningSettings { launch_at_login: boolean | null; keep_running: boolean }
 interface TauriBridge { core: { invoke(command: string, args?: Record<string, unknown>): Promise<unknown> } }
 const page = globalThis as typeof globalThis & { __TAURI__?: TauriBridge; molisWorkBindUpdateSettings?: (container?: ParentNode) => void };
 
@@ -35,35 +35,45 @@ function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
     return;
   }
   root.querySelector<HTMLElement>("[data-running-switches]")?.removeAttribute("hidden");
-  const error = root.querySelector<HTMLElement>("[data-running-error]");
+  const error = root.querySelector<HTMLElement>("[data-running-error]")!;
+  const retry = root.querySelector<HTMLButtonElement>("[data-running-reread]")!;
   const switches = [...root.querySelectorAll<HTMLInputElement>("[data-running-setting]")];
-  const show = (failure: unknown) => {
-    if (!error) return;
-    // The desktop answers a refusal with its own words; anything else is not words for the person.
-    error.textContent = typeof failure === "string" && failure.trim() ? failure : globalThis.t.text("common.error.internal");
-    error.hidden = false;
-  };
-  const apply = (settings: RunningSettings) => {
+  let settings: RunningSettings | undefined;
+  const update = async (change?: HTMLInputElement) => {
+    if (change?.disabled) return;
     for (const control of switches) {
-      control.checked = settings[control.dataset.runningSetting as keyof RunningSettings] === true;
-      control.disabled = false;
+      control.disabled = true;
+      if (!settings) control.closest<HTMLElement>('[data-slot="switch"]')!.hidden = true;
     }
-  };
-  bridge.core.invoke("runtime_settings_get").then(value => apply(value as RunningSettings)).catch(show);
-  for (const control of switches) {
-    control.addEventListener("change", async () => {
-      const wanted = control.checked;
-      for (const item of switches) item.disabled = true;
-      if (error) error.hidden = true;
-      try {
-        apply(await bridge.core.invoke("runtime_settings_set", { key: control.dataset.runningSetting, value: wanted }) as RunningSettings);
-      } catch (failure) {
-        control.checked = !wanted;
-        for (const item of switches) item.disabled = false;
-        show(failure);
+    retry.disabled = true;
+    error.hidden = true;
+    try {
+      settings = (change
+        ? await bridge.core.invoke("runtime_settings_set", { key: change.dataset.runningSetting, value: change.checked })
+        : await bridge.core.invoke("runtime_settings_get")) as RunningSettings;
+      if (settings.launch_at_login === null) {
+        error.textContent = globalThis.t.text("workbench.settings-running.login-unknown");
+        error.hidden = false;
       }
-    });
-  }
+    } catch (failure) {
+      error.textContent = typeof failure === "string" && failure.trim() ? failure
+        : change ? globalThis.t.text("common.error.internal") : globalThis.t.text("common.error.setting-unreadable");
+      error.hidden = false;
+    }
+    // A refused change keeps the last read state. A missing answer is never shown as an off switch.
+    for (const control of switches) {
+      const value = settings?.[control.dataset.runningSetting as keyof RunningSettings];
+      const unknown = typeof value !== "boolean";
+      control.disabled = unknown;
+      control.closest<HTMLElement>('[data-slot="switch"]')!.hidden = unknown;
+      if (!unknown) control.checked = value;
+    }
+    retry.hidden = settings?.launch_at_login != null;
+    retry.disabled = false;
+  };
+  retry.addEventListener("click", () => update());
+  for (const control of switches) control.addEventListener("change", () => update(control));
+  void update();
 }
 
 page.molisWorkBindUpdateSettings = (container: ParentNode = document) => {

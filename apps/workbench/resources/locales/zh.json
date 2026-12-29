@@ -11604,6 +11604,8 @@
     "workbench.settings-running.leave": "还有未保存的输入。仍要离开并打开本机运行设置吗？",
     "workbench.settings-running.title": "运行",
     "workbench.settings-running.launch-at-login": "登录时启动",
+    "workbench.settings-running.login-unknown": "暂时无法确认「登录时启动」的状态。",
+    "workbench.settings-running.read-again": "重新读取",
     "workbench.settings-running.launch-at-login-hint": "登录这台电脑后自动打开 Molis Work。",
     "workbench.settings-running.keep-running": "关闭窗口后保持后台运行",
     "workbench.settings-running.keep-running-hint": "定时任务、订阅和助理的定时安排会在后台继续运行。关闭此项后，关闭窗口即退出应用。",

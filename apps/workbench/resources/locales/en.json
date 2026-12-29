@@ -12538,6 +12538,8 @@
     "workbench.settings-running.leave": "You have unsaved changes. Leave this page and open startup and background settings?",
     "workbench.settings-running.title": "Running",
     "workbench.settings-running.launch-at-login": "Open at login",
+    "workbench.settings-running.login-unknown": "Couldn’t check whether Molis Work opens at login.",
+    "workbench.settings-running.read-again": "Check again",
     "workbench.settings-running.launch-at-login-hint": "Open Molis Work when you log in to this computer.",
     "workbench.settings-running.keep-running": "Keep running when the window is closed",
     "workbench.settings-running.keep-running-hint": "Scheduled tasks, feeds, and timed assistant follow-ups keep running in the background. When off, closing the window quits the app.",

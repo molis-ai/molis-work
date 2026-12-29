@@ -109,14 +109,13 @@ const stateControls = (
   project: string,
   changed: (restore?: Restore) => void,
   failure: (cause: unknown, retry: Retry) => void,
-  compact = false,
 ) => {
   const pending = pendingSettings.get(skill);
-  const group = el("fieldset", compact ? "mw-toggle-group skill-segments" : "mw-radio-group");
+  const group = el("fieldset", "mw-toggle-group skill-segments");
   group.append(el("legend", "skill-sr", skill.name + " · " + readText("workbench.settings-skills.usage")));
   group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
   for (const state of ["off", "auto", "manual"] as const) {
-    const label = el("label", compact ? "mw-toggle" : "mw-check-row");
+    const label = el("label", "mw-toggle");
     const radio = el("input", "", null, {
       type: "radio",
       name: "skill-state-" + skillKey(skill),
@@ -124,21 +123,6 @@ const stateControls = (
       checked: (pending?.state ?? skill.state) === state,
     });
     label.append(radio, el("span", "", readText(STATES[state])));
-    if (!compact) {
-      label.append(
-        el(
-          "small",
-          "settings-muted",
-          readText(
-            state === "off"
-              ? "workbench.settings-skills.never-use-this-skill"
-              : state === "auto"
-                ? "workbench.settings-skills.let-ai-choose-when-it-applies"
-                : "workbench.settings-skills.use-only-when-you-name-it",
-          ),
-        ),
-      );
-    }
     const failed = (cause: unknown, key: string) => {
       for (const choice of group.querySelectorAll("input")) choice.checked = choice.value === skill.state;
       failure(cause, () => void set(key));
@@ -284,7 +268,6 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
           showError(fail, cause, retry);
           fail.querySelector("p")!.prepend(readText("workbench.settings-skills.nothing-changed") + " ");
         },
-        true,
       ),
       fail,
     );
@@ -549,7 +532,6 @@ export const detail = (
         if (restore) showSavedNotice(hooks, skill, project, restore);
       },
       (cause, retry) => showError(failure, cause, retry),
-      true,
     ),
   );
   const controls = el("div", "kit-reading-controls");

@@ -181,7 +181,7 @@ interface Options {
   reaskQuestion: (work: AssistantWork, run_id: string, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
-  adoptView: (id: string, view: View, surfaceProblem?: boolean) => boolean;
+  adoptView: Parameters<typeof questionEditors>[0]["adoptView"];
   poll: () => void;
   render: () => void;
   reload: () => Promise<void>;

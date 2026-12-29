@@ -122,6 +122,8 @@ export async function askFolder(card: HTMLElement, key: string, prompt: string, 
   } catch (cause) { if (card.dataset.folder === key) { error(cause); delete card.dataset.folder; } }
 }
 
+export type AnswerTarget = Parameters<typeof questionDraft>[1];
+
 interface Options {
   session: Session;
   api: Api;
@@ -130,7 +132,7 @@ interface Options {
   drawn(card: RecordElement, html: string, handlers: InteractionClientHost, key: string): InteractionClient;
   reaskQuestion(work: AssistantWork, run_id: string, question: Question): Promise<void>;
   showError(error: unknown): void;
-  adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
+  adoptView(id: string, view: View, surfaceProblem?: boolean, answer?: AnswerTarget): boolean;
   poll(): void;
   refresh(): Promise<void>;
 }
@@ -186,7 +188,7 @@ function mountQuestionCard(
         const next = await api("", "POST", { ...target, values }, path + "/answer");
         // A sub-task's question went back to it: this conversation hears of that only with its next round, so it is read again now.
         if (original) { if (current()) { await refresh(); poll(); } }
-        else if (adoptView(work.work_id, next, true)) poll();
+        else if (adoptView(work.work_id, next, true, target)) poll();
       } catch (cause) {
         const error = cause as Problem;
         if (!current()) return;
@@ -312,9 +314,9 @@ export function questionEditors(options: Options) {
       const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.dataset.folder === key;
       void askFolder(card, key, folder.prompt, api, readText, async workspace_id => {
         if (!current()) return;
-        const next = await api("", "POST", { pending_id: question.pending_id, run_id,
-          pending_revision: question.pending_revision, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
-        if (current() && adoptView(work.work_id, next, true)) poll();
+        const target = { pending_id: question.pending_id, run_id, pending_revision: question.pending_revision };
+        const next = await api("", "POST", { ...target, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
+        if (current() && adoptView(work.work_id, next, true, target)) poll();
       }, cause => { if (current()) showError(cause); });
       return;
     }

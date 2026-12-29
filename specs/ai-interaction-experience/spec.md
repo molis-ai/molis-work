@@ -551,6 +551,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 - 授权：停放的题经 SDK 的 `sessions.answerInterrupted`，`assertBeforeAnswer` 就是动作网关的那一份 `effects.assertCurrent`，写入前同步再查一次（S-33）。答案的检查（`answerProblems`、S-26 的 `ownedReferences`）在调 SDK 之前，照旧。
 - 下一轮：各用各自主人的开轮入口，不加共享函数。助理在 `apps/local-host/src/assistant/assistant-parked-answer.ts`（宿主的话 `PARKED_ANSWER_TASK`，经助理自己的 `dispatch` 开轮）；Coding 在 `plugins/native/coding/src/start-round.ts` 的 `roundAfterParkedAnswer`，照停放那一轮的 `last-start:<会话>` 开，正文与等待醒来同一份 `continuedBody`（`waits.ts`）；开这一轮的身份是这次回答的调用者（`request.actor_id`，和继续、`goOn` 一样），不读存档里的 `actor_id`（统筹复查）。会话忙（`agent.session_busy`）只看一次恢复（`inspect`）、再试一次，不循环。
 - 开不了时（统筹 10-17 定，取代上面的「回答已收下，下一轮会带上」）：卡片写「已回答，下一轮没能开始：<原因>」，答案留在会话排队里（`answer.<题号>`）；再读这项工作时写「已回答，下一轮还没开始；回答留在排队里」。重试走原有入口：助理说「继续」，Coding 点「从断点继续」。Coding 的回执由它的路由写（`message`），页面只显示。
+- 助理开着对话时，回答的回执与页面推送可能先后到达。具体原因只跟着这次回答的原轮次、题目和已确认的排队记录。翻看更早的历史不应隐藏原因。撤回这条回答、轮次更换或排队记录被替换后，旧回执不能再带回原因。另一条排队的回答不受影响。用 `tests/assistant-question-submit.test.ts` 验证翻页、同时有两条记录、撤回和迟到的回执，不新增发送或重试。
 - 停放期间新消息：助理以 `assistant.needs_check` 拒绝，动作写「回答上面的问题」，输入留作草稿；Coding 被宿主的 `agent.session_busy`（会话的恢复原因）拒绝。三个码（`SESSION_RECOVERY_BUSY`、`SESSION_RUN_PARKED`、`SESSION_HISTORY_UNAVAILABLE`）的措辞在 `prologue-control-errors.ts`，中英文进翻译门禁。
 - `can_close` 不变：可答的停放轮照样能结束，结束之后的回答被拒（`agent.pending_not_open`）。「结果未知的操作挡住回答」不另写 Molis 用例：`can_answer` 只在 `inspect` 的拦截全清时给，拦截本身由 Prologue 的用例覆盖。
 

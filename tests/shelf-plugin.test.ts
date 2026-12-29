@@ -384,7 +384,7 @@ test("hide keeps the copy; delete removes the copy, not the original", async () 
   });
 });
 
-test("Shelf UI contribution paints stage folds and DropAgent command chrome", () => {
+test("Shelf UI contribution renders the three groups, copy controls and reading workspace", () => {
   const host = new UiHost();
   // ARCV-20: the host registers the same surface the public Shelf API renders.
   assert.equal(shelfSurface.manifest, shelfManifest);
@@ -443,7 +443,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /单击预览，双击复制到剪贴板/);
   assert.match(workbench, new RegExp(String.raw`data-work-surface="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(workbench, /对照原文/);
-  assert.match(workbench, /编辑副本/);
+  assert.ok(clientSays("编辑副本"));
   assert.match(workbench, /data-shelf-edit/);
   assert.match(workbench, /plugin-stage-detail-bar shelf-chrome/);
   assert.match(workbench, /data-shelf-chrome-title/);
@@ -454,7 +454,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /data-shelf-confirm-title/);
   assert.match(workbench, /#icon-columns/);
   assert.match(workbench, /data-shelf-collapse/);
-  // DropAgent's sidebar header: a + that picks files, and a ··· menu of paste / multi-select.
+  // The file picker and clipboard command stay available when changing groups.
   assert.match(workbench, /data-shelf-pick aria-label="添加材料"/);
   for (const locale of shelfManifest.ui.locales!.available) {
     drawShelf(() => {
@@ -464,14 +464,14 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
       assert.equal(pasteItem[1], t("shelf.ui.paste-current-clipboard"), locale);
     }, locale);
   }
-  assert.match(workbench, /data-shelf-multi aria-pressed="false">多选材料/);
+  assert.match(workbench, /data-shelf-multi aria-pressed="false">选择/);
   assert.match(workbench, /data-shelf="directory"[\s\S]*shelf-side-head[\s\S]*shelf-side-scroll[\s\S]*shelf-side-foot/);
-  assert.match(workbench, /shelf-side-foot[\s\S]*副本工作区[\s\S]*⌘V 粘贴剪贴板内容/);
-  assert.ok(clientSays("已选 {count} 份材料"));
+  assert.match(workbench, /aria-label="副本工作区"[\s\S]*title="⌘V 粘贴剪贴板内容"/);
+  assert.ok(clientSays("已选 {count} 项"));
   assert.equal(english("副本工作区"), "Working copies");
-  assert.ok(clientSays("结束多选"));
+  assert.ok(clientSays("完成"));
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /min-width: 761px/);
-  // An open file takes the whole stage: the directory is not kept beside it at any width.
+  // The selected file shares its column with the list at every width.
   assert.doesNotMatch(SHELF_STYLES, /\[data-shelf-stage-shell\]\[data-expanded="true"\] > \[data-shelf="directory"\] \{[^}]*width: 213px/);
   assert.match(SHELF_STYLES, /\[data-shelf-stage-shell\] \{[^}]*container: shelf \/ inline-size/);
   assert.match(SHELF_STYLES, /shelf-side-foot \{[\s\S]*margin-top: auto/);
@@ -480,8 +480,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-side-op \{[\s\S]*width: 30px; height: 30px;[\s\S]*margin: 0;/);
   assert.doesNotMatch(workbench, /plugin-stage-chrome shelf-stage-chrome/);
   assert.doesNotMatch(SHELF_STYLES, /margin: 12px 0 6px/);
-  // The group mark is a neutral label beside a coloured type glyph, never a green tick.
-  assert.match(workbench, /mw-collection-mark shelf-group-mark tone-ochre/);
+  // Materials is the initial group.
+  assert.match(workbench, /data-shelf-tab="materials" aria-pressed="true"/);
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /is-ready|icon-check/);
   const withClip = renderShelfWorkbench(model({
       clipboard: [{
@@ -521,10 +521,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /data-shelf-confirm-out/);
   assert.match(workbench, /将生成 pdf.md。原文件保持不变。/);
   assert.match(SHELF_STYLES, /shelf-drop-frame/);
-  assert.match(SHELF_STYLES, /shelf-act-rule/);
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:surface-put/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
   assert.ok(clientSays("管理快捷操作"));
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /is-fail/);
@@ -558,9 +556,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\.shelf-name \{[\s\S]*flex: 0 1 auto;/);
   assert.match(SHELF_STYLES, /\.shelf-name \{[\s\S]*font-size: 13px/);
   assert.match(SHELF_STYLES, /\.shelf-name \{[\s\S]*color: var\(--ink\)/);
-  assert.match(SHELF_STYLES, /\.shelf-row:is\(:hover, :focus-within, \.is-on\):not\(\.is-child\) \{ padding-right: 72px; \}/);
   assert.match(SHELF_STYLES, /\.shelf-row \.shelf-ops \{[\s\S]*display: flex;[\s\S]*opacity: 0/);
-  assert.match(SHELF_STYLES, /\.shelf-row:is\(:hover, :focus-within, \.is-on\):not\(\.is-child\) \.shelf-ops \{ opacity: 1/);
   assert.doesNotMatch(SHELF_STYLES, /\.shelf-ops \{[^}]*display: none/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-name__stem/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\(":\/\/"\)/);

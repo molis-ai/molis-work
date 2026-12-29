@@ -1,0 +1,142 @@
+import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
+import { assistantErrors } from "./assistant-errors.js";
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionView, type BoundActionClient, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+
+/**
+ * What says whether the call still counts (a follow-up not removed since it fired), joined to the person's own checks at each call's final
+ * boundary; and, for a dispatch, the delegating round's language, which picks the executor's reply language and nothing else (§2.4).
+ */
+export type ExecutorControl = Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current" | "locale">;
+
+/** A plugin that publishes the whole work-executor protocol, found in the project's action directory by the roles' types. */
+export interface ExecutorProvider {
+  plugin_id: string;
+  provider_id: string;
+  title: string;
+  /** The subject kind of the sessions it opens (the first its `session.open` declares): the kind of the relation a work keeps to its session. */
+  session_kind: string;
+  roles: Record<WorkExecutorRole, ActionView>;
+}
+
+/**
+ * The providers in a directory that carry a work: every one of the six roles from one provider, each open to the local person. A role is
+ * found by its two types, never by an action id or a plugin's name. A provider short of a role, without a `plugin_id` to keep a work by,
+ * or whose `session.open` declares no subject kind for its sessions (nothing to relate a work to its session by) is not in the list.
+ */
+export function executorProviders(views: readonly ActionView[]): ExecutorProvider[] {
+  const found = new Map<string, { plugin_id: string; title: string; roles: Partial<Record<WorkExecutorRole, ActionView>> }>();
+  for (const view of views) {
+    const role = workExecutorRoleOf(view.action);
+    if (!role || !view.action.audiences.includes("user") || !view.provider.plugin_id) continue;
+    const row = found.get(view.provider.provider_id) ?? { plugin_id: view.provider.plugin_id, title: view.provider.title, roles: {} };
+    row.roles[role] ??= view;
+    found.set(view.provider.provider_id, row);
+  }
+  return [...found].flatMap(([provider_id, row]) => {
+    const session_kind = row.roles["session.open"]?.action.subject_kinds[0];
+    return session_kind && WORK_EXECUTOR_ROLES.every(role => row.roles[role])
+      ? [{ plugin_id: row.plugin_id, provider_id, title: row.title, session_kind, roles: row.roles as Record<WorkExecutorRole, ActionView> }] : [];
+  });
+}
+
+/** What the person needs to look at work that is there and to stop it: also of an executor that may not begin any more. */
+export const TO_CONTROL: readonly WorkExecutorRole[] = ["session.read", "run.control"];
+
+/** Keep the full availability until the call or view needs the reason. */
+export function blockedRole(provider: ExecutorProvider, needs: readonly WorkExecutorRole[] = WORK_EXECUTOR_ROLES) {
+  return needs.map(role => provider.roles[role].availability).find(availability => !availability.available) ?? null;
+}
+
+const executorHelp = () => ({ action: readWorkbenchText("workbench.assistant-executor.check-plugin-management") });
+
+/** A directory missing a role, a plugin absent from this project, or a plugin that has not started (CHO-04). */
+async function missingExecutor(actions: BoundActionClient, views: readonly ActionView[], pluginId: string) {
+  if (views.some(view => view.provider.plugin_id === pluginId))
+    return assistantErrors.executor_unavailable("Incomplete executor protocol", { key: "workbench.assistant-executor.executor-incomplete" }, executorHelp());
+  const membership = await actions.invoke({ ...partitionPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, {}).catch(() => null);
+  return membership && !membership.plugins.includes(pluginId)
+    ? assistantErrors.executor_unavailable("Executor not installed in project", { key: "workbench.assistant-executor.executor-not-in-project" }, executorHelp())
+    : assistantErrors.executor_unavailable("Executor not running", { key: "workbench.assistant-executor.executor-not-running" }, executorHelp());
+}
+
+export function executorRefusal(blocked: NonNullable<ReturnType<typeof blockedRole>>) {
+  if (blocked.code === "actions.model_required") return refusalFromAvailability(blocked);
+  if (blocked.code === "actions.not_granted") return assistantErrors.executor_unavailable("Executor grant revoked", { key: "workbench.assistant.error.executor-revoked" }, executorHelp());
+  return assistantErrors.executor_unavailable("Executor role unavailable", { key: "workbench.assistant-executor.executor-cannot-be-used-right-now" }, executorHelp());
+}
+
+/**
+ * A plugin as the executor of a work, driven only through the six actions of the work-executor protocol it publishes. The session is the
+ * plugin's own; whoever handed the work over keeps a reference to it, so both entries show and control one conversation.
+ */
+export class WorkExecutor {
+  constructor(private readonly actions: BoundActionClient, readonly provider: ExecutorProvider, private readonly dispatch?: ExecutorControl) {}
+
+  /** The provider a work is kept with, found again in the current directory: stopped, uninstalled, without a grant or short of a role, it is refused and no other one is used. `needs`: what of it is to be used. */
+  static async bind(actions: BoundActionClient, pluginId: string, dispatch?: ExecutorControl, needs?: readonly WorkExecutorRole[]): Promise<WorkExecutor> {
+    const views = await actions.discover(), provider = executorProviders(views).find(row => row.plugin_id === pluginId);
+    if (!provider) throw await missingExecutor(actions, views, pluginId);
+    const blocked = blockedRole(provider, needs);
+    if (blocked) throw executorRefusal(blocked);
+    return new WorkExecutor(actions, provider, dispatch);
+  }
+
+  private async call<R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"]): Promise<WorkExecutorCalls[R]["output"]> {
+    const view = this.provider.roles[role];
+    const definition = { capability_id: view.capability_id,
+      operation: view.operation, action: view.action, provider_id: view.provider.provider_id };
+    // The dispatch's control is asked before anything is sent, then again by the person's client at validation, its last synchronous check and each effect.
+    this.dispatch?.assert_authority_current?.();
+    return await this.actions.invoke<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]>(definition, input, this.dispatch);
+  }
+
+  state(): Promise<WorkExecutorState> { return this.call("state", {}); }
+
+  /** `how`: the mode or role it works as, its folder or a worktree of it, and what counts as done; what is left out is the executor's own choice. */
+  open(title: string, how: Omit<WorkExecutorSessionOpen, "title"> = {}): Promise<WorkExecutorSessionOpened> { return this.call("session.open", { title, ...how }); }
+
+  read(sessionId: string, window = 6): Promise<WorkExecutorSession> { return this.call("session.read", { session_id: sessionId, window }); }
+
+  /**
+   * Where the session's next round runs and which external tools it brings, as the executor has them: the directory is its own setting,
+   * else the executor's current one; the tools are the MCP tools chosen for the session, beside the servers as they are now.
+   */
+  async setup(sessionId: string): Promise<{ workspace: { workspace_id: string; name: string; path: string } | null; mcp: { chosen: AgentMcpToolRef[]; servers: AgentMcpServerView[] } }> {
+    const [read, state] = [await this.read(sessionId, 1), await this.state()];
+    const id = read.workspace_id ?? state.workspace_id, found = state.workspaces?.find(row => row.workspace_id === id);
+    return { workspace: found ?? null, mcp: { chosen: read.mcp_tools ?? [], servers: state.mcp ?? [] } };
+  }
+
+  /**
+   * A new round with the session's own settings, or the executor's defaults: it refuses in its own words when it cannot. The Skills go
+   * by their exact references; whether a `manual` one was named is what the Host bound to this call, not this input (§2.3).
+   */
+  async start(sessionId: string, { text: task, material_notice_offsets }: MaterialText, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
+    return (await this.call("run.start", { session_id: sessionId, task, ...(material_notice_offsets ? { material_notice_offsets } : {}),
+      ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
+  }
+
+  async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {
+    const result = await this.call("run.control", { session_id: sessionId, run_id: runId, ...control } as WorkExecutorRunControl);
+    if (!result.accepted) throw assistantErrors.state("The executor declined the requested control.",
+      { key: control.kind === "answer" ? "workbench.assistant.error.answer-declined" : control.kind === "steer"
+        ? "workbench.assistant.error.supplement-declined" : "workbench.assistant-executor.control-refused" },
+      control.kind === "answer" ? { answer_accepted: false } : { control_accepted: false });
+    return result;
+  }
+
+  /** Takes back a supplement through the executor's own control, before its model saw it. */
+  async withdraw(sessionId: string, runId: string, inputId: string): Promise<void> {
+    await this.control(sessionId, runId, { kind: "withdraw", input_id: inputId });
+  }
+}
+
+/** What the round-level controls of the protocol take besides the session and the round. */
+export type ExecutorRunControl = DistributiveOmit<WorkExecutorRunControl, "session_id" | "run_id">;
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

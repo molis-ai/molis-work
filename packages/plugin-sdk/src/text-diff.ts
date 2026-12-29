@@ -235,6 +235,34 @@ export function textDiffRow(op: DiffOp): TextDiffRow {
   };
 }
 
+/** What a line of a comparison is marked with, beside its text. */
+export const DIFF_SIGN: Readonly<Record<DiffOp["kind"], string>> = { insert: "+", delete: "−", equal: " " };
+
+/**
+ * How a line of a comparison ends when that is not the ordinary row break: a changed terminator is part of the change and would otherwise look
+ * identical. `none`: the words for a last line without one.
+ */
+export function diffLineEnding(op: DiffOp, none: string): string {
+  const { ending } = op.line;
+  // R8: CR and CRLF are standard line terminators. LF is the ordinary row break in a unified diff.
+  return ending === "\n" ? "" : ending === "\r\n" ? "CRLF" : ending === "\r" ? "CR" : none;
+}
+
+// R8: C6 permits a first view of 600 lines. It is a display page size; every line stays reachable.
+export const DIFF_PAGE_LINES = 600;
+
+/** A whole comparison as plain text, page after page: every line of it is on one of them. `noNewline`: as in `diffLineEnding`. */
+export function textDiffPages(diff: TextDiff, noNewline: string): Array<{ first: number; last: number; total: number; text: string }> {
+  const total = diff.ops.length, size = DIFF_PAGE_LINES;
+  return Array.from({ length: Math.ceil(total / size) }, (_, page) => {
+    const rows = diff.ops.slice(page * size, (page + 1) * size);
+    return { first: page * size + 1, last: page * size + rows.length, total, text: rows.map(op => {
+      const ending = diffLineEnding(op, noNewline);
+      return `${DIFF_SIGN[op.kind]} ${op.line.text}${ending ? `\n\\ ${ending}` : ""}`;
+    }).join("\n") };
+  });
+}
+
 /**
  * Collect a run of changes into two columns and zip them.
  *

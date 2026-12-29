@@ -30,12 +30,20 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   const card = (words: string) => browser.waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.checkVisibility() && card.innerText.includes(${JSON.stringify(words)}))`, 15_000);
 
   // Opening a message marks it read, which draws its page once more: press only what stays.
+  const openMore = async () => {
+    const trigger = "[data-feed-detail-read=read] [data-feed-more] > summary";
+    await waitFor(`document.querySelector('${trigger}')?.checkVisibility()`);
+    await click(trigger);
+    await waitFor("document.querySelector('[data-feed-detail-read=read] [data-feed-convert]')?.checkVisibility()");
+  };
+  await openMore();
   await waitFor("document.querySelector('[data-feed-detail-read=read] [data-feed-action=promote]')?.checkVisibility()");
   await click("[data-feed-action=promote]");
   await card(title);
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), FEED, "the message stays in front");
   await waitFor("document.querySelector('[data-destination-state=promoted]')");
 
+  await openMore();
   await click("[data-feed-convert]");
   const dialog = "dialog.placement-dialog[open]";
   await browser.waitFor(`document.querySelector('${dialog} .placement-choice')`, 10_000);
@@ -74,7 +82,7 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
     await browser.surfaceReady(FEED);
     await waitFor("document.querySelector('[data-feed-entry-id]')?.checkVisibility()");
     await click("[data-feed-entry-id]");
-    await waitFor("document.querySelector('[data-feed-detail-read=read] [data-feed-convert]')?.checkVisibility()");
+    await openMore();
     await click("[data-feed-convert]");
     await browser.waitFor(`document.querySelector('${dialog} .placement-choice')`, 10_000);
     const workItem = pageText(lang)("workbench.placement.noun.work-item");

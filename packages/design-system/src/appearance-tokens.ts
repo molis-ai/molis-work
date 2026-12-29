@@ -39,14 +39,41 @@ function pinnedTerminals(skin: UiResolvedSkin, root: string) {
   }).join("");
 }
 
+const darkScope = (target: string) => `${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"])`;
+
 /** One set of inherited tokens for the page and each isolated proof or recovery surface. */
 export function renderSkinScope(skin: UiResolvedSkin, baseline = false): string {
   const target = scope("skin", skin.ref);
   return `
   ${baseline ? "" : pinnedTerminals(skin, ":root" + target)}
   ${baseline ? ":root, " : ""}${target} { color-scheme: light; ${skinTokenDeclarations(skin, { theme: "light", terminal: baseline ? "unset" : undefined, names: skinTokens })} ${skinAliases} ${workLineShadows(skin, "light")} }
-  ${baseline ? `${rootDark}, ` : ""}${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"]) { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} ${workLineShadows(skin, "dark")} }
+  ${baseline ? `${rootDark}, ` : ""}${darkScope(target)} { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} ${workLineShadows(skin, "dark")} }
   `;
+}
+
+/** The optional skins share a sheet. Group identical roles without changing selector
+ * specificity. Emit every light override before dark, including for nested previews. */
+export function renderSkinScopes(skins: readonly UiResolvedSkin[]): string {
+  const first = skins[0];
+  if (!first) return "";
+  const targets = skins.map(skin => scope("skin", skin.ref));
+  const rules = skins.map((skin, i) => pinnedTerminals(skin, ":root" + targets[i]));
+  for (const theme of ["light", "dark"] as const) {
+    const selectors = theme === "dark" ? targets.map(darkScope) : targets;
+    const common: string[] = [], own: string[] = [];
+    for (const name of theme === "dark" ? themeTokens : skinTokens) {
+      const value = (skin: UiResolvedSkin) => JSON.stringify(skin[theme][name] ?? skin.shared[name]);
+      const initial = value(first);
+      (skins.every(skin => value(skin) === initial) ? common : own).push(name);
+    }
+    const shared = skinTokenDeclarations(first, { theme, names: common });
+    rules.push(`${selectors.join(", ")} { color-scheme: ${theme}; ${shared} ${theme === "light" ? skinAliases : ""} }`);
+    skins.forEach((skin, i) => {
+      const overrides = skinTokenDeclarations(skin, { theme, names: own });
+      rules.push(`${selectors[i]} { ${overrides} ${workLineShadows(skin, theme)} }`);
+    });
+  }
+  return rules.join("\n");
 }
 
 const JA_SANS = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans JP"';

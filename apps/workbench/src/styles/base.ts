@@ -2,6 +2,10 @@ import { PAGE_CONTROL_INSETS } from "./page-column.js";
 
 const BASE_SHELL_STYLES = `
   * { box-sizing: border-box; }
+  /* One row for the window buttons, 48px through 760px and 52px above it.
+     Use the live viewport width because WebKit can keep the old media query
+     value after the standalone settings window is narrowed. */
+  :root { --window-titlebar-height: calc(48px + 4px * max(0, sign(100vw - 760px))); }
   html { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
   body { width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: none; }
   button, input, textarea, select { font: inherit; }

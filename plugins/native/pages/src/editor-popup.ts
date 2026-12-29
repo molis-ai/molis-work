@@ -3,7 +3,7 @@ import { composing, placeOverlay, statusOf, stepOf } from "@molis-ai/molis-work-
 import type { FloatingAnchor } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { actions, applyPagesActions, dsIcon, keepFocus, openEditorComment, overlayRoot, ownPagesTransient, t } from "./editor-ui.js";
 import type { PagesCommandPreset, PagesEditorMountOptions } from "./editor-ui.js";
-import { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
+import { applyToPagesFrozen, freezePagesFocus, pagesRangeText, readPagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
 import { fieldText } from "./whole-characters.js";
 import type { Node } from "prosemirror-model";
 import { runBlockCommand } from "./editor-block-menu.js";
@@ -282,8 +282,7 @@ const remark = (marker: string, text: string) => {
 };
 
 /** The whole document for a writing command: each paragraph, list item and table cell on its own, with its line breaks and the documents it names. */
-const docPlainText = (doc: Node): string => doc.textBetween(0, doc.content.size, "\n\n",
-  leaf => leaf.type.name === "hard_break" ? "\n" : leaf.type.name === "page_mention" ? "@" + String(leaf.attrs.title || "") : "").trim();
+const docPlainText = (doc: Node): string => pagesRangeText(doc, 0, doc.content.size, "\n\n").trim();
 
 /** A writing request and the candidate it brings back, shown in the editor's popup. */
 export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOptions) {
@@ -430,7 +429,8 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
       range = { from: Math.min(...parts.map(part => Math.min(part.anchor, part.head))), to: Math.max(...parts.map(part => Math.max(part.anchor, part.head))) };
     }
     const whole = command === "translate_new" || command === "proofread";
-    const selected = range ? view.state.doc.textBetween(range.from, range.to, "\n") : view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, "\n");
+    const { from, to } = range ?? view.state.selection;
+    const selected = pagesRangeText(view.state.doc, from, to);
     const empty = !selected.trim();
     const text = command === "proofread" ? proofreadSourceText(view.state.doc)
       : whole || empty || wholeDoc ? docPlainText(view.state.doc) : selected;

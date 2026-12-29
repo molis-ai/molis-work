@@ -5,6 +5,7 @@ import type { CommentCommandResult } from "./comment-side-client.js";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesRecord } from "./contract.js";
 import { commentBlock, focusComment } from "./editor-ui.js";
+import { pagesRangeText } from "./focus.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstCharacters } from "./browser/dom.js";
 
@@ -45,7 +46,8 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
     const answer: CommentAnswer = { type: 'molis:side-context-result', object_id: state.selected.id, request_id: command.request_id };
     try {
       if (command.kind === 'draft') {
-        answer.text = state.editor.view.state.doc.textBetween(0, state.editor.view.state.doc.content.size, '\n\n');
+        const { doc } = state.editor.view.state;
+        answer.text = pagesRangeText(doc, 0, doc.content.size, '\n\n');
         answer.version = state.selected.version;
       } else if (command.kind === 'notes') {
         const notes: NonNullable<CommentAnswer["notes"]> = [];

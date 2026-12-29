@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import type { UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { absorbBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
 import { applySlash, clearInlineMarks, clearSpanMarks, commentAt, replaceSelectedBlock, replaceSpan, setComment } from "../plugins/native/pages/src/commands.js";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "prosemirror-state";
@@ -8,7 +9,10 @@ import { applyProofreadToTransaction, proofreadSourceText } from "../plugins/nat
 import { publishContext, reportFocus } from "../plugins/native/pages/src/browser/context.js";
 import * as pagesBrowserDom from "../plugins/native/pages/src/browser/dom.js";
 import { createEditorAi } from "../plugins/native/pages/src/editor-popup.js";
-import { pagesFocusPlugin } from "../plugins/native/pages/src/focus.js";
+import { pagesFocusPlugin, readPagesFocus } from "../plugins/native/pages/src/focus.js";
+import { bindComments } from "../plugins/native/pages/src/comment-editor-client.js";
+import { PAGES_PLUGIN_ID } from "../plugins/native/pages/src/contract.js";
+import { mountPagesLanding } from "../plugins/native/pages/src/landing-editor.js";
 import { pageText } from "./fixtures/page-text.js";
 
 
@@ -249,7 +253,7 @@ test("proofreading a text node with blank lines keeps its separators, indentatio
   assert.equal(missing.docChanged, false);
 });
 
-test("a continuation from a blank paragraph stays there when the person selects another passage", async t => {
+function candidateEditor(t: TestContext, doc: EditorState["doc"]) {
   const before = globalThis.document;
   t.after(() => { Reflect.set(globalThis, "document", before); });
   const children: unknown[] = [];
@@ -265,7 +269,6 @@ test("a continuation from a blank paragraph stays there when the person selects 
       },
     }),
   });
-  const doc = s.node("doc", null, [s.node("paragraph"), s.node("paragraph", null, [s.text("另一段")])]);
   let editor = EditorState.create({ doc, plugins: [pagesFocusPlugin()] });
   const view = {
     get state() { return editor; },
@@ -273,25 +276,127 @@ test("a continuation from a blank paragraph stays there when the person selects 
     coordsAtPos: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
     focus() {},
   };
+  const shown: HTMLElement[] = [];
   const popup = {
-    pop: { append() {}, replaceChildren() {} },
+    pop: { append(...nodes: HTMLElement[]) { shown.push(...nodes); }, replaceChildren() { shown.length = 0; } },
     state: { token: null, request: 0, aiRequest: null, docked: false },
-    showPop() {}, hidePop() {}, placePop() {},
+    showPop() {}, hidePop() { shown.length = 0; }, placePop() {},
   };
+  return { view, popup, shown, accept: async () => { assert.ok(accept); await accept(); } };
+}
+
+test("a continuation from a blank paragraph stays there when the person selects another passage", async t => {
+  const doc = s.node("doc", null, [s.node("paragraph"), s.node("paragraph", null, [s.text("另一段")])]);
+  const { view, popup, accept } = candidateEditor(t, doc);
   const { runAiCommand } = createEditorAi(popup as never, {
     translate: key => key,
     runAi: async () => {
-      view.dispatch(editor.tr.setSelection(TextSelection.create(editor.doc, 3, 6)));
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 3, 6)));
       return { text: "续写\n\n  带缩进" };
     },
   });
   await runAiCommand(view as never, "continue");
-  assert.ok(accept);
   await accept();
   const paragraphs: string[] = [];
-  editor.doc.forEach(node => paragraphs.push(node.textContent));
+  view.state.doc.forEach(node => paragraphs.push(node.textContent));
   assert.deepEqual(paragraphs, ["", "续写", "", "  带缩进", "另一段"]);
 });
+
+function commentReply(doc: EditorState["doc"], kind: string) {
+  let receive!: (message: UiPageMessage) => void;
+  let reply!: UiPageMessage;
+  bindComments({
+    selected: { id: "open", version: 3, body: doc.toJSON() },
+    editor: { view: { state: EditorState.create({ doc }) } as never }, unshowable: false, dirty: true,
+    messages: { listen(fn) { receive = fn; return () => {}; }, send(message) { reply = message; } },
+    workbench: { querySelector: () => null } as never,
+    async persistCurrent() { assert.fail(); }, showFailure() { assert.fail(); }, translate: key => key,
+  });
+  receive({ type: "molis:side-context-command", context: { plugin_id: PAGES_PLUGIN_ID, object_ref: { kind: "pages_document", id: "open" } },
+    command: { kind, request_id: "request" } });
+  return reply;
+}
+
+const mention = (page_id: string) => s.node("page_mention", { page_id, title: "计划" });
+const hardBreak = s.node("hard_break");
+const passage = (...parts: EditorState["doc"][]) => s.node("doc", null, [
+  s.node("paragraph", null, [s.text("甲"), ...parts, s.text("乙")]),
+  s.node("paragraph", null, [s.text("其他内容")]),
+]);
+
+test("a rewrite sends just the selected lines and named document, and permits edits outside them", async t => {
+  const doc = passage(hardBreak, hardBreak, s.text("  原文"), mention("id-1"));
+  const { view, popup, accept } = candidateEditor(t, doc);
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 1, doc.child(0).nodeSize - 1)));
+  const selected = readPagesFocus(view.state)!.targets[0]!.text;
+  let sent = "";
+  const { runAiCommand } = createEditorAi(popup as never, {
+    translate: key => key,
+    runAi: async input => {
+      sent = input.text;
+      view.dispatch(view.state.tr.insertText("前言", 1));
+      return { text: "改写候选" };
+    },
+  });
+  await runAiCommand(view as never, "rewrite");
+  const expected = "甲\n\n  原文@计划乙";
+  assert.equal(sent, expected);
+  assert.equal(selected, expected);
+  await accept();
+  assert.equal(view.state.doc.child(0).textContent, "前言改写候选");
+  assert.equal(view.state.doc.child(1).textContent, "其他内容");
+});
+
+test("a draft explicitly attached in comments keeps line breaks and the mention title", () => {
+  const doc = passage(hardBreak, mention("id-1"));
+  assert.equal(commentReply(doc, "draft").text, "甲\n@计划乙\n\n其他内容");
+});
+
+test("a landing reports the selected reference and its surroundings without exposing the document id", t => {
+  const before = { window: globalThis.window, document: globalThis.document };
+  t.after(() => { Object.assign(globalThis, before); });
+  Object.assign(globalThis, { window: new EventTarget(), document: new EventTarget() });
+  const doc = passage(hardBreak, mention("id-1"), hardBreak);
+  const state = EditorState.create({ doc, selection: NodeSelection.create(doc, 3) });
+  const bench = new EventTarget();
+  let landing!: { targets: { text: string }[]; surroundings: { before: string; after: string } };
+  bench.addEventListener("molis:surface-landing", event => { landing = (event as CustomEvent).detail; });
+  mountPagesLanding({
+    bench: bench as HTMLElement, view: () => ({ state, hasFocus: () => true }) as never,
+    open: () => ({ id: "owner", version: 1, title: "文档" }), refresh: async () => undefined, translate: key => key,
+  }).report();
+  assert.equal(readPagesFocus(state)?.targets[0]?.text, "@计划");
+  assert.equal(landing.targets[0]?.text, "@计划");
+  assert.equal(landing.surroundings.before, "甲\n");
+  assert.equal(landing.surroundings.after, "\n乙\n其他内容");
+});
+
+for (const [edit, original, replacement] of [
+  ["inserting a break", [], [hardBreak]],
+  ["removing a break", [hardBreak], []],
+  ["inserting a reference", [], [mention("id-1")]],
+  ["removing a reference", [mention("id-1")], []],
+  ["changing a reference to a namesake", [mention("id-1")], [mention("id-2")]],
+  ["replacing a reference with literal text", [mention("id-1")], [s.text("@计划")]],
+] as const) {
+  test("a late rewrite keeps the candidate and the person's changes after " + edit, async t => {
+    const doc = passage(...original);
+    const { view, popup, accept, shown } = candidateEditor(t, doc);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 1, doc.child(0).nodeSize - 1)));
+    const { runAiCommand } = createEditorAi(popup as never, {
+      translate: key => key,
+      runAi: async () => {
+        view.dispatch(view.state.tr.replaceWith(2, 2 + original.length, replacement));
+        return { text: "改写候选" };
+      },
+    });
+    await runAiCommand(view as never, "rewrite");
+    await accept();
+    assert.deepEqual(view.state.doc.toJSON(), passage(...replacement).toJSON());
+    assert.equal((shown[1] as HTMLTextAreaElement).value, "改写候选");
+    assert.equal(shown[0]?.textContent, "pages.editor.this-content-changed-while-waiting-so-nothing-was-written");
+  });
+}
 
 test("P1-60: proofread handles documents with only non-text blocks without modifying them", () => {
   const doc = s.node("doc", null, [

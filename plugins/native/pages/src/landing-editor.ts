@@ -3,7 +3,7 @@ import type { Node } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { headingPath } from "./focus.js";
+import { headingPath, pagesRangeText } from "./focus.js";
 import { landingLines, wholeEnds } from "./whole-characters.js";
 
 /**
@@ -43,8 +43,8 @@ type Prepared = { id?: string; expected_version?: number; anchor?: number; head?
 
 const landingOf = (doc: Node, open: { readonly id: string; readonly version: number; readonly title: string }, position: "selection" | "cursor" | "end", from: number, to: number) => ({
   pane_id: "", plugin_id: PLUGIN_ID, object: { kind: "pages_document", id: open.id, title: open.title }, position, version: open.version,
-  targets: [{ kind: "text_range" as const, role: "paragraph" as const, text: position === "selection" ? doc.textBetween(from, to, "\n") : "", anchor: from, head: to }],
-  surroundings: { heading_path: headingPath(doc, from), before: wholeEnds(doc.textBetween(Math.max(0, from - AROUND), from, "\n")), after: wholeEnds(doc.textBetween(to, Math.min(doc.content.size, to + AROUND), "\n")) },
+  targets: [{ kind: "text_range" as const, role: "paragraph" as const, text: position === "selection" ? pagesRangeText(doc, from, to) : "", anchor: from, head: to }],
+  surroundings: { heading_path: headingPath(doc, from), before: wholeEnds(pagesRangeText(doc, Math.max(0, from - AROUND), from).slice(-AROUND)), after: wholeEnds(pagesRangeText(doc, to, Math.min(doc.content.size, to + AROUND)).slice(0, AROUND)) },
 });
 
 export function mountPagesLanding(port: PagesLandingPort): { report(): void } {

@@ -6,26 +6,11 @@ import { t, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SCHEDULE_PLUGIN_ID } from "../plugins/native/schedule/src/shared.js";
 import { FEED_PLUGIN_ID } from "../plugins/native/feed/src/constants.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
-import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { itemTabs } from "./fixtures/plugin-item-tabs.js";
 
 const atLimit = "🧭".repeat(UI_ITEM_TITLE_LIMIT / 2), over = atLimit + "末";
 const sourceLimit = "📑".repeat(UI_ITEM_TITLE_LIMIT / 2);
 const titles = ["Weekly", atLimit, over];
-
-/** Let the real shell decide which requests reach the tab. */
-function tabs(id: string) {
-  const selected: string[][] = [], opened: unknown[][] = [];
-  const document = new EventTarget();
-  document.addEventListener("molis-work:record-selected", event => {
-    const { itemId, title } = (event as CustomEvent).detail;
-    selected.push([itemId, title]);
-  });
-  const { frameUi } = browserModule("plugin-frame/parent-shell", { window: {}, document, CustomEvent });
-  const host = { openBeside: (...args: unknown[]) => opened.push(args) };
-  const deliver = (name: string) => (...args: unknown[]) => frameUi(host, { id }, { type: "ui", name, args }, "", undefined,
-    { dataset: {}, closest: () => null }, () => false, {}, { alive: true, visible: true });
-  return { selected, opened, recordSelected: deliver("recordSelected"), openBeside: deliver("openBeside") };
-}
 
 function pageGlobals(ctx: TestContext, plugin: string, globals: Record<string, unknown>) {
   const installed = { t, ...globals };
@@ -59,7 +44,7 @@ async function schedule(ctx: TestContext) {
   const page = parts.get("[data-schedule-page]")!, list = parts.get("[data-schedule-list]")!;
   pageGlobals(ctx, "schedule", { HTMLElement: Box, window: {}, document: { createElement: () => panel } });
   const { scheduleClient } = await import("../plugins/native/schedule/src/browser/client.js");
-  const bridge = tabs(SCHEDULE_PLUGIN_ID), now = new Date().toISOString();
+  const bridge = itemTabs(SCHEDULE_PLUGIN_ID), now = new Date().toISOString();
   const sources = ["Announcements", sourceLimit, "来源" + sourceLimit].map((title, index) => ({
     id: "s" + index, title, source: { provider_id: FEED_PLUGIN_ID }, origin: { title: "Sources" }, when: { every_minutes: 30 }, next_at: null,
     state: "off", open: { kind: "item", surface: FEED_PLUGIN_ID, id: "feed" + index, title, label: "Sources" },

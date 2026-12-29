@@ -5,6 +5,9 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { itemTabs } from "./fixtures/plugin-item-tabs.js";
+import { FEED_PLUGIN_ID } from "../plugins/native/feed/src/constants.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFunctionsService, createJudgmentProvider, type JudgmentQuestion } from "@molis-ai/molis-work-module-judgment-rules";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -947,6 +950,22 @@ test("a source opened from a notification, the search or the running panel is ch
   await open("feeditem-1");
   assert.equal(page.root.dataset.selectedSource, "all");
   assert.equal(page.named.length, 1);
+});
+
+test("a source with a long name keeps its original name and reports its id to the tab", async t => {
+  const page = await feedPage(t, []), bridge = itemTabs(FEED_PLUGIN_ID);
+  page.host.recordSelected = bridge.recordSelected;
+  const atLimit = "🧭".repeat(UI_ITEM_TITLE_LIMIT / 2);
+  for (const [index, name, label] of [[0, atLimit, atLimit], [1, atLimit + "路", words.text("feed.ui.source")], [0, "News", "News"]] as const) {
+    const source = page.root.querySelectorAll("[data-feed-task]")[index]!, title = source.children[0]!;
+    title.textContent = name;
+    const itemId = source.dataset.feedTask!;
+    page.root.dispatch("molis-work:select-item", { target: page.root, preventDefault() {}, detail: { itemId, intent: "open" } });
+    await settle();
+    assert.equal(page.root.dataset.selectedSource, itemId);
+    assert.equal(title.textContent, name);
+    assert.deepEqual(bridge.selected.at(-1), [itemId, label]);
+  }
 });
 
 test("the latest Saved or status choice controls the list through a failure, retry and reopening", async t => {

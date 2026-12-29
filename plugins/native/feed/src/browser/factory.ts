@@ -1,7 +1,7 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError, pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PLUGIN_ID } from "../constants.js";
 import { feedStage, feedSurface } from "./stage.js";
@@ -164,8 +164,10 @@ function bindFeedEvents(
       return;
     }
     page.select(source ? detail.itemId! : detail.view ?? "all", detail.intent, detail.panel);
-    if (source) host.recordSelected?.(detail.itemId!, source.querySelector("strong")?.textContent || "Feed");
-    else if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
+    if (source) {
+      const title = source.querySelector("strong")?.textContent;
+      host.recordSelected?.(detail.itemId!, title && title.length <= UI_ITEM_TITLE_LIMIT ? title : uiText.text("feed.ui.source"));
+    } else if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
     else if (detail.itemId === null) { if (stage.collapse() && scope.visible) void page.refresh().catch(error => page.error(error)); }
   });
   page.listen("click", event => {

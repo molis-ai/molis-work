@@ -1,6 +1,6 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AutomaticReadResult, AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -261,7 +261,7 @@ export function scheduleClient(host: ScheduleHost): void {
       ...(item ? { object: { kind: "schedule_task", id: item.id, version: item.updated_at, title: item.title } } : {}),
     }));
     // Whoever opened its tab may have known it by an older name.
-    if (item) host.recordSelected?.(item.id, item.title);
+    if (item) host.recordSelected?.(item.id, item.title.length <= UI_ITEM_TITLE_LIMIT ? item.title : uiText.text("schedule.search.task-kind"));
   }
 
   const loader = createScheduleLoader(host, state, call, fail, paint);
@@ -311,7 +311,7 @@ export function scheduleClient(host: ScheduleHost): void {
   /** Where another's is seen and changed: beside this page, or in the conversation it belongs to. */
   function goThere({ open: { surface, id, title } }: AutomaticRow): void {
     if (surface === "assistant") document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: id } }));
-    else host.openBeside(surface, id ?? "", title);
+    else host.openBeside(surface, id ?? "", title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined);
   }
   const stopOther = (row: AutomaticRow) => onOpen(async () => {
     await call("schedule.others.stop", { source: row.source, id: row.id });

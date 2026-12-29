@@ -311,6 +311,13 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
     if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can preview a handoff", { key: "common.error.forbidden" });
     return { status: 200, body: await service.handoff.preview(workId, partition) };
   }
+  // What a waiting card names and does not hold, for the person who answers it: read from its owner each time.
+  if (parts.length === 5 && parts[2] === "reviews" && parts[4] === "text") {
+    if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench reads what a card names", { key: "common.error.forbidden" });
+    const read = await service.outcomes.cardText(workId, parts[3]!, url.searchParams.get("at") ?? "");
+    signal?.throwIfAborted(); control.assertCurrent();
+    return { status: 200, body: read };
+  }
   if (parts.length === 3 && parts[2] === "objects") {
     const size = url.searchParams.get("page_size");
     return { status: 200, body: await service.objects(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };

@@ -5577,6 +5577,7 @@
     "workbench.assistant-review.step-not-now-named": "「{name}」をいったん停止",
     "workbench.assistant-review.step-asks": "次の手順の前に確認",
     "workbench.assistant-review.step-go-on": "続行",
+    "workbench.assistant-review.read-whole": "全文を見る",
     "workbench.assistant-review.step-no-more-now": "この会話では手順ごとに確認しません",
     "workbench.assistant-review.step-not-now": "今は続行しない",
     "workbench.assistant-review.value.reversible": "データが変更されます",

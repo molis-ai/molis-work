@@ -45,7 +45,7 @@ async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRu
   } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
 }
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; parentOf(work: StoredWork): StoredWork | undefined; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; parentOf(work: StoredWork): StoredWork | undefined; given(work: StoredWork, at: string): Promise<{ readonly text: string } | undefined>; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
 
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
@@ -205,16 +205,37 @@ export class AssistantOutcomes {
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
+  /** The card of this work with that id. A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from. */
+  private async asked(host: AgentHost, work: StoredWork, review_id: unknown) {
+    const review = host.reviews.get(String(review_id)), session = work.executor.kind === "plugin" && work.executor.session_id
+      ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runtime_session_id ?? null : work.session_id;
+    if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
+    return review;
+  }
+
+  /**
+   * What a text says that a waiting card only names (`reads`), for the person who is to answer it. Its owner is asked each time, as when it is
+   * handed over, and nothing of it is kept here or on the card.
+   */
+  async cardText(workId: string, reviewId: string, at: string): Promise<{ text: string }> {
+    const work = this.store.get(this.actorId, workId), host = await this.ports.host();
+    const named = async () => {
+      const { document, project_id, review_id } = await this.asked(host, work, reviewId);
+      if (!host.reviews.list(project_id, "pending").some(one => one.review_id === review_id) || document.kind !== "tool-operation" || !document.fields.some(({ reads }) => reads === at)) throw assistantErrors.stale("This card names no such text", { key: "workbench.agent-review.cannot-decide" });
+    };
+    await named();
+    const given = await this.link.given(work, at);
+    // Answered while it was read: whoever may see it is asked again then.
+    await named();
+    if (!given) throw assistantErrors.expired("The text can no longer be read", { key: "workbench.assistant-source.unavailable" });
+    return { text: given.text };
+  }
+
   async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     await boundary?.beforeEffect?.();
-    const host = await this.ports.host();
-    const review = host.reviews.get(String(input.review_id));
-    // A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from.
-    const session = work.executor.kind === "plugin" && work.executor.session_id
-      ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runtime_session_id ?? null : work.session_id;
-    if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
-      || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
+    const host = await this.ports.host(), review = await this.asked(host, work, input.review_id);
+    if (subtaskRun && (review.run?.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if (input.remember && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,

@@ -6046,6 +6046,7 @@
     "workbench.assistant-review.step-not-now-named": "Pause “{name}” for now",
     "workbench.assistant-review.step-asks": "Confirm before next step",
     "workbench.assistant-review.step-go-on": "Continue",
+    "workbench.assistant-review.read-whole": "View full text",
     "workbench.assistant-review.step-no-more-now": "This conversation no longer asks before each step",
     "workbench.assistant-review.step-not-now": "Not now",
     "workbench.assistant-review.value.reversible": "This action changes data",

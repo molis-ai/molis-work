@@ -395,7 +395,7 @@ const FIELD_KEYS = {
   "hand-material": "workbench.assistant-review.field.hand-material",
 } as const;
 
-type FieldBody = Pick<AgentToolReviewField, "format" | "subject" | "opens">
+type FieldBody = Pick<AgentToolReviewField, "format" | "subject" | "opens" | "reads">
   & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
 
 /** A field labelled with the platform's word for what it is. */

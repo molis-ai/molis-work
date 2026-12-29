@@ -41,7 +41,7 @@ async function withShelf(t: Parameters<typeof sideBySide>[0], items: readonly ob
 const file = (filename: string, text: string) => ({ filename, bytes_base64: Buffer.from(text).toString("base64"), mime: "text/markdown" });
 const picture = { filename: "平面图.png", bytes_base64: PNG, mime: "image/png" };
 
-test("IM-09 a selected sentence in the open Shelf can be dragged to the discussion above it without sending", { timeout: 150_000 }, async t => {
+test("IM-09 a selected sentence in the open Shelf can be dragged to the discussion tool without sending", { timeout: 150_000 }, async t => {
   const b = await withShelf(t, [file("复测.md", "第一轮通过。\n\n仅引用这一句。\n\n其他说明。")]);
   if (!b) return;
   const { evaluate, waitFor, side, mouse, carry } = b;
@@ -51,6 +51,9 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
     input.value = 'Lee'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }`);
   const input = "document.querySelector('[data-discussion-input]')", draft = "[data-discussion-form] .mw-disc-excerpt";
   await waitFor(`document.querySelector('[data-discussion-name-gate]').hidden && ${input}?.checkVisibility()`);
+  await evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\"system.shelf\"]').click()");
+  const tool = "document.querySelector('[data-side-tool=discussion]')";
+  await waitFor(`${tool}.checkVisibility() && !${input}.checkVisibility()`);
   await side.click("[data-shelf-list=materials] [data-shelf-entry] .shelf-name");
   const line = "[...document.querySelectorAll('[data-shelf-preview] p')].find(p => p.textContent.trim() === '仅引用这一句。')";
   await side.waitFor(`${line}?.getClientRects().length`);
@@ -66,15 +69,15 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
   assert.equal(await side.evaluate("getSelection().toString()"), "仅引用这一句。");
   const start = await b.inWindow(point);
   const finish = await evaluate<{ x: number; y: number }>(`(() => {
-    const r = ${input}.getBoundingClientRect();
+    const r = ${tool}.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
   await mouse("mousePressed", start.x, start.y);
   await carry(start, finish);
-  await waitFor(`${input}.hasAttribute('data-dropping')`);
+  await waitFor(`${tool}.hasAttribute('data-dropping')`);
   assert.equal(await evaluate(`document.querySelectorAll('${draft}').length`), 0);
   await mouse("mouseReleased", finish.x, finish.y);
-  await waitFor(`document.querySelector('${draft} .mw-disc-excerpt-from')?.textContent.includes('复测.md')`);
+  await waitFor(`${input}.checkVisibility() && document.querySelector('${draft} .mw-disc-excerpt-from')?.textContent.includes('复测.md')`);
   assert.deepEqual(await evaluate(`[document.querySelector('${draft} p').textContent, ${input}.value]`), ["仅引用这一句。", ""]);
   await waitFor("document.querySelector('.placement-toast button')");
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");

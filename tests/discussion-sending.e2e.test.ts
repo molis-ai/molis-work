@@ -1162,15 +1162,16 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   const page = await discussion(t, "Release scope", ["pages"]), f = homes.get(page)!;
   await page.viewport(1440, 900);
   const { item } = await (await f.request("/api/platform/shelf/items", { method: "POST", body: { text: "Doors open at 18:30.\n\nThe terrace holds 100.", title: "Venue notice" } })).json() as { item: { item_id: string } };
-  const dock = "document.querySelector('[data-discussion-form]')", drafts = (box: string) => page.evaluate<string[]>(`[...document.querySelectorAll('${box} .mw-disc-excerpt')].map(one => one.querySelector('p').textContent + ' | ' + one.querySelector('.mw-disc-excerpt-from').textContent)`);
+  const dock = "document.querySelector('[data-discussion-form]')", drafts = () => page.evaluate<string[]>(`[...${dock}.querySelectorAll('.mw-disc-excerpt')].map(one => one.querySelector('p').textContent + ' | ' + one.querySelector('.mw-disc-excerpt-from').textContent)`);
   const from = await page.evaluate<string>("t.text('workbench.discussion.excerpt-from', { title: 'Venue notice.md' })"), gone = await page.evaluate<string>("t.text('workbench.discussion.excerpt-gone')"), count = async () => (await page.evaluate<string[]>("readMessages()")).length;
   const line = "[...document.querySelectorAll('.side-files-body p')].find(one => one.checkVisibility() && one.textContent.includes('Doors open'))";
-  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
-  await page.wait(line);
+
   const mouse = (type: string, at: { x: number; y: number }) => page.command("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
   const middle = (node: string) => page.evaluate<{ x: number; y: number }>(`(() => { const box = ${node}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-  /** Selects "Doors open" where it is shown, presses on it and carries it over `to`. A preview drawn again meanwhile has lost what was selected in it. */
-  const carry = async (to: string) => {
+  const destination = "document.querySelector('[data-side-tool=discussion]')";
+  const carry = async () => {
+    await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
+    await page.wait(`${destination}.checkVisibility() && !${dock}.checkVisibility()`);
     await page.wait(`(() => {
       const shown = ${line}, chosen = getSelection();
       if (!shown) return false;
@@ -1184,35 +1185,32 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
     const start = await page.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     await mouse("mousePressed", start);
     await holdWords();
-    const end = await middle(to);
+    const end = await middle(destination);
     for (let step = 1; step <= 10; step++) await mouse("mouseMoved", { x: start.x + (end.x - start.x) * step / 10, y: start.y + (end.y - start.y) * step / 10 });
+    await page.wait(`document.querySelector('.mw-carry')?.textContent.includes(t.text('workbench.carry.to-receiver', { name: molisWorkDiscussion.activeTitle() })) && ${destination}.hasAttribute('data-dropping')`);
     return end;
   };
-  const says = (key: string) => page.wait(`document.querySelector('.mw-carry')?.textContent.includes(t.text('workbench.carry.${key}', { name: molisWorkDiscussion.activeTitle() }))`);
 
-  const right = await carry(`document.querySelector('${railInput}')`);
-  await says("to-receiver");
-  assert.ok(await page.evaluate(`document.querySelector('${railInput}').hasAttribute('data-dropping')`));
-  assert.deepEqual(await drafts("[data-discussion-form]"), [], "over the box nothing is there yet");
+  const right = await carry();
+  assert.deepEqual(await drafts(), [], "over the tool nothing is there yet");
   await mouse("mouseReleased", right);
-  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
-  assert.deepEqual(await drafts("[data-discussion-form]"), ["Doors open | " + from]);
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')?.checkVisibility()`);
+  assert.deepEqual(await drafts(), ["Doors open | " + from]);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "", "S-13: never in the person's own words");
   await page.wait("document.querySelector('.placement-toast button')");
   await page.evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
   await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
   assert.equal(await count(), 0, "put there and taken back, nothing was sent");
 
-  // Its words can go without any of the person's own. Let go of once, what is still selected has no bar any more: it is selected again.
-  const carried = "[data-discussion-form]";
+  // Its words can go without any of the person's own.
   await page.evaluate("getSelection().removeAllRanges()");
-  await mouse("mouseReleased", await carry(`document.querySelector('${railInput}')`));
-  await page.wait(`document.querySelector('${carried} .mw-disc-excerpt')?.checkVisibility()`);
-  assert.deepEqual(await drafts(carried), ["Doors open | " + from]);
+  await mouse("mouseReleased", await carry());
+  await page.wait(`document.querySelector('[data-discussion-form] .mw-disc-excerpt')?.checkVisibility()`);
+  assert.deepEqual(await drafts(), ["Doors open | " + from]);
   await page.evaluate(loseAnswer());
   await page.click("[data-discussion-send]");
   await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.not-sent')) && ${railNotice}.textContent.includes('Doors open')`);
-  assert.deepEqual(await drafts(carried), []);
+  assert.deepEqual(await drafts(), []);
   await page.evaluate("globalThis.answered = true");
   await page.click("[data-discussion-pane] [data-discussion-notices] button");
   await page.wait(`${railNotice}.hidden`);
@@ -1231,12 +1229,10 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.evaluate(`document.querySelector('[data-side-tools] [data-side-plugin^="system.shelf"]').click()`);
   await page.wait(`!document.querySelector('[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]')?.checkVisibility()`);
   await page.evaluate("openDiscussion()");
-  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
-  await page.wait(line);
-  await page.evaluate(`document.querySelector('[data-discussion-messages] > [data-message] [data-discussion-act=quote]').click()`);
+  await page.click("[data-discussion-messages] > [data-message] [data-discussion-act=quote]");
   await page.wait("document.querySelector('[data-discussion-quote-copy]').textContent.includes('Doors open')");
-  await mouse("mouseReleased", await carry(`document.querySelector('${railInput}')`));
-  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
+  await mouse("mouseReleased", await carry());
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')?.checkVisibility()`);
   assert.ok((await f.request(`/api/platform/shelf/items/${item.item_id}/delete`, { method: "POST", body: {} })).ok);
   await reload(page);
   await page.wait(`${dock}.querySelector('.mw-disc-excerpt-from')?.textContent === ${JSON.stringify(gone)} && document.querySelector('[data-discussion-messages] [data-discussion-excerpt]')?.textContent === ${JSON.stringify(gone)}`);

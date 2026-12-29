@@ -86,7 +86,7 @@ test("who it goes to is named as the box names them", t => {
 
 interface Drawn { textContent: string; className: string; readonly dataset: Record<string, string>; readonly marks: Set<string>; readonly children: Drawn[] }
 /** The least of a page that a drag needs: one element under the pointer, the message box, and what the drag draws. */
-function drawn(t: TestContext) {
+function drawn(t: TestContext, discussion = false) {
   const node = (): Drawn => { const marks = new Set<string>(), children: Drawn[] = [], dataset: Record<string, string> = {}, made: Drawn & Record<string, unknown> = { textContent: "", className: "", innerHTML: "", hidden: false, style: {}, dataset, offsetWidth: 100, offsetHeight: 40, marks, children,
     get childNodes() { return children; }, append: (...nodes: Drawn[]) => { children.push(...nodes); }, replaceChildren: (...nodes: Drawn[]) => { children.splice(0, children.length, ...nodes); }, remove: () => undefined,
     getBoundingClientRect: () => ({ top: 700 }), closest: (selector: string): Drawn | null => selector === "[data-carry-place]" && dataset.carryPlace ? made : null, setAttribute: (name: string) => { marks.add(name); }, removeAttribute: (name: string) => { marks.delete(name); },
@@ -95,12 +95,28 @@ function drawn(t: TestContext) {
   const kept = { sheet: globalThis.CSSStyleSheet, cancel: globalThis.cancelAnimationFrame, window: globalThis.window, width: globalThis.innerWidth, height: globalThis.innerHeight };
   t.after(() => { Object.assign(globalThis, { CSSStyleSheet: kept.sheet, cancelAnimationFrame: kept.cancel, window: kept.window, innerWidth: kept.width, innerHeight: kept.height }); });
   Object.assign(globalThis.document, { adoptedStyleSheets: [], documentElement: { classList: { add: () => undefined, remove: () => undefined } }, createElement: () => { const one = node(); made.push(one); return one; },
-    elementFromPoint: () => ({ closest: (selector: string) => selector === "[data-assistant-composer]" ? { querySelector: () => box } : null }) });
+    elementFromPoint: () => ({ closest: (selector: string) => discussion ? selector === "[data-side-tool=discussion]" ? box : null : selector === "[data-assistant-composer]" ? { querySelector: () => box } : null }) });
   Object.assign(globalThis.document.body, { append: () => undefined });
   Object.assign(globalThis, { CSSStyleSheet: class { replaceSync() { /* no styles here */ } }, cancelAnimationFrame: () => undefined, window: {}, innerWidth: 1000, innerHeight: 800 });
   const cells = () => made.find(one => one.className === "mw-carry-row")!.children.filter(cell => cell.dataset.carryPlace).map(cell => cell.children.map(part => part.textContent).join(" ") + (cell.marks.has("data-refused") ? " ✕" : ""));
   return { cells, places: () => made.find(one => one.className === "mw-carry-row")!.children, /** The words beside the pointer. */ hint: () => made[2]!.textContent };
 }
+
+test("a selection over the discussion tool names the conversation and opens its draft only on drop", async t => {
+  const s = setup(t, {}), { hint } = drawn(t, true);
+  await import("../apps/workbench/src/browser/contextual/carry.js");
+  const drag = globalThis.molisWorkCarry!.begin(passage, null, s.ports);
+  drag.step({ phase: "move", x: 10, y: 10 });
+  await s.settled();
+  const over = [hint(), s.draft.excerpts.length, s.opened.length];
+  drag.step({ phase: "drop", x: 10, y: 10 });
+  await s.settled();
+  assert.deepEqual(over, ["carry.to-receiver:项目主讨论", 0, 0]);
+  assert.deepEqual(s.opened.map(one => one.tab), ["discussion"]);
+  assert.deepEqual(s.draft.excerpts.map(one => one.text), [passage.selection_text]);
+  s.undone[0]!();
+  assert.equal(s.draft.excerpts.length, 0);
+});
 
 test("the page in front takes the box over while the thing is held over it: it is said at once, and it goes to that page", async t => {
   const s = setup(t, {}), { cells, hint } = drawn(t);

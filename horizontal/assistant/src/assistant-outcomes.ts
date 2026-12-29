@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { MAINLINE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/mainline";
-import { relationActions, type RelationSuggestResult } from "@molis-ai/molis-work-contracts/services/relations";
+import { relationActions, type RelationDecideResult, type RelationSuggestResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
 import { settledWords, titleIn } from "./assistant-present.js";
@@ -281,6 +281,7 @@ export class AssistantOutcomes {
     if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
     if (view.provider.provider_id === MAINLINE_PROVIDER_ID && view.capability_id === relationActions.suggest.capability_id && (output as RelationSuggestResult).state === "open") this.store.relateInRound(work.work_id, step?.run_id, (output as RelationSuggestResult).relation_id);
+    if (view.provider.provider_id === MAINLINE_PROVIDER_ID && view.capability_id === relationActions.decide.capability_id) this.store.relateInRound(work.work_id, step?.run_id, (output as RelationDecideResult).relation_id, true);
     this.spendUndos(work, view, input);
     const result = actionResultSubject(view.action, input, output), came = result ? changeOf(view.action, result, input) : {};
     this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject, ...(came.change ? { change: came.change } : {}) } : undefined);

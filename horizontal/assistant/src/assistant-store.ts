@@ -142,7 +142,7 @@ export interface StoredRound {
   /** When the person last said something while it ran: an answer, or words that went into it. */
   said_at?: string;
 }
-interface ToldRelation { readonly relation_id: string; readonly at: string }
+interface ToldRelation { readonly relation_id: string; readonly at: string; /** Not told then, but answered on the person's word, which is used up with it. */ readonly answered?: true }
 
 /** `person`: what they answered (`said`) or decided about what they were asked (`text`: for a decision the words of the request, read in the language of whoever looks). `assistant`: one thing nothing else shows, in its words. */
 export interface StoredPathNote { note_id: string; at: string; by: "person" | "assistant"; text: string | AgentReviewWords; said?: string[]; decision?: "approve" | "reject" }
@@ -564,11 +564,12 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   private readonly relating = new Map<string, ToldRelation[]>();
-  /** A relation between two matters that a round told the person of: shown under its reply. Without its number it is the conversation's latest round's. */
-  relateInRound(workId: string, runId: string | undefined, relation_id: string): void {
-    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), later = runId ?? workId, told = round ? round.relations ?? [] : this.relating.get(later) ?? [];
-    if (told.some(one => one.relation_id === relation_id)) return;
-    const all = [...told, { relation_id, at: new Date().toISOString() }];
+  /** A relation between two matters that a round told the person of, shown under its reply, or answered for them. Without its number it is the conversation's latest round's. */
+  relateInRound(workId: string, runId: string | undefined, relation_id: string, answered?: true): void {
+    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), later = runId ?? workId;
+    const told = round ? round.relations ?? [] : this.relating.get(later) ?? [], others = told.filter(one => one.relation_id !== relation_id || one.answered !== answered);
+    if (!answered && others.length < told.length) return;
+    const all = [...others, { relation_id, at: new Date().toISOString(), ...(answered ? { answered } : {}) }];
     // As with what a round made: it can say so a moment before it is recorded.
     if (!round) { this.relating.set(later, all); return; }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, relations: all }), workId, round.run_id);
@@ -579,10 +580,13 @@ export class AssistantStore extends AssistantStoreEntries {
     const round = this.round(workId, runId);
     if (round) this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, said_at: new Date().toISOString() }), workId, runId);
   }
-  /** Whether the person has said anything since the conversation last told them of it, in that round or a later one: until then the answer is not the conversation's to give. */
+  /**
+   * Whether the person has said anything since the conversation last told them of it, or last answered it for them, in that round or a later one:
+   * until then the answer is not the conversation's to give. What they said settles it once: an answer they took back is theirs to give again.
+   */
   saidSince(workId: string, relation_id: string): boolean {
     if ([...this.relating.values()].some(told => told.some(one => one.relation_id === relation_id))) return false;
-    const rounds = this.rounds(workId), at = rounds.map(round => round.relations?.find(one => one.relation_id === relation_id)?.at), last = at.map(one => one !== undefined).lastIndexOf(true);
+    const rounds = this.rounds(workId), at = rounds.map(round => round.relations?.filter(one => one.relation_id === relation_id).map(one => one.at).sort().at(-1)), last = at.map(one => one !== undefined).lastIndexOf(true);
     return last < 0 || rounds.slice(last).some((round, after) => (round.said_at ?? "") >= at[last]! || after > 0 && (round.written_by === undefined || round.written_by === "page"));
   }
 

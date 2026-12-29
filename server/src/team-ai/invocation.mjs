@@ -1,3 +1,4 @@
+import { enqueue } from '../serial-work.mjs';
 import {sha256Text} from '../team-content.mjs';
 import { teamChatTask } from '../ai-gateway/task-context.mjs';
 import {
@@ -10,7 +11,7 @@ import {
 } from '../ai-gateway/billing-client.mjs';
 import {DEFAULT_MANAGED_MODEL, effectiveMaxOutput, validateTaskMetadata} from '../ai-gateway/budget.mjs';
 import {deriveAttemptId, isValidGatewayId} from '../ai-gateway/identity.mjs';
-import {LedgerConflictError, gatewayEnvName, readLedgerRow, writeLedger} from '../ai-gateway/ledger.mjs';
+import {LedgerConflictError, gatewayEnvName, readLedgerRow, writeLedger, ZERO_LEDGER_AMOUNTS} from '../ai-gateway/ledger.mjs';
 import {measureInputBytes, measureMessageBytes, meterUsage, parseOfficialUsage} from '../ai-gateway/metering.mjs';
 import {PRICING_MODELS, PRICING_VERSION, estimateInputTokens} from '../ai-gateway/pricing.mjs';
 import {readBillingReceipt, readBillingReceiptByRequest} from '../ai-gateway/receipts.mjs';
@@ -19,7 +20,7 @@ import {
   MAX_RENEWALS,
   initialHoldExpiresAt,
   nextRenewalDueAt,
-  renewalAlertEvent,
+  alertRenewalLimit,
   renewalLimitReached,
 } from '../ai-gateway/renewal.mjs';
 import {
@@ -72,17 +73,11 @@ export class TeamAIInvocation {
     this.keepAliveChain = null;
   }
 
-  enqueue(work) {
-    const op = this.tail.then(work);
-    this.tail = op.catch(() => {});
-    return op;
-  }
-
   async fetch(request) {
     const body = await request.json();
     const cancel = new URL(request.url).pathname === '/cancel';
     if (cancel) this.controller?.abort();
-    const op = this.enqueue(async () => {
+    const op = enqueue(this, async () => {
       if (cancel) {
         const old = await this.store.get('op');
         if (!old) await this.saveCompleted({failure:fail(cancelled())});
@@ -130,7 +125,7 @@ export class TeamAIInvocation {
   }
 
   async alarm() {
-    await this.enqueue(() => this.handleAlarm());
+    await enqueue(this, () => this.handleAlarm());
   }
 
   async handleAlarm() {
@@ -226,21 +221,13 @@ export class TeamAIInvocation {
     if (!state.holdId || state.renewStoppedAt) return;
     const createdAt = state.createdAt ?? state.occurredAt ?? state.startedAt ?? now;
     if (renewalLimitReached({createdAt, now, renewSeq:state.renewSeq ?? 0})) {
-      if (!state.holdLimitAlerted) {
-        console.log(JSON.stringify(renewalAlertEvent({state, now})));
-        state.holdLimitAlerted = true;
-        state.renewLimitAt = now;
-      }
+      alertRenewalLimit(state, now);
       return;
     }
     if (!state.renewPending) {
       const sequence = (state.renewSeq ?? 0) + 1;
       if (sequence > MAX_RENEWALS) {
-        if (!state.holdLimitAlerted) {
-          console.log(JSON.stringify(renewalAlertEvent({state, now})));
-          state.holdLimitAlerted = true;
-          state.renewLimitAt = now;
-        }
+        alertRenewalLimit(state, now);
         return;
       }
       if (now < nextRenewalDueAt(createdAt, sequence - 1)) return;
@@ -338,14 +325,7 @@ export class TeamAIInvocation {
       usage_source: 'ZERO',
       attribution: 'ZERO_COST',
       held_credits: '0',
-      settled_credits: '0',
-      released_credits: '0',
-      upstream_cost_micro_cny: '0',
-      recognized_rev_micro_cny: '0',
-      gross_profit_micro_cny: '0',
-      leakage_micro_cny: '0',
-      hold_overrun_micro_cny: '0',
-      abort_risk_micro_cny: '0',
+      ...ZERO_LEDGER_AMOUNTS,
       status: 'upstream_error',
       error_code: failure.code,
       fault_reason: null,

@@ -82,3 +82,12 @@ export function renewalAlertEvent({ state, now }) {
     occurred_at: now,
   };
 }
+
+/** Mark the first alert before the caller persists its own guard state. */
+export function alertRenewalLimit(state, now) {
+  if (state.holdLimitAlerted) return false;
+  console.log(JSON.stringify(renewalAlertEvent({ state, now })));
+  state.holdLimitAlerted = true;
+  state.renewLimitAt = now;
+  return true;
+}

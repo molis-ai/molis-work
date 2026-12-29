@@ -119,7 +119,6 @@ export interface State {
   drawn: string;
   removeTurnIndex?: () => void;
   olderPlanEntries: PlanEntry[];
-  olderSubagents: SubagentGroup[];
   olderViews: Map<string, RunView>;
   pageLoading: boolean;
   paintFrame: number;

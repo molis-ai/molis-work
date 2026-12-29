@@ -819,8 +819,8 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   const at = await open(t, "single");
   if (!at) return;
   const { browser, source } = at;
-  const draft = "Daily status · unsaved 4051";
-  const field = "[data-schedule-form] input[name=title]";
+  const draft = "Daily status\n  未保存の下書き 4051";
+  const field = "[data-schedule-form] textarea[name=title]";
   const link = '.sch-notice [data-schedule-act="model"]';
   const add = '[data-schedule-act="new"]';
   await source.waitFor(`document.querySelector('${add}')?.getClientRects().length > 0`, 20_000);

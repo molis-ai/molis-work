@@ -31,13 +31,19 @@ export interface PromptUndoState {
   body: string;
 }
 
+interface PromptDraft {
+  text: HTMLTextAreaElement;
+  writing?: Promise<PromptRecordResponse>;
+  failure?: { cause: unknown };
+}
+
 interface PromptEditorHooks {
   onSaved: (next: PromptRecordResponse, lastUndo?: PromptUndoState) => void;
   say: (text: string, tone?: "success" | "danger") => void;
+  drafts?: Map<string, PromptDraft>;
 }
 
 const pageHost = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
-const promptEditing = new WeakMap<HTMLElement, () => boolean>();
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -59,13 +65,14 @@ export function mountKitPromptEditor(
 ): void {
   const token = String(Date.now()) + ":" + Math.random().toString(16).slice(2);
   container.dataset.kitPromptToken = token;
-  if (!initialData) container.replaceChildren(el("p", "kit-note mw-loading", readText("workbench.settings-prompts.loading")));
+  const drafts = hooks.drafts ?? new Map<string, PromptDraft>();
+  const current = () => container.isConnected && container.dataset.kitPromptToken === token;
 
   const request = (path: string, body?: object): Promise<PromptRecordResponse> =>
     pageHost.molisWorkRequest("/api/agent-definitions" + path, body ? { body } : {}) as Promise<PromptRecordResponse>;
 
-  const render = (data: PromptRecordResponse, lastUndo?: PromptUndoState, continued?: HTMLTextAreaElement): void => {
-    if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
+  const render = (data: PromptRecordResponse, lastUndo?: PromptUndoState, continued?: HTMLTextAreaElement, failure?: PromptDraft["failure"]): void => {
+    if (!current()) return;
     const { prompt } = data;
     const form = el("div", "kit-prompt-form");
     form.dataset.kitPromptKey = prompt.key;
@@ -84,7 +91,17 @@ export function mountKitPromptEditor(
     resetBtn.type = "button";
     resetBtn.hidden = prompt.effective !== "user";
     actions.append(saveBtn, resetBtn);
-    promptEditing.set(form, () => saveBtn.disabled || text.value !== prompt.body);
+    const draft: PromptDraft = { text, failure };
+    const keep = () => {
+      if (draft.writing || text.value !== prompt.body) drafts.set(promptKey, draft);
+      else drafts.delete(promptKey);
+    };
+    form.addEventListener("input", keep);
+    keep();
+    if (failure) {
+      pageHost.molisWorkRequest.show(errorEl, failure.cause);
+      errorEl.hidden = false;
+    }
 
     const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastMessage: string, undo?: PromptUndoState): Promise<void> => {
       if (btn.disabled || !container.contains(form)) return;
@@ -93,16 +110,26 @@ export function mountKitPromptEditor(
       buttons.forEach(control => { control.disabled = true; });
       errorEl.hidden = true;
       try {
-        const next = await work();
-        if (!container.isConnected || container.dataset.kitPromptToken !== token || !container.contains(form)) return;
+        draft.failure = undefined;
+        draft.writing = work();
+        keep();
+        const next = await draft.writing;
         const edited = text.value !== submitted;
+        if (drafts.get(promptKey) === draft && (!edited || text.value === next.prompt.body)) drafts.delete(promptKey);
+        if (!current() || !container.contains(form)) return;
         render(next, undo, edited || text.value === next.prompt.body ? text : undefined);
         hooks.say(edited ? readText("workbench.kit.prompt-saved-earlier", { result: toastMessage }) : toastMessage, "success");
         hooks.onSaved(next, undo);
       } catch (cause) {
+        draft.failure = { cause };
+        if (!current()) return;
         pageHost.molisWorkRequest.show(errorEl, cause);
         errorEl.hidden = false;
-      } finally { buttons.forEach(control => { control.disabled = false; }); }
+      } finally {
+        draft.writing = undefined;
+        if (draft.failure && drafts.get(promptKey) === draft) keep();
+        buttons.forEach(control => { control.disabled = false; });
+      }
     };
 
     if (lastUndo) {
@@ -147,15 +174,25 @@ export function mountKitPromptEditor(
     if (focused) text.focus({ preventScroll: true });
   };
 
-  if (initialData) { render(initialData, initialUndo); return; }
-  void request("/prompt?key=" + encodeURIComponent(promptKey))
-    .then(render)
-    .catch((cause) => {
-      if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
+  if (initialData && !drafts.has(promptKey)) { render(initialData, initialUndo); return; }
+  const load = async () => {
+    container.replaceChildren(el("p", "kit-note mw-loading", readText("workbench.settings-prompts.loading")));
+    // The previous form owns the write reply. Reopen against the current saved text.
+    const writing = drafts.get(promptKey)?.writing;
+    if (writing) await Promise.allSettled([writing]);
+    if (!current()) return;
+    try {
+      const data = await request("/prompt?key=" + encodeURIComponent(promptKey));
+      const draft = drafts.get(promptKey);
+      render(data, undefined, draft?.text, draft?.failure);
+    } catch (cause) {
+      if (!current()) return;
       const err = el("p", "settings-form-error");
-      pageHost.molisWorkRequest.show(err, cause);
+      pageHost.molisWorkRequest.show(err, cause, undefined, { retry: () => void load() });
       container.replaceChildren(err);
-    });
+    }
+  };
+  void load();
 }
 
 type KitFocus = "detail" | "list" | "from" | "import" | WritingFocus;
@@ -175,6 +212,7 @@ interface KitRuntime {
   entering: boolean;
   disposed: boolean;
   savedPrompt: { data: PromptRecordResponse; undo?: PromptUndoState } | undefined;
+  drafts: Map<string, PromptDraft>;
   writing: ReturnType<typeof skillWriting>;
   say(text: string, tone?: "success" | "danger", next?: { label: string; attrs: Record<string, AttrValue> }): void;
   fail(cause: unknown, title?: string, retry?: () => void): void;
@@ -237,6 +275,7 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
       active?.focus({ preventScroll: true });
     } else {
       mountKitPromptEditor(promptBox, promptKey, {
+        drafts: rt.drafts,
         onSaved: (next, undo) => { rt.savedPrompt = { data: next, undo }; void rt.load(promptBox); },
         say: rt.say,
       }, cached?.data, cached?.undo);
@@ -250,8 +289,21 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   if (focus === "from") (body.querySelector<HTMLElement>(`.kit-detail [data-kit-act="item"][data-kit-v="${CSS.escape(view.from ?? "")}"]`) ?? body.querySelector<HTMLElement>(".kit-detail h3"))?.focus();
 }
 
+function showEntry(rt: KitRuntime, entry: KitEntry): void {
+  rt.view.query = rt.search.value = "";
+  rt.view.kind = rt.kindSelect.value = "all";
+  rt.view.group = rt.groupSelect.value = "all";
+  rt.open(entry.pack, entry.key);
+}
+
 async function runKitAction(rt: KitRuntime, name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
   const { root, search, kindSelect, groupSelect, project, pluginsHref, view } = rt;
+  if (name === "resume-prompt" && value) {
+    const entry = rt.kit?.byKey.get(value);
+    if (entry?.kind !== "prompt" || view.workshop?.saving) return;
+    showEntry(rt, entry);
+    return rt.draw("detail");
+  }
   if (name === "pack") { rt.open(value); return rt.draw(origin.closest(".mw-list-detail__list") ? "list" : "detail"); }
   if (name === "item") { rt.open(view.pack, value); return rt.draw("detail"); }
   if (name === "up") { const from = view.item; rt.open(view.pack, undefined, from); return rt.draw("from"); }
@@ -316,7 +368,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const rt: KitRuntime = {
     root, body, notice, search, kindSelect, groupSelect, project, pluginsHref, view,
     kit: undefined, failure: undefined, entering: false, disposed: false, savedPrompt: undefined,
-    writing: null!, say, fail,
+    writing: null!, drafts: new Map(), say, fail,
     open(pack?: string, item?: string, from?: string) {
       const nextPack = pack ?? view.pack;
       view.missingSkill = false;
@@ -361,19 +413,27 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   };
   rt.writing = skillWriting({
     root, project, view, fail, kit: () => rt.kit, load: () => rt.load(), draw: focus => rt.draw(focus), say,
-    show(entry) { view.query = ""; search.value = ""; view.kind = "all"; kindSelect.value = "all"; view.group = "all"; groupSelect.value = "all"; rt.open(entry.pack, entry.key); },
+    show: entry => showEntry(rt, entry),
   });
   page?.retain({
-    dispose() { rt.disposed = true; setSkillScenes([]); },
+    dispose() { rt.disposed = true; rt.drafts.clear(); setSkillScenes([]); },
     async beforeReplace() {
-      const form = body.querySelector<HTMLElement>(".kit-prompt-form");
-      if (!rt.writing.editing() && !(form && promptEditing.get(form)?.()) && !view.importing && $("local-import").hidden) return true;
+      const prompts = rt.kit?.catalog.entries.filter(entry =>
+        entry.kind === "prompt" && rt.drafts.has(entry.ref.owner_id + "/" + entry.ref.prompt_id)) ?? [];
+      if (!rt.writing.editing() && !prompts.length && !view.importing && $("local-import").hidden) return true;
       if (notice.hidden) notice.replaceChildren();
       notice.hidden = false;
       if (!notice.querySelector("[data-kit-kept]")) {
         const kept = el("p", "settings-muted", readText("workbench.kit.finish-editing"));
         kept.dataset.kitKept = "";
         notice.append(kept);
+      }
+      for (const old of notice.querySelectorAll("[data-kit-act=resume-prompt]")) old.remove();
+      if (!rt.writing.editing() && !view.importing) for (const entry of prompts) {
+        if (entry.key === view.item && body.querySelector(".kit-prompt-form")) continue;
+        const resume = el("button", "mw-btn mw-btn--link", readText("workbench.settings-prompts.edit-prompt-title", { title: entry.name }));
+        resume.type = "button"; resume.dataset.kitAct = "resume-prompt"; resume.dataset.kitV = entry.key;
+        notice.append(resume);
       }
       return false;
     },

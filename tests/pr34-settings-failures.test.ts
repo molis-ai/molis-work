@@ -4303,3 +4303,132 @@ test("The New Skill toolbar preserves an in-flight save, a rejection and the edi
   assert.equal(ui.get("[data-au-field=intent]").value, "");
   assert.equal(ui.writes.length, 2);
 });
+
+for (const via of ["up", "new", "search", "filter"]) test("Inline kit prompt resumes drafts after " + via, async t => {
+  const ui = await inlineKitPrompt(t);
+  const draft = "Edited  A\nand B";
+  ui.type(draft);
+  if (via === "up") {
+    await ui.click("[data-kit-act=up]");
+    await ui.open("b");
+    assert.equal(ui.field().value, "Default b");
+    ui.type("Only B");
+    await ui.click("[data-kit-act=up]");
+  } else if (via === "new") {
+    await ui.click("[data-kit-act=skill-new]");
+    await ui.click("[data-kit-act=au-drop]");
+  } else {
+    const filter = via === "search" ? ui.get("[data-kit-search]") : ui.get("[data-kit-kind]");
+    filter.value = via === "search" ? "unmatched" : "skill";
+    filter.dispatchEvent(new FakeEvent(via === "search" ? "input" : "change"));
+    await flush();
+    assert.equal(doc.querySelector(".kit-prompt-form"), null);
+    filter.value = via === "search" ? "" : "all";
+    filter.dispatchEvent(new FakeEvent(via === "search" ? "input" : "change"));
+    await flush();
+  }
+  if (!doc.querySelector(".kit-prompt-form")) await ui.open("a");
+  assert.equal(ui.field().value, draft);
+  assert.equal(Reflect.get(ui.field(), "selectionStart"), 1);
+  assert.equal(Reflect.get(ui.field(), "selectionEnd"), 3);
+  assert.equal(ui.writes.length, 0);
+  if (via === "up") {
+    await ui.click("[data-kit-act=up]");
+    await ui.open("b");
+    assert.equal(ui.field().value, "Only B");
+    await ui.save();
+    assert.equal(ui.writes[0]!.path, "/api/agent-definitions/prompt?key=builtin%2Fb");
+    assert.deepEqual(ui.writes[0]!.body, { body: "Only B" });
+  }
+});
+
+for (const failure of [false, true]) test("Inline kit prompt returns during a pending write, failure " + failure, async t => {
+  const ui = await inlineKitPrompt(t);
+  ui.type("Submitted");
+  await ui.save();
+  ui.type("My later edit");
+  await ui.click("[data-kit-act=up]");
+  await ui.open("a");
+  assert.equal(ui.writes.length, 1);
+  assert.equal(ui.opened.length, 1);
+  if (failure) ui.writes[0]!.pending.reject(new Error("Offline"));
+  else ui.writes[0]!.pending.resolve(ui.response("a", "Submitted"));
+  await flush();
+  assert.equal(ui.opened.length, 2);
+  assert.equal(ui.field().value, "My later edit");
+  assert.equal(ui.get(".kit-prompt-form .settings-form-error").hidden, !failure);
+  assert.equal(Reflect.get(ui.field(), "selectionStart"), 1);
+  assert.equal(Reflect.get(ui.field(), "selectionEnd"), 3);
+  assert.equal(ui.writes.length, 1);
+  ui.type("Next  try");
+  await ui.save();
+  assert.equal(ui.writes.length, 2);
+  assert.deepEqual(ui.writes[1]!.body, { body: "Next  try" });
+});
+
+test("Project kit links can return to a filtered prompt and proceed after its edits are resolved", async t => {
+  const ui = await linkedSkillDirectory(t);
+  await ui.open(ui.kit);
+  ui.root().querySelector("[data-kit-act=item][data-kit-v=instructions]")!.click();
+  await flush();
+  const area = ui.root().querySelector(".kit-prompt-form textarea")!;
+  area.value = "Personal  edit";
+  area.dispatchEvent(new FakeEvent("input"));
+  const search = ui.root().querySelector("[data-kit-search]")!;
+  search.value = "Absent entry";
+  search.dispatchEvent(new FakeEvent("input"));
+  await flush();
+  await ui.open();
+  await ui.open();
+  assert.equal(ui.pages.length, 1);
+  const resume = ui.root().querySelectorAll("[data-kit-act=resume-prompt]");
+  assert.equal(resume.length, 1);
+  assert.equal(resume[0]!.textContent, "Edit Instructions");
+  resume[0]!.click();
+  await flush();
+  assert.equal(search.value, "");
+  const returned = ui.root().querySelector(".kit-prompt-form textarea")!;
+  assert.equal(returned.value, "Personal  edit");
+  returned.value = "Original";
+  returned.dispatchEvent(new FakeEvent("input"));
+  await ui.open();
+  assert.equal(ui.pages.length, 2);
+  assert.deepEqual(ui.selected, [{ ref: ui.ref, project: "p" }]);
+});
+
+test("Inline kit prompt rechecks saved text on return and keeps the draft through a failed read and a late reply", async t => {
+  const ui = await inlineKitPrompt(t);
+  ui.type("Keep  this draft");
+  await ui.click("[data-kit-act=up]");
+  const read = requestHandler;
+  const late = Promise.withResolvers<unknown>();
+  let opens = 0;
+  requestHandler = async (url, init) => {
+    if (init?.body) return read(url, init);
+    assert.equal(url, "/api/agent-definitions/prompt?key=builtin%2Fa");
+    if (++opens === 1) return late.promise;
+    if (opens === 2) throw new Error("Offline");
+    return ui.response("a", "Currently saved");
+  };
+  await ui.open("a");
+  await ui.click("[data-kit-act=up]");
+  await ui.open("a");
+  assert.equal(doc.querySelector(".kit-prompt-form"), null);
+  const retry = shownCalls.at(-1)?.steps?.retry;
+  assert.equal(typeof retry, "function");
+  if (typeof retry === "function") retry();
+  await flush();
+  assert.equal(ui.field().value, "Keep  this draft");
+  ui.type("One more edit");
+  late.resolve(ui.response("a", "Old version"));
+  await flush();
+  ui.expectText("One more edit");
+  assert.equal(ui.writes.length, 0);
+  await ui.save();
+  assert.deepEqual(ui.writes[0]!.body, { body: "One more edit" });
+  ui.writes[0]!.pending.resolve(ui.response("a", "One more edit"));
+  await flush();
+  await ui.undo();
+  assert.deepEqual(ui.writes[1]!.body, { body: "Currently saved" });
+  assert.equal(opens, 3);
+});

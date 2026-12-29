@@ -539,6 +539,7 @@ function mockPlacementForm(t: TestContext) {
   const select = (value: string) => {
     const input = options().find(input => input.value === value);
     assert.ok(input, "the requested option is still available");
+    if (input.checked) return input.click();
     for (const other of options().filter(other => other.name === input.name)) other.checked = other === input;
     input.dispatchEvent(new FakeEvent("change"));
   };

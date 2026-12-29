@@ -478,7 +478,7 @@ export const todoOrganizeActions = {
     object({ id, decisions: { ...array(decision), minItems: 1, title: "Your decisions", title_text: { key: "todo.field.decisions" } } }, ["id", "decisions"]),
     object({ batch: batchSchema, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE, ALL_AUD,
     { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", input: { batch_id: "change_batch_id" } } }),
-  close: defineBatch<{ batch: TodoBatch }>()("organize.close", "关闭整理结果", "Closes this organize result while keeping unhandled candidates intact so you can reopen it later.", "local_write",
+  close: defineBatch<{ batch: TodoBatch }>()("organize.close", "关闭整理结果", "Removes these suggestions from the pending list. The original suggestions remain available via todo.organize.get or todo.organize.list with status set to all.", "local_write",
     object({ id }), object({ batch: batchSchema }), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
   subject: { ...batchReader, action: { ...batchReader.action, description: "Reads an organize result’s current content, version, and links for accurate reference.", execution: { cost: "none" as const } } },
 };
@@ -502,7 +502,7 @@ const labelOf = (key: string) => { const entry = Object.hasOwn(LABELS, key) ? LA
 
 /** Plain text of a batch for readers (the Assistant's work view, search). */
 export function batchText(batch: TodoBatch): string {
-  const statusLabel = batch.status === "open" ? (tryUiText("todo.batch.status-open") ?? "Awaiting review") : (tryUiText("todo.batch.status-done") ?? "Completed");
+  const statusLabel = batch.status === "open" ? (tryUiText("todo.batch.status-open") ?? "Awaiting review") : (tryUiText("todo.batch.status-done") ?? "Closed");
   const lines = [tryUiText("todo.context.status-line", { status: statusLabel }) ?? `Status: ${statusLabel}`,
     ...batch.notes.map(note => tryUiText("todo.context.notes-line", { notes: note }) ?? `Note: ${note}`)];
   for (const candidate of batch.candidates) {

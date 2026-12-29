@@ -60,7 +60,7 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   .mw-process:has(> details[open]) > .mw-process__tail { display: none; }
   @container (max-width: 520px) {
     .mw-process[data-state="live"] .mw-process__words { flex-wrap: wrap; }
-    .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
+    .mw-process:not([data-brief]) .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
   }
 
   /* What it made or checked: one thing a row, under the answer. */

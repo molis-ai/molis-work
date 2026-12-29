@@ -73,9 +73,15 @@ interface NotedPorts {
   /** The person opened the line: what came under it is brought into view. By itself here, where the line does not scroll with what it stands in. */
   opened?(): void;
 }
+/** Whether memories changed by other ways than this line's own (`mine`): on the memory page, in the block beside, or in this same line elsewhere on the page. */
+export const changedElsewhere = (event: Event, mine: object): boolean => {
+  const { from, noted } = (event as CustomEvent<{ from?: string; noted?: object }>).detail ?? {};
+  return from === "memory" || noted !== undefined && noted !== mine;
+};
 export function notedAnswers({ post, find, reload: reread, opened }: NotedPorts) {
+  const mine = {};
   /** The conversation reads again, and whatever else shows memories. */
-  const reload = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: {} })); await reread(); };
+  const reload = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { noted: mine } })); await reread(); };
   const ask = (path: string, body: object = {}) => post(path, { ...body, operation_id: crypto.randomUUID() });
   /** What was just kept is forgotten, with a minute to think again; what replaced an older one goes back to it. */
   const takeBack = async (change: MemoryKept) => {
@@ -92,7 +98,7 @@ export function notedAnswers({ post, find, reload: reread, opened }: NotedPorts)
     forgotten.delete(change.change_id);
     await reload();
   };
-  return { takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
+  return { mine, takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
     root.addEventListener("toggle", event => {
       const line = event.target as HTMLDetailsElement;
       if (!line.open || !line.closest('[data-reading-key="noted"]')) return;
@@ -121,9 +127,10 @@ export function mountNoted(place: HTMLElement, signal: AbortSignal, opened: () =
     const mine = ++asked, found = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept", about.since), { signal });
     if (mine === asked && !signal.aborted) { read = found; draw(); }
   };
-  notedAnswers({ opened, reload: () => reread().catch(error => { draw(); throw error; }), find: id => read?.kept.find(one => one.change_id === id),
-    post: (path, body) => molisWorkRequest(`${about!.session.project_id ? "/projects/" + encodeURIComponent(about!.session.project_id) : ""}/api/memory${path}`, { body }) }).listen(place, signal);
-  document.addEventListener("molis-work:memory-changed", event => { if ((event as CustomEvent<{ from?: string }>).detail?.from === "memory") void reread().catch(() => undefined); }, { signal });
+  const answers = notedAnswers({ opened, reload: () => reread().catch(error => { draw(); throw error; }), find: id => read?.kept.find(one => one.change_id === id),
+    post: (path, body) => molisWorkRequest(`${about!.session.project_id ? "/projects/" + encodeURIComponent(about!.session.project_id) : ""}/api/memory${path}`, { body }) });
+  answers.listen(place, signal);
+  document.addEventListener("molis-work:memory-changed", event => { if (changedElsewhere(event, answers.mine)) void reread().catch(() => undefined); }, { signal });
   return async next => {
     // Another conversation, or the person's next message: what was said of the last answer is not said of this one.
     if (about && (about.session.id !== next.session.id || about.since !== next.since)) { read = undefined; paintReading(place, ""); }

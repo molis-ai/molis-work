@@ -2,7 +2,7 @@ import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { notedAnswers } from "../memory/noted.js";
+import { changedElsewhere, notedAnswers } from "../memory/noted.js";
 import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
@@ -328,8 +328,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const memories = notedAnswers({ reload: refresh, find: id => session.view?.memory_changes?.find(one => one.change_id === id),
     post: (path, body) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body }) });
   memories.listen(thread, lifetime.signal);
-  // Changed on the memory page or in the block beside the conversation, the line under the answer says what is so now.
-  document.addEventListener("molis-work:memory-changed", event => { if ((event as CustomEvent<{ from?: string }>).detail?.from === "memory" && session.view?.memory_changes?.length) void refresh(); }, { signal: lifetime.signal });
+  // Changed on the memory page, in the block beside the conversation or where else it is on show, the line under the answer says what is so now.
+  document.addEventListener("molis-work:memory-changed", event => { if (changedElsewhere(event, memories.mine) && session.view?.memory_changes?.length) void refresh(); }, { signal: lifetime.signal });
   const results = createSummary({ pickable: (...args) => materials.pickable(...args), api, adoptView, takeBackMemory: memories.takeBack, keepMemoryAfterAll: memories.keepAfterAll, session, kit, blocks, readText });
   const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, permissions, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen });
   const heading = createHead({ WAITING, ringState, display, conversation, startersFor: () => starters.startersFor(), useStarter: (...args) => starters.useStarter(...args), workLabel, readText, askAssistant: () => composer.askAssistant(), setPanel, MAX_EVENTS, showWork, island, targeting, switchTo, input, thread, host, render: () => renderer.render(), session, WORK_KIND, reload });

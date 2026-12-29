@@ -207,7 +207,8 @@ function memoryBackgroundWork(input: {
       await refreshProjects();
       if (task.payload.source_kind === "plugin-run") {
         await pluginLearning.run(task);
-        for (const tell of learned.get(ports.localHost) ?? []) tell(task.session_id);
+        // It is learned by now: a page that could not be told does not have it done again.
+        for (const tell of learned.get(ports.localHost) ?? []) try { tell(task.session_id); } catch (error) { hostLog.warn("memory", "learned_not_told", error); }
         return;
       }
       const outcome = await learnFromQueuedWork(task, { adapter: ports.agentHost.adapter(RUNTIME), service,

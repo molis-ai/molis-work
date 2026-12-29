@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MemoryKept } from "@molis-ai/molis-work-contracts/services/memory";
+import { AssistantMemoryBridge } from "../horizontal/assistant/dist/assistant-memory-bridge.js";
 import { pageText } from "./fixtures/page-text.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -80,4 +81,16 @@ test("taken back, the same line brings it back until its minute is over; an answ
   fail = false; await keepAfterAll(one); assert.equal(sent.at(-1), "/forget/gone-1/undo"); assert.deepEqual(shown(one), ["everywhere", "undo"]);
   over = true; await takeBack(one); timers.at(-1)!(); assert.deepEqual(shown(gone), [], "its minute is over");
   await takeBack(change("b", ["river"], { kind: "auto_replaced" })); assert.equal(sent.at(-1), "/changes/change-b/undo", "what replaced an older one goes back to it");
+});
+
+test("a work a plugin carries is told what was kept in the plugin's conversation too, once each, the latest first", async () => {
+  const asked: object[] = [], own = change("a", undefined, { at: "2026-12-29T08:00:01.000Z" }), there = change("b", undefined, { at: "2026-12-29T08:00:03.000Z" });
+  const memory = { changes: async (_caller: unknown, filter: { work_id?: string; session_id?: string }) => { asked.push(filter); return filter.session_id ? [there, own] : [own]; }, list: async () => ({ items: [{ memory_id: "a", spaces: ["river"] }] }) };
+  const bridge = new AssistantMemoryBridge({} as never, { memory: () => memory } as never, "person", new Map(), {} as never);
+  const work = { work_id: "w1", created_at: "2026-12-29T07:00:00.000Z", scope: "river", session_id: "s1", executor: { kind: "plugin", runtime_session_id: "theirs" } };
+  const { changes } = await bridge.memoryTrail(work as never, [], new Map());
+  assert.deepEqual(changes.map(one => [one.memory_id, one.now]), [["b", null], ["a", ["river"]]]);
+  assert.deepEqual(asked, [{ work_id: "w1", limit: 20 }, { session_id: "theirs", since: work.created_at, limit: 20 }]);
+  asked.length = 0; await bridge.memoryTrail({ ...work, executor: { kind: "assistant" } } as never, [], new Map());
+  assert.deepEqual(asked, [{ work_id: "w1", limit: 20 }], "its own rounds all name the work");
 });

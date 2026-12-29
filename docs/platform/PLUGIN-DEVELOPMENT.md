@@ -497,7 +497,7 @@ Your own conversation page keeps an empty place right under its latest answer, a
 host.memory.show(place, { session_id, scene: "coding", since }); // `scene`: your Manifest's `memory_scene`; `since`: when the round began that the person last spoke in
 ```
 
-- The platform reads, draws and answers its buttons in its own page, over your place. You are told how high it is and nothing else: not what was kept, nor what the person did with it. It takes no height while nothing was kept.
+- The platform reads, draws and answers its buttons in its own page, over your place. You are told how high it is and when the person has just opened it, and nothing else: not what was kept, nor what they did with it. It takes no height while nothing was kept.
 - Give the place back with `null` when a round goes on or another conversation is shown.
 - `since` leaves out rounds that went on by themselves (`frozen.continued_from`): the person said nothing new in those, and their words are the earlier round's.
 - Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import type { MemoryBoard } from "@molis-ai/molis-work-contracts/services/memory";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -48,7 +49,9 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   await waitFor(`document.querySelector(${JSON.stringify(`${round} [data-memory-noted="undo"]`)})?.checkVisibility()`);
   assert.equal(await evaluate(`(() => { const undo = document.querySelector(${JSON.stringify(`${round} [data-memory-noted="undo"]`)}).getBoundingClientRect(); return !!document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2)?.closest("[data-memory-noted]"); })()`), true, "what came under it is in view");
   await shot(take, "assistant-noted-open");
-  await wide(390); await shot(take, "assistant-noted-open-390"); await wide(1440);
+  await wide(390);
+  await waitFor(`${high(round)} <= 32`); // Narrow, long words still keep to one line, and are read whole behind it.
+  await shot(take, "assistant-noted-open-390"); await wide(1440);
   await click(`${round} [data-memory-noted="undo"]`);
   await waitFor(`${said(round)} === "已撤销，没有记录"`);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(`${round} ${LINE} details`)}).open`), true, "it stays open where the person is");
@@ -66,7 +69,7 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
 
 test("Coding's page keeps the place and the shell says it there; the page learns only how high it is", { timeout: 180_000 }, async t => {
   const WORDS = "以后提交说明都写中文";
-  const at = await openConversation(t, () => cogniaModelResponse("说明改成中文了。\n\n" + "这里是改动的说明。\n\n".repeat(6)), "", { extracted: raw => {
+  const at = await openConversation(t, () => cogniaModelResponse("说明改成中文了。\n\n" + "这里是改动的说明。\n\n".repeat(40)), "", { extracted: raw => {
     const { destinations } = parseFencedMaterials<{ destinations: { replacement?: string; slots: Record<string, string> }[] }>(directCallOf(raw)!.user);
     return JSON.stringify({ drafts: raw.includes(WORDS) ? [{ slot_id: destinations.find(one => !one.replacement)!.slots.convention, text: WORDS, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: WORDS }] }] : [] });
   } });
@@ -83,7 +86,21 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   t.diagnostic(`the answer moved by ${after - before}px as the line came`);
   assert.ok(Math.abs(after - before) <= 1, `what is being read stays where it is: ${before} → ${after}`);
   assert.equal(await frame.evaluate(`document.querySelector("[data-coding-kept]").textContent`), "", "the page holds none of its words");
+  // A long answer, read to its end: the line is there to be seen, over nothing else of the page's.
+  const where = `(() => { const line = document.querySelector(${JSON.stringify(`${SLOT} ${LINE} summary`)}).getBoundingClientRect(), slot = document.querySelector(${JSON.stringify(SLOT)}), box = slot.getBoundingClientRect(); return { shown: getComputedStyle(slot).visibility !== "hidden" && box.height > 0 && line.top >= box.top - 1 && line.bottom <= box.bottom + 1, bottom: box.bottom, height: box.height }; })()`;
+  t.diagnostic(`at the end of a long answer: ${JSON.stringify(await page.evaluate(where))}, ${JSON.stringify(await frame.evaluate(`(() => { const turns = document.querySelector("[data-coding-turns]"); return [turns.scrollTop, turns.clientHeight, turns.scrollHeight, turns.dataset.follow]; })()`))}`);
   await shot(take, "coding-noted");
+  assert.equal((await page.evaluate<{ shown: boolean }>(where)).shown, true, "seen where the person is reading");
+  // Read back up: it goes out of view with its place, never on to what lies under the conversation.
+  for (const back of [12, 40, 400]) {
+    await frame.evaluate(`(() => { const turns = document.querySelector("[data-coding-turns]"); turns.scrollTop = turns.scrollHeight - turns.clientHeight - ${back}; })()`);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const end = await frame.evaluate<number>(`document.querySelector("[data-coding-turns]").getBoundingClientRect().bottom + 0`), top = await page.evaluate<number>(`document.querySelector('[data-work-surface="${CODING_PLUGIN_ID}"] iframe[data-plugin-frame]').getBoundingClientRect().top`);
+    const at = await page.evaluate<{ bottom: number; height: number }>(where);
+    assert.ok(at.height === 0 || at.bottom <= top + end + 1, `scrolled back by ${back}: ${JSON.stringify(at)} below ${top + end}`);
+  }
+  await frame.evaluate(`(() => { const turns = document.querySelector("[data-coding-turns]"); turns.scrollTop = turns.scrollHeight; })()`);
+  await page.wait(`${where}.shown`, { timeoutMs: 5_000 });
   await page.click(`${SLOT} ${LINE} summary`);
   await page.wait(`(() => { const undo = document.querySelector(${JSON.stringify(`${SLOT} [data-memory-noted="undo"]`)})?.getBoundingClientRect(); return !!undo?.width && !!document.elementFromPoint(undo.left + undo.width / 2, undo.top + undo.height / 2)?.closest("[data-memory-noted]"); })()`);
   const [slot, place] = [await page.evaluate<number>(`document.querySelector(${JSON.stringify(SLOT)}).firstElementChild.getBoundingClientRect().height`), await frame.evaluate<number>(`document.querySelector("[data-coding-kept]").getBoundingClientRect().height`)];
@@ -100,7 +117,7 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   await new Promise(resolve => setTimeout(resolve, 900));
   await page.click(`${SLOT} [data-memory-noted="again"]`);
   await page.wait(`${said(SLOT)}?.startsWith("已记录")`, { timeoutMs: 15_000 });
-  await page.viewport(390, 844); await shot(take, "coding-noted-390"); await page.viewport(1440, 900);
+  await page.viewport(390, 844); await page.wait(`${high(SLOT)} <= 32`, { timeoutMs: 5_000 }); await shot(take, "coding-noted-390"); await page.viewport(1440, 900);
   const next = await at.start("看一下当前目录", "discuss", { original_input: { input_id: randomUUID(), text: "看一下当前目录" } });
   await home.ended(next);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");

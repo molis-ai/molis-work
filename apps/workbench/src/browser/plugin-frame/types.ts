@@ -145,7 +145,7 @@ export type AgentNetworkUp = { type: "agent-network-show"; id: number; session: 
 export type AgentNetworkDown = { type: "agent-network-size"; id: number; width: number; height: number };
 /** What the platform kept in the person's memory, on a place the page keeps under its latest answer (memory-kept.ts, 116-4). */
 export type MemoryKeptUp = { type: "memory-kept-show"; id: number; about: import("@molis-ai/molis-work-contracts/platform/ui").UiKeptMemoryAbout }
-  | { type: "memory-kept-layout"; id: number; box: FrameBox | null } | { type: "memory-kept-close"; id: number };
+  | { type: "memory-kept-layout"; id: number; box: (FrameBox & { clip?: { left: number; top: number; right: number; bottom: number } }) | null } | { type: "memory-kept-close"; id: number };
 export type MemoryKeptDown = { type: "memory-kept-size"; id: number; height: number; /** The person has just opened it: all of it is brought into view. */ opened?: true };
 export type ConnectionNeedUp = { type: "connection-need-open"; id: number; target: unknown }
   | { type: "connection-need-layout"; id: number; box: FrameBox | null } | { type: "connection-need-close"; id: number };

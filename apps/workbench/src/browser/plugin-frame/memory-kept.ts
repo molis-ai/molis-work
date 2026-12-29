@@ -2,9 +2,10 @@ import type { UiKeptMemoryAbout, UiPageMemory } from "@molis-ai/molis-work-contr
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountNoted } from "../memory/noted.js";
 import { COVER_WORDS, watchCover } from "./card-cover.js";
+import { crosses, rect } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame } from "./over-frame.js";
 import { checkPageGrant, isSafePositiveId, validBox } from "./port-rpc.js";
-import type { FrameBox, FrameHost, FrameScope, MemoryKeptDown, MemoryKeptUp } from "./types.js";
+import type { FrameHost, FrameScope, MemoryKeptDown, MemoryKeptUp } from "./types.js";
 
 /** The page keeps an empty place under its latest answer. What was kept, its words and its buttons never cross this channel: only how high they are. */
 export function childMemory(port: MessagePort, scope: FrameScope): UiPageMemory<HTMLElement> {
@@ -18,7 +19,7 @@ export function childMemory(port: MessagePort, scope: FrameScope): UiPageMemory<
     element.style.removeProperty("height");
     send({ type: "memory-kept-close", id });
   };
-  const places = childPlaces(scope, (id, box) => send({ type: "memory-kept-layout", id, box }), close);
+  const places = childPlaces(scope, (id, box) => send({ type: "memory-kept-layout", id, box }), close, "surface-slot");
   scope.own(() => { for (const id of [...slots.keys()]) close(id); });
   port.addEventListener("message", (event: MessageEvent<MemoryKeptDown>) => {
     if (event.data.type !== "memory-kept-size") return;
@@ -49,15 +50,18 @@ const validAbout = (value: unknown): value is UiKeptMemoryAbout => {
 /** The line stands over the page's place, in the shell's own page. The conversation is one of this page's plugin in this page's project, whatever the page says. */
 export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, pageId: string, pluginId: string, route: (path: string) => string, host: FrameHost, visible: () => boolean) {
   type Slot = { readonly holder: HTMLDivElement; readonly content: HTMLDivElement; readonly lifetime: FrameScope; readonly line: ReturnType<typeof mountNoted> };
-  const slots = new Map<number, Slot>(), boxes = new Map<number, FrameBox | null>();
+  type Box = Extract<MemoryKeptUp, { type: "memory-kept-layout" }>["box"];
+  /** `asked`: the places the page has open, also while one is still being looked into. */
+  const slots = new Map<number, Slot>(), boxes = new Map<number, Box>(), asked = new Set<number>();
   const layout = frameLayout(scope, slots, { anchors: () => [frame], measure() {
     const owner = frame.getBoundingClientRect();
     for (const [id, slot] of slots) {
       const box = boxes.get(id), shown = visible() && validBox(box) && box.width > 0;
-      slot.holder.style.visibility = shown && overFrame(root, owner, slot.holder, slot.content, box, false) ? "" : "hidden";
+      // Only as far as the conversation shows its place: scrolled out from under it, the line would stand on the page's input.
+      slot.holder.style.visibility = shown && overFrame(root, owner, slot.holder, slot.content, box, false, box.clip) ? "" : "hidden";
     }
   } });
-  const close = (id: number) => { const slot = slots.get(id); slots.delete(id); boxes.delete(id); slot?.lifetime.dispose(); slot?.holder.remove(); layout(); };
+  const close = (id: number) => { const slot = slots.get(id); asked.delete(id); slots.delete(id); boxes.delete(id); slot?.lifetime.dispose(); slot?.holder.remove(); layout(); };
   scope.own(() => { for (const id of [...slots.keys()]) close(id); });
   const mount = (id: number): Slot | undefined => {
     const holder = document.createElement("div"), content = document.createElement("div");
@@ -67,11 +71,20 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     holder.append(content); root.append(holder);
     const lifetime = host.mountPluginClient(holder);
     if (!lifetime) { holder.remove(); return undefined; }
-    // The page moves its place as it likes: a press right after that, or on what something lies over, is not taken for the person's.
-    const refused = watchCover(document, () => content.childElementCount ? [content] : [], { signal: lifetime.signal, still: true });
+    // The page moves its place as it likes: a press right after that, or on what something lies over, is not taken for the person's. Looked at while
+    // the line is open, when there is something to press: each row of buttons with where the memory is used, for as much as can be seen of them.
+    const rows = () => { const seen = rect(holder.getBoundingClientRect()); return [...content.querySelectorAll<HTMLElement>("details[open] .memory-noted")].filter(row => { const box = rect(row.getBoundingClientRect()); return crosses(box, seen) && box.top >= seen.top - 1 && box.bottom <= seen.bottom + 1; }); };
+    let watching: AbortController | undefined, refused: ReturnType<typeof watchCover> | undefined;
+    const watch = () => {
+      if (!content.querySelector("details[open]")) { watching?.abort(); watching = undefined; return; }
+      if (watching) return;
+      watching = new AbortController(); refused = watchCover(document, rows, { signal: watching.signal, still: true });
+    };
+    content.addEventListener("toggle", watch, { capture: true, signal: lifetime.signal }); lifetime.own(() => watching?.abort());
     content.addEventListener("click", event => {
-      if (!(event.target as Element).closest("[data-memory-noted]")) return;
-      const reason = event.isTrusted ? refused() : "covered";
+      const row = (event.target as Element).closest("[data-memory-noted]")?.closest<HTMLElement>(".memory-noted");
+      if (!row) return;
+      const reason = event.isTrusted && watching && rows().includes(row) ? refused!() : "covered";
       if (!reason) return;
       event.stopImmediatePropagation(); event.preventDefault();
       window.molisToast?.(uiText.text(COVER_WORDS[reason]));
@@ -86,10 +99,13 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     const { id } = message;
     if (message.type === "memory-kept-close") { close(id); return; }
     if (message.type === "memory-kept-layout") { boxes.set(id, message.box); layout(); return; }
-    if (!validAbout(message.about) || !slots.has(id) && slots.size >= 1) return;
-    try { await checkPageGrant(route, pageId, scope); scope.assertCurrent(); } catch { return; }
+    if (!validAbout(message.about) || !asked.has(id) && asked.size >= 1) return;
+    asked.add(id);
+    try { await checkPageGrant(route, pageId, scope); scope.assertCurrent(); } catch { if (!slots.has(id)) asked.delete(id); return; }
+    // Given back meanwhile: nothing is left to stand on.
+    if (!asked.has(id)) return;
     let slot = slots.get(id);
-    if (!slot) { slot = mount(id); if (!slot) return; slots.set(id, slot); }
+    if (!slot) { slot = mount(id); if (!slot) { asked.delete(id); return; } slots.set(id, slot); }
     const { session_id, scene, since } = message.about;
     void slot.line({ session: { kind: scene, id: session_id, project_id: host.projectId?.() || null, plugin_id: pluginId }, since }).then(layout, layout);
   };

@@ -184,7 +184,7 @@ export class AssistantMemoryBridge {
     if (!memory) return { changes: [] };
     const caller = this.memoryCaller(null, null, true), own = await memory.changes(caller, { work_id: work.work_id, limit: 20 });
     // What a plugin that carries the work draws from the person's words there names its conversation, not this work.
-    const carried = work.executor.kind === "plugin" ? this.conversationOf(work) : undefined, there = carried ? await memory.changes(caller, { session_id: carried, limit: 20 }) : [];
+    const carried = work.executor.kind === "plugin" ? this.conversationOf(work) : undefined, there = carried ? await memory.changes(caller, { session_id: carried, since: work.created_at, limit: 20 }) : [];
     const changes = [...new Map([...own, ...there].map(one => [one.change_id, one])).values()].sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0).slice(0, 20);
     if (!facts.size && !changes.length) return { changes: [] };
     const listed = await memory.list(caller).catch(() => null), items = new Map((listed?.items ?? []).map(item => [item.memory_id, item]));

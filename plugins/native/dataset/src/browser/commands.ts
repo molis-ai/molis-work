@@ -182,16 +182,40 @@ function importOptions({ el }: DatasetPage): Pick<CsvBody, "restore_export_quote
   return restore ? { restore_export_quotes: true } : {};
 }
 
-async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<CsvBody | null>): Promise<{ table: Dataset; reply: Replaced } | null> {
-  return page.replacing(async () => {
+async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<CsvBody | null>, submitted: () => void): Promise<void> {
+  const taken = await page.replacing(async () => {
     await page.save();
     if (!current()) return null;
     const body = await readBody();
     if (!body || !current()) return null;
-    // The next read can already include a different writer's changes. Count and undo only this import.
+    // Only this receipt says what the import replaced. The next read can fail or already include a different writer's changes.
     const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/import-csv"), body);
-    return { table: await page.readRows(id), reply };
+    if (!current()) return null;
+    submitted();
+    page.el.bench.removeAttribute("data-stage-new");
+    const message = uiText.text("dataset.import.done", { count: reply.dataset.rows.length });
+    if (reply.replaced_version_id) sayReplaced(page, message, reply);
+    try { return { reply, message, table: await page.readRows(id) }; }
+    catch (error) { return { reply, message, table: null, error }; }
   });
+  if (!taken || !current() || page.s.selected?.id !== id) return;
+  const { reply, message, table } = taken;
+  if (table) {
+    const filling = page.fillEditor(table), seq = page.s.editorSeq;
+    if (!reply.replaced_version_id) page.showNote(message);
+    try { await filling; }
+    catch (error) {
+      if (!page.scope.alive || page.s.editorSeq !== seq) return;
+      if (!reply.replaced_version_id) page.host.showToast(message);
+      page.showFailure(error);
+    }
+  } else {
+    // Do not offer the pre-import cells for editing. Closing keeps drafts and leaves a newer read or edits alone.
+    if (!page.unsaved() && !page.s.saveRun && (page.s.read?.version ?? 0) < reply.dataset.version) page.closeEditor();
+    if (!reply.replaced_version_id) page.host.showToast(message);
+    page.showFailure(taken.error);
+  }
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 async function importPasted(page: DatasetPage, button: HTMLElement, { id }: Dataset): Promise<void> {
@@ -200,13 +224,7 @@ async function importPasted(page: DatasetPage, button: HTMLElement, { id }: Data
     if (s.selected?.id !== id || !page.scope.alive) return;
     const seq = s.editorSeq;
     const current = () => page.scope.alive && seq === s.editorSeq;
-    const taken = await replaceWithCsv(page, id, current, async () => body);
-    if (!taken || !current() || s.selected?.id !== id) return;
-    await page.fillEditor(taken.table);
-    page.scope.assertCurrent();
-    page.submitted(id, "csvInput", csv);
-    sayReplaced(page, uiText.text("dataset.import.done", { count: taken.reply.dataset.rows.length }), taken.reply);
-    await page.loadList();
+    await replaceWithCsv(page, id, current, async () => body, () => page.submitted(id, "csvInput", csv));
   }));
 }
 
@@ -224,12 +242,12 @@ function chooseImportFile(page: DatasetPage): void {
 async function importFile(page: DatasetPage, input: HTMLInputElement, file: File, id: string, options: Pick<CsvBody, "restore_export_quotes">): Promise<void> {
   const { s } = page;
   if (s.selected?.id !== id) return;
-  let seq = s.editorSeq;
+  const seq = s.editorSeq;
   const current = () => seq === s.editorSeq && page.scope.alive;
   try {
     // JSON encoding only adds bytes, so a file already over the bound is refused before it is read into memory.
     assertTableSize(file.size);
-    const taken = await replaceWithCsv(page, id, current, async () => {
+    await replaceWithCsv(page, id, current, async () => {
       let buffer: ArrayBuffer;
       try { buffer = await file.arrayBuffer(); }
       catch { throw new Error(uiText.text("dataset.import.read-failed")); }
@@ -239,15 +257,7 @@ async function importFile(page: DatasetPage, input: HTMLInputElement, file: File
       if (!current()) return null;
       assertTableSize(bodyBytes(body));
       return body;
-    });
-    if (!taken || !current()) return;
-    const filling = page.fillEditor(taken.table);
-    seq = s.editorSeq;
-    await filling;
-    await page.loadList();
-    if (s.selected?.id !== id || !page.scope.alive) return;
-    input.value = "";
-    sayReplaced(page, uiText.text("dataset.import.done", { count: taken.reply.dataset.rows.length }), taken.reply);
+    }, () => { input.value = ""; });
   } catch (error) {
     if (!current()) return;
     if ((error as Failure).code === "dataset.conflict") s.saveError = error;

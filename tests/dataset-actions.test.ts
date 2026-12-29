@@ -1443,6 +1443,62 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   });
 }
 
+for (const failedRead of ["/rows", "/versions", "/datasets"]) {
+  test("Dataset keeps the CSV receipt and Undo when a subsequent read fails at " + failedRead, { timeout: 45_000 }, async t => {
+    const release = Promise.withResolvers<void>();
+    t.after(() => release.resolve());
+    let imports = 0, failed = false;
+    const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+      const path = new URL(url, "http://localhost").pathname;
+      if (init.method === "POST" && path.endsWith("/import-csv")) {
+        const answer = await next();
+        imports++;
+        await release.promise;
+        return answer;
+      }
+      if (imports && !failed && init.method !== "POST" && path.endsWith(failedRead)) {
+        failed = true;
+        throw Object.assign(new Error("read unavailable"), { callId: "dataset-refresh" });
+      }
+      return next();
+    } });
+    const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
+    const ready = () => f.bench.getAttribute("aria-busy") === "false";
+    const openA = () => f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
+    openA();
+    await f.wait(() => ready() && find("title").value === f.a.title, "open A");
+    const paste = find("csv"), input = find("import-input"), csv = "Name\nFirst";
+    const draft = (value: string) => { paste.value = value; paste.dispatchEvent({ type: "input" }); };
+    if (failedRead === "/datasets") {
+      const bytes = Uint8Array.from(Buffer.from(csv));
+      input.files = [{ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer }];
+      input.dispatchEvent({ type: "change" });
+    } else {
+      draft(csv);
+      find("import").click();
+    }
+    await f.wait(() => imports === 1, "import stored");
+    if (failedRead === "/rows") draft("Name\nNext");
+    release.resolve();
+    await f.wait(() => failed && ready(), "read failure shown");
+    assert.equal(toCsv(f.readStored(f.a.id)), csv);
+    assert.equal(f.toasts.length, 1);
+    const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
+    assert.equal(f.toasts[0]!.text, words("dataset.import.done", { count: 1 }));
+    assert.ok(f.bench.querySelector('[data-molis-call-id="dataset-refresh"]'));
+    if (failedRead === "/rows") {
+      assert.equal(find("stage-workspace").hidden, true, "do not edit the pre-import rows");
+      openA();
+      await f.wait(() => ready() && !find("stage-workspace").hidden, "reopen after failed read");
+      assert.equal(paste.value, "Name\nNext");
+    } else assert.equal(paste.value, "");
+    f.toasts[0]!.undo!();
+    await f.wait(() => ready() && toCsv(f.readStored(f.a.id)) === toCsv(f.a), "undo exactly the confirmed import");
+    assert.equal(imports, 1);
+    assert.deepEqual(f.readStored(f.b.id), f.b);
+  });
+}
+
 test("a queued CSV paste uses the text and restore choice at the press and keeps the next draft", { timeout: 45_000 }, async t => {
   const release = Promise.withResolvers<void>();
   t.after(() => release.resolve());

@@ -588,13 +588,13 @@ test("a live project shows its running indicator beside the name when nothing is
   if (!chooser) return;
   await chooser.openInHost(chooser.projectId);
   chooser.remember();
+  const rowId: string = "row-" + chooser.projectId;
   for (const width of [1440, 390]) {
     await chooser.view(width);
     await chooser.open("/", "hold");
     await chooser.settled();
-    const row = `document.getElementById(${JSON.stringify("row-" + chooser.projectId)})`;
     assert.deepEqual(await chooser.evaluate<{ visible: boolean; fits: boolean; count: boolean }>(`(() => {
-      const row = ${row}, icon = row.querySelector('[data-running] svg');
+      const row = document.getElementById(${JSON.stringify(rowId)}), icon = row.querySelector('[data-running] svg');
       const box = icon.getBoundingClientRect(), parent = row.getBoundingClientRect();
       return { visible: icon.checkVisibility() && box.width > 0 && box.height > 0,
         fits: box.left >= parent.left && box.right <= parent.right && box.top >= parent.top && box.bottom <= parent.bottom,

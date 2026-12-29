@@ -1,6 +1,6 @@
 {
-  "revision": "2259ff22dc43dbc635a33658ec5423d3eaebd573",
-  "generatedAt": "2026-12-29T16:52:32Z",
+  "revision": "83ad80c5cc06a1e45ea710cf5aaa9f672afed44f",
+  "generatedAt": "2026-12-29T17:12:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9068,7 +9068,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2259ff22dc43dbc635a33658ec5423d3eaebd573/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/83ad80c5cc06a1e45ea710cf5aaa9f672afed44f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10125,10 +10125,6 @@
     {
       "number": 4603,
       "title": "122-3 ⑥ 圆钮和对话里的事项关联，动手前先停下问"
-    },
-    {
-      "number": 4635,
-      "title": "工作台右栏默认 320px，整栏切换，讨论先看决定"
     },
     {
       "number": 4638,

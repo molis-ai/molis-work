@@ -721,7 +721,7 @@
     "todo.note.repeat-stopped": "Repeating stopped. This to-do is kept.",
     "todo.note.completed-next": "Completed “{title}”. Next occurrence created for {date}.",
     "todo.note.nudged": "Recorded follow-up with {who}",
-    "todo.note.nudged-some": "Recorded the follow-up for {count} of your to-dos. Skipped {skipped} because the wait ended or the follow-up details changed",
+    "todo.note.nudged-some": "Recorded the follow-up for {count} of your to-dos. Skipped {skipped} because Todo couldn’t confirm they were still waiting for the same reply.",
     "todo.nudge.title": "Follow-up message",
     "todo.nudge.items-label": "Select items to follow up on",
     "todo.nudge.sent": "I already sent it — record follow-up",
@@ -747,7 +747,7 @@
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "Todo’s follow-up message panel",
     "todo.note.letter-unconfirmed": "Couldn’t confirm whether the email was sent. Check your Sent folder before sending again; the message is still kept on this page.",
     "todo.note.letter-on-its-way": "Your email to {who} is still being sent. Check again shortly.",
-    "todo.note.nudge-not-recorded": "Couldn’t confirm whether the follow-up was recorded. Check your to-dos; if missing, reopen the Follow up panel and select “I already sent it — record follow-up” without resending.",
+    "todo.note.nudge-not-recorded": "Couldn’t confirm whether the follow-up was recorded. Check your to-dos. If the record is missing, reopen “Follow-up message” and select “I already sent it — record follow-up”. No need to resend.",
     "todo.notification.nudge": "Follow-up reminder",
     "todo.notification.nudge-about": "When a to-do is still marked as waiting on its follow-up date",
     "todo.notification.nudge-who": "Still waiting on {who} — it’s time to follow up",
@@ -760,7 +760,7 @@
     "todo.work-event.planned-on": "Planned for {date}",
     "todo.work-event.follow-up-on": "Follow up on {date}",
     "todo.view.closed": "Closed",
-    "todo.note.no-longer-waiting": "No follow-up was recorded. The selected to-dos are no longer waiting for a reply or their follow-up details changed.",
+    "todo.note.no-longer-waiting": "No follow-up was recorded. Todo couldn’t confirm that the selected to-dos were still waiting for the same reply.",
     "todo.view.search": "All unarchived to-dos"
   }
 }

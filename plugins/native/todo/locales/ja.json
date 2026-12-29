@@ -180,7 +180,7 @@
     "todo.note.archived": "アーカイブしました。「終了済み」の「アーカイブ済みのみ」で確認できます",
     "todo.note.changed-elsewhere": "別の場所でこの ToDo が変更されました。入力内容は残っており、保存時にタイトルとメモの変更を統合します。",
     "todo.note.batch-archive": "{count} 件をアーカイブしました。「アーカイブ済みのみ」で確認できます",
-    "todo.note.batch-restore": "{count} 件を状態を変えずに「終了済み」に戻しました",
+    "todo.note.batch-restore": "状態を変えずに {count} 件を「終了済み」に戻しました",
     "todo.note.batch-refresh-failed": "{result} · 画面を更新できませんでした。ToDo を開き直して確認してください。",
     "todo.note.batch-unchanged": "選択した ToDo に変更はありませんでした。",
     "todo.note.batch-done": "{count} 件を完了にしました",
@@ -644,7 +644,7 @@
     "todo.note.repeat-stopped": "繰り返しを停止しました。今回の ToDo は残ります。",
     "todo.note.completed-next": "「{title}」を完了しました。次回分（{date}）を作成しました。",
     "todo.note.nudged": "{who} へのフォローアップを記録しました",
-    "todo.note.nudged-some": "{count} 件のフォローアップを記録しました。{skipped} は返信待ちが終わったか、フォローアップの内容が変わったため記録していません",
+    "todo.note.nudged-some": "{count} 件のフォローアップを記録しました。{skipped} は送信前と同じ返信を待っているか確認できなかったため、記録していません。",
     "todo.nudge.title": "フォローアップのメッセージ",
     "todo.nudge.items-label": "今回フォローアップする項目",
     "todo.nudge.sent": "自分で送信済み（記録のみ）",
@@ -670,7 +670,7 @@
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "ToDo の「フォローアップのメッセージ」パネル",
     "todo.note.letter-unconfirmed": "メールが送信されたか確認できませんでした。再送する前に「送信済み」フォルダーを確認してください。メールの内容はこのページに残っています。",
     "todo.note.letter-on-its-way": "{who} 宛てのメールを送信中です。しばらくしてからご確認ください。",
-    "todo.note.nudge-not-recorded": "フォローアップが記録されたか確認できませんでした。ToDo を確認し、記録がなければフォローアップパネルを開き直して「自分で送信済み（記録のみ）」を選んでください。再送は不要です。",
+    "todo.note.nudge-not-recorded": "フォローアップが記録されたか確認できませんでした。ToDo を確認し、記録がなければ「フォローアップのメッセージ」を開き直して「自分で送信済み（記録のみ）」を選んでください。再送は不要です。",
     "todo.notification.nudge": "フォローアップのリマインダー",
     "todo.notification.nudge-about": "フォローアップ日に ToDo が「相手待ち」のままのとき",
     "todo.notification.nudge-who": "{who} からの返信待ちがフォローアップ日になりました",
@@ -683,7 +683,7 @@
     "todo.work-event.planned-on": "{date} に予定",
     "todo.work-event.follow-up-on": "{date} にフォローアップ",
     "todo.view.closed": "終了済み",
-    "todo.note.no-longer-waiting": "選択した ToDo は返信待ちが終わったか、フォローアップの内容が変わったため記録していません。",
+    "todo.note.no-longer-waiting": "選択した ToDo が送信前と同じ返信を待っているか確認できなかったため、フォローアップは記録していません。",
     "todo.view.search": "未アーカイブの ToDo すべて"
   }
 }

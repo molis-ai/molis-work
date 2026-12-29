@@ -619,7 +619,7 @@
     "todo.note.repeat-stopped": "已停止重复，本次待办已保留",
     "todo.note.completed-next": "已完成「{title}」，已创建下一次待办（{date}）",
     "todo.note.nudged": "已记录对 {who} 的跟进",
-    "todo.note.nudged-some": "已为 {count} 项待办记录跟进。{skipped} 的等待已结束或跟进信息已更改，本次未记录",
+    "todo.note.nudged-some": "已为 {count} 项待办记录跟进。无法确认 {skipped} 是否还在等原先的回复，已跳过。",
     "todo.nudge.title": "跟进消息",
     "todo.nudge.items-label": "选择本次要跟进的事项",
     "todo.nudge.sent": "我已自行发送，记录跟进",
@@ -645,7 +645,7 @@
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "待办的「跟进消息」面板",
     "todo.note.letter-unconfirmed": "无法确认邮件是否已发出。重发前请先检查邮箱的「已发送」文件夹，邮件内容仍保留在本页。",
     "todo.note.letter-on-its-way": "发往 {who} 的邮件仍在发送中，请稍候查看结果。",
-    "todo.note.nudge-not-recorded": "无法确认跟进记录是否已保存。请核对待办状态；若未记录，可重新打开跟进面板并选择「我已自行发送，记录跟进」补记，无需重发邮件。",
+    "todo.note.nudge-not-recorded": "无法确认跟进记录是否已保存。请先查看待办。若没有记录，重新打开「跟进消息」，选择「我已自行发送，记录跟进」即可补记，无需重发邮件。",
     "todo.notification.nudge": "待跟进提醒",
     "todo.notification.nudge-about": "到达跟进日期时，待办仍处于「等待他人」状态",
     "todo.notification.nudge-who": "等待 {who} 回复的事项已到跟进日期",
@@ -658,7 +658,7 @@
     "todo.work-event.planned-on": "计划 {date} 处理",
     "todo.work-event.follow-up-on": "{date} 跟进",
     "todo.view.closed": "已结束",
-    "todo.note.no-longer-waiting": "所选待办的等待已结束或跟进信息已更改，本次未记录跟进。",
+    "todo.note.no-longer-waiting": "无法确认所选待办是否还在等原先的回复，本次未记录跟进。",
     "todo.view.search": "全部未归档待办"
   }
 }

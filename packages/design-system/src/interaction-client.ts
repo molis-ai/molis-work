@@ -9,11 +9,28 @@ import type { InteractionValues, InteractionPicked, InteractionClientHost, Inter
  * them as strings (INTERACTION_CLIENT_SCRIPT) the way the other design-system clients are; each stays under the
  * function-size gate. `createInteractionClient` is the one a TypeScript consumer calls. */
 
+/** D31: use the same local minute as questionAnswer. An incomplete or skipped minute has no offset to promise. */
+export function interactionLocalZone(date: string, time: string, template: string, locale?: string): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim()), clock = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  let at = date.trim() || time.trim() ? undefined : new Date();
+  if (day && clock) {
+    const year = +day[1]!, month = +day[2]! - 1, d = +day[3]!, h = +clock[1]!, m = +clock[2]!;
+    const local = new Date(year, month, d, h, m);
+    if (local.getFullYear() === year && local.getMonth() === month && local.getDate() === d && local.getHours() === h && local.getMinutes() === m) at = local;
+  }
+  const format = new Intl.DateTimeFormat(locale, { timeZoneName: at ? "long" : "longGeneric" });
+  const zone = format.formatToParts(at).find(part => part.type === "timeZoneName")?.value ?? format.resolvedOptions().timeZone;
+  if (!at) return zone;
+  const minutes = -at.getTimezoneOffset(), size = Math.abs(minutes);
+  const offset = `${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${String(size % 60).padStart(2, "0")}` : ""}`;
+  return template.replaceAll("{zone}", zone).replaceAll("{offset}", offset);
+}
+
 /**
  * Reading and writing the controls of every field by their `data-ix-*` hooks. Writes never take a field from the person typing
  * in it; a reference field's picks are drawn again from the chip template the card carries.
  */
-export function interactionFields(root: HTMLElement) {
+export function interactionFields(root: HTMLElement, localZone = interactionLocalZone) {
   const q = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => scope.querySelector<T>(selector);
   const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
   const fieldOf = (node: Element | null) => node?.closest<HTMLElement>("[data-ix-field]") ?? null;
@@ -33,6 +50,12 @@ export function interactionFields(root: HTMLElement) {
     if (!input || !label) return;
     const day = /^\d{4}-\d{2}-\d{2}$/.test(input.value) ? new Date(`${input.value}T12:00:00Z`) : null;
     label.textContent = day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === input.value ? new Intl.DateTimeFormat(root.ownerDocument.documentElement.lang || undefined, { weekday: "short", timeZone: "UTC" }).format(day) : "";
+  };
+  const refreshZone = (field: HTMLElement) => {
+    const time = q<HTMLInputElement>(field, '[data-ix-part="time"]'), template = time?.dataset.ixLocalZone;
+    if (!template) return;
+    const date = q<HTMLInputElement>(field, '[data-ix-part="date"]'), label = q(field, ".mw-ix-zone");
+    if (date && label) label.textContent = localZone(date.value, time.value, template, root.ownerDocument.documentElement.lang || undefined);
   };
   const referenceChips = (box: HTMLElement, refs: InteractionPicked[]) => q(box, "[data-ix-picked]")!.replaceChildren(...refs.map(ref => {
     const chip = q<HTMLTemplateElement>(box, "template[data-ix-chip]")!.content.firstElementChild!.cloneNode(true) as HTMLElement;
@@ -75,6 +98,7 @@ export function interactionFields(root: HTMLElement) {
         put(q<HTMLInputElement>(field, '[data-ix-part="date"]'), value.date);
         put(q<HTMLInputElement>(field, '[data-ix-part="time"]'), value.time);
         refreshWeekday(q(field, "[data-ix-date]"));
+        refreshZone(field);
       }
     }
   };
@@ -94,7 +118,7 @@ export function interactionFields(root: HTMLElement) {
     const target = field && (q(field, "[data-ix-focus]") ?? q(field, "input, textarea, button"));
     if (target) reveal(target);
   };
-  return { read, write, showErrors, focusField, mark, checked, optionsOf, roving, refreshWeekday, fieldOf, fieldId, referenceChips };
+  return { read, write, showErrors, focusField, mark, checked, optionsOf, roving, refreshWeekday, refreshZone, fieldOf, fieldId, referenceChips };
 }
 
 /** The date fields' popover over the design system's calendar: open, step months, pick, arrow keys, Escape, focus back. */
@@ -356,6 +380,7 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
     const field = fields.fieldOf(control);
     if (!field) return;
     const id = fields.fieldId(field);
+    if (control.dataset.ixPart) fields.refreshZone(field);
     answers.refresh();
     host.onChange?.({ field: id, ...(control.dataset.ixPart ? { part: control.dataset.ixPart } : {}), value: fields.read()[id]! });
   };
@@ -473,10 +498,11 @@ export const createInteractionClient = (root: HTMLElement, host: InteractionClie
 const typedDates = () => ({ click: () => false, key: () => false, focusOut() {}, close() {} });
 export const createTypedDateInteraction = (root: HTMLElement, host: InteractionClientHost = {}): InteractionClient =>
   assembleInteractionClient(interactionFields, typedDates, interactionReferences, interactionAnswers, root, host, createImeGuard);
+const fieldScript = /* @__PURE__ */ (() => `root => (${interactionFields.toString()})(root, ${interactionLocalZone.toString()})`)();
 /** The same client as a script expression, for a browser factory that cannot import: `(…)(root, host)`. */
-export const INTERACTION_CLIENT_SCRIPT = /* @__PURE__ */ (() => `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
+export const INTERACTION_CLIENT_SCRIPT = /* @__PURE__ */ (() => `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${fieldScript}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
 /**
  * The same client without the calendar popover (about a third of the script), for a page whose cards draw no calendar:
  * a date is typed, its weekday still shows. A page takes the full script in the change that opens a calendar on it.
  */
-export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = /* @__PURE__ */ (() => `((fields, refs, answers, assemble, tail) => (root, host) => assemble(fields, ${typedDates.toString()}, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
+export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = /* @__PURE__ */ (() => `((fields, refs, answers, assemble, tail) => (root, host) => assemble(fields, ${typedDates.toString()}, refs, answers, root, host, tail))(${fieldScript}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();

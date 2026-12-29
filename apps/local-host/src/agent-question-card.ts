@@ -1,7 +1,7 @@
 import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionPicked, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { renderInteractionQuestion, type InteractionQuestionView, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
+import { interactionLocalZone, renderInteractionQuestion, type InteractionQuestionView, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentQuestion, type AgentQuestionProblem, type AgentQuestionProblemReason } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { format, isCalendarDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "./web-locale.js";
@@ -34,14 +34,6 @@ function localMoment(value: unknown): { date: string; time: string } | undefined
   const at = typeof value === "string" && /T\d{2}:\d{2}/.test(value) ? new Date(value) : null;
   return at && !Number.isNaN(at.getTime()) ? { date: formatLocalDate(at), time: `${two(at.getHours())}:${two(at.getMinutes())}` } : undefined;
 }
-/** This computer's time zone as the person reads it, with its offset on that day: 「中国标准时间（UTC+8）」. */
-function zoneLabel(date: string, say: Say): string {
-  const at = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00`) : new Date();
-  const name = new Intl.DateTimeFormat(dateTimeLocale(), { timeZoneName: "long" }).formatToParts(at).find(part => part.type === "timeZoneName")?.value ?? "";
-  const minutes = -at.getTimezoneOffset(), size = Math.abs(minutes);
-  const offset = `${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${two(size % 60)}` : ""}`;
-  return name ? say("workbench.agent-question-card.zone-utc-offset", { zone: name, offset }) : `UTC${offset}`;
-}
 const draftText = (value: InteractionValues[string] | undefined): string | undefined => typeof value === "string" ? value : undefined;
 
 const textFieldId = (index: number): string => `t${index}`;
@@ -62,7 +54,9 @@ function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { 
   }
   if (item.type === "datetime") {
     const held = draft[`w${item.index}`], kept = held && typeof held === "object" && "date" in held ? held : localMoment(start) ?? { date: "", time: "" };
-    return { id: `w${item.index}`, control: { kind: "datetime", date: kept.date, time: kept.time, zone: zoneLabel(kept.date, say), weekday: weekday(kept.date),
+    const localZoneTemplate = say("workbench.agent-question-card.zone-utc-offset", { zone: "{zone}", offset: "{offset}" });
+    return { id: `w${item.index}`, control: { kind: "datetime", date: kept.date, time: kept.time, weekday: weekday(kept.date),
+      localZoneTemplate, zone: interactionLocalZone(kept.date, kept.time, localZoneTemplate, dateTimeLocale()),
       dateLabel: say("workbench.agent-question-card.date"), timeLabel: say("workbench.agent-question-card.time-24-hour") } };
   }
   if (item.type === "reference") {

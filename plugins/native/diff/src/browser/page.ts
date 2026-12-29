@@ -35,14 +35,14 @@ function readingPlace(scroller: HTMLElement) {
 }
 
 /** Fold buttons have no source row. Folded lines still do. */
-function matchingRow(body: HTMLElement, rows: DiffView["rows"], mode: DiffMode, row: Element): number {
+function matchingRow(body: HTMLElement, rows: DiffView["rows"], mode: DiffMode, row: Element, fromLeft: boolean): number {
   const at = [...body.querySelectorAll(ROW)].indexOf(row);
   if (at < 0) return -1;
   if (body.querySelector(".mw-diff")?.getAttribute("data-mode") === mode) return at;
   const pairs = alignSplitRows(rows);
   if (mode === "split") return pairs.findIndex(pair => pair.left === rows[at] || pair.right === rows[at]);
   const pair = pairs[at];
-  return pair ? rows.findIndex(line => line === (pair.right ?? pair.left)) : -1;
+  return pair ? rows.findIndex(line => line === (fromLeft ? pair.left : pair.right ?? pair.left)) : -1;
 }
 /** Where the content came from, in the words of its group. */
 const HELD = { snapshots: "diff.sides.held-snapshots", "change-set": "diff.sides.held-change-set", "git-change-set": "diff.sides.held-git" } as const;
@@ -128,9 +128,12 @@ export function diffPage(host: Host): void {
   let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", tools: HTMLElement | undefined;
   const opened = new Set<string>();
   const scroller = required<HTMLElement>(root, "[data-companion-list]");
-  let reading: ReturnType<typeof readingPlace>, width = window.innerWidth;
+  // A split pair has one screen position but may represent two distant unified lines.
+  let reading: ReturnType<typeof readingPlace>, leftRow: Element | undefined, width = window.innerWidth;
   lifetime.listen(scroller, "scroll", () => {
-    if (width === window.innerWidth) reading = readingPlace(scroller);
+    if (width !== window.innerWidth) return;
+    reading = readingPlace(scroller);
+    if (reading?.row !== leftRow) leftRow = undefined;
   });
   const restore = (row: Element | undefined, top: number) => {
     if (row) scroller.scrollTop += row.getBoundingClientRect().top - top;
@@ -161,7 +164,9 @@ export function diffPage(host: Host): void {
       return;
     }
     const place = drawn ? (resized ? reading : readingPlace(scroller)) : undefined;
-    const target = place ? matchingRow(body, shown.view.rows, mode, place.row) : -1;
+    const fromLeft = !!place && (place.row === leftRow || place.row.getAttribute("data-kind") === "delete");
+    const target = place ? matchingRow(body, shown.view.rows, mode, place.row, fromLeft) : -1;
+    leftRow = undefined;
     reading = undefined;
     drawn = html;
     body.innerHTML = html;
@@ -178,7 +183,11 @@ export function diffPage(host: Host): void {
     }
     paintTools();
     bar.append(tools);
-    if (place && target >= 0) restore(body.querySelectorAll(ROW)[target], place.top);
+    if (place && target >= 0) {
+      const row = body.querySelectorAll(ROW)[target];
+      if (mode === "split" && fromLeft) leftRow = row;
+      restore(row, place.top);
+    }
   };
 
   const load = (refreshSignal?: AbortSignal): Promise<void> => work.track(async () => {

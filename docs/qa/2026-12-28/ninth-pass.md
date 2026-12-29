@@ -24,6 +24,14 @@
 
 第 27 批的旧脚本有些仍寻找旧版入口。问卷按现行插件标识、多行答案、填写页和结果页重走，逐组检查键盘输入、必填拦截、持久化、HTML 与 CSV 下载的文件内容。12 组均通过。收件箱详情的返回按钮原先只读出插件名，现将同一条「返回收件箱列表」同时用于悬停和无障碍名称。编辑器、设置和写入恢复的其余旧步骤保留，未把脚本超时直接判为功能失效。
 
+### 12 月 29 日的隔离版
+
+在主线 `58d56e1407c` 基础上构建 macOS 隔离版 `1e151f85fe1`。核对包内提交号、签名、工作台脚本和三种语言的词典后启动。登录使用本机测试服务。通过包内服务检查邮箱、短信、Google 和 GitHub 四个入口在四档宽度下均排成一行，搜索展会项目，修改首页最近活动的显示条数并重开。在设置里切换中英文、打开工作记录再回到原来的订阅，草稿仍在。未连接正式账号。
+
+[#4580](https://github.com/molis-ai/molis-work/pull/4580) 把首页布局要求移到底部输入框。当前版本输入后发送即可看预览，原来的「生成预览」按钮已移除。在两种语言、两种配色、三种宽度下，逐次验证输入后隐藏建议、发送原文、放弃、排除一项后应用、撤销、重做和恢复默认。另在同一提交的隔离浏览器复验首页五种状态共 60 组、四个来源、简报标记、代码比较、终端、子任务、工作记录、事项和风险。布局建议使用受控回复。
+
+可选皮肤共用相同的样式值。将每套皮肤单独生成的规则与应用实际提供的样式表对照，核对浅色和深色的页面、局部预览以及独立指定的终端。检查入口为 [appearance-settings.e2e](../../../tests/appearance-settings.e2e.test.ts)。资源上限保持原值。
+
 ### 项目休眠和打开速度
 
 [第七轮](../2026-12-26/seventh-pass.md)的隔离运行覆盖默认等待时长，三个项目约 10 分半后均休眠，个人空间总览不唤醒，手动打开只唤醒目标，定时任务执行一次后再次休眠。本轮补查终端、创作台与设置重开。
@@ -63,7 +71,7 @@
 | 16 | [BL-b108-acceptance](../../../specs/backlog/BL-b108-acceptance.md) · 个人空间和项目之间的数据隔离 | 检查跨空间开关、快速记录的实际存放位置，以及图片任务中断后根据现有记录恢复的路径。 | 跨项目提醒、日报、图片服务中断和各项目总览组合。 | [images-job-recovery-paths](../../../tests/images-job-recovery-paths.test.ts)、[personal-cross-space](../../../tests/personal-cross-space.test.ts)、[personal-space-jot.e2e](../../../tests/personal-space-jot.e2e.test.ts) |
 | 17 | [BL-b119-2-acceptance](../../../specs/backlog/BL-b119-2-acceptance.md) · 从选区或自然语言创建待办和日程 | 分别从文字选区发起新建和调用待办、灵光的创建动作，核对预填原文和取消路径。 | 用自然语言实际生成标题、到期日，检查排序和补充信息。 | [contextual-make.e2e](../../../tests/contextual-make.e2e.test.ts)、[contextual-create](../../../tests/contextual-create.test.ts) |
 | 18 | [BL-b127-2-acceptance](../../../specs/backlog/BL-b127-2-acceptance.md) · 语言切换和多轮改写 | 检查回复语言指令与 Coding 的请求语言，保留模型消息原文，区分路由选择和成文质量。 | 真实多轮改写及不同入口的语言纠偏。 | [reply-language](../../../tests/reply-language.test.ts)、[coding-route-locale](../../../tests/coding-route-locale.test.ts) |
-| 19 | [BL-b17-risk-acceptance](../../../specs/backlog/BL-b17-risk-acceptance.md) · 风险侧栏与来源 | 打开一条风险，在侧栏更新再展开到整页，核对目录状态。用交期延误的风险作为简报来源。 | 还要以未安装目标插件的项目核对工作简报和复查，验证冲突、只读、处置后更新及最近一轮取舍。 | [risk-plugin.e2e](../../../tests/risk-plugin.e2e.test.ts)、[risk-directory-list](../../../tests/risk-directory-list.test.ts) |
+| 19 | [BL-b17-risk-acceptance](../../../specs/backlog/BL-b17-risk-acceptance.md) · 风险侧栏与来源 | 在没有安装「目标」的项目记录海关延误，侧栏修改处置方案，展开整页核对后返回总览，安排复查、刷新简报并在首页查看引用。关闭后不能编辑，重新打开可编辑。核对前后插件清单、英文和深浅色。 | 仍缺未获修改授权、部分关联不可读、冲突与复查结果展示的组合验证。安排复查只证明已排期。 | [risk-plugin.e2e](../../../tests/risk-plugin.e2e.test.ts)、[risk-directory-list](../../../tests/risk-directory-list.test.ts)、[work-brief-plugin](../../../tests/work-brief-plugin.test.ts) |
 | 20 | [BL-b19-work-brief-acceptance](../../../specs/backlog/BL-b19-work-brief-acceptance.md) · 工作简报与引用来源 | 在简报中切章节、切版本、返回草稿。首页第二版单独核对句子、来源编号和版本选择。 | 真实来源逐句核对、改写和提案采纳。 | [work-brief.e2e](../../../tests/work-brief.e2e.test.ts)、[project-line](../../../tests/project-line.test.ts) |
 | 21 | [BL-b32-acceptance](../../../specs/backlog/BL-b32-acceptance.md) · 事项、工作台与交办 | 调整侧栏宽度并切换拥挤的标签，检查输入回执对应到哪次操作。另从事项页进入事件并返回原草稿。 | 在不同入口交办同一事项，完成后检查结果回流与逐项认可。 | [work-line-titlebar.e2e](../../../tests/work-line-titlebar.e2e.test.ts)、[input-receipts-client](../../../tests/input-receipts-client.test.ts) |
 | 22 | [BL-b35-acceptance](../../../specs/backlog/BL-b35-acceptance.md) · 首次导入外部会话 | 检查只导入选中的外部历史、会话适配器和工作台的只读详情。 | 真实工具历史的新旧项目首次导入、增量续读、权限变化和初始化。 | [context-onboarding-sessions](../../../tests/context-onboarding-sessions.test.ts)、[sessions-workbench.e2e](../../../tests/sessions-workbench.e2e.test.ts)、[sessions-adapters](../../../tests/sessions-adapters.test.ts) |

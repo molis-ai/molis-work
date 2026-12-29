@@ -32,11 +32,15 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("link-1-line");
     // Reading them changes nothing, so once what opening the page set going is over, it is not done again.
-    await evaluate("(() => { const real = window.fetch.bind(window); window.__finds = 0; window.fetch = (input, init) => { const url = String(input?.url ?? input); if (url.endsWith('/relations/find')) window.__finds += 1; return real(input, init); }; })()");
-    await new Promise(done => setTimeout(done, 2_000));
-    const once = await evaluate<number>("window.__finds");
-    await new Promise(done => setTimeout(done, 3_000));
-    assert.equal(await evaluate("window.__finds"), once);
+    await evaluate("(() => { const realFetch = window.fetch.bind(window), realSetTimeout = window.setTimeout.bind(window), realClearTimeout = window.clearTimeout.bind(window), pending = new Set(); window.__finds = { count: 0, inFlight: 0, settles: 0, pending: 0, restore() { window.fetch = realFetch; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout; } }; window.fetch = (input, init) => { const url = String(input?.url ?? input); if (!url.endsWith('/relations/find')) return realFetch(input, init); window.__finds.count += 1; window.__finds.inFlight += 1; return realFetch(input, init).finally(() => { window.__finds.inFlight -= 1; }); }; window.setTimeout = (fn, ms, ...args) => { const tracked = ms === 700; if (tracked) { window.__finds.settles += 1; window.__finds.pending += 1; } const id = realSetTimeout((...rest) => { if (pending.delete(id)) window.__finds.pending -= 1; return typeof fn === 'function' ? fn(...rest) : fn; }, ms, ...args); if (tracked) pending.add(id); return id; }; window.clearTimeout = id => { if (pending.delete(id)) window.__finds.pending -= 1; return realClearTimeout(id); }; window.molisWorkMatters.relations.read(); })()");
+    try {
+      await waitFor("window.__finds.count >= 1 && window.__finds.inFlight === 0 && window.__finds.pending === 0");
+      const settled = await evaluate<{ count: number; settles: number; at: number }>("({ count: window.__finds.count, settles: window.__finds.settles, at: performance.now() })");
+      await waitFor(`performance.now() >= ${settled.at + 300}`);
+      assert.deepEqual(await evaluate("({ count: window.__finds.count, settles: window.__finds.settles })"), { count: settled.count, settles: settled.settles });
+    } finally {
+      await evaluate("window.__finds?.restore()");
+    }
     await show("all");
     await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
     assert.equal(await evaluate(KEPT_IN), true);

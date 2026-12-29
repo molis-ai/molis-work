@@ -159,6 +159,7 @@
     "jelly.error.series-empty": "No occurrences fall within the selected repeat range.",
     "jelly.error.series-gone": "No repeating occurrences remain after this change.",
     "jelly.error.series-missing": "This repeating event doesn’t exist.",
+    "jelly.error.sync-entry-pending": "Waiting for the matching schedule entry change to finish syncing.",
     "jelly.error.sync-invalid": "The Jelly sync data is invalid.",
     "jelly.error.sync-limit": "A Jelly record exceeds the sync size limit; the original remains on this device.",
     "jelly.error.sync-record-invalid": "The Jelly sync record is invalid.",

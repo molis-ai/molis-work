@@ -520,11 +520,30 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   if (unbindRecord) scope.own(unbindRecord);
   if (typeof page.root.addEventListener === "function") {
     scope.listen(page.root, "molis-work:select-item", event => {
-      const detail = (event as CustomEvent<{ itemId?: unknown }>).detail;
+      const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown }>).detail;
       if (!detail || (detail.itemId !== null && typeof detail.itemId !== "string")) return;
       event.preventDefault();
+      if (state.busy) return;
       const nextId = typeof detail.itemId === "string" && detail.itemId.trim() ? detail.itemId.trim() : null;
+      const quiet = detail.quiet === true;
+      const currentId = state.briefId ?? state.head?.brief?.brief_id ?? null;
+      const same = nextId === null ? state.briefId === null : currentId === nextId;
+      const editing = Boolean(state.editing) || Object.keys(state.picks).length > 0;
+      const activeLayer = editing || Boolean(state.pop);
+      if ((quiet || same) && activeLayer) return;
       page.run(async () => {
+        if (editing) {
+          const leave = host.confirm
+            ? await host.confirm({
+              title: uiText.text("work-brief.leave.confirm-title"),
+              body: uiText.text("work-brief.leave.confirm-body"),
+              confirmLabel: uiText.text("work-brief.leave.confirm-action"),
+              cancelLabel: uiText.text("work-brief.claim.cancel"),
+              tone: "danger",
+            })
+            : false;
+          if (!leave || scope.signal.aborted || state.busy) return;
+        }
         const shown = await openBrief(page, nextId);
         if (nextId && !shown && !scope.signal.aborted) notifyUnreadable(nextId);
       });

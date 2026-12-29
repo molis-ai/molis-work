@@ -35,7 +35,7 @@ function placedAs(meta: AgentMemoryMeta, now: AgentMemoryMeta): AgentMemoryMeta 
 export function createMemoryEdits(ports: {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: MemoryScopeCommandsApi;
   now(): Date; date(at: string): string; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
-  record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "work" | "at" | "state" | "undoable"> & { character_id: string | null }): MemoryChangeRecord;
+  record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "work" | "at" | "state" | "undoable"> & { character_id: string | null; expires_at?: string | null }): MemoryChangeRecord;
 }) {
   const renew = async (caller: MemoryCaller, located: Located, at: string): Promise<MemoryChangeResult> => {
     if (!caller.memory_session && (located.entry.meta.session_ref || located.entry.meta.classification?.lifecycle === "session"))
@@ -54,7 +54,7 @@ export function createMemoryEdits(ports: {
       ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
+      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, expires_at: facts.expires_at, memory_id: entry.memory_id,
         text: entry.text, by: memoryActor(caller), rule: null, applied_version: entry.version,
         reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
     });
@@ -89,7 +89,7 @@ export function createMemoryEdits(ports: {
       ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
+      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, expires_at: facts.expires_at, memory_id: entry.memory_id,
         text: entry.text, by: memoryActor(caller), rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
     return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
@@ -166,7 +166,7 @@ export function createMemoryEdits(ports: {
             ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
             if (!undoing) disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-            return ports.record(caller, { kind: "edited", spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
+            return ports.record(caller, { kind: "edited", spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, expires_at: meta.expires_at, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
               undo: undoing ? null : { action: "restore", version: baseVersion } });
           });
           return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
@@ -193,7 +193,8 @@ export function createMemoryEdits(ports: {
             ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "restored", by, at });
             if (!undoing) disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-            return ports.record(caller, { kind: "restored", spaces: entry.meta.applies_when!.spaces!, character_id: fromEntryMeta(entry)!.character_id, memory_kind: fromEntryMeta(entry)!.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null,
+            const restoredFacts = fromEntryMeta(entry)!;
+            return ports.record(caller, { kind: "restored", spaces: entry.meta.applies_when!.spaces!, character_id: restoredFacts.character_id, memory_kind: restoredFacts.kind, expires_at: restoredFacts.expires_at, memory_id: entry.memory_id, text: entry.text, by, rule: null,
               reason: tryUiText("workbench.memory.change.restored", { version: revision.version }) ?? `Restored to version ${revision.version}`,
               applied_version: entry.version, undo: undoing ? null : { action: "restore", version: baseVersion } });
           });

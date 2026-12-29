@@ -500,4 +500,25 @@ test("PR-08 / P0-14: model settings write routes refuse revoked account authorit
     assert.equal(res.statusCode, 403, `${method} ${urlPath} should refuse revoked account`);
   }
   assert.equal(wrote, 0, "revoked account must never touch catalog");
+
+  // P2-7②: single-element arrays must not pass string enum validation via String(["..."]).
+  revoked = false;
+  for (const invalidPatch of [
+    { api_format: ["openai-chat-completions"] },
+    { auth_mode: ["none"] },
+    { prompt_cache: ["off"] },
+  ]) {
+    const { req, res } = makeReq("POST", "/api/settings/models/minimax", {
+      display_name: "x",
+      base_url: "https://example.com",
+      api_format: "openai-chat-completions",
+      enabled: true,
+      models: [{ model_id: "m", enabled: true }],
+      ...invalidPatch,
+    });
+    const handled = await handleModelSettingsHttp(req, res, new URL("http://127.0.0.1/api/settings/models/minimax"), withCatalog, undefined, {});
+    assert.equal(handled, true);
+    assert.equal(res.statusCode, 400, `array-coerced ${Object.keys(invalidPatch)[0]} must be rejected`);
+  }
+  assert.equal(wrote, 0, "invalid enum payloads must never touch catalog");
 });

@@ -948,3 +948,29 @@ test("memory source port fails closed for Assistant sessions when assistantSourc
   assert.equal(skipped.ran, false);
   assert.deepEqual(skipped.learned, []);
 });
+
+test("assistantMemorySourcePort messageTaken wakes on store continuation_hold update without polling", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-hold-wake-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+  const store = new AssistantStore(db);
+  t.after(() => store.close());
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, scope: "project-q4", project_ref: { project_id: "project-q4" }, origin: null, title: "Hold test" } as never);
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "sess-1", continuation_hold: "input" }, false);
+  const port = assistantMemorySourcePort(home);
+  let settled = false;
+  const waiting = port.messageTaken(LOCAL_PERSON_ACTOR_ID, "sess-1", () => false).then(() => { settled = true; });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(settled, false, "stays parked while continuation_hold is input");
+  const releasedAt = Date.now();
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { continuation_hold: undefined }, false);
+  await waiting;
+  assert.ok(Date.now() - releasedAt < 250, "wakes via event notification rather than 500ms fallback");
+
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { continuation_hold: "input" }, false);
+  const archivedAt = Date.now();
+  const archived = port.messageTaken(LOCAL_PERSON_ACTOR_ID, "sess-1", () => false);
+  setTimeout(() => store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: true }, false), 15);
+  await archived;
+  assert.ok(Date.now() - archivedAt < 250, "wakes immediately when work is archived");
+});

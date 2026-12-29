@@ -317,7 +317,7 @@ const MARKET_CATEGORY_TITLES = {
 
 /** Runtime management uses the existing Workbench form and dialog components. */
 export function renderPluginEventRecovery(_L: (text: string) => string): string {
-  return `<section data-plugin-events hidden>
+  return `<section data-plugin-events data-empty hidden>
     <div class="plugin-market-section-head"><h2 tabindex="-1" data-plugin-events-heading>${uiText("workbench.plugin-event-recovery.plugin-notifications-review")}</h2><button type="button" class="mw-btn mw-btn--ghost" data-plugin-events-refresh>${uiText("workbench.plugin-event-recovery.reload")}</button></div>
     <p class="plugin-market-status" role="status" data-plugin-events-status></p>
     <div data-plugin-events-list></div>

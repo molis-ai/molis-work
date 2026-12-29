@@ -295,7 +295,10 @@ export function mount(box: HTMLElement, page: SettingsPage) {
           // Only the original selection can need reconnection. Once replaced or cleared, it cannot be chosen again.
           select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach(option => { option.disabled = true; });
           const connect = row.querySelector<HTMLElement>("[data-connector-open]");
-          if (connect) connect.hidden = [...select.options].some(option => option.value && !option.disabled);
+          if (connect) {
+            connect.hidden = [...select.options].some(option => option.value && !option.disabled);
+            if (!account && connect.dataset.connectLabel) connect.textContent = connect.dataset.connectLabel;
+          }
           output(
             result,
             globalThis.t.text(

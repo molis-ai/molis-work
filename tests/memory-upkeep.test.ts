@@ -198,6 +198,11 @@ test("export has a version and no secrets or absolute paths; importing twice add
   assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
   const disableOpMarker = operationStep(env.ledger(), LOCAL_PERSON_ACTOR_ID, `import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
   assert.partialDeepStrictEqual(disableOpMarker?.body, { phase: "committed", kind: "disabled" });
+  assert.throws(
+    () => memory.assertStands({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", spaces: ["project-a"] }, [importedDisabled.memory_id]),
+    { code: "memory.forbidden" },
+    "assertStands refuses an imported disabled memory",
+  );
 });
 
 test("upkeep switches off expired memories and leaves those nobody looked at for long, merges automatic duplicates, hands the person's own to them, and every step is undoable", { timeout: 60_000 }, async t => {

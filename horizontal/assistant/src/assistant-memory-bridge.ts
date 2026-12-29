@@ -2,7 +2,7 @@ import { memoryStorePlace, type AgentMemoryTools, type AgentMemoryExecutionContr
 import { findSubjectReader, ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantContextSnapshot, type AssistantMemoryChange, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { setTimeout } from "node:timers/promises";
-import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession, assistantWorkIn } from "./assistant-store.js";
+import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkCarriedIn, assistantWorkForSession, assistantWorkIn, onAssistantWorkHoldChange } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
@@ -469,11 +469,43 @@ export async function assistantWordsFor(home: string, actorId: string, conversat
  * Never waited for inside a memory write: the store takes one at a time, the person's own among them.
  */
 async function messageTaken(home: string, actorId: string, sessionId: string, over: () => boolean): Promise<void> {
-  const held = () => {
-    const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
-    try { const work = assistantWorkForSession(db, actorId, sessionId); return work?.continuation_hold === "input" && !work.archived; } finally { db.close(); }
-  };
-  for (let tries = 0; tries < 200 && !over() && held(); tries++) await setTimeout(50, undefined, { ref: false });
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const held = () => {
+      const work = assistantWorkForSession(db, actorId, sessionId);
+      return work?.continuation_hold === "input" && !work.archived;
+    };
+    if (over() || !held()) return;
+    const file = (db as { location?: () => string | null }).location?.() ?? undefined;
+    await new Promise<void>(resolve => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        unwatch?.();
+        clearTimeout(deadline);
+        clearInterval(checkOver);
+        resolve();
+      };
+      const check = () => {
+        if (over() || !held()) done();
+      };
+      const unwatch = file ? onAssistantWorkHoldChange(file, check) : undefined;
+      const deadline = globalThis.setTimeout(done, 10_000);
+      deadline.unref?.();
+      // Poll only `over()` in memory (and re-check SQLite on the single handle at a coarse 500ms cadence for any out-of-process writer).
+      let ticks = 0;
+      const checkOver = globalThis.setInterval(() => {
+        ticks += 1;
+        if (over() || (ticks % 5 === 0 && !held())) done();
+      }, 100);
+      checkOver.unref?.();
+      // Re-check once after subscribing so a change right before subscribing is never missed.
+      check();
+    });
+  } finally {
+    db.close();
+  }
 }
 
 /** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */

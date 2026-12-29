@@ -245,7 +245,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 
 - Layer: the registry's `kind`; the layer name comes from `LAYERS` in `scripts/gates/package-inventory.mjs`. Package responsibilities, owners and maturity still belong to the SSOT; this document keeps no second editable package registry.
 - Source files, Lines: `.ts` and `.mts` under `<package>/src/`, excluding `.d.ts`, tests, `dist` and `fixtures`; lines are counted as the number of segments after splitting on newlines. The Largest file path is relative to `src/`. The count uses the same source rule as `scripts/gates/giant-units.mjs` (the giant-unit guardrail retired with `113-2`, and length became code review advice; see [Code quality and anti-corruption rules §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction)).
-- Public entries: the number of entries in `exports` of `package.json`. Internal deps: the number of workspace packages in `dependencies`. Depended on by: the same count in the other direction.
+- Public entries: the number of entries in `exports` of `package.json` (a point-in-time snapshot refreshed via `--table`; each package's `package.json` is the live source of truth). Internal deps: the number of workspace packages in `dependencies`. Depended on by: the same count in the other direction.
 - Status: the product roots are `apps/desktop` and the workspace plugins included by the packer. Follow TypeScript imports, including type imports and launchers, excluding tests, declaration files, fixtures and code in template strings.
 
 | Status | What the code decides |
@@ -277,7 +277,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/evaluation` | horizontal | 17 | 4,134 | `rules.ts` 657 | 2 | 3 | 1 | in use | medium | pending |
 | `horizontal/installer` | horizontal | 19 | 4,549 | `runtime-config-adapters.ts` 540 | 2 | 7 | 1 | in use | medium | pending |
 | `horizontal/knowledge` | horizontal | 7 | 2,158 | `index.ts` 661 | 1 | 3 | 1 | in use | shallow | pending |
-| `horizontal/mainline` | horizontal | 4 | 1,309 | `items.ts` 791 | 1 | 3 | 1 | in use | shallow | pending |
+| `horizontal/mainline` | horizontal | 11 | 2,266 | `items.ts` 849 | 1 | 3 | 1 | in use | shallow | pending |
 | `horizontal/materials` | horizontal | 21 | 4,327 | `ooxml-archive.ts` 598 | 2 | 5 | 3 | in use | medium | pending |
 | `horizontal/memory` | horizontal | 31 | 7,481 | `forgetting.ts` 494 | 1 | 3 | 3 | in use | medium | reviewed |
 | `horizontal/models` | horizontal | 14 | 3,428 | `host-complete-text.ts` 796 | 2 | 8 | 1 | in use | medium | pending |
@@ -302,7 +302,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/projects` | module | 17 | 4,132 | `project-guidance.ts` 548 | 1 | 3 | 1 | in use | medium | reviewed |
 | `modules/shelf` | module | 57 | 10,840 | `surface/styles.ts` 630 | 4 | 3 | 3 | in use | medium | reviewed |
 | `modules/sync-replication` | module | 17 | 3,832 | `sync-cycle.ts` 692 | 2 | 5 | 1 | in use | deep | pending |
-| `packages/contracts` | foundation | 159 | 44,157 | `services/agent-host-start.ts` 1,028 | 127 | 0 | 75 | in use | deep | pending |
+| `packages/contracts` | foundation | 161 | 44,883 | `services/agent-host-start.ts` 1,049 | 129 | 0 | 75 | in use | deep | pending |
 | `packages/design-system` | foundation | 72 | 17,232 | `styles/craft-finish.ts` 1,016 | 10 | 2 | 4 | in use | deep | reviewed |
 | `packages/host-base` | foundation | 16 | 3,338 | `ui-error-words.ts` 518 | 3 | 6 | 15 | in use | medium | pending |
 | `packages/kernel` | foundation | 12 | 2,888 | `action-execution-context.ts` 442 | 1 | 2 | 7 | in use | deep | reviewed |

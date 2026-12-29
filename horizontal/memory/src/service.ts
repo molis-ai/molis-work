@@ -13,7 +13,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
 import { createMemoryConversations, type MemoryConversationsApi, type MemoryConversationState } from "./conversations.js";
-import { LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork } from "./facts.js";
+import { isExpired, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
@@ -60,7 +60,7 @@ export class MemoryService {
     const date = (at?: string) => formatMemoryDate(ports.locale, ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, at ?? now());
     const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
       by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
-      content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"]; character_id?: string | null }): MemoryChangeRecord => {
+      content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"]; character_id?: string | null; expires_at?: string | null }): MemoryChangeRecord => {
       // What a change does not touch is as it was last noted.
       const memory_kind = input.memory_kind ?? (input.memory_id ? this.lastKnown(input.memory_id).kind : undefined);
       const record: MemoryChangeRecord = {
@@ -81,6 +81,9 @@ export class MemoryService {
         const undoing = caller.operation_id ? this.operations.undoing(caller) : undefined, undone = undoing ? ports.ledger.change(undoing) : null;
         const steps = this.operations.take(caller);
         ports.ledger.saveChange({ ...record, ...(steps ? { steps } : {}) });
+        if (input.memory_id && input.expires_at !== undefined) {
+          ports.ledger.savePrefsNote(caller.actor_id, "memory-expiry", input.memory_id, { expires_at: input.expires_at });
+        }
         if (undone) ports.ledger.saveChange({ ...undone, state: "undone", undone_by: record.by, undoable: false });
       });
       return record;
@@ -194,12 +197,16 @@ export class MemoryService {
    */
   assertStands(reader: MemoryCaller, memoryIds: readonly string[]): void {
     const phase = this.forgettingPhase(), { access } = this.cardsFor(reader), bindable = this.bindableSpaces(reader), spaces = reader.spaces ?? [];
+    const now = (this.ports.now ?? (() => new Date()))();
     const stands = (id: string): boolean => {
       const changes = this.ports.ledger.changesOf(id), spacesNow = changes[0]?.spaces ?? [];
       const kind = changes.find(one => one.memory_kind)?.memory_kind, only = changes.find(one => one.character_id !== undefined)?.character_id;
-      const switched = changes.find(one => one.kind === "disabled" || one.kind === "enabled");
-      return !phase.isForgotten("memory", id) && usedIn(spacesNow, spaces) && readableBy(reader, { kind, spaces: spacesNow, plugin_id: null }, access(id))
-        && !(switched?.kind === "disabled" && switched.by === "person") && (!only || only === reader.character?.id);
+      const switched = changes.find(one => one.kind === "disabled" || one.kind === "auto_disabled" || one.kind === "enabled" || one.kind === "resumed");
+      const expiry = (this.ports.ledger.prefsNote(reader.actor_id, "memory-expiry", id) as { expires_at?: string | null } | null)?.expires_at ?? null;
+      return !phase.isForgotten("memory", id) && changes[0]?.kind !== "removed" && usedIn(spacesNow, spaces)
+        && readableBy(reader, { kind, spaces: spacesNow, plugin_id: null }, access(id))
+        && !((switched?.kind === "disabled" && switched.by !== "assistant") || switched?.kind === "auto_disabled")
+        && (!only || only === reader.character?.id) && !isExpired({ expires_at: expiry }, now);
     };
     if (!spaces.every(space => bindable.includes(space)) || !memoryIds.every(stands))
       throw memoryErrors.forbidden("A memory this round looked up was taken back", { key: "common.error.forbidden" });

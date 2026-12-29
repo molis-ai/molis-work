@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt, sameMemoryCards } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE, validMaterialNotices, type PromptNamed, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt, sameMemoryCards } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -8,9 +8,10 @@ import { isIsoTimestamp, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { PROMPT_EDITS_NAMESPACE, PROMPT_RECORD_BYTES, isPromptEditBody, promptRecord, promptSyncBlock, readPromptEdit, writePromptEdit, type PromptEdit } from "./storage.js";
-import { type InstructionPart, PromptSelection, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
+import type { MemoryCardRead } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { HABITS_FIELD, type InstructionPart, MEMORY_HABITS, PromptSelection, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
-export { PromptSelection, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine, instructionBudgetText, PROJECT_GUIDANCE, projectGuidancePrompt, type InstructionPart, type ProjectGuidancePromptEntry } from "./text.js";
+export { HABITS_FIELD, MEMORY_HABITS, PromptSelection, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine, instructionBudgetText, PROJECT_GUIDANCE, projectGuidancePrompt, type InstructionPart, type ProjectGuidancePromptEntry } from "./text.js";
 export { PROMPT_BASELINE, PROMPT_HOME_TABLES, PROMPT_TABLES_SQL, isPromptEditBody, openOwnPromptTexts } from "./storage.js";
 
 /** The Home SQLite handle, as the storage package opens it. */
@@ -100,6 +101,8 @@ export interface PromptRequest extends MaterialNotices {
    * show another installation's, which are not this call's to send. Absent: the owner's registered ones.
    */
   readonly declared?: readonly PromptDefinition[];
+  /** What the call finds a name for (`PromptCall.names`). */
+  readonly names?: PromptNamed;
 }
 
 /** A reader reports only the final, nonempty range returned to the model. Delivery still waits for dispatch. */
@@ -118,6 +121,10 @@ export interface PreparedPrompt extends ResolvedPrompt {
   selectInternal(prompt: OwnedPrompt): void;
   /** Add a fixed runtime clause before the language tail, on the same dispatch. */
   withInternal(prompt: OwnedPrompt, params?: PromptParams): string;
+  /** The cards of the person's memory this call goes by and what it names. Absent when it declares none, or does not say what it names: then nothing is asked. */
+  readonly goes_by?: { readonly cards: readonly MemoryCardRead[]; readonly names: PromptNamed };
+  /** Put what those cards hold into this call: how to use it as a fixed clause, the words as fenced data (S-13). `system` and `user` are read again after it. */
+  withHabits(lines: readonly string[]): void;
   /** Buffer the revisions actually sent. Only the confirmed recipient may commit them. */
   holdForRecipient(): () => void;
   recordUse(call_id?: string): void;
@@ -352,9 +359,9 @@ export class PromptRegister {
       uses.add(use);
       return { key: use.key, body: text };
     };
-    const offsets = request.material_notice_offsets ?? [];
-    if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.", { key: "common.error.invalid" });
-    const notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
+    let data = request.data, offsets = request.material_notice_offsets ?? [];
+    if (!validMaterialNotices(data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.", { key: "common.error.invalid" });
+    let notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
     const deferPages: PreparedPrompt["deferPages"] = (instructions, taskId, attachments) => {
       for (const key of instructions) uses.defer(key);
       const pages = new Map<string, readonly number[]>();
@@ -408,6 +415,14 @@ export class PromptRegister {
       if (!parts.some(part => part.text.use.key === key)) additional.set(key, body);
       return systemText();
     };
+    const goes_by = own.prompt.memory_cards?.length && request.names ? { cards: own.prompt.memory_cards, names: request.names } : undefined;
+    const withHabits = (lines: readonly string[]) => {
+      if (!lines.length) return;
+      withInternal(MEMORY_HABITS);
+      notice ??= selectInternal(MATERIALS_NOTICE);
+      const joined = joinMaterialText({ text: data, material_notice_offsets: offsets }, ...(data ? ["\n\n"] : []), fencedMaterialText({ [HABITS_FIELD]: lines }));
+      data = joined.text; offsets = joined.material_notice_offsets ?? [];
+    };
     // Overflow can introduce a reader after the first send. Bill only the new clause under this same logical call.
     let firstDispatch: string | undefined;
     let held: PromptUse[] | undefined;
@@ -420,7 +435,7 @@ export class PromptRegister {
       firstDispatch ??= call_id ?? randomUUID();
       uses.sent(use => { if (held) held.push(use); else record(use); });
     };
-    return { system: systemText(), withInternal, selectInternal, instructionParts, deferPages, user: request.data, use: own.text.use, holdForRecipient, recordUse };
+    return { get system() { return systemText(); }, get user() { return data; }, withInternal, selectInternal, instructionParts, deferPages, ...(goes_by ? { goes_by } : {}), withHabits, use: own.text.use, holdForRecipient, recordUse };
   }
 
   recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {

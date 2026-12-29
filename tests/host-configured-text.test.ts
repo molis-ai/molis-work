@@ -15,7 +15,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference, seedDemoBoard, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { JUDGMENT_MODEL_SETTING, type ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
-import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
+import { bindManagedAccount, configuredRunModel, openConfiguredModels, saveManagedPreferences, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { functionAuthoringActions, functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -638,10 +638,15 @@ test("124-3a a Home with no judging service judges with the person's default mod
     f.catalog.models.upsert({ ...typesafe, enabled: true });
     for (const id of ["configured", "quick"]) f.catalog.models.upsert({ ...f.catalog.models.get(id)!, enabled: false });
     assert.equal(judgmentModelStatus(f.home).current?.provider_id, "judge");
-    f.catalog.models.setPreference("model.active_track", "managed");
+    // Their account turned credits on, and is no longer signed in: the switch is that account's, and stays as they left it.
+    const signedIn = new AbortController(), lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: signedIn.signal, assertCurrent() { signedIn.signal.throwIfAborted(); }, async accessToken() { return "token"; } };
+    const release = bindManagedAccount(f.home, { lease, assertCurrent: lease.assertCurrent });
+    saveManagedPreferences(f.home, { active_track: "managed" });
+    signedIn.abort();
     assert.equal(judgmentModelStatus(f.home).current, null);
     pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
     assert.equal(judgmentModelStatus(f.home).current?.provider_id, "judge", "picked, it judges");
+    release();
   });
 }));
 

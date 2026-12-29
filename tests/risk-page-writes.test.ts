@@ -104,7 +104,7 @@ class Body extends Element {
 async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   const plugin = createRiskPlugin(), db = memoryPluginDatabase(plugin.manifest.databases!.partition!.schema);
   t.after(() => db.close());
-  let review: { instructions: string; run_at: string; next_at: string | null; id: string; set_by: string; state: string; runs: [] } | undefined;
+  let review: { revision: string; instructions: string; run_at: string; next_at: string | null; id: string; set_by: string; state: string; runs: [] } | undefined;
   const handlers = createRiskActionHandlers({
     read: run => run(new RiskStore(db)), write: run => db.transaction(tx => run(new RiskStore(tx), tx)),
     readSubject: async subject => ({ subject, revision: "1", title: "Evidence", content: "Test", truncated: false, next_cursor: null }),
@@ -119,8 +119,15 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
       }
       if (ref.capability_id === "schedule.tasks.create" || ref.capability_id === "schedule.tasks.update") {
         const { instructions, at } = input as { instructions: string; at: string };
-        review = { id: "review", set_by: RISK_PLUGIN_ID, state: "on", instructions, run_at: at, next_at: at, runs: [] };
+        review = { id: "review", revision: String(1 + Number(review?.revision ?? 0)), set_by: RISK_PLUGIN_ID, state: "on", instructions, run_at: at, next_at: at, runs: [] };
         return { item: review } as O;
+      }
+      if (ref.capability_id === "schedule.tasks.delete" && review) {
+        const { id, expected_revision } = input as { id: string; expected_revision?: string };
+        assert.equal(id, review.id);
+        if (expected_revision && expected_revision !== review.revision) throw Object.assign(new Error("rescheduled"), { code: "actions.conflict" });
+        review = undefined;
+        return { deleted: true } as O;
       }
       throw new Error("Schedule write unavailable");
     },
@@ -149,6 +156,7 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   const release = Promise.withResolvers<void>();
   const host = {
     root, side: false,
+    async confirm() { if (waitFor === "confirm") await release.promise; return true; },
     mountPluginClient: () => ({
       alive: true, signal: ctrl.signal, own() {},
       listen: (el: Element, name: string, fn: EventListener) => el.addEventListener(name, fn, { signal: ctrl.signal }),
@@ -303,6 +311,25 @@ async function openReview(t: TestContext, locale = "zh", allowToggle = false) {
   await p.body.click("pop", "review");
   return { ...p, id };
 }
+
+for (const changed of ["rescheduled", "replaced"]) test("RISK-07 cancel keeps the review " + changed + " during confirmation", async t => {
+  const p = await openReview(t);
+  await p.body.submit("review");
+  p.hold("confirm");
+  await p.body.click("review-cancel");
+  assert.ok(!p.calls.includes("risk.review.cancel"));
+  const task = p.review()!;
+  if (changed === "replaced") task.id = "next";
+  else task.revision = "2";
+  task.instructions = "Check on Friday";
+  await p.release();
+  assert.equal(p.review()?.instructions, "Check on Friday");
+  assert.ok(p.body.innerHTML.includes("Check on Friday"));
+  assert.equal(p.toasts.at(-1)?.tone, "error");
+  await p.body.click("review-cancel");
+  assert.equal(p.review(), undefined);
+  assert.equal(p.calls.filter(call => call === "risk.review.cancel").length, 2);
+});
 
 test("RISK-07 a saved review only closes an unchanged picker", async t => {
   const p = await openReview(t), b = p.body;

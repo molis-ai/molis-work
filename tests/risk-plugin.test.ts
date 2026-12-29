@@ -418,6 +418,9 @@ test("RISK-07 a risk's one-off Schedule task is deleted on cancellation and paus
   const later = new Date(Date.now() + 7_200_000).toISOString();
   const moved = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at: later });
   assert.equal(moved.review.task_id, review.task_id, "moving a review changes the one task, never a second one");
+  const expected = { task_id: review.task_id, revision: review.revision };
+  assert.equal(await code(as(riskReviewActions.cancel, { risk_id: risk.risk_id, expected })), "actions.conflict");
+  assert.equal((await as<{ item: ScheduleItem }>(scheduleActions.get, { id: review.task_id })).item.run_at, later);
   assert.equal(moved.review.at, later);
   assert.equal(moved.review.focus, "交付可能晚两周", "without a focus the round looks at the risk's own statement");
 
@@ -862,7 +865,7 @@ test("Wave 2C Risk UI: closing a risk asks nothing, with or without a scheduled 
   };
   let reviewAnswer: { state: "ok" | "unavailable"; review: RiskReview | null } = {
     state: "ok",
-    review: { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failed: false, problem: null, work_id: null },
+    review: { task_id: "t1", revision: "1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failed: false, problem: null, work_id: null },
   };
   const confirmCalls: Array<{ title: string; body: string; confirmLabel: string; cancelLabel: string; tone?: string }> = [];
   const statusCalls: Array<{ risk_id: string; status: string }> = [];
@@ -1320,7 +1323,7 @@ test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted ins
 test("91B-2 Risk UI: a review round that ends while its risk is open is marked once, where its answer stands", async () => {
   const record = (risk_id: string) => ({ risk: { risk_id, title: risk_id, statement: "stmt", impact: "high", likelihood: "medium", treatment: "", owner_name: null,
     status: "mitigating", closed_at: null, revision: 1, created_by: "owner", created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z" }, links: [], events: [] });
-  const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, problem: null, work_id: null };
+  const waiting: RiskReview = { task_id: "t1", revision: "1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, problem: null, work_id: null };
   const ended = (at: string): RiskReview => ({ ...waiting, state: "done", last_run_at: at, result: { text: "Nothing new", at } });
   let review: RiskReview = waiting;
   class El {

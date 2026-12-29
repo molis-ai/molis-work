@@ -35,6 +35,7 @@
     "risk.error.link-unreadable": "要关联的内容已不存在，或当前无法读取。",
     "risk.error.link-self": "风险不能关联自身。",
     "risk.error.review-scheduler-unavailable": "无法访问「自动」。请检查它是否已启用，以及你是否有使用权限。",
+    "risk.error.review-changed": "确认期间复查安排有变，未删除。",
     "risk.error.review-not-scheduled": "这条风险还没有安排复查。",
     "risk.error.closed-review": "这条风险已关闭，重新打开后才能安排复查。",
     "risk.error.review-missing": "在「自动」中找不到这项复查计划。请刷新页面核对。",

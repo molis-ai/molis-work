@@ -35,6 +35,7 @@
     "risk.error.link-unreadable": "関連付ける内容が存在しないか、現在読み込めません。",
     "risk.error.link-self": "リスクを自分自身に関連付けることはできません。",
     "risk.error.review-scheduler-unavailable": "「Schedule」にアクセスできません。有効になっているか、利用権限があるかを確認してください。",
+    "risk.error.review-changed": "確認中に見直しの予定が変更されたため、削除しませんでした。",
     "risk.error.review-not-scheduled": "このリスクの見直しはまだ予定されていません。",
     "risk.error.closed-review": "このリスクはクローズされています。見直しを予定するには再度開いてください。",
     "risk.error.review-missing": "「Schedule」でこの見直しの予定が見つかりません。ページを更新して確認してください。",

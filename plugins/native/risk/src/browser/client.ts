@@ -494,8 +494,18 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
 
 async function reviewCommand(page: RiskPage, capability: "risk.review.enabled" | "risk.review.cancel", input: Record<string, unknown>): Promise<void> {
   const risk = page.state.record?.risk;
-  if (!risk || !await writeOnRecord<{ review?: RiskReview; cancelled?: boolean }>(page, capability, { risk_id: risk.risk_id, ...input })) return;
-  if (capability === "risk.review.cancel") page.toast(globalThis.t.text("risk.review.cancelled"));
+  if (!risk) return;
+  const epoch = page.state.recordEpoch;
+  try {
+    const answer = await writeOnRecord<{ cancelled?: boolean }>(page, capability, { risk_id: risk.risk_id, ...input });
+    if (!answer) return;
+    if (capability === "risk.review.cancel") page.toast(answer.cancelled
+      ? globalThis.t.text("risk.review.cancelled") : globalThis.t.text("risk.error.review-not-scheduled"));
+  } catch (error) {
+    if (capability !== "risk.review.cancel" || codeOf(error) !== "actions.conflict") throw error;
+    if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
+    page.toast(globalThis.t.text("risk.error.review-changed"), true);
+  }
   await loadReview(page, "record");
 }
 
@@ -650,11 +660,13 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "expand": if (risk) page.host.openItem(RISK_PLUGIN_ID, risk.risk_id, risk.title); return;
     case "review-enabled": await reviewCommand(page, "risk.review.enabled", { enabled: value === "true" }); return;
     case "review-cancel": {
-      const epoch = state.recordEpoch;
+      const shown = state.review?.review;
+      if (!shown) return;
+      const epoch = state.recordEpoch, expected = { task_id: shown.task_id, revision: shown.revision };
       const confirmed = await confirmDanger(page, globalThis.t.text("risk.review.cancel-confirm-title"),
         globalThis.t.text("risk.review.cancel-confirm-body"), globalThis.t.text("risk.review.cancel-confirm-action"));
       if (!confirmed || !page.scope.alive || state.recordEpoch !== epoch) return;
-      await reviewCommand(page, "risk.review.cancel", {});
+      await reviewCommand(page, "risk.review.cancel", { expected });
       return;
     }
   }

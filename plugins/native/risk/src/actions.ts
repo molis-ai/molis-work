@@ -2,7 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindTitleDirectoryHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
   isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_SUBJECT_SCHEMA, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
+import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionCallContext, type ActionHandlerBinding, type ActionMetadata, type ActionReference, type ActionSchema,
   type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -51,7 +51,8 @@ const link = object({ subject: ACTION_SUBJECT_SCHEMA, added_by: id, added_at: ti
 const event = object({ event_id: id, kind: { enum: ["created", "updated", "status", "note", "linked", "unlinked"] }, detail: { type: "object" }, actor_id: id, at: timestamp });
 const changed = object({ risk });
 const candidate = object({ kind: reference, id: reference, label: text, plugin_title: text, snippet: text });
-const reviewSchema = object({ task_id: id, at: nullableSchema(text), state: { enum: ["scheduled", "running", "paused", "done"] }, focus: text,
+const reviewRef = { task_id: id, revision: id };
+const reviewSchema = object({ ...reviewRef, at: nullableSchema(text), state: { enum: ["scheduled", "running", "paused", "done"] }, focus: text,
   last_run_at: nullableSchema(text), result: nullableSchema(object({ text, at: text })), failed: { type: "boolean" }, problem: nullableSchema({ type: "object" }), work_id: nullableSchema(text) });
 
 /** The project's search, run as the caller (`actions:delegate`) so it reaches every source the person can read. */
@@ -141,12 +142,13 @@ const SCHEDULE_TASKS = {
 
 /** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. Runs come newest first. */
 interface ScheduleTask {
-  id: string; set_by: string | null; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
+  id: string; revision: string; set_by: string | null; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
   runs: { due_at: string; state: string; work_id: string | null; reply: string | null; problem?: RiskReview["problem"] }[];
 }
 
 export interface RiskReview {
   task_id: string;
+  revision: string;
   at: string | null;
   /** `scheduled` is on and not yet run; `running` is at it now; `paused` was switched off before its time, or missed it; `done` has had its round. */
   state: "scheduled" | "running" | "paused" | "done";
@@ -174,7 +176,7 @@ export const riskReviewActions = {
   enabled: define<{ risk_id: string; review: RiskReview }>()("risk.review.enabled", "暂停或恢复风险复查",
     "Pauses or resumes a scheduled risk review. Past-due reviews need to be scheduled again.", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ risk_id: id, review: reviewSchema }), REVIEW_WRITE),
   cancel: define<{ risk_id: string; cancelled: boolean }>()("risk.review.cancel", "取消风险复查",
-    "Permanently delete the scheduled review. Conversations it already opened stay. This cannot be undone. Return cancelled=false if no review exists.", "destructive", object({ risk_id: id }),
+    "Permanently delete the scheduled review. Conversations it already opened stay. This cannot be undone. Return cancelled=false if no review exists. When confirming a specific review, pass its task_id and revision in expected.", "destructive", object({ risk_id: id, expected: object(reviewRef) }, ["risk_id"]),
     object({ risk_id: id, cancelled: { type: "boolean" } }), REVIEW_WRITE),
 };
 
@@ -200,7 +202,7 @@ export function toRiskReview(task: ScheduleTask): RiskReview {
   // A missed time was never looked at: such a review is not done, and can be given a new time.
   const ran = task.runs.filter(run => run.state !== "missed"), last = ran[0], answered = ran.find(run => run.reply);
   const over = last !== undefined && task.run_at !== null && Date.parse(last.due_at) >= Date.parse(task.run_at);
-  return { task_id: task.id, at: task.run_at, state: last?.state === "running" ? "running" : task.next_at ? "scheduled" : over ? "done" : "paused",
+  return { task_id: task.id, revision: task.revision, at: task.run_at, state: last?.state === "running" ? "running" : task.next_at ? "scheduled" : over ? "done" : "paused",
     focus: task.instructions, last_run_at: last?.due_at ?? null, result: answered ? { text: answered.reply!, at: answered.due_at } : null, failed: last?.state === "failed", problem: last?.state === "failed" ? last.problem ?? null : null, work_id: last && last.state !== "gone" ? last.work_id : null };
 }
 
@@ -283,12 +285,14 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
       await ask(ports, SCHEDULE_TASKS.enabled, { id: found.task_id, enabled });
       return { risk_id, review: await confirmed(risk_id, found.task_id) };
     })),
-    bindActionHandler(riskReviewActions.cancel, async ({ risk_id }, caller) => oneAtATime(risk_id, async () => {
+    bindActionHandler(riskReviewActions.cancel, async ({ risk_id, expected }, caller) => oneAtATime(risk_id, async () => {
       ports.read(store => store.get(risk_id));
       const found = await current(risk_id);
       if (!found) return { risk_id, cancelled: false };
+      if (expected && expected.task_id !== found.task_id)
+        throw new ActionError("actions.conflict", "The scheduled review was replaced", { text_key: "risk.error.review-changed" });
       await caller.beforeEffect();
-      await ask(ports, SCHEDULE_TASKS.delete, { id: found.task_id });
+      await ask(ports, SCHEDULE_TASKS.delete, { id: found.task_id, expected_revision: expected?.revision ?? found.revision });
       return { risk_id, cancelled: true };
     })),
   ];

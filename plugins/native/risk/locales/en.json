@@ -35,6 +35,7 @@
     "risk.error.link-unreadable": "The item to link no longer exists or can’t be read right now.",
     "risk.error.link-self": "A risk can’t be linked to itself.",
     "risk.error.review-scheduler-unavailable": "Can’t access Schedule. Check that it’s enabled and that you have permission to use it.",
+    "risk.error.review-changed": "The review changed while you were confirming. It wasn’t deleted.",
     "risk.error.review-not-scheduled": "No review is scheduled for this risk yet.",
     "risk.error.closed-review": "This risk is closed. Reopen it to schedule a review.",
     "risk.error.review-missing": "This review is no longer listed in Schedule. Refresh the page to check its status.",

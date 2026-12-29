@@ -8,7 +8,7 @@ import {
   CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, connectorSetupAction, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createFileSecretStore, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, resolveHomeSecurityDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { tokenCard } from "./fixtures/integration-plugins.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
@@ -34,7 +34,7 @@ for (const service of ["asana", "gmail", "notion"]) test(`ASC-08 ASC-20 ASC-35: 
   assert.equal((await status(home, request.authorization_id)).status, "cancelled");
   assert.equal(readSecret(`connector-authorization:${request.authorization_id}:presentation`), null);
   // The work records keep their own keys in the same file once they are on; none of the connector's stay.
-  const left = runWithMolisWorkHome(home.home, () => Object.keys((JSON.parse(readFileSync(readSecretsFileMeta().path, "utf8")) as { entries: object }).entries));
+  const left = runWithMolisWorkHome(home.home, () => Object.keys((JSON.parse(readFileSync(join(resolveHomeSecurityDirectory(), "secrets.json"), "utf8")) as { entries: object }).entries));
   assert.deepEqual(left.sort(), ["system:observation:digest:v1", "system:observation:evidence:v1", "system:observation:evidence:v1:identity"],
     "staged client and PKCE secrets are deleted; only the work records' own keys stay");
   let externalCalls = 0;

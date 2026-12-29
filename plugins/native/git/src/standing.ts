@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -82,7 +82,7 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
     return [name, await conflictFingerprint(context, workspaceId, name)];
   }));
   const from = mergeHead === null ? null : (await optional(vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", mergeHead])) ?? mergeHead.slice(0, 8);
-  const revision = createHash("sha256").update(JSON.stringify([head, branch, status.upstream ?? null, index, merging, remotes, conflicts])).digest("hex");
+  const revision = sha256Json([head, branch, status.upstream ?? null, index, merging, remotes, conflicts]);
   return {
     outcome: "summary", branch, head_commit: head, upstream: status.upstream?.name ?? null, ahead: status.upstream?.ahead ?? 0, behind: status.upstream?.behind ?? 0,
     ...(status.upstream?.gone ? { upstream_gone: true as const } : {}),
@@ -160,7 +160,7 @@ export async function readStanding(context: GitReadContext, workspaceId: string)
   const conflicts = await Promise.all(conflicted.map(name => conflictFingerprint(context, workspaceId, name)));
   return {
     head, branch, merging: mergeHead !== null, conflicted, staged: status.staged.length, unstaged: status.unstaged.length + status.untracked.length,
-    digest: createHash("sha256").update(JSON.stringify([head, branch, branches, mergeHead?.trim() ?? null, index, porcelain, conflicts])).digest("hex"),
+    digest: sha256Json([head, branch, branches, mergeHead?.trim() ?? null, index, porcelain, conflicts]),
   };
 }
 

@@ -44,7 +44,7 @@ import {
   publishedCopyId,
   subjectContextPage,
   type ActionShape,
-  type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+  type InferActionInput, withResultItems, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGE_JOB_TOPICS } from "./constants.js";
 import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type GeneratedImage, type ImageJob, type ImageModel } from "./contract.js";
@@ -359,7 +359,7 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
       const filename = input.filename?.trim() ? input.filename.trim() : img.filename;
       await caller.beforeEffect();
       const saved = await ports.directory.invoke<{ item: Record<string, unknown> }>(
-        { capability_id: target.capability_id, provider_id: target.provider.provider_id },
+        actionReferenceOf(target),
         { filename, mime: img.mime, bytes_base64: img.bytes.toString("base64") },
       );
       const href = target.action.result_view?.link?.href_template;

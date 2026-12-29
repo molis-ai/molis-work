@@ -232,7 +232,7 @@ export function readSqliteKeysetPage(db: DatabaseSync, request: PageRequest, sel
   const cursor = pageCursor(columns.map(() => "text" as const), reader, ["sqlite", columns, ...resource], key);
   const after = cursor.decode(request.cursor) ?? [];
   const order = columns.join(", ");
-  const seek = after.length ? ` AND (${order}) > (${columns.map(() => "?").join(", ")})` : "";
+  const seek = after.length ? ` AND (${order}) > (${sqlPlaceholders(columns.length)})` : "";
   const items = db.prepare(`${selectWhere}${seek} ORDER BY ${order} LIMIT ?`).all(...parameters, ...after, BigInt(size) + 1n);
   if (items.length <= size) return { items, next_cursor: null };
   items.pop();

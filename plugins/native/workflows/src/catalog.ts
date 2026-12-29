@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import {
   ACTION_USAGES_OUTPUT_TYPE, actionFieldLabel, DUE_REMINDERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE,
@@ -118,7 +119,6 @@ function listsOf(view: ActionView): Ability["lists"] {
   return found(view.action.output_schema as Schema | undefined, "");
 }
 
-const reference = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 /** Whose object it is, wherever it is installed: the plugin's own identity, or the system provider's. */
 export const ownerOf = (view: Pick<ActionView, "provider">): string => view.provider.plugin_id ?? view.provider.provider_id;
 
@@ -161,7 +161,7 @@ export function unavailableReason(view: ActionView): string | undefined {
 
 export function abilityOf(view: ActionView): Ability {
   const reason = unavailableReason(view), job = view.action.background_job;
-  return { action: reference(view), title: view.action.title, description: view.action.description, group: view.provider.title, ...(view.provider.icon ? { icon: view.provider.icon } : {}), owner: ownerOf(view), effect: view.action.effect,
+  return { action: actionReferenceOf(view), title: view.action.title, description: view.action.description, group: view.provider.title, ...(view.provider.icon ? { icon: view.provider.icon } : {}), owner: ownerOf(view), effect: view.action.effect,
     subject_kinds: view.action.subject_kinds, fields: fieldsOf(view), gives: job ? [] : handedOn(view.action.output_schema as Schema | undefined), lists: listsOf(view),
     from: view.action.account ? "service" : view.provider.kind === "system" ? "platform" : "plugin", ...(view.action.account ? { service: view.action.account.service_id } : {}),
     available: reason === undefined, ...(reason === undefined ? {} : { reason }) };
@@ -182,7 +182,7 @@ export function abilitiesOf(directory: readonly ActionView[], views: readonly Ac
 
 export function objectSourcesOf(directory: readonly ActionView[]): ObjectSource[] {
   return directory.flatMap(view => view.action.search_source && ownerOf(view) !== WORKFLOWS_PLUGIN_ID && view.availability.available
-    ? [{ action: reference(view), owner: ownerOf(view), group: view.provider.title, kinds: view.action.search_source.kinds.map(({ kind, title, glyph, watchable }) => ({ kind, title, ...(glyph ? { glyph } : {}), ...(watchable && view.provider.kind === "plugin" ? { tells: true as const } : {}) })) }] : []);
+    ? [{ action: actionReferenceOf(view), owner: ownerOf(view), group: view.provider.title, kinds: view.action.search_source.kinds.map(({ kind, title, glyph, watchable }) => ({ kind, title, ...(glyph ? { glyph } : {}), ...(watchable && view.provider.kind === "plugin" ? { tells: true as const } : {}) })) }] : []);
 }
 
 /** A published rule a judge step can decide by, with the answers it can give. */
@@ -195,7 +195,7 @@ export function judgeRulesOf(directory: readonly ActionView[]): JudgeRule[] {
     const choices = data?.properties?.choice?.enum?.filter((value): value is string => typeof value === "string") ?? [];
     if (!choices.length) return [];
     const { availability } = view;
-    return [{ action: reference(view), title: view.action.title, description: view.action.description, choices, available: availability.available,
+    return [{ action: actionReferenceOf(view), title: view.action.title, description: view.action.description, choices, available: availability.available,
       ...(availability.available ? {} : { reason: refusalReason(availability, "workflows.ready.rule-unavailable") }) }];
   });
 }

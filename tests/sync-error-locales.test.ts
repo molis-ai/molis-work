@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 import { PROJECTS_CONTRACT_ID } from '@molis-ai/molis-work-contracts/modules/projects';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { SYNC_ERROR_TEXT_KEYS, SYNC_RESPONSE_ERROR_TEXT_KEYS, syncErrorTextKey } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { expandPluginSyncSelection } from '@molis-ai/molis-work-plugin-sdk';
+import { parsePluginSyncDeclaration } from '@molis-ai/molis-work-plugin-sdk';
 import { parseSpaceSyncPolicy, parseSyncRound, PersonalSync, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
@@ -19,17 +19,33 @@ import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import { pageText } from './fixtures/page-text.js';
 
-async function serve(t: TestContext, service: LocalPersonalSync, spaceId: string) {
+async function serve(t: TestContext, service: LocalPersonalSync | null, spaceId: string, local = false, expired = false, signedIn = false) {
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
     const locale = request.headers['accept-language'];
     assert.ok(locale === 'zh' || locale === 'en' || locale === 'ja');
-    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local:false, service:async () => service}));
+    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local, expired: () => expired, signedIn: () => signedIn, service:async () => service}));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
 }
+
+test('local sync offers the next step for this identity, expiry takes precedence and outages offer neither', async t => {
+  for (const [local, expired, signedIn, action] of [
+    [true, false, false, 'sign-in'], [true, false, true, 'switch-space'],
+    [true, true, true, undefined], [false, true, true, undefined], [false, false, true, undefined],
+  ] as const) {
+    const origin = await serve(t, null, 'space', local, expired, signedIn);
+    const response = await fetch(origin + '/api/sync', { headers: { 'accept-language': 'ja' } });
+    assert.equal(response.status, 200);
+    const status = await response.json() as { available: boolean; localAction?: string; expired?: boolean; reason: string };
+    assert.equal(status.available, false);
+    assert.ok(status.reason);
+    assert.equal(status.localAction, action);
+    assert.equal(status.expired, expired ? true : undefined);
+  }
+});
 
 test('the sync Host translates a saved round and a live refusal in each request language', async t => {
   const home = mkdtempSync(join(tmpdir(), 'sync-words-'));
@@ -100,7 +116,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
   // An unrecognized owner error can contain private content, even in the request language.
   t.mock.method(service, 'restoreRecovery', async () => { throw new ActionError('fixture.sync_invalid', '私有插件诊断', { text_key: "" }); });
   t.mock.method(service, 'resolve', async () => {
-    expandPluginSyncSelection({protocol_version:1, collections:[{id:'notes', title:'Notes', schema_version:1, requires:[]}]}, ['missing']);
+    parsePluginSyncDeclaration({protocol_version:1, collections:[{id:'notes', title:'Notes', schema_version:1, requires:['missing']}]});
   });
   const payload = {namespace:syncNamespace(selection), key:'one', id:'one', choice:'remote', revision:1, state:'0'.repeat(64)};
   const send = (route: string, locale: string) => fetch(origin + '/api/sync/' + route, {

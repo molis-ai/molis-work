@@ -304,6 +304,39 @@ test('retrying device sync must not submit the draft policy or send a pending do
   assert.equal(fixture.events.length, 0);
 });
 
+test('when sync pauses after a device retry, the next retry only checks the status', async () => {
+  const root = new Element(), text = pageText('zh'), requests: string[] = [];
+  Object.assign(root, { querySelectorAll: () => [] });
+  const automatic = root.querySelector('[data-sync-automatic]');
+  const retry = root.querySelector('[data-sync-retry]');
+  const issue = async (path: string, { method }: { method: string }) => {
+    requests.push(method + ' ' + path);
+    if (requests.length === 2) throw new Error('connection lost');
+    if (requests.length === 3) return { available: false, reason: '服务暂时不可用' };
+    return { available: true, device: { automatic: false }, policy: { spaceId: 'personal', revision: 1, selections: [] },
+      collections: [], unavailable: [], progress: { selected: 0 } };
+  };
+  browserModule('settings/sync/entry', {
+    document: { hidden: false, createElement: () => new Element(), querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
+    t: { text }, numberArg, URLSearchParams, molisWorkRequest: Object.assign(issue, { show() {} }),
+  }).mount(root);
+  await settle();
+  automatic.checked = true;
+  Reflect.apply(automatic.listeners.get('change')!, automatic, [{ target: automatic }]);
+  await settle();
+  assert.equal(retry.textContent, text('workbench.settings-sync.retry-enable'));
+  retry.listeners.get('click')!();
+  await settle();
+  assert.equal(root.querySelector('[data-sync-status]').textContent, '服务暂时不可用');
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.textContent, text('common.control.retry'));
+  retry.listeners.get('click')!();
+  await settle();
+  assert.deepEqual(requests, ['GET /api/sync', 'PUT /api/sync/device', 'PUT /api/sync/device', 'GET /api/sync']);
+  assert.equal(automatic.checked, false);
+  assert.equal(retry.hidden, true);
+});
+
 test('sync retries respect an unchecked collection until its new scope is saved or discarded', async t => {
   const { personalSyncFixture, pagesSyncSelection } = await import('./fixtures/personal-sync-coordinator.js');
   for (const waiting of [true, false]) {

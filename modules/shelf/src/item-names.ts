@@ -85,7 +85,8 @@ export function copyKind(filename: string, mime: string, bytes: Uint8Array): She
   return fileText(bytes) === null ? kind : "text";
 }
 
-export function mimeFor(kind: ShelfItemKind, filename: string): string {
+export function mimeFor(kind: ShelfItemKind, filename: string, supplied?: string): string {
+  if (supplied && (kind !== "file" || supplied !== "application/octet-stream")) return supplied;
   if (kind === "pdf") return "application/pdf";
   if (kind === "markdown") return "text/markdown";
   if (kind === "text") return "text/plain";
@@ -96,6 +97,8 @@ export function mimeFor(kind: ShelfItemKind, filename: string): string {
     // R8 format fallback: Shelf represents an image with no known format as JPEG.
     return mime?.startsWith("image/") ? mime : "image/jpeg";
   }
+  const format = materialFormatOf(filename);
+  if (kind === "file" && format?.office && format.mime) return format.mime;
   return "application/octet-stream";
 }
 

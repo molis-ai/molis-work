@@ -81,6 +81,7 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
 
 async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
   if (page.bench.hidden || event.defaultPrevented || event.isComposing) return;
+  if (page.bench.querySelector("[data-shelf-more-menu]:popover-open")) return;
   if (matchesPanelKey(page, event, "hide") && page.editing) {
     event.preventDefault();
     await stopEdit(page);

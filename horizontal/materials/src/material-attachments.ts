@@ -11,7 +11,7 @@ import {
   materialTypeOf, materialFormatOf,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { boundedMaterialText, extractHomeMaterial, formatMaterialTextIssue, readMaterialBytes, readMaterialFile, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./activation-partition.js";
@@ -462,7 +462,7 @@ export async function forgetOwnedAttachments(home: string, owner: AttachmentOwne
   const digests = [...new Set(refs.map(digestOf).filter((sha): sha is string => sha !== null))];
   for (let at = 0; at < digests.length; at += 200) {
     const part = digests.slice(at, at + 200);
-    await forget(home, `plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 IN (${part.map(() => "?").join(", ")})`, [...scope, ...part]);
+    await forget(home, `plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 IN (${sqlPlaceholders(part.length)})`, [...scope, ...part]);
   }
 }
 

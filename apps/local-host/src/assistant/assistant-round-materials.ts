@@ -2,7 +2,7 @@ import { catalogueRoles, isSkillSource, pickedTextMaterial, promptBody, saysArch
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { type AssistantServicePorts, conversationOf, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
-import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
+import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, type Stood, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
 import { agentPickReadsMaterials, agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -301,7 +301,7 @@ export class AssistantRoundMaterials {
         // Why one can take nothing now is asked for only where there is such a one.
         const idle = rows && named.some(({ id }) => !rows.some(({ role, available }) => available && namesRole(id, characterRefKey(role.ref)))) ? await this.ports.takers?.list(workPartition(work), true).catch(() => undefined) : undefined;
         dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", named: named.map(({ id, title }) => {
-          const roles = rows && rows.flatMap(({ role, available, changes_files }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}) }] : []);
+          const roles = rows && rows.flatMap(({ role, available, changes_files, read_only }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}) }] : []);
           const problem = roles?.length === 0 && idle?.find(({ plugin_id }) => id === `plugin:${plugin_id}`)?.idle?.problem;
           return { title, ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.gone ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
         }) }) }));
@@ -434,7 +434,7 @@ export class AssistantRoundMaterials {
       const title = material.title;
       if (!opener) throw assistantErrors.unsupported("Cannot verify reference", { key: "workbench.assistant-reference.cannot-check", args: { title } });
       const as = { for_model: true as const, audit_actor_id: `assistant:${work.work_id}` };
-      const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id }, as)
+      const opened = await actions.invoke(actionReferenceOf(opener), { hit_id: material.reference.hit_id }, as)
         .catch((error: unknown) => {
           if (keptFromAi(error)) throw unreadPick(title, error);
           return { state: "unavailable" as const };

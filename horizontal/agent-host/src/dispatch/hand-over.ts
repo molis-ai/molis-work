@@ -26,6 +26,7 @@ const refusal = {
   declined: () => agentErrors.handout_scope("The person did not let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined", person_declined: true }),
   withdrawn: () => agentErrors.handout_scope("The person no longer lets work go to that plugin", { key: "workbench.agent-host.error.handout-let-withdrawn" }, { reason: "delegateDeclined" }),
   folder: () => agentErrors.handout_invalid("The plugin does not work in that folder", { key: "workbench.agent-host.error.handout-folder" }, { reason: "delegateFolder" }),
+  looks: () => agentErrors.handout_scope("A round that changes nothing hands on only what changes nothing", { key: "workbench.agent-host.error.handout-looks" }, { reason: "delegateLooks" }),
   gone: (title: string) => agentErrors.handout_invalid("The plugin takes no work now", { key: "workbench.agent-host.error.handout-role", args: { title } }, { reason: "delegateRoleUnavailable" }),
 };
 
@@ -156,6 +157,26 @@ export async function permitAgain(scene: DispatchScene, from: DispatchConversati
 export async function holdPermit(scene: DispatchScene, from: DispatchConversation, permit: Pick<AgentHandoutPermit, "plugin_id" | "once">): Promise<() => void> {
   const standing = await scene.takers!.standing(from.space, permit.plugin_id), may = await maySend(scene, from, { plugin_id: permit.plugin_id, title: standing.title });
   return () => { standing.assertCurrent(); if (!permit.once && !may()) throw refusal.withdrawn(); };
+}
+
+/**
+ * A round that may change nothing goes no further through others: a part goes only to a role another plugin declares to read only, and is told more,
+ * answered or stopped only while its conversation there works as one; the person can have changed that on the plugin's own page since. Asked again as
+ * what waited for its turn starts.
+ */
+export async function assertLooks(scene: DispatchScene, from: DispatchConversation, to: { readonly role: string | undefined } | { readonly part: DispatchConversation | undefined }): Promise<void> {
+  let way: DispatchTaker["roles"][number] | undefined;
+  if ("role" in to) {
+    const named = to.role === undefined ? undefined : await roleNamed(scene, from, to.role), { ref } = named ?? {};
+    way = ref?.kind === "plugin" ? named!.works?.roles.find(({ role_id }) => role_id === ref.role_id) : undefined;
+  } else if (to.part?.taken) {
+    const { taken, space, title } = to.part, taker = (await placesOf(scene, from)).takers.find(({ plugin_id }) => plugin_id === taken.plugin_id);
+    // It can take no work now, whatever its conversation is set to.
+    if (!taker?.roles.length) throw refusal.gone(taker?.title ?? title);
+    const { mode } = await scene.takers!.read(space, taken);
+    way = mode === null ? undefined : taker.roles.find(one => one.mode === mode);
+  }
+  if (!way?.read_only) throw refusal.looks();
 }
 
 /** Where a part with this permit is done, as the plugin that takes it is now. */

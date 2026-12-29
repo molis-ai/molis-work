@@ -372,7 +372,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}
 .side-files-tool:focus-visible,.side-files-row:focus-visible,.side-files-body:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
 .side-files-list{flex:1;min-height:0;overflow:auto;padding:4px 0 12px}
-.side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6}
+.side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .side-files-group{margin:8px 0 0}
 .side-files-group>h3{display:flex;align-items:center;gap:6px;margin:0;padding:8px 14px 4px;color:var(--muted);font-size:12px;font-weight:500}
 .side-files-folder{margin:0;padding:6px 14px 2px 22px;color:var(--faint,var(--muted));font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -384,8 +384,9 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-row small{flex:none;color:var(--faint,var(--muted));font-size:11px}
 .side-files-more{margin:4px 14px;font-size:12px}
 .side-files-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
-.side-files-preview-title{display:grid;flex:1;min-width:4em}
-.side-files-preview-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
+.side-files-preview-title{display:grid;flex:1 1 15em;min-width:0}
+.side-files-preview-title strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:13px;font-weight:500}
+.side-files-preview-head .mw-btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
 .side-files-preview-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
 .side-files-preview-head .mw-btn[hidden]{display:none}
 .side-files-handlers{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%}
@@ -561,6 +562,9 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
 export const SIDE_PANEL_STYLES = String.raw`
 html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px)}
 html body.immersive-workbench .mw-side-column[hidden]{display:none}
+@media(width > 760px){
+  body.immersive-workbench[data-side-open=true]>.mw-env-badge{right:calc(var(--side-panel-width,320px) + var(--frame-gap,8px) + 16px)}
+}
 .mw-side-column .mw-side-block{min-height:230px}
 .mw-side-column .mw-side-block[data-folded]{min-height:46px}
 .mw-side-column .mw-side-block[hidden]{display:none}

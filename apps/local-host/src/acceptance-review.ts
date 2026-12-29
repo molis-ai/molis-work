@@ -15,7 +15,7 @@ import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId } from "@molis-ai/molis-w
 import type { ProjectTrustedDecision, TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { acceptanceRequirementTarget, openAcceptance, projectDecisionVoucher, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
-import { canonicalJsonText, hostBoundSession, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, hostBoundSession, isRecord, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { acceptanceSubjectOf, type AssistantLineAcceptance } from "./assistant/assistant-line-actions.js";
@@ -81,7 +81,7 @@ export async function assertReadsSubject(caller: ActionCallContext, client: Acti
   const reader = findSubjectReader(views, subject.subject.kind, { provider_id: subject.provider_id });
   if (reader.found !== "one") throw refused();
   try {
-    await client.invoke(asked, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id }, { subject_id: subject.subject.id });
+    await client.invoke(asked, actionReferenceOf(reader.view), { subject_id: subject.subject.id });
   } catch (error) {
     if (caller.signal?.aborted) throw error;
     throw refused();

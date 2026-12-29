@@ -235,8 +235,13 @@ function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, t
 }
 
 function moreButton(page: ShelfPage): string {
-  return '<span class="shelf-more"><button type="button" class="shelf-act" data-shelf-more title="' + escapeAttr(uiText.text("shelf.bar.manage-actions")) + '" aria-haspopup="menu">' + SHELF_GLYPH.more + '</button><div class="shelf-more-menu" data-shelf-more-menu hidden><button type="button" class="shelf-more-item" role="menuitem" data-shelf-arrange>'
-    + escText(page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions")) + '</button><a class="shelf-more-item" role="menuitem" href="/settings/system.shelf">' + escText(uiText.text("shelf.bar.edit-recipes")) + "</a></div></span>";
+  const arrange = page.bench.querySelector<HTMLElement>("[data-shelf-arrange]");
+  if (arrange) {
+    arrange.textContent = page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions");
+    arrange.title = uiText.text("shelf.bar.manage-actions");
+  }
+  const label = escapeAttr(uiText.text("shelf.ui.more"));
+  return '<button type="button" class="shelf-act" data-shelf-more popovertarget="shelf-file-actions" aria-label="' + label + '" title="' + label + '">' + SHELF_GLYPH.more + '</button>';
 }
 
 /** What stands in the way of reading an item (`ShelfReadable`), in words. */
@@ -263,7 +268,7 @@ function actionChip(page: ShelfPage, slot: string, picked: ShelfSnapshotItem[], 
   const spec = action
     ? { id: slot, accepts: action.kinds || [], minimum: 1, tone: "ochre", label: action.name }
     : recipe ? { id: actIdFor(recipe.recipe), accepts: recipe.accepts || [], minimum: recipe.minimum_count || 1, tone: recipe.tone, label: recipe.short_title || recipe.label } : null;
-  // With no model to run them, only the actions this machine does alone are on offer; the line above the bar says why.
+  // Local actions stay usable. Model setup lives with the other optional actions.
   if (agentMissing(page) && !page.arranging && (action || recipe?.requires_agent)) return "";
   if (!spec || !picked.length) return "";
   const against = picked.map((item) => unfit({ accepts: spec.accepts, requires_agent: !recipe || recipe.requires_agent }, item, item.readable));
@@ -279,6 +284,9 @@ function actionChip(page: ShelfPage, slot: string, picked: ShelfSnapshotItem[], 
 }
 
 function paintHint(page: ShelfPage, kind: BarKind): void {
+  const material = !["empty", "none", "result", "clipboard"].includes(kind);
+  const choose = page.bench.querySelector<HTMLElement>("[data-shelf-choose-model]");
+  if (choose) choose.hidden = !material || !agentMissing(page);
   const hint = page.bench.querySelector<HTMLElement>("[data-shelf-bar-hint]");
   if (!hint) return;
   if (page.stickyHint) {
@@ -287,7 +295,6 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
     else showFailure(hint, page.stickyHint.error);
     return;
   }
-  const material = !["empty", "none", "result", "clipboard"].includes(kind);
   // The one that turns the actions off is named: nothing here can read it, or no model can and only its text can be taken out.
   const unread = material ? batch(page).filter(({ readable }) => readable.model !== "yes") : [], stuck = unread.find(({ readable }) => readable.device !== "yes");
   if (stuck || (unread[0] && !agentMissing(page))) {
@@ -295,9 +302,8 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
     hint.textContent = stuck ? cannotUse(stuck, stuck.readable.model as Unread) : uiText.text("shelf.bar.device-only", { name: unread[0]!.name });
     return;
   }
-  const reason = ai(page).reason;
-  hint.innerHTML = escText(uiText.text("shelf.bar.actions-need-model")) + ' <a href="/settings/models"' + (reason ? ' title="' + escapeAttr(reason) + '"' : "") + ">" + escText(uiText.text("shelf.bar.choose-model")) + "</a>";
-  hint.hidden = !material || !agentMissing(page);
+  hint.textContent = "";
+  hint.hidden = true;
 }
 
 function barActions(page: ShelfPage, kind: BarKind): string[] {

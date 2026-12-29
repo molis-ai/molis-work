@@ -177,7 +177,7 @@ test("S-character-role-scope a mode of the caller's own that only reads, as a co
   t.after(() => f.close());
   const offered = async (execution: "read-only" | "operate", chosen?: AgentFrozenCharacter) => {
     const authority = f.authority(execution, ["read-file"]), actions = authority.actions!, unused = async () => { throw new Error("nothing is called here"); };
-    authority.actions = async (...asked) => ({ ...await actions(...asked), offer: unused, delegate: { start: unused, status: unused, follow_up: unused, stop: unused } });
+    authority.actions = async (...asked) => ({ ...await actions(...asked), offer: unused, delegate: { start: unused, status: unused, follow_up: unused, stop: unused, looking: () => ({ start: unused, status: unused, follow_up: unused, stop: unused, looks: true as const }) } });
     if (chosen) authority.resolveCharacter = authority.readCharacter = () => structuredClone(chosen);
     const from = f.requests.length, { ref } = await f.host.start("prologue", { ...f.owner, session: f.session, directory: f.directory, task: "Look at the notes.", role_id: "writer", action_gateway: true, ...(chosen ? { character: chosen.ref } : {}) }, authority);
     assert.equal((await f.finished(ref)).phase, "completed");

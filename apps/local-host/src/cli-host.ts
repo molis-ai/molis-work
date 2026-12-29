@@ -19,7 +19,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
-import { readProductEnv, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { readProductEnv, readStorageSpace, resolveHomeDirectory, isPathWithin, realPathThroughExisting } from "@molis-ai/molis-work-storage";
 import {
   createHomeSnapshot,
   homeRestoreErrors,
@@ -383,18 +383,7 @@ function catalogProjectNamed(home: string, wanted: string): { readonly project_i
 const sameFile = (a: string, b: string) => existsSync(a) && existsSync(b) ? realpathSync(a) === realpathSync(b) : path.resolve(a) === path.resolve(b);
 
 /** Resolve the existing ancestor too: an alias outside Home can still name a Home database that does not exist yet. */
-function databaseInHome(home: string, database: string): boolean {
-  const suffix: string[] = [];
-  let ancestor = database;
-  while (!existsSync(ancestor)) {
-    suffix.unshift(path.basename(ancestor));
-    ancestor = path.dirname(ancestor);
-  }
-  const target = path.resolve(realpathSync(ancestor), ...suffix);
-  const root = resolveHomeDirectory(home);
-  const relative = path.relative(root, target);
-  return relative === "" || relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
-}
+const databaseInHome = (home: string, database: string): boolean => isPathWithin(resolveHomeDirectory(home), realPathThroughExisting(database));
 
 // ── CLI locale scope & top-level entrypoints ─────────────────────────────────────────────────────────────────────────
 

@@ -15,7 +15,7 @@ import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { RUNTIME, workReference } from "./assistant-service-shared.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WorkExecutor } from "../work-executor.js";
@@ -248,7 +248,7 @@ async function connectionsOf(ports: SurroundingsPorts): Promise<Connections> {
   try {
     const actions = await ports.homeActions(), view = available(await actions.discover(), connectorManagementActions.list, "system.connectors");
     if (!view) return { connections: [] };
-    const result = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {}) as { connections: ManagedConnectorView[] };
+    const result = await actions.invoke(actionReferenceOf(view), {}) as { connections: ManagedConnectorView[] };
     return { connections: result.connections.map(connection => ({ connection_id: connection.connection_id, title: connection.display_name, account: "account_label" in connection ? connection.account_label ?? null : null,
       state: connectionState(connection), tools: connection.status.capabilities.state })) };
   } catch (error) { return { connections: [], get connections_problem() { return assistantFailureWords(error); } }; }

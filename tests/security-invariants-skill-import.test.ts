@@ -13,7 +13,7 @@ import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/module
 import { skillImportActions, skillCatalogActions, SKILLS_READ_PERMISSION, type SkillCatalogEntry, type SkillImportPreview, SKILLS_MANAGE_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
-import { completeContentPackagePayload, contentPackageDraft, contentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
+import { completeContentPackagePayload, contentPackageDraft, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 import { openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, SkillImportDirectories, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host/testing";
 import { createCharacterDiscovery } from "../apps/local-host/dist/character-import-discovery.js";
@@ -288,8 +288,8 @@ test("SKC-10 S-skill-import CLI pack packs a folder of Skills with the same pack
     assert.equal(parseContentPackage(bundle.payload).manifest.runtime, undefined, "packed for a project's partition");
     // The import's packer makes the same package from the same folder.
     const files = new Map([["SKILL.md", Buffer.from(good("notes"))], ["references/template.md", Buffer.from("## 模板\n")]]);
-    assert.deepEqual(contentPackagePayload({ plugin_uuid: "aa3e670a-4aa5-43ff-869d-b039ad24b771", name: "打包的技能", scope: "project",
-      publisher: { publisher_id: "example" }, skills: [skillFromFolder(files)] }), bundle.payload);
+    assert.deepEqual(completeContentPackagePayload(contentPackageDraft({ plugin_uuid: "aa3e670a-4aa5-43ff-869d-b039ad24b771", name: "打包的技能", scope: "project",
+      skills: [skillFromFolder(files)] }), { publisher_id: "example" }), bundle.payload);
     assert.equal(parsePluginPackage(bundle).payload.manifest.plugin_uuid, bundle.payload.manifest.plugin_uuid);
 
     await symlink(join(skillsDir, "notes", "SKILL.md"), join(skillsDir, "notes", "references", "again.md"));

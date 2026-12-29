@@ -2,7 +2,7 @@ import { mount } from "../contextual/pane.js";
 import type { MakeToolbar } from "../contextual/view.js";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
 import type { FrameUp } from "../plugin-frame/types.js";
-import { paneMessages, homeFrameFrom, panelFrameActive, sideForward } from "./pane-messages.js";
+import { paneMessages, homeFrameFrom, panelFrameActive, reportedRecord, sideForward } from "./pane-messages.js";
 
 const SIDE_ANSWER_MS = 350;
 const TOUCH_WAIT_MS = 250;
@@ -617,8 +617,23 @@ export function bindSideBridge(toolbar: MakeToolbar) {
       dispatchShelf(next.name, next.detail);
     }
   };
-  if (surface)
-    new MutationObserver(flush).observe(surface, { attributes: true, attributeFilter: ["data-deferred-surface"] });
+  if (surface) {
+    const frame = window.frameElement;
+    // Only the selected identity crosses into the layout. The host already knows which tool owns the frame.
+    const sync = () => {
+      flush();
+      if (!frame?.matches("iframe[data-side-frame]")) return;
+      const ready = !surface.matches("[hidden], [data-deferred-surface]");
+      const id = ready && surface.getAttribute("data-expanded") === "true" ? reportedRecord(surface) : undefined;
+      if ((id ?? null) === frame.getAttribute("data-side-detail")) return;
+      if (id) frame.setAttribute("data-side-detail", id);
+      else frame.removeAttribute("data-side-detail");
+    };
+    new MutationObserver(sync).observe(surface, {
+      attributes: true, attributeFilter: ["data-deferred-surface", "data-assistant-context", "data-expanded", "hidden"],
+    });
+    sync();
+  }
   addEventListener("message", (event) => {
     if (!messages.fromParent(event)) return;
     if (event.data.type === "molis:side-target") {

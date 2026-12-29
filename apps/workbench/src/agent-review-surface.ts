@@ -1,3 +1,4 @@
+import { countChangedLines } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { listArg, dateArg, say, t as uiText, renderButton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   AgentPluginOperation,
@@ -396,7 +397,8 @@ function deckQuestion(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   const verb = (key: string) => p.escape(uiText.text(key));
   if (document.kind === "text-edit") {
     const change = reviewTextChange(document);
-    const counts = change ? `<span class="agent-review-card__count"><span data-added>+${change.proposed.ops.filter(op => op.kind === "insert").length}</span> <span data-removed>−${change.proposed.ops.filter(op => op.kind === "delete").length}</span></span>` : "";
+    const lines = change && countChangedLines(change.proposed.ops);
+    const counts = lines ? `<span class="agent-review-card__count"><span data-added>+${lines.added}</span> <span data-removed>−${lines.removed}</span></span>` : "";
     return `${verb(document.exists ? "workbench.agent-review.deck-verb-edit" : "workbench.agent-review.deck-verb-create")} ${code(document.target_path)}${counts}`;
   }
   if (document.kind === "command" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-run")} ${code(reviewLabel(row))}`;
@@ -440,10 +442,10 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
   const canApprove = readable && row.decisions.approve.available, { keep = [] } = row.decisions, handing = handsOver(document), of_plugin = !row.request.run;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
-  const change = document.kind === "text-edit" ? reviewTextChange(document) : null;
-  const approved = document.kind === "text-edit" && change
-    ? document.exists ? word("workbench.agent-review.deck-approve-edit", { added: change.proposed.ops.filter(op => op.kind === "insert").length, removed: change.proposed.ops.filter(op => op.kind === "delete").length })
-      : word("workbench.agent-review.deck-approve-create", { added: change.proposed.ops.filter(op => op.kind === "insert").length })
+  const change = document.kind === "text-edit" ? reviewTextChange(document) : null, lines = change && countChangedLines(change.proposed.ops);
+  const approved = document.kind === "text-edit" && lines
+    ? document.exists ? word("workbench.agent-review.deck-approve-edit", { ...lines })
+      : word("workbench.agent-review.deck-approve-create", { added: lines.added })
     : document.kind === "command" && (document.escalate || document.grants) ? word("workbench.agent-review.deck-approve-extra")
     : document.kind === "command" ? word("workbench.agent-review.deck-approve-command")
     : document.kind === "step-continuation" ? word("workbench.agent-review.step-continue-hint")

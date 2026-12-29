@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsScratchIndex, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -137,7 +137,7 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
     || await index() !== original) throw gitChanged("Repository changed during index reconciliation", { key: "git.error.index.reconcile-changed" });
   const matches = (side: "before" | "after") => files.every((file, i) => file.text === document.files[i]![`${side}_text`] && file.mode === document.files[i]![`${side}_mode`]);
   return {
-    revision: createHash("sha256").update(JSON.stringify([workspaceId, original, originalBranch, state.head_commit, files])).digest("hex"),
+    revision: sha256Json([workspaceId, original, originalBranch, state.head_commit, files]),
     observed_at: new Date().toISOString(), files, matches_before: matches("before"), matches_after: matches("after"),
   };
 }

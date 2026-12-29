@@ -1,8 +1,9 @@
 import "./fixtures/host-provisions.js";
 import { fileURLToPath } from "node:url";
 import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench/testing";
+import { renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
-import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES } from "@molis-ai/molis-work-design-system";
+import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -24,7 +25,8 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { bindShelfPreferences } from "../modules/shelf/dist/surface/device-preferences.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
-import { wordDocument, xlsx } from "./fixtures/office-files.js";
+import { pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
+import { captureIndex } from "./fixtures/reading-index.js";
 import { shelfTestAi } from "./shelf-test-ai.js";
 import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles, saveShelfSettings, platformReads } from "./shelf-direct-actions.js";
 
@@ -45,7 +47,9 @@ after(async () => {
   try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
 });
 
-interface PageOptions { readonly ports?: { readonly materials: ShelfMaterialPorts; readonly ai?: ShelfAiPorts }; readonly empty?: boolean; readonly locale?: "zh" | "en" | "ja"; readonly native?: boolean; readonly settings?: boolean }
+// Before a selection the bar has only its icon. Wait for the command to be bound to its menu.
+const moreReady = "document.querySelector('[data-shelf-bar] [data-shelf-more]')?.popoverTargetElement?.matches('[data-shelf-more-menu]')";
+interface PageOptions { readonly ports?: { readonly materials: ShelfMaterialPorts; readonly ai?: ShelfAiPorts }; readonly empty?: boolean; readonly locale?: "zh" | "en" | "ja"; readonly native?: boolean; readonly settings?: boolean; readonly project?: boolean }
 async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
@@ -81,10 +85,10 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const locale = options.locale ?? "zh", text = pageText(locale, "shelf");
   const escape = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const snapshot = await shelf.snapshot();
-  const html = `<!doctype html><html data-resolved-theme="light"><head><meta charset="utf-8"><style>
-    ${BASE_STYLES}${MEDIA_ZOOM_STYLES}
-    :root{--content-side:#f5f5f4;--content-paper:#fff;--content-ink:#242424;--content-muted:#777;--content-line:#ddd}
-    ${SHELF_STYLES}</style></head><body data-desktop-surface="${SHELF_PLUGIN_ID}">
+  const base = options.settings ? BASE_STYLES : renderMolisWorkPluginBaseStylesheet().replace(/@font-face\s*\{[^}]*\}/g, "");
+  const html = `<!doctype html><html lang="${locale}" data-resolved-theme="light"><head><meta charset="utf-8"><style>
+    ${base}${MEDIA_ZOOM_STYLES}${SHELF_STYLES}</style></head><body data-desktop-surface="${SHELF_PLUGIN_ID}" ${options.project ? 'data-route-prefix="/projects/event"' : ""}>
+    ${renderIconSprite()}
     ${withPageText(locale, ["shelf"], () => options.settings ? renderShelfSettings({ settings: snapshot.settings, ai: snapshot.ai, storage_path: snapshot.root, primitives: { escape, text } })
       : renderShelfWorkbench({ ...snapshot, selected_id: null, primitives: { escape, text } }))}
     <script src="/fixture.js"></script></body></html>`;
@@ -156,7 +160,8 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   await command("Page.navigate", { url: origin }, sessionId);
   // The settings page is drawn before its script runs: a button seen that early does nothing yet.
   if (options.settings) await waitFor("window.booted");
-  else await waitFor(`document.querySelector('[data-shelf-list=materials] ${options.empty ? ".shelf-ways" : "[data-shelf-item]"}') && document.querySelector('[data-shelf-bar]')?.textContent.length > 0`);
+  else if (options.empty) await waitFor("document.querySelector('[data-shelf-list=materials] .shelf-ways') && document.querySelector('[data-shelf-bar] [data-shelf-act=pick]:enabled')");
+  else await waitFor(`document.querySelector('[data-shelf-list=materials] [data-shelf-item]') && ${moreReady}`);
   refresh = () => evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer };
 }
@@ -195,6 +200,45 @@ test("the desktop Shelf opens and copies the selected file from the narrow previ
   await evaluate("document.querySelector('[data-shelf-edit]').click()");
   await waitFor(`!${open}.checkVisibility() && !${copy}.checkVisibility()`);
 });
+
+for (const locale of ["zh", "en", "ja"] as const) {
+  test(`a narrow project Shelf reads a presentation and keeps local actions in reach without a model (${locale})`, { timeout: 90_000 }, async t => {
+    const page = await openShelfBrowser(t, { ports: { materials: { extract: extractMaterial } }, locale, native: true, project: true });
+    if (!page) return;
+    const { shelf, evaluate, waitFor, command, sessionId } = page;
+    const file = await shelf.admit({ filename: "年度工作总结-展览与教育项目-修订版.pptx", bytes: Buffer.from(pptx("West gallery opens in March")) });
+    await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(file.item_id)}]}}))`);
+    await waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
+    const reachable = (selector: string) => evaluate<boolean>(`(() => {
+      const node = document.querySelector(${JSON.stringify(selector)});
+      if (!node?.checkVisibility()) return false;
+      if (!node.textContent.trim() && !node.querySelector("svg use")?.getBBox().width) return false;
+      const r = node.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+        node.scrollWidth <= node.clientWidth + 1 && node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })()`);
+    for (const [width, height] of [[209, 280], [320, 560], [390, 700], [600, 720]] as const) {
+      await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      for (const selector of ["[data-shelf-collapse]", "[data-shelf-open-file]", "[data-shelf-copy-file]", "[data-shelf-act=extract]", "[data-shelf-more]"])
+        assert.ok(await reachable(selector), `${locale} ${width}px ${selector}`);
+      assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').checkVisibility()"), false);
+      if (locale === "zh" && width <= 320) await captureIndex(page, `shelf-presentation-${width}`);
+      await evaluate("document.querySelector('[data-shelf-more]').click()");
+      await waitFor("document.querySelector('[data-shelf-more-menu]').matches(':popover-open')");
+      for (const selector of ["[data-shelf-put=\"\"]", "[data-shelf-project-material]", "[data-shelf-choose-model]"])
+        assert.ok(await reachable(selector), `${locale} ${width}px ${selector}`);
+      if (locale === "zh" && width === 320) await captureIndex(page, "shelf-presentation-menu");
+      await evaluate("document.querySelector('[data-shelf-more]').click()");
+    }
+    await evaluate("document.querySelector('[data-shelf-open-file]').click()");
+    assert.equal(await evaluate("window.openedFile"), file.relative_path);
+    await evaluate("document.querySelector('[data-shelf-act=extract]').click()");
+    await waitFor("document.querySelector('[data-shelf-run]')?.checkVisibility()");
+    assert.ok(await reachable("[data-shelf-run]"));
+    await evaluate("document.querySelector('[data-shelf-back]').click()");
+    await waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
+  });
+}
 
 test("Shelf isolated client boundaries use production UI and real file HTTP", { timeout: 90_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
@@ -540,7 +584,7 @@ test("VUX-19: a clip's copy is said on its button, a refused clipboard included,
   const clip = await shelf.addClipboard("复制到剪贴板的一段话 4471"); assert.ok(clip);
   await command("Page.reload", {}, sessionId);
   const row = `document.querySelector('[data-shelf-clip=${JSON.stringify(clip.clip_id)}]')`;
-  await waitFor(`${row} && document.querySelector('[data-shelf-bar]')?.textContent.length > 0`);
+  await waitFor(`${row} && ${moreReady}`);
   await evaluate(`(() => { window.allowCopy = false; window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
     writeText: (text) => window.allowCopy ? (window.copied.push(text), Promise.resolve()) : Promise.reject(new Error('denied')) } }); })()`);
   const promoted = () => requests.filter(line => line === "POST /api/platform/shelf/clipboard").length;
@@ -901,6 +945,8 @@ test("the Shelf follows a recipe changed in Settings while it is open: the run u
   await press("[data-shelf-collapse]");
   await pick();
   await words("第三版。");
+  await press("[data-shelf-more]");
+  await waitFor("document.querySelector('[data-shelf-arrange]')?.checkVisibility()");
   await press("[data-shelf-arrange]");
   await press('[data-shelf-hide-act="redact"]');
   await waitFor("document.querySelector('[data-shelf-restore-act=redact]')");
@@ -916,8 +962,11 @@ test("with no model only what this machine does alone is offered, with a way to 
   await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(pdf.item_id)}]}}))`);
   await waitFor("document.querySelector('[data-shelf-act=extract]')");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.shelf-bar-scroll [data-shelf-act]')].map(node => node.dataset.shelfAct)"), ["extract"]);
-  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').hidden"), false);
-  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint] a').getAttribute('href')"), "/settings/models");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('[data-shelf-choose-model]').checkVisibility()"), false);
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor("document.querySelector('[data-shelf-choose-model]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-choose-model]').getAttribute('href')"), "/settings/models");
 });
 
 // R-06: what lands on the Shelf from another page, the assistant or another window shows in the one that is open. The platform tells every

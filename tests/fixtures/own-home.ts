@@ -7,7 +7,7 @@ import { rmSync } from "node:fs";
  */
 if (!process.env.MOLIS_WORK_HOME) {
   const { prepareIsolatedTestEnv } = await import("../../scripts/ci-linux-probe/run.mjs");
-  const { home, env } = await prepareIsolatedTestEnv();
-  process.once("exit", () => rmSync(home, { recursive: true, force: true }));
+  const { temporary, env } = await prepareIsolatedTestEnv();
+  process.once("exit", () => rmSync(temporary, { recursive: true, force: true }));
   for (const name of ["NODE_ENV", "MOLIS_WORK_HOME", "MOLIS_WORK_WEB_URL", "MOLIS_WORK_SECRET_BACKEND", "MOLIS_WORK_ENCRYPTION_KEY"] as const) process.env[name] = env[name];
 }

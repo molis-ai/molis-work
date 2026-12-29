@@ -5,6 +5,7 @@ import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { HostSurfaceAction, HostSurfacePointerTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isPathWithin } from "@molis-ai/molis-work-storage";
 import { hostProcess, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { DeskContext, Target, TreeNode } from "./computer-driver.js";
 import { computerErrors, refused } from "./computer-policy.js";
@@ -116,10 +117,7 @@ function canonicalizeWithExistingAncestor(target: string): string {
 }
 
 function isInsideDirectory(root: string, target: string): boolean {
-  const normalizedRoot = CASE_INSENSITIVE_FS ? path.resolve(root).toLowerCase() : path.resolve(root);
-  const normalizedTarget = CASE_INSENSITIVE_FS ? path.resolve(target).toLowerCase() : path.resolve(target);
-  const rel = path.relative(normalizedRoot, normalizedTarget);
-  return rel === "" || (!rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel));
+  return CASE_INSENSITIVE_FS ? isPathWithin(root.toLowerCase(), target.toLowerCase()) : isPathWithin(root, target);
 }
 
 /** C-03 hard floor for desktop file transfers: credentials, `.git` core directory, and Molis Work's own Home store. */

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -244,7 +244,7 @@ export type TerminalProgram =
 /** The panel id: derived from whose terminal it is and its key, so one plugin's key never names another's terminal. */
 export function terminalPanelId(owner: TerminalOwner, key: string): string {
   const identity = [owner.install_id, owner.project_id, owner.actor_id, key];
-  return "plugin-" + createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 32);
+  return "plugin-" + sha256Json(identity).slice(0, 32);
 }
 
 export function terminalHost(home: string): TerminalHostBinding {

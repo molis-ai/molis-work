@@ -32,6 +32,7 @@ import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./proje
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import { openLibraryOriginal, versionBodyContent } from "./version-bodies.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /** The enabled plugins' input ports that take this version's type, and what each reads now (artifact-positioning, 2026-10-04). */
 export function artifactPluginInputs(platforms: readonly PluginPlatform[], artifact: ArtifactVersionRecord): ArtifactPluginInput[] {
@@ -183,7 +184,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
         const db = openHomeSqliteFile(file, { readOnly: true });
         try {
           assertExistingHomeSpace(db, file, home);
-          if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='context_edges'").get()) continue;
+          if (!sqliteTableExists(db, "context_edges")) continue;
           const adapter: ContextLedgerDatabase = {
             exec: sql => db.exec(sql),
             prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,

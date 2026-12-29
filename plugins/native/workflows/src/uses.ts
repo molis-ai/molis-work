@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -26,7 +27,7 @@ export function stepTitle(step: WorkflowStep): string {
 export const abilitiesNow = async (reach: ActionReach, directory: readonly ActionView[], views: readonly ActionView[]): Promise<Ability[]> => {
   const abilities = abilitiesOf(directory, views), query = directory.find(view => view.capability_id === CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID);
   if (!query || !abilities.some(one => one.service)) return abilities;
-  const accounts = await reach.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, {}).then(found => found as readonly { readonly service_id: string }[], () => undefined);
+  const accounts = await reach.invoke(actionReferenceOf(query), {}).then(found => found as readonly { readonly service_id: string }[], () => undefined);
   return accounts ? withAccounts(abilities, new Set(accounts.map(one => one.service_id)), uiText.text("workflows.step.not-connected")) : abilities;
 };
 /** Whom a step can be given to now; none when whoever asks may not read the roles. */

@@ -10,7 +10,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeArrangeAsk, HomeDrawAsk, HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import type { AssetBlobRecord } from "@molis-ai/molis-work-storage";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
@@ -26,7 +26,7 @@ import type { pluginRouteControl } from "./plugin-actions-client.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import {
-  assertHomeDisplayReader, grantSurfaceFigureText, grantSurfaceHomeText, grantSurfaceRowText, homeObjectClick, homeReference as reference,
+  assertHomeDisplayReader, grantSurfaceFigureText, grantSurfaceHomeText, grantSurfaceRowText, homeObjectClick,
   openHomeObject, openProvedHomeObject, ownerReader, projectHomeDisplay, projectHomePeek, stageNavigation,
   type HomeReadSample, type SurfaceTextScope,
 } from "./surface-home-display.js";
@@ -78,7 +78,7 @@ export async function readSurfaceRecent(client: ActionClient, caller: ActionCall
         const source = JSON.stringify([caller.actor_id, caller.project_id, caller.locale, view.provider.provider_id, view.capability_id, reader]);
         const check = () => {
           signal.throwIfAborted();
-          requireSynchronous(caller.assert_authority_current?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, view.action.permissions));
+          requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions));
         };
         const result = pages.events.slices.read(live?.owner ?? systemOwner, "home", session, source, JSON.stringify(input), check,
           () => read(AbortSignal.any(live ? [signal, session, live.owner.lifetime.signal] : [signal, session])), () => !budget.active,
@@ -432,9 +432,9 @@ function originalTarget(card: SurfacePluginCard | undefined, target: Record<stri
 }
 
 function exactClickClient(client: ActionClient, caller: ActionCallContext, view: ActionView) {
-  const target = reference(view);
+  const target = actionReferenceOf(view);
   if (!view.action.permissions.every(permission => caller.permissions.includes(permission)) || !caller.allowed_actions?.some(action =>
-    action.capability_id === target.capability_id && action.provider_id === target.provider_id))
+    sameActionReference(action, target)))
     throw new ActionError("actions.forbidden", "Home action lacks owner authority", { text_key: "common.error.forbidden" });
   return bindActionClient(client, () => ({ ...caller, permissions: view.action.permissions, allowed_actions: [target],
     user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: `web:request:${randomUUID()}` } }));
@@ -449,7 +449,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
     const now = records.get(target.installation.install_id);
     if (!now || !hasPackage(now) || now.plugin_id !== entry.plugin.plugin_id || !sameInstalledRelease(target.installation, now)) throw homeCardChanged();
   };
-  const result = await exactClickClient(client, caller, view).invoke({ ...pluginControlActions.enable, ...reference(view) },
+  const result = await exactClickClient(client, caller, view).invoke({ ...pluginControlActions.enable, ...actionReferenceOf(view) },
     { plugin_id: entry.plugin.plugin_id, expected_installation: target.installation }, {
       ...transport, assert_authority_current: assertCurrent, async beforeEffect() { await transport.beforeEffect(); assertCurrent(); },
     });
@@ -526,7 +526,7 @@ async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sam
   assertStageInstallation(entry.installation.scope, entry.record, target.installation);
   if (view.provider.plugin_id !== intent.owner || view.provider.plugin_install_id !== entry.installation.install_id || view.action.scope !== entry.installation.scope) throw homeCardChanged();
   if (target.kind === "form") return deliver(stageNavigation(entry, target, prefix));
-  const result = await exactClickClient(client, caller, view).invoke({ ...view, ...reference(view) }, {}, {
+  const result = await exactClickClient(client, caller, view).invoke({ ...view, ...actionReferenceOf(view) }, {}, {
     ...transport, assert_authority_current: assertCurrent, async beforeEffect() { await transport.beforeEffect(); assertCurrent(); },
   });
   try { assertCurrent(); }
@@ -548,7 +548,7 @@ async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sam
   } catch {
     try {
       requireSynchronous(transport.assert_authority_current?.());
-      requireSynchronous(caller.assert_authority_current?.(reference(view), view.action.permissions));
+      requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions));
       sample.catalog.assertCurrent();
     } catch (error) { throw homeOutcomeUnknown(error); }
   }

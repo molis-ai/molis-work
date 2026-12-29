@@ -4,6 +4,7 @@ import { openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables }
 import { directoryRegistry, placedDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 const PIN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 
@@ -20,9 +21,6 @@ export const NAVIGATION_PINS_HOME_TABLES: HomeTables = {
   owner: "apps/local-host",
   schema: NAVIGATION_PINS_SCHEMA,
 };
-
-const hasTable = (db: ReturnType<typeof openHomeBlockDatabase>, name: string): boolean =>
-  Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
 
 /** Valid navigation pin identifier (plain key / plugin UUID). Built-in and external plugins share this exact rule. */
 export function isValidNavigationPinId(value: unknown): value is string {
@@ -65,7 +63,7 @@ export function readStoredNavigationPins(home: string): string[] | null {
   const db = openExistingHomeBlockDatabase(home, NAVIGATION_PINS_HOME_TABLES);
   if (!db) return null;
   try {
-    if (!hasTable(db, "navigation_pins")) return null;
+    if (!sqliteTableExists(db, "navigation_pins")) return null;
     const row = db.prepare("SELECT plugin_ids_json FROM navigation_pins WHERE id = 1").get() as { plugin_ids_json?: string } | undefined;
     if (!row || typeof row.plugin_ids_json !== "string") return null;
     try {

@@ -240,6 +240,35 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   assert.ok(!h.seen.coding[0]!.tools!.some(tool => tool.name === "check-delegated-work"), "it may use a helper and hands nothing on");
 });
 
+test("S-agent-handover S-character-role-scope C-11 under a role that only reads, the Assistant hands Coding what is only looked at: nothing goes to a role that may change things, nor back into a conversation the person has since set to", { timeout: 300_000 }, async t => {
+  const READER = `plugin:${CODING}/reader`, look = (role?: string): Call => hand({ title: "看登录页", brief: "登录页按钮现在是什么颜色", acceptance: "说出颜色", role });
+  const refused = (said: string) => assert.match(said.slice(said.lastIndexOf('[{"content":')), /changes nothing, so a part goes only to a role marked `read_only`/u);
+  let part = "", session = "";
+  const seen = Promise.withResolvers<void>();
+  const h = await chain(t, { assistant: [
+    () => hand(), said => { refused(said); return look(READER); }, () => "让 Coding 看看。", () => "是红的。",
+    () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "顺手改成蓝色" } }), said => { refused(said); return "这段对话只看不改。"; }],
+  coding: [(_said, { tools }) => { assert.deepEqual(tools!.filter(({ name }) => ["write", "edit", "run-command", "change-capability", "delegate-work"].includes(name)), [], "nothing there changes anything"); return seen.promise.then(() => "按钮是红的。"); }] });
+  const say = async (text: string, more: object = {}) => (await h.api<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), scope: h.project_id, ...more })).work.work_id;
+  const id = await say("@Coding 登录页按钮现在什么颜色", { character: { kind: "plugin", plugin_id: CODING, role_id: "reader" } });
+  const card = await h.card(id);
+  assert.deepEqual([card.summary, card.fields.find(({ label }) => label === "处理方式")?.value], ["将「看登录页」交给 Coding 处理", "只看不改"], "the first is refused without asking the person");
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await h.settled(id, 1);
+  seen.resolve();
+  await h.settled(id, 2);
+  part = (await h.parts(id))[0]!.work_id;
+  session = (await h.sessions())[0]!.session_id;
+  const runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session}`)).runs;
+  assert.deepEqual((await runs()).map(run => [run.phase, run.frozen.execution]), [["completed", "read-only"]]);
+  // The person has it change things there from now on: that is theirs to do, and no way round the role here.
+  await h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })).invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["artifact:read", "artifact:write", "storage:private"] }, executorRoles.find(role => role.capability_id.endsWith("session.update"))!, { session_id: session, mode: "execute" });
+  await say("改成蓝色吧", { work_id: id });
+  await h.settled(id, 3);
+  assert.deepEqual([(await runs()).length, (await h.parts(id)).length, (await h.read(id)).reviews], [1, 1, []]);
+});
+
 type Grant = { owner: string; id: string; expected: string; title: string; actor: string; project_id: string | null; changes: string[] };
 
 test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stands for this project alone, is listed in Settings with who hands out, and is asked for again once taken back", { timeout: 300_000 }, async t => {

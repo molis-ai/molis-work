@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, actionDotPathValue } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -77,7 +78,7 @@ async function listNowStep(control: PluginExecutionControl, reach: ActionReach, 
   const view = await reach.find(from.action), by = view?.action.result_items;
   if (!view || view.action.effect !== "read") return null;
   if (by?.list !== use.path) return undefined;
-  const input = inputOf(from, abilityOf(view), { steps: [] }), first = await reach.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
+  const input = inputOf(from, abilityOf(view), { steps: [] }), first = await reach.invoke(actionReferenceOf(view), input);
   const list = actionDotPathValue(await wholeList(control, reach, view, input, first, by.list), by.list);
   return { ids: Array.isArray(list) ? [...thingsOf(list, by).found.keys()] : [], ...listNamed(workflow.steps, step) };
 }

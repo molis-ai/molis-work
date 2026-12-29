@@ -31,6 +31,7 @@ interface SyncCtx {
   form: HTMLFormElement;
   fields: HTMLElement;
   status: HTMLElement;
+  account: HTMLElement;
   error: HTMLElement;
   retry: HTMLElement;
   state: State | null;
@@ -316,6 +317,8 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   ctx.state = data;
   ctx.form.hidden = !data.available;
   ctx.status.classList.remove("mw-loading");
+  ctx.account.replaceChildren();
+  ctx.retry.hidden = true;
   ctx.root.querySelector<HTMLElement>("[data-sync-tools]")!.hidden = !data.available;
   ctx.root.querySelector<HTMLElement>("[data-sync-projects]")!.hidden = !data.available;
   if (!data.available) {
@@ -323,13 +326,33 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     ctx.structure = null;
     ctx.dirty = false;
     ctx.retryAction = undefined;
-    ctx.retry.hidden = true;
     ctx.error.hidden = true;
     ctx.error.textContent = "";
     ctx.status.dataset.syncComplete = "false";
     ctx.conflictGroups.clear();
     ctx.fields.replaceChildren();
     ctx.status.textContent = data.reason;
+    if (data.localAction || data.expired) {
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "mw-btn mw-btn--secondary mw-btn--sm";
+      if (data.expired) {
+        action.dataset.personalAction = "login";
+        action.textContent = readText("workbench.account.sign-in-again");
+      } else if (data.localAction === "switch-space") {
+        action.dataset.personalAction = "spaces";
+        action.textContent = readText("workbench.spaces.switch");
+      } else {
+        action.setAttribute("data-unified-account-link", "");
+        action.textContent = readText("workbench.account.sign-in-register");
+      }
+      ctx.account.append(" ", action);
+    } else {
+      // A service outage can follow a write. Retry only the status read.
+      ctx.retryAction = () => void ctx.load();
+      ctx.retry.textContent = readText("common.control.retry");
+      ctx.retry.hidden = false;
+    }
     ctx.root.querySelector<HTMLElement>("[data-sync-conflicts]")!.replaceChildren();
     ctx.root.querySelector<HTMLElement>("[data-sync-history]")!.replaceChildren();
     return;
@@ -374,7 +397,7 @@ function renderSyncState(ctx: SyncCtx, data: State) {
 function bindSyncStream(ctx: SyncCtx) {
   const refreshIfIdle = () => {
     if (!ctx.root.isConnected) return stopStream();
-    if (!document.hidden && ctx.root.getClientRects().length && !ctx.busy && !ctx.dirty && ctx.retry.hidden && !ctx.root.contains(document.activeElement))
+    if (!document.hidden && ctx.root.getClientRects().length && !ctx.busy && !ctx.dirty && (ctx.retry.hidden || ctx.error.hidden) && !ctx.root.contains(document.activeElement))
       void ctx.load();
   };
   let lost = false;
@@ -395,8 +418,15 @@ export function mount(root: HTMLElement) {
   const form = root.querySelector<HTMLFormElement>("[data-sync-form]")!,
     fields = root.querySelector<HTMLElement>("[data-sync-fields]")!;
   const status = root.querySelector<HTMLElement>("[data-sync-status]")!,
+    account = root.querySelector<HTMLElement>("[data-sync-account]")!,
     error = root.querySelector<HTMLElement>("[data-sync-error]")!,
     retry = root.querySelector<HTMLElement>("[data-sync-retry]")!;
+  const showUnavailable = (message = readText("workbench.settings-sync.sync-temporarily-unavailable")) => {
+    account.replaceChildren();
+    status.dataset.syncComplete = "false";
+    status.textContent = message;
+    status.classList.remove("mw-loading");
+  };
   const request: Request = async <T = State>(path: string, body?: object, method?: Parameters<Request>[2], base = "/api/sync") => {
     const before = space();
     const value = await molisWorkRequest<T | Unavailable>(base + path, {
@@ -452,10 +482,8 @@ export function mount(root: HTMLElement) {
         error.hidden = false; retry.hidden = !onRetry || Boolean(stepOf(failure));
         retry.textContent = automatic === undefined ? readText("common.control.retry")
           : automatic ? readText("workbench.settings-sync.retry-enable") : readText("workbench.settings-sync.retry-disable");
-        status.dataset.syncComplete = "false";
-        status.textContent = automatic === undefined ? readText("workbench.settings-sync.sync-temporarily-unavailable")
-          : automatic ? readText("workbench.settings-sync.enable-unconfirmed") : readText("workbench.settings-sync.disable-unconfirmed");
-        status.classList.remove("mw-loading");
+        showUnavailable(automatic === undefined ? undefined
+          : automatic ? readText("workbench.settings-sync.enable-unconfirmed") : readText("workbench.settings-sync.disable-unconfirmed"));
       }
       if (propagate) throw failure;
     } finally { ctx.busy = false; for (const el of disabled) if (el.isConnected) el.disabled = false; }
@@ -464,7 +492,7 @@ export function mount(root: HTMLElement) {
   const dialogViews = dialogs(root, error, space);
   const { cloudHistory, openTrash } = historyViews(page, dialogViews);
   const ctx: SyncCtx = {
-    root, form, fields, status, error, retry, state: null, busy: false, dirty: false, listSnapshot: null,
+    root, form, fields, status, account, error, retry, state: null, busy: false, dirty: false, listSnapshot: null,
     readGeneration: 0, loading: false, structure: null, collectionInputs: [], collectionCounts: [], conflictGroups: new Map(),
     request, page, dialogViews, cloudHistory, compare: compareVersions(page, dialogViews), resetQuota: () => {}, runNow,
     render: (data) => renderSyncState(ctx, data),
@@ -475,14 +503,14 @@ export function mount(root: HTMLElement) {
       try {
         const data = await request("");
         if (!root.isConnected || generation !== ctx.readGeneration) return;
-        ctx.render(data); retry.hidden = true;
+        ctx.render(data);
       } catch (failure) {
         if (!root.isConnected || generation !== ctx.readGeneration) return;
         ctx.retryAction = () => void ctx.load();
         retry.textContent = readText("common.control.retry");
         molisWorkRequest.show(error, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void ctx.load() });
         error.hidden = false; retry.hidden = Boolean(stepOf(failure));
-        status.dataset.syncComplete = "false"; status.textContent = readText("workbench.settings-sync.sync-temporarily-unavailable"); status.classList.remove("mw-loading");
+        showUnavailable();
       } finally { ctx.loading = false; }
     },
   };

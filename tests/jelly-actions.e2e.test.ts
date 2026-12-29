@@ -179,6 +179,36 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
     return [grid.height > 240, rail.top >= grid.bottom, document.querySelectorAll('[data-jelly-step]').length, [...document.querySelectorAll('[data-jelly-step]')].every(step => step.checkVisibility()), document.documentElement.scrollWidth <= innerWidth]; })()`), [true, true, 2, true, true]);
 });
 
+test("a fixed-time entry can start repeating on the current computer's clock", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const projectId = browser.projectId!, today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
+  const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const { item } = await client.invoke(caller, jellyActions.createItem, { item: {
+    title: "排班", start_date: today, start_time: 540, end_time: 600, time_zone: "Asia/Tokyo",
+  } });
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}` }, browser.sessionId));
+  await stage.waitFor(`document.querySelector('[data-jelly-open="${item.id}"]')?.checkVisibility()`);
+  await stage.click(`[data-jelly-open="${item.id}"]`);
+  await stage.waitFor("document.querySelector('[data-jelly-act=repeat]')?.checkVisibility()");
+  await stage.click("[data-jelly-act=repeat]");
+  await stage.waitFor("document.querySelector('[data-rec=zone]')");
+  assert.equal(await stage.evaluate("document.querySelector('[data-rec=zone]').value"), "Asia/Tokyo");
+  await stage.evaluate(`(() => {
+    const zone = document.querySelector('[data-rec=zone]');
+    zone.value = "";
+    zone.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await stage.click("[data-jelly-act=repeat-done]");
+  await stage.click("[data-jelly-save]");
+  await stage.waitFor(`document.querySelector('[data-jelly-open="${item.id}@${today}"]')?.checkVisibility()`);
+  const { items } = await client.invoke(caller, jellyActions.calendar, { start: today, end: addLocalDays(today, 7) });
+  assert.deepEqual(items.map(row => [row.series_id, row.start_date, row.time_zone]), [[item.id, today, null], [item.id, addLocalDays(today, 7), null]]);
+});
+
 test("an existing calendar series previews remaining dates and reopens with the same dates after a split", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser);

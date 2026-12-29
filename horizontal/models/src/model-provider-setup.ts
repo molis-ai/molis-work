@@ -1,5 +1,6 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   PRICED_MODEL_API_FORMATS,
   TEXT_MODEL_API_FORMATS,
@@ -60,7 +61,7 @@ function originOf(address: string): string | undefined {
  */
 export function modelCheckRevision(provider: ModelProviderRecord): string {
   const reached = [provider.base_url, provider.api_format, provider.thinking ?? "off", provider.prompt_cache];
-  return createHash("sha256").update(JSON.stringify(reached)).digest("hex").slice(0, 16);
+  return sha256Json(reached).slice(0, 16);
 }
 
 /**

@@ -97,6 +97,20 @@ export const sideWidth = (windowWidth: number, dragged: number | null, toolWidth
   return Math.min(sideMax(windowWidth), Math.max(min, preferred));
 };
 
+/** Two tools can be looking at one file. Keep the one the person touched last, leaving the other ready to return to. */
+export function duplicateFileBlock(
+  blocks: readonly { id: string; itemId?: string; plugin: string; folded?: boolean }[],
+  recent: readonly string[],
+  target: { surface?: string; id?: string } | undefined,
+  detail: (key: string) => string | undefined,
+) {
+  if (!target?.surface || !target.id) return;
+  const files = blocks.find(block => block.itemId === "files" && !block.folded);
+  if (!files) return;
+  const owner = blocks.find(block => !block.folded && block.plugin === target.surface && block.itemId && detail(block.itemId) === target.id);
+  if (owner) return recent.indexOf(files.id) < recent.indexOf(owner.id) ? files.id : owner.id;
+}
+
 /**
  * Which open blocks are folded to their names because the column cannot hold them all: the one untouched longest goes first, the
  * one in front never. A fold made here is not the person's: it comes undone as soon as there is room again.
@@ -105,8 +119,10 @@ export function foldForRoom(
   blocks: readonly { id: string; folded?: boolean }[],
   recent: readonly string[],
   room: number,
+  duplicate?: string,
 ): Set<string> {
   const folds = new Set<string>();
+  if (duplicate) folds.add(duplicate);
   const needed = () =>
     blocks.reduce(
       (sum, block) => sum + (block.folded || folds.has(block.id) ? SIDE_HEAD : SIDE_BLOCK_MIN),
@@ -197,16 +213,18 @@ export const bindNavigation = () => {
   document.addEventListener("click", dismiss);
 };
 
+export function reportedRecord(surface: Element): string | undefined {
+  try {
+    const context = JSON.parse(surface.getAttribute("data-assistant-context") || "{}");
+    return !context.named_by && typeof context.object?.id === "string" ? context.object.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The isolated page reports its selected object; Host surfaces still expose their selected directory row. */
 export function openedPluginRecord(surface: HTMLElement, selector: string, key: string): string | undefined {
-  if (surface.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]")) {
-    try {
-      const context = JSON.parse(surface.getAttribute("data-assistant-context") || "{}");
-      return !context.named_by && typeof context.object?.id === "string" ? context.object.id : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  if (surface.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]")) return reportedRecord(surface);
   try {
     return Array.from(surface.querySelectorAll<HTMLElement>(selector)).find((node) =>
       node.matches('.is-selected, [aria-selected="true"], [aria-current="page"], [aria-current="true"]'),

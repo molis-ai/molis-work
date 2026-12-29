@@ -3,6 +3,7 @@ import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, ty
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isExactAction, actionReferenceOf } from "./actions.js";
 import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody } from "./errors.js";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
@@ -102,7 +103,6 @@ function isTextField(schema?: Schema): boolean {
   const choices = [schema.oneOf, schema.anyOf].find(Array.isArray) as Schema[] | undefined;
   return Boolean(choices?.some(isTextField) && choices.every(option => option.type === "null" || isTextField(option)));
 }
-const sameAction = (view: ActionView, ref: ExactActionReference) => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id;
 
 const subjectKeys = (kind: string) => [`${kind.replace(/[^a-zA-Z0-9]+/g, "_").toLowerCase()}_id`, "subject_id", "id"];
 
@@ -160,7 +160,7 @@ function checkedChoices(offer: { input: unknown; editable?: readonly string[]; c
  */
 export async function draftActionCard(cardId: string, offer: AgentActionOffer & { readonly choices?: Record<string, AssistantCardChoice[]> }, views: readonly ActionView[],
   ports: Pick<ActionCardPorts, "readSubject" | "now" | "refuse"> & Pick<CardAuthority, "check">): Promise<ActionCard> {
-  const view = views.find(row => sameAction(row, offer.reference));
+  const view = views.find(row => isExactAction(row, offer.reference));
   if (!view || !view.availability.available) throw ports.refuse("revoked", "Suggested action unavailable");
   const offered = cardSubject(view, offer.input);
   const missing = (offer.missing ?? []).filter(item => item.field && item.question && !(offered && plainObject(offer.input)
@@ -170,7 +170,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   const input = checked === undefined ? offer.input : checked;
   const at = ports.now().toISOString(), owner = providerTextOwner(view.provider);
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
-    effect: view.action.effect, reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+    effect: view.action.effect, reference: actionReferenceOf(view),
     input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>,
     ...(owner ? { text_owner: owner } : {}), editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };

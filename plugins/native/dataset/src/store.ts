@@ -187,19 +187,20 @@ export class DatasetStore {
       const current = this.table(id), version = current.version + 1;
       const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version, patch.removed_columns) : current.columns;
       const columns = patch.restore?.columns.length ? columnsBack(current.columns, merged, patch.restore.columns, version) : merged;
-      // A cell may target a column added in this edit. Never silently drop a change to one that disappeared.
-      if (patch.edited_cells?.length) {
-        const present = new Set(columns.map(column => column.id));
-        if (patch.edited_cells.some(cell => !present.has(cell.column_id))) {
-          throw datasetErrors.conflict("An edited column no longer exists", { key: "dataset.error.changed-before-save" });
-        }
+      // A row sent without an id is new. Let mergeRows assign it one.
+      const ids = suppliedIds(patch.rows), touched = new Set(ids);
+      if (touched.size !== ids.length) throw invalidInput("Two dataset rows share an id");
+      const stored = this.records.some(id, current.columns, ids);
+      // Check original targets before merging edits into them. A cell can also target a column added in this save.
+      if (patch.added) {
+        requireTargets(stored, ids, patch.added.rows);
+        requireTargets(current.columns, patch.edited ?? suppliedIds(patch.columns), patch.added.columns);
       }
-      const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
-      if (new Set(ids).size !== ids.length) throw invalidInput("Two dataset rows share an id");
-      const rows = sent.length ? mergeRows(this.records.some(id, current.columns, ids), sent, columns, patch.read_version, new Set(ids), patch.edited_cells, version) : [];
+      requireTargets(columns, patch.edited_cells?.map(cell => cell.column_id));
+      const rows = patch.rows?.length ? mergeRows(stored, patch.rows, columns, patch.read_version, touched, patch.edited_cells, version) : [];
       this.write({ ...current, title: patch.title !== undefined ? patch.title.trim() : current.title, description: patch.description ?? current.description,
         status: columns.length > 0 ? "ready" : "draft", columns, updated_at: new Date().toISOString(), version }, false);
-      const leaving = (patch.removed_rows ?? []).filter(row => !ids.includes(row));
+      const leaving = (patch.removed_rows ?? []).filter(row => !touched.has(row));
       const removed = patch.keep_removed ? this.taken(current, columns, leaving) : undefined;
       this.records.remove(id, leaving);
       this.records.patch(id, columns, rows);
@@ -214,7 +215,7 @@ export class DatasetStore {
         const back = patch.restore.columns.filter(column => !kept.has(column.id));
         if (back.length || patch.restore.rows.length) this.putBack(id, columns, { columns: back, rows: patch.restore.rows }, version);
       }
-      return { dataset: this.table(id), rows: this.records.some(id, columns, ids), ...(removed ? { removed } : {}) };
+      return { dataset: this.table(id), rows: this.records.some(id, columns, rows.map(row => row.id)), ...(removed ? { removed } : {}) };
     });
   }
 
@@ -764,6 +765,16 @@ function forMerge<T extends { readonly id: string }>(items: readonly T[], read: 
   if (read === undefined || (!removed && read !== version - 1)) return items;
   const gone = removed && new Set(removed);
   return items.map(item => ({ ...item, added_at_version: gone && !gone.has(item.id) ? version : read }));
+}
+
+const suppliedIds = (items?: readonly { id?: string }[]) => items?.flatMap(item => item.id || []) ?? [];
+
+/** Updating a deleted item must not turn it into an addition or silently discard part of the edit. */
+function requireTargets(stored: readonly { id: string }[], edited?: readonly string[], added?: readonly string[]): void {
+  if (!edited?.length) return;
+  const present = new Set(added);
+  for (const item of stored) present.add(item.id);
+  if (edited.some(id => !present.has(id))) throw datasetErrors.conflict("An edited row or column no longer exists", { key: "dataset.error.changed-before-save" });
 }
 
 /**

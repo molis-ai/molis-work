@@ -33,20 +33,16 @@ function editsRemovedItem(bases: [Table, ...Table[]], now: Table, stored: Table)
   const [known] = bases;
   const columns = new Set(addedIds(stored.columns, known.columns)), rows = new Set(addedIds(stored.rows, known.rows));
   if (!columns.size && !rows.size) return false;
-  return bases.some(base => {
-    if (editedColumns(base.columns, now.columns).some(id => columns.has(id))) return true;
-    const before = new Map(base.rows.map(row => [row.id, row]));
-    return now.rows.some(row => now.columns.some(({ id }) =>
-      (rows.has(row.id) || columns.has(id)) && cellOf(before.get(row.id), id) !== cellOf(row, id)));
-  });
+  return bases.some(base => editedColumns(base.columns, now.columns).some(id => columns.has(id)) ||
+    editedCells(base, now).some(cell => rows.has(cell.row_id) || columns.has(cell.column_id)));
 }
 
-/** The cells of rows already in `before` whose value the person changed since then. */
-const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
+/** A new row starts with empty cells. Its filled cells need the same column checks as edits to existing rows. */
+const editedCells = (before: Table, after: Table): DatasetEditedCell[] => {
   const rows = new Map(before.rows.map(row => [row.id, row]));
   return after.rows.flatMap(row => {
     const was = rows.get(row.id);
-    return was ? after.columns.filter(column => cellOf(was, column.id) !== cellOf(row, column.id)).map(column => ({ row_id: row.id, column_id: column.id })) : [];
+    return after.columns.filter(column => cellOf(was, column.id) !== cellOf(row, column.id)).map(column => ({ row_id: row.id, column_id: column.id }));
   });
 };
 
@@ -165,11 +161,12 @@ function createSaver(page: DatasetPage) {
         const edited = editedColumns(read.columns, draft.columns), cells = editedCells(read, draft);
         const columns = itemsForSave(read.columns, draft.columns, new Set(edited));
         const kept = columns && new Set(columns.map(column => column.id));
-        const touched = new Set([...addedIds(read.rows, draft.rows), ...cells.map(cell => cell.row_id)]);
+        const added = { rows: addedIds(read.rows, draft.rows), columns: columns ? addedIds(read.columns, draft.columns) : [] };
+        const touched = new Set([...added.rows, ...cells.map(cell => cell.row_id)]);
         const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
         const { removal } = s, taking = removal !== null && removal.table === savingId && !removal.kept && !(removal.column ? draft.columns : draft.rows).some(item => item.id === removal.id);
         const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[]; removed?: DatasetTaken }>("POST", datasetUrl(page, savingId), {
-          ...changed, read_version: read.version, edited, edited_cells: cells,
+          ...changed, read_version: read.version, added, edited, edited_cells: cells,
           columns, removed_columns: kept && read.columns.filter(column => !kept.has(column.id)).map(column => column.id),
           rows: draft.rows.filter(row => touched.has(row.id)),
           removed_rows: removed,
@@ -193,7 +190,7 @@ function createSaver(page: DatasetPage) {
         }
         const stored = new Map(payload.rows.map(row => [row.id, row]));
         const rows = draft.rows.map(row => stored.get(row.id) ?? row);
-        const at = { ...read.at, row_count: read.at.row_count + draft.rows.filter(row => !known.has(row.id)).length - removed.filter(id => known.has(id)).length };
+        const at = { ...read.at, row_count: read.at.row_count + added.rows.length - removed.filter(id => known.has(id)).length };
         page.bringIn({ ...payload.dataset, rows, at }, read, draft);
         void page.loadTotals();
       } catch (error) {

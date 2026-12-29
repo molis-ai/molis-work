@@ -13,7 +13,7 @@ import { holdPageRequest, pageRequest } from "./fixtures/page-request.js";
 import { type DatasetActionPorts, createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { datasetContent, type DatasetRow, type DatasetRowsPage, type DatasetTable } from "@molis-ai/molis-work-plugin-dataset/contract";
+import { datasetContent, type DatasetEdit, type DatasetRow, type DatasetRowsPage, type DatasetTable } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -655,6 +655,11 @@ async function mountDatasetClient(
     try { return use(db); } finally { db.close(); }
   };
   const readStored = (id: string) => elsewhere(db => db.get(id));
+  const removeElsewhere = (table: typeof a, target: { row: number } | { column: number }) => {
+    const cut = "row" in target ? { removed_rows: [table.rows[target.row]!.id] } : { columns: table.columns.filter((_, i) => i !== target.column) };
+    const { removed, dataset } = elsewhere(db => db.edit(table.id, { read_version: table.version, keep_removed: true, ...cut }));
+    return () => elsewhere(db => db.edit(table.id, { read_version: dataset.version, restore: removed }));
+  };
 
   const body = new MiniElement("body");
   const bench = new MiniElement("section");
@@ -782,6 +787,9 @@ async function mountDatasetClient(
   const ready = () => bench.getAttribute("aria-busy") === "false";
   const saved = () => find("editor-status").dataset.mwState === "saved";
   const rows = () => bench.querySelectorAll("[data-dataset-row]");
+  const cells = (row?: number) => (row === undefined ? bench : rows()[row]!).querySelectorAll("[data-cell]");
+  const columns = () => bench.querySelectorAll("[data-column-name]");
+  const check = () => find("editor-status").querySelector("[data-save-retry]");
   const entry = (id: string) => bench.querySelector(`[data-dataset-id="${id}"]`);
   const open = (table = a, shown = () => ready() && find("title").value === table.title) => {
     entry(table.id)!.click();
@@ -798,7 +806,8 @@ async function mountDatasetClient(
   const move = () => winTarget.dispatchEvent({ type: "molis:placement-changed",
     detail: { mode: "move", from: { kind: "dataset", id: a.id }, to: { kind: "dataset" } } });
   await wait(() => !!entry(a.id), "initial dataset list");
-  return { bench, a, b, readStored, elsewhere, wait, receipts, toasts, find, ready, saved, rows, entry, open, move, file, words: readText, saving: () => saving };
+  return { bench, a, b, readStored, elsewhere, removeElsewhere, wait, receipts, toasts, find, ready, saved, rows, cells, columns, check,
+    entry, open, move, file, words: readText, saving: () => saving };
 }
 
 function typeValue(field: MiniElement, value: string) {
@@ -1003,7 +1012,7 @@ test("DPRV-04 a confirmed column survives a failed read and a later directory fa
   assert.ok(find("note").querySelector('[data-molis-call-id="column-read"]'));
   assert.equal(input.value, "");
   find("reload").click();
-  await f.wait(() => ready() && f.bench.querySelectorAll("[data-column-name]").length === 2, "column visible");
+  await f.wait(() => ready() && f.columns().length === 2, "column visible");
   input.value = "负责人";
   find("generate").click();
   await f.wait(() => ready() && f.writes.length === 2, "column committed");
@@ -1217,8 +1226,7 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     const limit = prefix + "x".repeat(4000 - words("dataset.column.removed", { name: prefix }).length);
     const title = "📝".repeat(2001), csv = "项目," + limit + "," + limit + "y\n春季,300,200";
     f.elsewhere(db => { db.importCsv(f.a.id, csv); db.update(f.a.id, { title }); });
-    const { ready } = f;
-    const columns = () => f.bench.querySelectorAll("[data-column-name]");
+    const { ready, columns } = f;
     await f.open(f.a, () => ready() && columns().length === 3);
     for (const index of [1, 2]) {
       const original = columns()[index]!.value;
@@ -1426,7 +1434,7 @@ test("DPRV-05 the pager follows the rows for the filter in the field", async t =
     return answer;
   } });
   f.elsewhere(db => db.importCsv(f.a.id, "City\nNorth" + "\nSouth".repeat(50)));
-  const cells = () => f.bench.querySelectorAll("[data-cell]").map(node => node.value);
+  const cells = () => f.cells().map(node => node.value);
   const field = f.find("filter"), next = f.find("next"), prev = f.find("previous");
   const type = (value: string) => typeValue(field, value);
   await f.open(f.a, () => cells().length === 50 && !next.disabled);
@@ -1467,12 +1475,12 @@ for (const [count, index] of [[2, 1], [2, 0], [1, 0]] as const) {
     const removed = f.readStored(f.a.id);
     assert.deepEqual(removed.rows.map(item => item.id), [original.rows[0]!.id, row.dataset.rowId]);
     f.toasts.at(-1)!.undo!();
-    await f.wait(() => f.bench.querySelectorAll("[data-column-name]").length === count, "undo shown");
+    await f.wait(() => f.columns().length === count, "undo shown");
     const restored = f.readStored(f.a.id);
     assert.deepEqual(restored.columns.map(item => item.id), original.columns.map(item => item.id));
     assert.equal(restored.rows[0]!.cells[column], "别处填入");
     assert.deepEqual(restored.columns.map(item => restored.rows[1]!.cells[item.id]), values);
-    assert.deepEqual(rows()[1]!.querySelectorAll("[data-cell]").map(cell => cell.value), values);
+    assert.deepEqual(f.cells(1).map(cell => cell.value), values);
   });
 }
 
@@ -1495,8 +1503,7 @@ async function holdSave(t: test.TestContext, outcome: "lost" | "unsent" | "confi
     }
     return next();
   } });
-  const check = () => f.find("editor-status").querySelector("[data-save-retry]");
-  return { ...f, first, check, saves: () => saves, checks: () => checks, restores: () => restores };
+  return { ...f, first, saves: () => saves, checks: () => checks, restores: () => restores };
 }
 
 for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], ["column", "lost"], [null, "lost"]] as const) {
@@ -1504,11 +1511,11 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
     const f = await holdSave(t, receipt);
     const original = f.elsewhere(db => db.importCsv(f.a.id, "Name,Note\nFirst,Remember"));
     const { rows } = f;
-    const note = (index: number) => rows()[index]!.querySelectorAll("[data-cell]")[1]!;
+    const note = (index: number) => f.cells(index)[1]!;
     await f.open(f.a, () => f.ready() && rows().length === 1);
     f.find("add-row").click();
     typeValue(rows()[1]!.querySelector("[data-cell]")!, "Second");
-    const names = () => [f.find("title"), f.find("description"), f.bench.querySelectorAll("[data-column-name]")[1]!];
+    const names = () => [f.find("title"), f.find("description"), f.columns()[1]!];
     if (!remove) for (const field of names()) typeValue(field, "Editing");
     typeValue(note(0), "Changed");
     typeValue(note(1), "To clear");
@@ -1529,7 +1536,7 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
       assert.deepEqual([stored.title, stored.description], fields.slice(0, 2));
       const checkEditor = () => {
         assert.deepEqual(names().map(field => field.value), fields);
-        assert.deepEqual(f.bench.querySelectorAll("[data-cell]").map(el => el.value), ["Elsewhere", "Remember", "Second", ""]);
+        assert.deepEqual(f.cells().map(el => el.value), ["Elsewhere", "Remember", "Second", ""]);
       };
       checkEditor();
       await f.open(f.b);
@@ -1540,7 +1547,7 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
     f.bench.querySelectorAll(`[data-${remove}-remove]`)[1]!.click();
     f.toasts.at(-1)!.undo!();
     f.first.release();
-    await f.wait(() => f.restores() === 1 && f.bench.querySelectorAll("[data-cell]").length === 4, "undo after save");
+    await f.wait(() => f.restores() === 1 && f.cells().length === 4, "undo after save");
     assert.equal(toCsv(f.readStored(f.a.id)), "Name,Note\nFirst,Remember\nSecond,");
     assert.deepEqual([note(0).value, note(1).value], ["Remember", ""]);
   });
@@ -1550,15 +1557,13 @@ for (const removed of ["column", "row"] as const) {
   test(`DPRV-06 checking an edit after another window removed its ${removed} keeps the draft without restoring deleted content`, async t => {
     const f = await holdSave(t, removed === "column" ? "unsent" : "lost");
     const table = f.elsewhere(db => db.importCsv(f.a.id, "City,Note\nNorth,Old\nWest,Keep"));
-    const cells = () => f.rows()[0]!.querySelectorAll("[data-cell]").map(el => el.value);
+    const cells = () => f.cells(0).map(el => el.value);
     await f.open();
-    typeValue(f.rows()[0]!.querySelectorAll("[data-cell]")[1]!, "Draft");
+    typeValue(f.cells(0)[1]!, "Draft");
     await f.wait(f.first.waiting, "first save held");
-    const id = table.rows[0]!.id;
     const before = f.readStored(table.id);
     assert.equal(before.rows[0]!.cells[table.columns[1]!.id], removed === "column" ? "Old" : "Draft");
-    const deletion = f.elsewhere(db => db.edit(table.id, { read_version: before.version, keep_removed: true,
-      ...(removed === "column" ? { columns: [table.columns[0]!] } : { removed_rows: [id] }) }));
+    const restore = f.removeElsewhere(before, removed === "column" ? { column: 1 } : { row: 0 });
     const stored = f.readStored(table.id);
     assert.equal(toCsv(stored), removed === "column" ? "City\nNorth\nWest" : "City,Note\nWest,Keep");
     f.first.release();
@@ -1574,7 +1579,7 @@ for (const removed of ["column", "row"] as const) {
     f.find("confirm").close("cancel");
     await f.wait(f.ready, "keep the draft");
     assert.deepEqual(cells(), ["North", "Draft"]);
-    f.elsewhere(db => db.edit(table.id, { read_version: stored.version, restore: deletion.removed }));
+    restore();
     f.check()!.click();
     await f.wait(f.saved, "the other window undid its deletion");
     assert.equal(f.find("note").hidden, true);
@@ -1584,53 +1589,64 @@ for (const removed of ["column", "row"] as const) {
   });
 }
 
-test("DPRV-06 a cell edited after another window deleted the column keeps the entire edit for retry", async t => {
-  const f = await mountDatasetClient(t);
-  const { id, version } = f.a;
-  await f.open();
-  const deletion = f.elsewhere(db => db.edit(id, { read_version: version, keep_removed: true, columns: [] }));
-  const stored = f.readStored(id);
-  typeValue(f.find("title"), "Updated");
-  typeValue(f.bench.querySelector("[data-cell]")!, "Draft");
-  await f.wait(() => !!f.saving(), "first save");
-  await f.saving();
-  assert.deepEqual(f.readStored(id), stored, "the title and version did not change either");
-  assert.deepEqual([f.saved(), f.find("title").value, f.bench.querySelector("[data-cell]")?.value], [false, "Updated", "Draft"]);
-  assert.ok(f.find("note").textContent.includes(f.words("dataset.error.changed-before-save")));
-  f.elsewhere(db => db.edit(id, { read_version: stored.version, restore: deletion.removed }));
-  f.find("editor-status").querySelector("[data-save-retry]")!.click();
-  await f.wait(f.saved, "save after restore");
-  const saved = f.readStored(id);
-  assert.deepEqual([saved.title, toCsv(saved)], ["Updated", "名称\nDraft"]);
-});
+for (const [edit, expected] of [
+  ["cell", "名称\nDraft"],
+  ["deleted row", "名称\nDraft"],
+  ["column name", "Draft\nA 原内容"],
+  ["new row", "City,Note\nNorth,Old\nSouth,Draft"],
+]) {
+  test(`DPRV-06 keep the whole edit on deletion before the first save: ${edit}`, async t => {
+    const f = await mountDatasetClient(t);
+    const table = edit === "new row" ? f.elsewhere(db => db.importCsv(f.a.id, "City,Note\nNorth,Old")) : f.a;
+    const field = () => (edit === "column name" ? f.columns() : f.cells()).at(-1);
+    await f.open();
+    if (edit === "new row") {
+      f.find("add-row").click();
+      typeValue(f.cells(1)[0]!, "South");
+      typeValue(field()!, "Draft");
+    }
+    const restore = f.removeElsewhere(table, edit === "deleted row" ? { row: 0 } : { column: table.columns.length - 1 });
+    const stored = f.readStored(table.id);
+    typeValue(f.find("title"), "Updated");
+    if (edit !== "new row") typeValue(field()!, "Draft");
+    await f.wait(() => !!f.saving(), "first save");
+    await f.saving();
+    assert.deepEqual(f.readStored(table.id), stored, "the title and version did not change either");
+    assert.deepEqual([f.saved(), f.find("title").value, field()?.value], [false, "Updated", "Draft"]);
+    assert.ok(f.find("note").textContent.includes(f.words("dataset.error.changed-before-save")));
+    restore();
+    f.check()!.click();
+    await f.wait(f.saved, "save after restore");
+    const saved = f.readStored(table.id);
+    assert.deepEqual([saved.title, toCsv(saved)], ["Updated", expected]);
+  });
+}
 
 for (const added of ["row", "column"]) for (const receipt of ["after another edit", "unsent", "confirmed"]) {
   test(`DPRV-06 keep typing in a new ${added}: ${receipt}`, async t => {
     const f = await holdSave(t, receipt === "unsent" ? "unsent" : "confirmed");
-    const { id } = f.a;
-    const cells = () => f.bench.querySelectorAll("[data-cell]");
+    const { id } = f.a, { cells } = f;
     const csv = (value: string) => added === "column" ? `名称,Note\nA 原内容,${value}` : `名称\nA 原内容\n${value}`;
     await f.open();
     if (receipt === "after another edit") f.elsewhere(db => db.update(id, { description: "Elsewhere" }));
     f.find("add-" + added).click();
-    if (added === "column") typeValue(f.bench.querySelectorAll("[data-column-name]")[1]!, "Note");
+    if (added === "column") typeValue(f.columns()[1]!, "Note");
     typeValue(cells()[1]!, "甲");
     await f.wait(f.first.waiting, "first save held");
     const first = f.readStored(id);
     assert.equal(toCsv(first), receipt === "unsent" ? "名称\nA 原内容" : csv("甲"));
-    const deletion = receipt === "unsent" ? null : f.elsewhere(db => db.edit(id, { read_version: first.version, keep_removed: true,
-      ...(added === "column" ? { columns: f.a.columns } : { removed_rows: [first.rows[1]!.id] }) }));
+    const restore = receipt === "unsent" ? null : f.removeElsewhere(first, added === "column" ? { column: 1 } : { row: 1 });
     const stored = f.readStored(id);
     assert.equal(toCsv(stored), "名称\nA 原内容");
     typeValue(cells()[1]!, "乙");
     f.first.release();
     await f.saving();
-    if (deletion) {
+    if (restore) {
       assert.deepEqual(f.readStored(id), stored);
       assert.deepEqual(cells().map(cell => cell.value), ["A 原内容", "乙"]);
       assert.deepEqual([f.saved(), f.saves(), f.checks()], [false, 1, 1]);
       assert.ok(f.find("note").textContent.includes(f.words("dataset.error.changed-before-save")));
-      f.elsewhere(db => db.edit(id, { read_version: stored.version, restore: deletion.removed }));
+      restore();
       f.check()!.click();
     }
     await f.wait(f.saved, "stored the later edit");
@@ -1737,7 +1753,7 @@ test("Undo restores even the off-page cells of a column with the same id as a ro
   f.bench.querySelector("[data-column-remove]")!.click();
   await f.wait(() => f.saved() && f.read().columns.length === 1, "column removed");
   f.toasts.at(-1)!.undo!();
-  await f.wait(() => f.bench.querySelectorAll("[data-column-name]").length === 2 && f.read().columns.length === 2, "column restored");
+  await f.wait(() => f.columns().length === 2 && f.read().columns.length === 2, "column restored");
   assert.equal(f.read().rows[50]!.cells.same, "Name 50");
 });
 
@@ -1752,27 +1768,30 @@ test("Undo restores the actual row removed even when a column has the same id", 
   assert.equal(f.read().rows[0]!.cells.other, "Concurrent");
 });
 
-test("DPRV-02 a save in flight keeps incoming cells and columns while a person edits another cell and removes a column", { timeout: 45_000 }, async t => {
+/** Hold the first read after a save. A second device may have sent it with different item versions. */
+async function holdRefresh(t: test.TestContext, remote?: Pick<DatasetRow, "added_at_version" | "changed_at_version">) {
   const refresh = holdPageRequest(t);
-  const saves: { removed_columns?: string[]; edited_cells?: unknown[] }[] = [];
+  const saves: Omit<DatasetEdit, "id">[] = [];
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
     const path = new URL(url, "http://localhost").pathname;
     if (init.method === "POST" && path.endsWith("/datasets/" + f.a.id)) saves.push(init.body as typeof saves[number]);
     const answer = await next();
-    if (saves.length && !refresh.waiting() && path.endsWith("/plugin-page-actions")) {
-      await refresh.wait();
-      // The remote writer started with a lower counter than this page, as in the two-library test.
-      const reply = answer as { dataset: DatasetTable; items: DatasetRow[] };
-      const remote = { added_at_version: 1, changed_at_version: 1 };
-      return { ...reply, dataset: { ...reply.dataset, columns: reply.dataset.columns.map(column => ({ ...column, ...remote })) },
-        items: reply.items.map(row => ({ ...row, ...remote })) };
-    }
-    return answer;
+    if (!saves.length || refresh.waiting() || !path.endsWith("/plugin-page-actions")) return answer;
+    await refresh.wait();
+    if (!remote) return answer;
+    const reply = answer as { dataset: DatasetTable; items: DatasetRow[] };
+    return { ...reply, dataset: { ...reply.dataset, columns: reply.dataset.columns.map(column => ({ ...column, ...remote })) },
+      items: reply.items.map(row => ({ ...row, ...remote })) };
   } });
+  return { f, refresh, saves };
+}
+
+test("DPRV-02 a save in flight keeps incoming cells and columns while a person edits another cell and removes a column", { timeout: 45_000 }, async t => {
+  const { f, refresh, saves } = await holdRefresh(t, { added_at_version: 1, changed_at_version: 1 });
   const before = f.elsewhere(db => db.importCsv(f.a.id, "姓名,日期,备注\nMoon,周二,待定"));
   const [name, day, note] = before.columns.map(column => column.id) as [string, string, string];
   const row = before.rows[0]!;
-  await f.open(f.a, () => f.ready() && f.bench.querySelectorAll("[data-cell]").length === 3);
+  await f.open(f.a, () => f.ready() && f.cells().length === 3);
   f.elsewhere(db => db.update(f.a.id, { columns: [...before.columns, { id: "city", name: "地点" }],
     rows: [{ id: row.id, cells: { ...row.cells, [name]: "May", city: "东京" } }] }));
   const noteCell = f.bench.querySelector(`[data-cell][data-column-id="${note}"]`)!;
@@ -1785,24 +1804,16 @@ test("DPRV-02 a save in flight keeps incoming cells and columns while a person e
   refresh.release();
   await f.wait(() => saves.length >= 2 && f.saved(), "second save");
   assert.equal(toCsv(f.readStored(f.a.id)), "姓名,日期,地点\nMay,周三,东京");
-  assert.deepEqual(f.bench.querySelectorAll("[data-cell]").map(node => node.value), ["May", "周三", "东京"]);
+  assert.deepEqual(f.cells().map(node => node.value), ["May", "周三", "东京"]);
   assert.deepEqual(structuredClone(saves[1]!.removed_columns), [note]);
   assert.deepEqual(structuredClone(saves[1]!.edited_cells), [{ row_id: row.id, column_id: day }]);
   f.toasts.at(-1)!.undo!();
-  await f.wait(() => f.bench.querySelectorAll("[data-column-name]").length === 4, "undo during a concurrent refresh");
+  await f.wait(() => f.columns().length === 4, "undo during a concurrent refresh");
   assert.equal(toCsv(f.readStored(f.a.id)), "姓名,日期,备注,地点\nMay,周三,待定,东京");
 });
 
 test("123-2: a save that finds another writer's change takes away only the row the person removed, never one that moved up onto the page", { timeout: 45_000 }, async t => {
-  const refresh = holdPageRequest(t);
-  const saves: Array<{ removed_rows?: string[] }> = [];
-  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
-    const path = new URL(url, "http://localhost").pathname;
-    if (init.method === "POST" && path.endsWith("/datasets/" + f.a.id)) saves.push(init.body as typeof saves[number]);
-    const result = await next();
-    if (saves.length && path.endsWith("/plugin-page-actions")) await refresh.wait();
-    return result;
-  } });
+  const { f, refresh, saves } = await holdRefresh(t);
   const table = f.elsewhere(store => store.importCsv(f.a.id, "名称\n" + Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join("\n")));
   const column = table.columns[0]!.id;
   await f.open(table, () => f.ready() && f.rows().length === 50);

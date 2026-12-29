@@ -53,6 +53,7 @@ const editInput = object({
   id,
   /** The table version the page or tool read. */
   read_version: version,
+  added: { ...object({ rows: array(rowId), columns: array(id) }), description: "IDs of rows and columns this edit adds. If provided, any other row or column being edited must still exist." },
   /** The columns added or changed since that read; without it, every sent one that differs counts. */
   edited: array(text),
   /** The cells changed since that read: of a sent row another writer also changed, only these are taken. */

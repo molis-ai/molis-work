@@ -86,7 +86,10 @@ test("a save writes only the rows it names and keeps what another writer put in 
   assert.equal(again.dataset.row_count, 7);
   // A removed column takes its cells with it.
   const narrow = store.edit(id, { read_version: again.dataset.version, columns: again.dataset.columns.filter(column => column.id !== people) });
-  store.edit(id, { read_version: narrow.dataset.version, columns: again.dataset.columns });
+  const originalColumns = { read_version: narrow.dataset.version, columns: again.dataset.columns };
+  assert.throws(() => store.edit(id, { ...originalColumns, added: { rows: [], columns: [] } }),
+    { code: "dataset.conflict", text_key: "dataset.error.changed-before-save" });
+  store.edit(id, originalColumns);
   assert.ok(store.get(id).rows.every(row => row.cells[people] === ""));
   assert.throws(() => store.edit(id, { read_version: 1, rows: [{ id: "x", cells: {} }, { id: "x", cells: {} }] }), { code: "dataset.invalid" });
 });
@@ -154,7 +157,7 @@ test("a rollback keeps a title and description even after the last column was re
 });
 
 test("column and row identities remain usable in a snapshot and in sync", t => {
-  const { store, id, table } = openStore(t);
+  const { store, id, table, name } = openStore(t);
   const duplicate = [table.columns[0]!, table.columns[0]!];
   for (const change of [{ columns: duplicate }, { columns: [{ id: "   " }] }, { rows: [{ id: "   ", cells: {} }] }]) {
     assert.throws(() => store.update(id, change), { code: "dataset.invalid" });
@@ -164,7 +167,10 @@ test("column and row identities remain usable in a snapshot and in sync", t => {
     columns: [{ id: " ", name: "备注", type: "text", cells: {}, before: [] }], rows: [],
   } }), { code: "dataset.invalid" });
   assert.deepEqual(store.get(id), table);
-  const added = store.edit(id, { read_version: table.version, columns: [...table.columns, { name: "姓名" }] });
+  const added = store.edit(id, { read_version: table.version, added: { rows: [], columns: [] },
+    columns: [...table.columns, { name: "姓名" }], rows: [{ cells: { [name]: "叶欣" } }] });
+  assert.equal(added.rows[0]!.cells[name], "叶欣");
+  assert.deepEqual(added.rows, [store.get(id).rows.at(-1)], "the store assigns and returns the new row's id");
   assert.equal(added.dataset.columns.length, 4, "a duplicate label is allowed when the column ids differ");
 });
 

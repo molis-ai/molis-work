@@ -1,6 +1,6 @@
 {
-  "revision": "d0d48e44ba4447a39fefde2ff6a4b85ed1bf385b",
-  "generatedAt": "2026-12-29T05:02:57Z",
+  "revision": "8730e2aa472e827388e4cc4a836ffac51bec63ad",
+  "generatedAt": "2026-12-29T05:16:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8981,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d0d48e44ba4447a39fefde2ff6a4b85ed1bf385b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8730e2aa472e827388e4cc4a836ffac51bec63ad/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10150,10 +10150,6 @@
       "title": "Jelly 移动月末日程时保留最后一次的备注和完成状态"
     },
     {
-      "number": 4573,
-      "title": "助理编辑图片副本后记录实际更新的任务和版本"
-    },
-    {
       "number": 4577,
       "title": "换包到 Prologue aa92d8fc3c：旧对话按事情分段压缩"
     },
@@ -10180,6 +10176,10 @@
     {
       "number": 4585,
       "title": "给文件夹浏览、根目录和引用读取登记三语动作标题"
+    },
+    {
+      "number": 4586,
+      "title": "本地空间按 Molis 账号隔离平台积分授权，并提示本地共享范围"
     }
   ]
 }

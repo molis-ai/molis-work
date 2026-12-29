@@ -131,6 +131,7 @@
     "feed.sources.manage-source-details-pull-frequency-connection-status": "管理来源内容、拉取频率和连接状态。",
     "feed.sources.pull-complete-created-new-deduped-deduplicated": "拉取完成 · 新增 {created} 条 · 已有 {deduped} 条",
     "feed.sources.source-settings-saved": "来源设置已保存。",
+    "feed.sources.list-not-updated": "来源列表未更新。",
     "feed.sources.details-not-saved": "未能确认来源信息是否已保存。",
     "feed.sources.schedule-not-saved": "未能确认拉取计划是否已保存。",
     "feed.sources.settings-not-saved": "未能确认来源信息是否已保存，拉取计划未提交。",

@@ -136,6 +136,7 @@
     "feed.sources.manage-source-details-pull-frequency-connection-status": "ソースの内容、取得頻度、接続状態を管理します。",
     "feed.sources.pull-complete-created-new-deduped-deduplicated": "取得完了 · 新規 {created} 件 · 既存 {deduped} 件",
     "feed.sources.source-settings-saved": "ソース設定を保存しました。",
+    "feed.sources.list-not-updated": "ソース一覧を更新できませんでした。",
     "feed.sources.details-not-saved": "ソース情報を保存できたか確認できませんでした。",
     "feed.sources.schedule-not-saved": "取得スケジュールを保存できたか確認できませんでした。",
     "feed.sources.settings-not-saved": "ソース情報を保存できたか確認できませんでした。取得スケジュールはまだ送信していません。",

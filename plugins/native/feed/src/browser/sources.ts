@@ -238,7 +238,7 @@ export function feedSources(page: FeedPage) {
       retry.className = "mw-btn mw-btn--link";
       retry.dataset.feedSourceReload = "";
       retry.textContent = uiText.text("feed.ui.reload-source-list");
-      note.prepend(uiText.text("feed.factory.list-refresh-failed-input-kept"), " ");
+      note.prepend(uiText.text("feed.sources.list-not-updated"), " ");
       note.append(" ", retry);
     }
   };

@@ -137,6 +137,7 @@
     "feed.sources.manage-source-details-pull-frequency-connection-status": "Manage source details, pull frequency, and connection status.",
     "feed.sources.pull-complete-created-new-deduped-deduplicated": "Pull complete · New {created} · Existing {deduped}",
     "feed.sources.source-settings-saved": "Source settings saved.",
+    "feed.sources.list-not-updated": "Couldn’t refresh the source list.",
     "feed.sources.details-not-saved": "Couldn’t confirm whether the source details were saved.",
     "feed.sources.schedule-not-saved": "Couldn’t confirm whether the pull schedule was saved.",
     "feed.sources.settings-not-saved": "Couldn’t confirm whether the source details were saved. The pull schedule hasn’t been submitted.",

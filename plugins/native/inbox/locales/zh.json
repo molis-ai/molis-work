@@ -214,6 +214,8 @@
     "inbox.empty.back-view": "返回「{view}」",
     "inbox.row.mark-handled": "标记已处理：{title}",
     "inbox.row.reopen": "重新打开：{title}",
+    "inbox.note.changed": "有 {count} 条事项已更新，请查看最新状态。",
+    "inbox.note.undone-refresh-failed": "已撤销，收件箱列表暂时无法刷新。",
     "inbox.note.done": "已处理「{title}」",
     "inbox.note.dismissed": "已忽略「{title}」",
     "inbox.note.reopened": "已重新打开「{title}」",

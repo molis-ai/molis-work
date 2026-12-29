@@ -1,5 +1,6 @@
 import { isAbort, isCraftStill, motionDuration, reflow, svgIcon, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import type { InboxActionEntry } from "../actions.js";
 import { focusFallback, inView, isActive, keyOf, titleOf, type InboxPage } from "./page.js";
 
 const uiText = globalThis.t;
@@ -28,13 +29,33 @@ const paintMark = (row: HTMLElement, mark: HTMLElement, status: AttentionStatus)
   if (active) row.removeAttribute("data-dimmed"); else row.setAttribute("data-dimmed", "");
 };
 
-/** Inbox has the change: the row says its new status, so the views, counts and pager follow it before the entry is read again. */
-const settleRow = (row: HTMLElement | null, status: AttentionStatus) => {
-  if (!row) return;
-  row.dataset.inboxStatus = status;
+const changeFor = (row: HTMLElement, to: AttentionStatus, seen = row): Change => ({
+  key: keyOf(row), title: titleOf(row), from: row.dataset.inboxStatus as AttentionStatus, to, revision: Number(seen.dataset.inboxRevision),
+});
+
+interface Outcome {
+  readonly keys: string[];
+  readonly applied: Change[];
+  readonly saved: InboxActionEntry[];
+  readonly errors: unknown[];
+}
+const outcome = (): Outcome => ({ keys: [], applied: [], saved: [], errors: [] });
+
+const stillShowing = (row: HTMLElement | null, { revision, to }: Change) =>
+  Number(row?.dataset.inboxRevision) === revision && row?.dataset.inboxStatus === to;
+
+/** Handling does not change the owner's revision. A newer one can win even when the request succeeded. */
+function settle(page: InboxPage, result: Outcome, change: Change, entry: InboxActionEntry): boolean {
+  result.keys.push(change.key);
+  const row = page.rowOf(change.key);
+  if (!row || Number(row.dataset.inboxRevision) !== change.revision || entry.revision !== change.revision || entry.status !== change.to) return false;
+  result.applied.push(change);
+  result.saved.push(entry);
+  row.dataset.inboxStatus = entry.status;
   const mark = row.querySelector<HTMLElement>("[data-inbox-done]");
-  if (mark) paintMark(row, mark, status);
-};
+  if (mark) paintMark(row, mark, entry.status);
+  return true;
+}
 
 /** Where the keyboard goes when what held it went away: the row now at that place in the list, else the way out of an empty view. */
 const landFocus = (page: InboxPage, at: number) => {
@@ -77,44 +98,56 @@ async function stepOutRows(page: InboxPage, rows: readonly HTMLElement[]): Promi
   await waitForMotion(list);
 }
 
-/**
- * Undo: each entry goes back to the status it had (one still waiting comes back as open, the status table's only way back from
- * a handled one). The reading page, if shown, comes back to the entry that was taken back.
- */
+/** Report only the changes still in effect. The read can fail after a successful write. Keep its undo in the same toast. */
+async function finish(page: InboxPage, inFlight: Set<string>, result: Outcome, undoing = false): Promise<Change[]> {
+  let refreshFailed = false;
+  if (result.keys.length) {
+    try { await page.refreshEntries(result.keys, result.saved); }
+    catch (error) { if (!isAbort(error)) refreshFailed = true; }
+  }
+  if (!page.host.scope.alive) return [];
+  const applied = result.applied.filter(change => stillShowing(page.rowOf(change.key), change));
+  const changed = result.keys.length - applied.length;
+  const [one, many] = NOTE[applied[0]?.to ?? "done"]!;
+  const done = !applied.length || undoing ? "" : applied.length === 1 ? uiText.text(one, { title: applied[0]!.title }) : uiText.text(many, { count: applied.length });
+  const count = result.errors.length;
+  const reason = count ? molisWorkRequest.text(result.errors[0]) : "";
+  const words = [
+    !count ? done : done ? uiText.text("inbox.note.partial", { done, count, reason }) : uiText.text("inbox.note.failed-count", { count, reason }),
+    changed ? refreshFailed ? uiText.text("inbox.error.entry-changed") : uiText.text("inbox.note.changed", { count: changed }) : "",
+    refreshFailed && applied.length ? uiText.text(undoing ? "inbox.note.undone-refresh-failed" : "inbox.client.could-not-refresh-inbox-list") : "",
+  ].filter(Boolean).join(" ");
+  const undo = !undoing && applied.length ? () => { void takeBackChanges(page, inFlight, applied); } : undefined;
+  if (words) page.host.showToast(words, { ...(count || refreshFailed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
+  return applied;
+}
+
+/** Undo only the revision that the person handled. Returning to an open entry must not replace a later selection. */
 async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: readonly Change[]): Promise<void> {
   const { host, state } = page;
-  if (!host.scope.alive) return;
-  const restored: string[] = [];
-  let refused: unknown;
+  const selected = state.selected, result = outcome();
   for (const change of changes) {
     if (!host.scope.alive) return;
-    if (inFlight.has(change.key) || page.rowOf(change.key)?.dataset.inboxStatus !== change.to) continue;
+    if (inFlight.has(change.key) || !stillShowing(page.rowOf(change.key), change)) {
+      result.keys.push(change.key);
+      continue;
+    }
     inFlight.add(change.key);
     try {
-      await page.write(change.key, isActive(change.from) ? "open" : change.from, change.revision);
-      restored.push(change.key);
+      const to = isActive(change.from) ? "open" : change.from;
+      const entry = await page.write(change.key, to, change.revision);
+      if (!host.scope.alive) return;
+      settle(page, result, { ...change, from: change.to, to }, entry);
     } catch (error) {
       if (isAbort(error)) return;
-      refused ??= error;
+      result.errors.push(error);
     } finally { inFlight.delete(change.key); }
   }
   if (!host.scope.alive) return;
-  try { await page.refreshEntries(changes.map(change => change.key)); } catch (error) { reportFailure(page, error); }
-  if (!host.scope.alive) return;
-  if (restored.length === 1 && state.selected) page.open(restored[0]!, true);
-  if (refused !== undefined) reportFailure(page, refused);
+  page.applyView(); page.paintPicks();
+  const restored = await finish(page, inFlight, result, true);
+  if (restored.length === 1 && selected && selected === state.selected) page.open(restored[0]!.key, true);
 }
-
-/** The way back for what was just done; only a change the person can still see the result of is offered. */
-const offerUndo = (page: InboxPage, inFlight: Set<string>, changes: readonly Change[], failed?: { count: number; error: unknown }) => {
-  if (!page.host.scope.alive) return;
-  const [one, many] = NOTE[changes[0]?.to ?? "done"]!;
-  const done = changes.length === 1 ? uiText.text(one, { title: changes[0]!.title }) : changes.length ? uiText.text(many, { count: changes.length }) : "";
-  const reason = failed ? molisWorkRequest.text(failed.error) : "";
-  const words = !failed ? done : done ? uiText.text("inbox.note.partial", { done, count: failed.count, reason }) : uiText.text("inbox.note.failed-count", { count: failed.count, reason });
-  const undo = changes.length ? () => { void takeBackChanges(page, inFlight, changes); } : undefined;
-  page.host.showToast(words, { ...(failed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
-};
 
 /**
  * Handling an entry (product-experience-polish §3.2, UXP-09): 「已处理」 and 「忽略」 take effect at once, without asking first, and
@@ -130,22 +163,22 @@ export function installHandle(page: InboxPage): void {
     const row = page.rowOf(key), mark = row?.querySelector<HTMLElement>("[data-inbox-done]");
     if (!host.scope.alive || !row || !mark || inFlight.has(key)) return;
     inFlight.add(key);
-    const from = row.dataset.inboxStatus as AttentionStatus, to: AttentionStatus = isActive(from) ? "done" : "open";
-    const title = titleOf(row);
+    const to = isActive(row.dataset.inboxStatus) ? "done" : "open";
+    const change = changeFor(row, to), result = outcome();
     paintMark(row, mark, to);
     if (to === "done") mark.classList.add("is-ticking");
     mark.setAttribute("aria-busy", "true");
     try {
-      let revision: number;
-      try { ({ revision } = await page.write(key, to, Number(row.dataset.inboxRevision))); }
-      catch (error) { if (host.scope.alive) paintMark(row, mark, from); reportFailure(page, error); return; }
+      let entry: InboxActionEntry;
+      try { entry = await page.write(key, to, change.revision); }
+      catch (error) { if (host.scope.alive) paintMark(row, mark, change.from); reportFailure(page, error); return; }
       if (!host.scope.alive) return;
-      settleRow(row, to);
-      if (to === "done" && !isCraftStill()) window.molisCraft?.celebrate(mark);
-      if (!inView(to, state.view)) await stepOutRows(page, [row]); else { page.applyView(); page.paintPicks(); }
-      if (!host.scope.alive) return;
-      await page.refreshEntries([key]).catch(error => reportFailure(page, error));
-      if (host.scope.alive) offerUndo(page, inFlight, [{ key, title, from, to, revision }]);
+      if (!settle(page, result, change, entry)) paintMark(row, mark, row.dataset.inboxStatus as AttentionStatus);
+      else {
+        if (to === "done" && !isCraftStill()) window.molisCraft?.celebrate(mark);
+        if (!inView(to, state.view)) await stepOutRows(page, [page.rowOf(key)!]); else { page.applyView(); page.paintPicks(); }
+      }
+      if (host.scope.alive) await finish(page, inFlight, result);
     } finally {
       inFlight.delete(key);
       mark.classList.remove("is-ticking");
@@ -157,24 +190,26 @@ export function installHandle(page: InboxPage): void {
     const key = button.dataset.inboxEntryKey ?? "", to = button.dataset.inboxAction as AttentionStatus;
     if (!host.scope.alive || !key || !to || inFlight.has(key)) return;
     const row = page.rowOf(key), status = button.closest<HTMLElement>("[data-inbox-detail]")?.querySelector<HTMLElement>("[data-inbox-action-status]");
-    const from = (row?.dataset.inboxStatus ?? (to === "open" ? "done" : "open")) as AttentionStatus;
-    const title = titleOf(row);
+    if (!row) return;
+    const change = changeFor(row, to, button), result = outcome();
     inFlight.add(key);
-    let revision: number;
     try {
       if (status) status.hidden = true;
-      ({ revision } = await window.molisBusy!(button, () => page.write(key, to, Number(button.dataset.inboxRevision))));
-    } catch (error) {
-      if (host.scope.alive && !isAbort(error) && status?.isConnected) { status.hidden = false; molisWorkRequest.show(status, error); }
-      return;
+      let entry: InboxActionEntry;
+      try { entry = await window.molisBusy!(button, () => page.write(key, to, change.revision)); }
+      catch (error) {
+        if (host.scope.alive && !isAbort(error) && status?.isConnected) { status.hidden = false; molisWorkRequest.show(status, error); }
+        return;
+      }
+      if (!host.scope.alive) return;
+      if (settle(page, result, change, entry)) {
+        const advance = to !== "open" && state.selected === key;
+        const next = advance ? nextWaiting(page, key) : "";
+        page.applyView(); page.paintPicks();
+        if (advance) { if (next) page.open(next, true); else page.collapse(true); }
+      }
+      await finish(page, inFlight, result);
     } finally { inFlight.delete(key); }
-    if (!host.scope.alive) return;
-    const advance = to !== "open" && state.selected === key;
-    const next = advance ? nextWaiting(page, key) : "";
-    settleRow(row, to); page.applyView(); page.paintPicks();
-    if (advance) { if (next) page.open(next, true); else page.collapse(true); }
-    await page.refreshEntries([key]).catch(error => reportFailure(page, error));
-    if (host.scope.alive) offerUndo(page, inFlight, [{ key, title, from, to, revision }]);
   };
 
   page.batch = async (action, button) => {
@@ -184,38 +219,34 @@ export function installHandle(page: InboxPage): void {
       .filter(row => !inFlight.has(keyOf(row)) && (to === "open" ? !isActive(row.dataset.inboxStatus) : isActive(row.dataset.inboxStatus)));
     if (!rows.length) return;
     const at = Math.max(0, page.shownRows().indexOf(rows[0]!));
-    const changes: Change[] = [];
-    let refused: { count: number; error: unknown } | undefined;
+    const changes = rows.map(row => changeFor(row, to)), result = outcome();
     let aborted = false;
-    for (const row of rows) inFlight.add(keyOf(row));
+    for (const change of changes) inFlight.add(change.key);
     try {
       await window.molisBusy!(button, async () => {
-        for (const row of rows) {
+        for (const change of changes) {
           if (!host.scope.alive) { aborted = true; return; }
-          const key = keyOf(row), from = row.dataset.inboxStatus as AttentionStatus;
           try {
-            const { revision } = await page.write(key, to, Number(row.dataset.inboxRevision));
+            const entry = await page.write(change.key, to, change.revision);
             if (!host.scope.alive) { aborted = true; return; }
-            changes.push({ key, title: titleOf(row), from, to, revision });
-            settleRow(row, to);
+            settle(page, result, change, entry);
           } catch (error) {
             if (isAbort(error)) throw error;
-            refused = { count: (refused?.count ?? 0) + 1, error: refused?.error ?? error };
+            result.errors.push(error);
           }
         }
       });
     } catch (error) {
       if (isAbort(error)) aborted = true;
       else reportFailure(page, error);
-    } finally { for (const row of rows) inFlight.delete(keyOf(row)); }
+    } finally { for (const change of changes) inFlight.delete(change.key); }
     if (aborted || !host.scope.alive) return;
-    for (const change of changes) state.picked.delete(change.key);
+    for (const change of result.applied) state.picked.delete(change.key);
     page.paintPicks();
-    const leaving = changes.flatMap(change => inView(to, state.view) ? [] : page.rowOf(change.key) ?? []);
+    const leaving = result.applied.flatMap(change => inView(to, state.view) ? [] : page.rowOf(change.key) ?? []);
     if (leaving.length) await stepOutRows(page, leaving); else page.applyView();
     if (!host.scope.alive) return;
     landFocus(page, at);
-    if (changes.length) await page.refreshEntries(changes.map(change => change.key)).catch(error => reportFailure(page, error));
-    if (host.scope.alive && (changes.length || refused)) offerUndo(page, inFlight, changes, refused);
+    await finish(page, inFlight, result);
   };
 }

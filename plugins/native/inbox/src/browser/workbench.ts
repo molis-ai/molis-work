@@ -63,9 +63,14 @@ const compactDate = (at: string): string => formatDirectoryDate(at, uiText, { cl
 
 export const inboxPrimitives: InboxUiPrimitives = { escape: escapeHtml, icon, get text() { return uiText.text; }, formatDate: compactDate };
 
-export function inboxStageBody(page: UiPageData<unknown>, routePrefix: string, locale: string): string {
+export function inboxStageData(page: UiPageData<unknown>): InboxStageData {
   const data = page.data as InboxStageData | undefined;
   if (!data) throw new Error(uiText.text("inbox.ui.stage-data-unavailable"));
+  return data;
+}
+
+export function inboxStageBody(page: UiPageData<unknown>, routePrefix: string, locale: string): string {
+  const data = inboxStageData(page);
   return renderInboxWorkbench({
     entries: inboxStageEntries(data, routePrefix, inboxPrimitives.text),
     partial: data.partial, judgment: data.judgment, primitives: inboxPrimitives, locale,
@@ -97,6 +102,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
       },
       body: `
       ${model.partial ? `<p class="inbox-partial" role="status">${uiText("inbox.ui.partial-load")}</p>` : ""}
+      <p class="mw-action-status inbox-action-status" data-inbox-refresh-error aria-live="polite" hidden></p>
       <div class="mw-empty inbox-empty" data-inbox-empty${empty ? "" : " hidden"}>
         <span class="mw-empty__mark">${p.icon("inbox")}</span>
         <strong data-inbox-empty-title>${empty ? p.escape(empty.title) : ""}</strong>

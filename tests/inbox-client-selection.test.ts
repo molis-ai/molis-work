@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 interface DetailStub {
   dataset: { inboxDetail: string };
@@ -220,9 +220,7 @@ test("Inbox client suppresses AbortError (DOMException and plain Error) and acti
   assert.deepEqual({ ...(toast.options as Record<string, unknown>) }, { tone: "error" });
 });
 
-test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes picks via paintPicks in stepOut, and never swallows batch AbortError", async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-
+function interactiveFixture() {
   class FakeEl extends EventTarget {
     hidden = false;
     disabled = false;
@@ -269,6 +267,8 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
         if (part === '[role="listbox"]') return this.attrs.get("role") === "listbox";
         if (part === '[role="option"]') return this.attrs.get("role") === "option";
         if (part === "[data-inbox-row]") return "inboxRow" in this.dataset;
+        if (part === "[data-inbox-detail]") return "inboxDetail" in this.dataset;
+        if (part === "[data-inbox-action]") return "inboxAction" in this.dataset;
         if (part === "[data-inbox-done]") return "inboxDone" in this.dataset;
         if (part === "[data-inbox-batch-count]") return "inboxBatchCount" in this.dataset;
         if (part === "[data-inbox-batch-action]") return "inboxBatchAction" in this.dataset;
@@ -297,7 +297,9 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
 
   const mountInteractive = (opts: {
     still?: boolean;
-    onWrite?: (key: string, status: string) => Promise<{ revision: number; status: string }>;
+    locale?: string;
+    entryKeys?: string[];
+    onWrite?: (key: string, status: string, revision: number) => Promise<{ revision: number; status: string }>;
     onRefreshEntries?: () => Promise<unknown>;
   } = {}) => {
     let alive = true;
@@ -305,16 +307,25 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     const toasts: ToastRecord[] = [];
     const reflowCalls: unknown[] = [];
     let refreshCalls = 0;
+    let refresh: (event: { signal: AbortSignal }) => Promise<void>;
+    const notice = new FakeEl();
+    notice.hidden = true;
 
     const list = new FakeEl("listbox");
-    const rows = ["e1", "e2"].map((key, idx) => {
+    const rows = (opts.entryKeys ?? ["e1", "e2"]).map((key, idx) => {
       const row = new FakeEl("option");
       row.dataset = { inboxRow: "", inboxEntryKey: key, inboxStatus: "open", inboxRevision: "1", frameAssetTitle: `Item ${idx + 1}` };
       const mark = new FakeEl();
       mark.dataset = { inboxDone: "" };
       row.appendChild(mark);
       list.appendChild(row);
-      return { row, mark };
+      const detail = new FakeEl();
+      detail.dataset = { inboxDetail: key };
+      detail.hidden = true;
+      const done = new FakeEl();
+      done.dataset = { inboxAction: "done", inboxEntryKey: key, inboxRevision: "1" };
+      detail.appendChild(done);
+      return { row, mark, detail, done };
     });
 
     const bar = new FakeEl();
@@ -337,7 +348,10 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     const root = Object.assign(new FakeEl(), {
       ownerDocument: doc,
       querySelector(selector: string) {
+        const detail = rows.find(entry => selector === '[data-inbox-detail="' + entry.detail.dataset.inboxDetail + '"]');
+        if (detail) return detail.detail;
         if (selector === "[data-inbox-rows]") return list;
+        if (selector === "[data-inbox-refresh-error]") return notice;
         if (selector === "[data-inbox-batch]") return bar;
         if (selector === "[data-inbox-batch-count]") return batchCount;
         const rowMatch = /data-inbox-entry-key="([^"]+)"/u.exec(selector);
@@ -346,6 +360,7 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
       },
       querySelectorAll(selector: string) {
         if (selector === "[data-inbox-rows] [data-inbox-row]" || selector === "[data-inbox-row]") return rows.map(entry => entry.row);
+        if (selector === "[data-inbox-detail]") return rows.map(entry => entry.detail);
         if (selector === "[data-inbox-batch-action]") return [doneBtn, clearBtn];
         return [];
       },
@@ -357,7 +372,9 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
       molisBusy: <T>(_btn: unknown, work: () => Promise<T>) => work(),
     });
 
-    const script = `${pageTextScriptForPacks("zh", chinesePagePacks("inbox"))}\n(${pageClientScript("inbox")})`;
+    const locale = opts.locale ?? "zh";
+    const packs = [shippedPagePack("workbench", locale), shippedPagePack("inbox", locale)];
+    const script = `${pageTextScriptForPacks(locale, packs)}\n(${pageClientScript("inbox")})`;
     const factory = runInNewContext(script, {
       AbortController,
       AbortSignal,
@@ -381,14 +398,14 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
             const match = /\/entries\/([^/]+)\/status$/u.exec(url);
             const key = match ? decodeURIComponent(match[1]!) : "";
             const status = String(init.body?.status ?? "done");
-            const entry = opts.onWrite ? await opts.onWrite(key, status) : { revision: 2, status };
+            const entry = opts.onWrite ? await opts.onWrite(key, status, Number(init.body?.seen_revision)) : { revision: 1, status };
             return { entry };
           }
           return { items: [], next_cursor: null };
         },
         {
           text: (failure: unknown) => ((failure as { name?: string } | null)?.name === "AbortError" ? "" : failure instanceof Error ? failure.message : String(failure)),
-          show: () => {},
+          show: (node: FakeEl, failure: Error) => { node.textContent = failure.message; },
         },
       ),
     }) as (host: Record<string, unknown>) => void;
@@ -413,7 +430,7 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
         frame() {},
         whenVisible(start: (signal: AbortSignal) => void) { start(controller.signal); },
       },
-      onRefresh: () => () => {},
+      onRefresh: (handler: typeof refresh) => { refresh = handler; return () => {}; },
       route: (path: string) => path,
       pluginRoute: (path: string) => path,
       openItem() {},
@@ -439,8 +456,11 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     };
 
     return {
-      list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls,
+      root, list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls,
+      text: pageTextForPacks(locale, packs),
+      undo: () => (toasts.at(-1)?.options as { undo?: () => void } | undefined)?.undo,
       refreshCalls: () => refreshCalls,
+      notice, triggerRefresh: () => refresh({ signal: controller.signal }),
       unmount() { alive = false; controller.abort(); },
       clickTarget,
       keydownOn,
@@ -449,6 +469,13 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
 
   const drain = async () => { for (let i = 0; i < 8; i += 1) await new Promise<void>(resolve => setImmediate(resolve)); };
 
+  return { mountInteractive, drain };
+}
+
+test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes picks via paintPicks in stepOut, and never swallows batch AbortError", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+
+  const { mountInteractive, drain } = interactiveFixture();
   // 1. Aborting during stepOut's 320ms pause produces zero reflow, zero refreshEntries, and zero toast.
   {
     const m = mountInteractive({ still: false });
@@ -522,4 +549,120 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     assert.equal(m.refreshCalls(), 0, "aborted batch must not refreshEntries");
     assert.equal(m.toasts.length, 0, "aborted batch must not show undo or error toast");
   }
+});
+
+const readFailed = async () => { throw new Error("Disconnected"); };
+
+test("IPRV-01 Inbox keeps the entry open when a source update wins while the detail is being handled", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  for (const locale of ["zh", "en", "ja"]) {
+    const pending = Promise.withResolvers<{ status: string; revision: number }>();
+    const m = mountInteractive({ still: true, locale, onWrite: () => pending.promise, onRefreshEntries: readFailed });
+    const [first, second] = m.rows;
+    m.clickTarget(m.list, first!.row);
+    assert.equal(first!.detail.hidden, false);
+    m.clickTarget(m.root, first!.done);
+    pending.resolve({ revision: 2, status: "open" });
+    await drain();
+    assert.equal(first!.row.hidden, false);
+    assert.equal(first!.detail.hidden, false);
+    assert.equal(second!.detail.hidden, true);
+    assert.equal(m.undo(), undefined);
+    assert.equal(m.refreshCalls(), 1);
+    assert.ok(m.toasts.at(-1)?.message.includes(m.text("inbox.error.entry-changed")));
+  }
+});
+
+test("IPRV-01 Inbox only undoes the original revision, never a new item in the same status", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  const pending = Promise.withResolvers<{ status: string; revision: number }>();
+  const m = mountInteractive({ still: true, onWrite: () => pending.promise, onRefreshEntries: readFailed });
+  const { row, mark } = m.rows[0]!;
+  m.clickTarget(m.list, mark);
+  pending.resolve({ revision: 2, status: "done" });
+  await drain();
+  assert.equal(m.undo(), undefined);
+  assert.equal(row.dataset.inboxRevision, "1", "a failed read never promotes old content to the unseen revision");
+  assert.equal(mark.classes.has("is-done"), false);
+});
+
+test("IPRV-01 A partial Inbox batch retains the remaining selection, undoes only applied items and retries after reads fail", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  for (const newer of [true, false]) {
+    const sent: Array<[string, string, number]> = [];
+    const m = mountInteractive({ still: true, onRefreshEntries: readFailed, onWrite: async (key, status, revision) => {
+      sent.push([key, status, revision]);
+      if (sent.length === 2) {
+        if (newer) return { revision: 2, status: "open" };
+        throw new Error("Retry this one");
+      }
+      return { revision, status };
+    } });
+    const [first, second] = m.rows;
+    m.clickTarget(m.list, first!.row, { ctrlKey: true });
+    m.clickTarget(m.list, second!.row, { ctrlKey: true });
+    m.clickTarget(m.bar, m.doneBtn);
+    await drain();
+    assert.equal(first!.row.hidden, true);
+    assert.equal(second!.row.hidden, false);
+    assert.equal(m.batchCount.textContent, m.text("inbox.batch.count", { count: 1 }));
+    assert.equal(second!.row.getAttribute("aria-selected"), "true");
+    const undo = m.undo();
+    assert.ok(undo);
+    undo();
+    await drain();
+    assert.deepEqual(sent, [["e1", "done", 1], ["e2", "done", 1], ["e1", "open", 1]]);
+    assert.equal(first!.row.hidden, false);
+    assert.equal(first!.mark.classes.has("is-done"), false);
+    assert.equal(second!.row.getAttribute("aria-selected"), "true");
+    if (newer) second!.row.dataset.inboxRevision = "2"; // A later refresh has loaded the new item.
+    m.clickTarget(m.bar, m.doneBtn);
+    await drain();
+    assert.deepEqual(sent.slice(3), [["e2", "done", newer ? 2 : 1]]);
+    assert.equal(second!.row.hidden, true);
+    assert.equal(m.bar.hidden, true);
+  }
+});
+
+test("IPRV-01 A later Inbox update in the same status makes the previous undo stale", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  let count = 0;
+  const m = mountInteractive({ still: true, onRefreshEntries: readFailed, onWrite: async (_key, status, revision) => {
+    count++;
+    return { revision, status };
+  } });
+  const { row, mark } = m.rows[0]!;
+  m.clickTarget(m.list, mark);
+  await drain();
+  const undo = m.undo();
+  assert.ok(undo);
+  await m.triggerRefresh();
+  assert.equal(m.notice.hidden, false);
+  assert.equal(m.undo(), undo, "a later list read failure preserves undo");
+  row.dataset.inboxRevision = "2";
+  undo();
+  await drain();
+  assert.equal(count, 1);
+  assert.equal(row.dataset.inboxStatus, "done");
+});
+
+test("IPRV-01 Late Inbox undo does not open over another entry chosen while it was saving", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  const pending = Promise.withResolvers<{ status: string; revision: number }>();
+  const m = mountInteractive({ still: true, entryKeys: ["e1", "e2", "e3"], onRefreshEntries: readFailed,
+    onWrite: async (_key, status, revision) => status === "open" ? pending.promise : { revision, status } });
+  const [first, second, third] = m.rows;
+  m.clickTarget(m.list, first!.row);
+  m.clickTarget(m.root, first!.done);
+  await drain();
+  assert.equal(second!.detail.hidden, false);
+  const undo = m.undo();
+  assert.ok(undo);
+  undo();
+  m.clickTarget(m.list, third!.row);
+  pending.resolve({ status: "open", revision: 1 });
+  await drain();
+  assert.equal(first!.row.hidden, false);
+  assert.equal(third!.detail.hidden, false);
+  assert.equal(first!.detail.hidden, true);
 });

@@ -226,6 +226,14 @@
     "inbox.empty.back-view": "Back to {view}",
     "inbox.row.mark-handled": "Mark as handled: {title}",
     "inbox.row.reopen": "Reopen: {title}",
+    "inbox.note.changed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item changed. Check its current status.",
+        "other": "{count} items changed. Check their current status."
+      }
+    },
+    "inbox.note.undone-refresh-failed": "Undone. Couldn’t refresh the Inbox list.",
     "inbox.note.done": "Handled “{title}”",
     "inbox.note.dismissed": "Ignored “{title}”",
     "inbox.note.reopened": "Reopened “{title}”",

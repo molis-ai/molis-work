@@ -3,10 +3,10 @@ import { codeOf, collectPages, composing, createElement as makeEl, isAbortError,
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { InboxPagesResult, InboxStageData } from "../actions.js";
+import type { InboxActionEntry, InboxPagesResult, InboxStageData, InboxStageSubject } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
 import { inboxStatusLabel, isActiveInboxStatus } from "../projection.js";
-import { INBOX_VIEWS, inboxStageBody, type InboxView } from "./workbench.js";
+import { INBOX_VIEWS, inboxStageBody, inboxStageData, type InboxView } from "./workbench.js";
 import { affectedEntryKeys, focusFallback, inView, installSelect, installViews, keyOf, patchInboxEntries, replaceInboxStage, titleOf, type InboxHost, type InboxPage } from "./page.js";
 import { installHandle } from "./handle.js";
 
@@ -348,27 +348,44 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
     const next = at < 0 ? undefined : shown[at + by];
     if (next) open(keyOf(next), true);
   };
+  // Keep the names already on this page. A status receipt can redraw the same version if reading the list fails.
+  const subjects = new Map<string, InboxStageSubject>();
+  const remember = (data: InboxStageData, keys?: readonly string[]) => {
+    if (keys) for (const key of keys) subjects.delete(key);
+    else subjects.clear();
+    for (const subject of data.subjects) subjects.set(subject.entry_key, subject);
+  };
+  remember(inboxStageData(host.view.initial));
   let stageReads = Promise.resolve();
-  const refresh = (event?: Pick<RefreshEvent, "signal" | "target">) => {
+  const refresh = (event?: Pick<RefreshEvent, "signal" | "target">, saved?: readonly InboxActionEntry[]) => {
     const signal = event ? AbortSignal.any([event.signal, visibleSignal()]) : visibleSignal();
     const load = async () => {
       signal.throwIfAborted();
-      const keys = event?.target?.subjects?.length ? affectedEntryKeys(root, event.target.subjects) : undefined;
+      let keys = event?.target?.subjects?.length ? affectedEntryKeys(root, event.target.subjects) : undefined;
       if (keys && !keys.length) return;
-      let apply: () => void;
+      let data: InboxStageData, html: string | undefined, failed: unknown;
       try {
-        if (keys) {
-          const data = await host.invokeAction<InboxStageData>({ capability_id: "inbox.stage.read" }, { entry_keys: keys });
-          apply = () => patchInboxEntries(root, routePrefix, keys, data);
-        } else {
-          const html = draw(await host.view.readData({ signal }));
-          apply = () => replaceInboxStage(root, html);
+        if (keys) data = await host.invokeAction<InboxStageData>({ capability_id: "inbox.stage.read" }, { entry_keys: keys });
+        else {
+          const result = await host.view.readData({ signal });
+          html = draw(result);
+          data = inboxStageData(result);
         }
       } catch (failure) {
         signal.throwIfAborted();
-        const reason = molisWorkRequest.text(failure);
-        if (reason && failure instanceof Error) failure.message = uiText.text("inbox.client.list-refresh-failed-input-kept") + " " + reason;
-        throw failure;
+        if (isAbortError(failure) || codeOf(failure) === "actions.cancelled") throw failure;
+        const entries = saved?.filter(entry => {
+          const row = rowOf(entry.entry_key);
+          return row && Number(row.dataset.inboxRevision) === entry.revision && row.dataset.inboxStatus === entry.status && subjects.has(entry.entry_key);
+        });
+        if (!entries?.length) {
+          const reason = molisWorkRequest.text(failure);
+          if (reason && failure instanceof Error) failure.message = uiText.text("inbox.client.list-refresh-failed-input-kept") + " " + reason;
+          throw failure;
+        }
+        failed = failure;
+        keys = entries.map(entry => entry.entry_key);
+        data = { entries, subjects: keys.map(key => subjects.get(key)!), judgments: [] };
       }
       signal.throwIfAborted(); host.scope.assertCurrent(signal);
       const list = q("[data-inbox-list]"), scroll = list?.scrollTop ?? 0;
@@ -382,7 +399,11 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
       const focusAt = focusRow ? page.shownRows().indexOf(focusRow) : -1;
       const focusDetail = Boolean(active?.closest("[data-inbox-detail]"));
       const menuChoice = active?.closest(":popover-open") && active instanceof HTMLElement ? active.dataset.inboxComposeMode : undefined;
-      apply();
+      if (keys) patchInboxEntries(root, routePrefix, keys, data);
+      else replaceInboxStage(root, html!);
+      remember(data, keys);
+      const notice = q("[data-inbox-refresh-error]");
+      if (!failed && notice) notice.hidden = true;
       // The open entry stays open through a refresh, whatever happened to it: its page is drawn again around the same original.
       if (selected && (!keys || keys.includes(selected))) {
         const reading = detailOf(selected);
@@ -421,6 +442,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
         } else if (focusRow || focusDetail) focusFallback(page, focusAt);
       }
       if (q<HTMLDialogElement>("[data-inbox-compose]")?.open) compose.updateMaterials();
+      if (failed) throw failed;
       try { await compose.results(keys, signal); }
       catch (failure) {
         signal.throwIfAborted();
@@ -471,11 +493,11 @@ export function inboxClient(host: InboxHost): void {
   const page: InboxPage = {
     host, root, state, q, all, rows, rowOf, shownRows: () => rows().filter(row => !row.hidden),
     write: async (key: string, status: AttentionStatus, revision?: number) => {
-      const { entry } = await molisWorkRequest<{ entry: { revision: number; status: AttentionStatus } }>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
+      const { entry } = await molisWorkRequest<{ entry: InboxActionEntry }>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
         { scope, method: "POST", body: { status, ...(revision && revision > 0 ? { seen_revision: revision } : {}) } });
       return entry;
     },
-    refreshEntries: keys => stage.refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } }),
+    refreshEntries: (keys, saved) => stage.refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } }, saved),
     open: (key, focus) => { stage.open(key, focus); },
     collapse: focusRow => {
       // A directory entry owns an item tab. Let the workbench activate its list and persist that choice.
@@ -488,7 +510,10 @@ export function inboxClient(host: InboxHost): void {
   const compose = createComposeController(ctx);
   const stage = createStageController(ctx, compose);
   installViews(page); installSelect(page); installHandle(page); page.applyView(); page.paintPicks();
-  const off = host.onRefresh?.(({ signal, target }) => stage.refresh({ signal, target }).catch(failure => { if (!signal.aborted) error(failure); }));
+  // A background read can fail after the write's own refresh. Keep the workbench toast available for undo.
+  const off = host.onRefresh?.(({ signal, target }) => stage.refresh({ signal, target }).catch(failure => {
+    if (!signal.aborted) error(failure, q("[data-inbox-detail]:not([hidden]) [data-inbox-action-status]") ?? q("[data-inbox-refresh-error]"));
+  }));
   if (off) scope.own(off);
   listen("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; directory?: DirectoryPageQuery }>).detail;

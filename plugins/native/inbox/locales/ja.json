@@ -214,6 +214,8 @@
     "inbox.empty.back-view": "「{view}」に戻る",
     "inbox.row.mark-handled": "処理済みにする：{title}",
     "inbox.row.reopen": "再開する：{title}",
+    "inbox.note.changed": "{count} 件の項目が更新されました。現在の状態をご確認ください。",
+    "inbox.note.undone-refresh-failed": "元に戻しましたが、受信箱の一覧を更新できませんでした。",
     "inbox.note.done": "「{title}」を処理済みにしました",
     "inbox.note.dismissed": "「{title}」を無視しました",
     "inbox.note.reopened": "「{title}」を再開しました",

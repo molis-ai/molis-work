@@ -2,7 +2,7 @@ import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { InboxStageData } from "../actions.js";
+import type { InboxActionEntry, InboxStageData } from "../actions.js";
 import { compareInboxRows, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
 
@@ -37,9 +37,9 @@ export interface InboxPage {
   shownRows(): HTMLElement[];
   rowOf(key: string): HTMLElement | null;
   /** A status write of the person's own: it is not given up when they open another entry or go back to the list. */
-  write(key: string, status: AttentionStatus, revision?: number): Promise<{ revision: number; status: AttentionStatus }>;
+  write(key: string, status: AttentionStatus, revision?: number): Promise<InboxActionEntry>;
   /** Reads these entries again and draws them (their rows and details); the open entry stays open. */
-  refreshEntries(keys: readonly string[]): Promise<void>;
+  refreshEntries(keys: readonly string[], saved?: readonly InboxActionEntry[]): Promise<void>;
   /** Opens an entry in the reading page; `focus` puts the keyboard on its title. */
   open(key: string, focus?: boolean): void;
   /** Back to the list; `focusRow` puts the keyboard on the row that was open. */

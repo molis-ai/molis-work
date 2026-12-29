@@ -1,5 +1,5 @@
 import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { isAbortError, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
@@ -28,7 +28,7 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
 function fromSource(name: string | undefined, message: string): string {
   if (!name) return message;
   const named = uiText.text("common.punctuation.label-value", { label: name, value: message });
-  return named.length <= 4_000 ? named : message;
+  return toastText(named, () => message);
 }
 
 function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncAnswer, name?: string): void {

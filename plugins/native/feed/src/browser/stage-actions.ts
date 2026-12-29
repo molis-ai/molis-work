@@ -1,4 +1,4 @@
-import { composing, INTERACTION_CREDENTIAL_TTL_MS, isCraftStill, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, INTERACTION_CREDENTIAL_TTL_MS, isCraftStill, reflow, waitForMotion, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;
@@ -145,9 +145,8 @@ async function ignoreItem(
     if (stayed(view)) release();
   }
   // The message is ignored: the person is told wherever they are by now, with the way back.
-  // The frame drops a toast over 4,000 UTF-16 units, including its Undo. Omit the title instead of cutting it.
   const notice = uiText.text("feed.stage.ignored-title", { title });
-  host.showToast(notice.length <= 4_000 ? notice : uiText.text("feed.ui.ignored"), { undo: () => void unignoreItem(page, unignoring, itemId) });
+  host.showToast(toastText(notice, () => uiText.text("feed.ui.ignored")), { undo: () => void unignoreItem(page, unignoring, itemId) });
   await page.reread(view, page.refreshSubject("feed_item", itemId));
 }
 

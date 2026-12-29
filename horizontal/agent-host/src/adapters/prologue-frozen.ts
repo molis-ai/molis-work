@@ -44,7 +44,8 @@ export function fitsModelInput(contextTokens: number | undefined, outputTokens: 
 /**
  * How much of a round's memories the runtime carries: a tenth of the window, less what the directory of the person's cards takes. Neither is ever
  * taken out to make room, so together they stay within that tenth, however many cards there are: a small window that held more could send nothing
- * again. What has no room is in the look-up's own answer, which is shortened as any other is.
+ * again. In a window so small that the directory fills the tenth by itself, none is carried. What has no room is in the look-up's own answer, which
+ * is shortened as any other is.
  */
 export const memoryTokens = (window: number | undefined, directory: string): number =>
   Math.max(0, Math.floor((window ?? DEFAULT_CONTEXT_WINDOW_TOKENS) / 10) - createConservativeCounter().count(directory).tokens);

@@ -163,13 +163,14 @@ test("the directory and what a round opened share one tenth of the window: with 
   for (let at = 0; at < 40; at++) await keep(`K${at} ` + "说".repeat(250));
   const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!)]);
   assert.equal(first.phase, "completed", first.stop_reason ?? undefined);
+  assert.ok(JSON.stringify(sent[0]).includes("第 12 类内容"), "the round was told of every card by name");
   assert.ok(words(sent.at(-1)!).some(text => text.startsWith("K")), "what is left of the tenth still brings some of the card");
   for (const text of ["zwoelf", "sieben"]) { const next = await round(talk, [], text); assert.equal(next.phase, "completed", next.stop_reason ?? undefined); }
 });
 
 test("MR-26 two cards opened in one round, with room for one: the next round is given the one whose words are in no answer", { timeout: 180_000 }, async t => {
   const { sent, keep, round, f } = await scripted(t, 64_000);
-  const [here, there] = ["A", "B"].map(card => Array.from({ length: 17 }, (_, n) => `${card}${String(n).padStart(2, "0")} ` + "说".repeat(250))) as [string[], string[]];
+  const [here, there] = ["A", "B"].map(card => Array.from({ length: 15 }, (_, n) => `${card}${String(n).padStart(2, "0")} ` + "说".repeat(250))) as [string[], string[]];
   for (const text of here) await keep(text);
   for (const text of there) await keep(text, CARDS[1]!);
   const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!), open(CARDS[1]!)]);

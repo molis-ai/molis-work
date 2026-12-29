@@ -3,10 +3,12 @@ import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/ser
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionAvailability, type ActionDefinition, type ActionError, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
-import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
+import type { MaterialExtractor, MaterialPage, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { admitInput } from "./action-schema.js";
 import type { StoredMaterialUse } from "./material-use.js";
+export interface ShelfSlide { number: number; total: number; preview?: MaterialPage["preview"] }
+
 export type { ShelfAdmitActionInput, ShelfRunJobInput, ShelfTryRecipeInput } from "./action-schema.js";
 
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;

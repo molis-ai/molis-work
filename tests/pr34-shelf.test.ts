@@ -442,7 +442,12 @@ function makeShelfFixture() {
   const bench = doc.createElement("section");
   const directory = doc.createElement("div");
   const stageWorkspace = doc.createElement("div");
+  stageWorkspace.setAttribute("data-shelf-stage-workspace", "");
   stageWorkspace.hidden = true;
+  const extra = doc.createElement("div");
+  extra.setAttribute("data-shelf-extra", "");
+  const note = doc.createElement("dialog");
+  note.setAttribute("data-shelf-note-dialog", "");
   const stage = doc.createElement("div");
   const preview = doc.createElement("div");
   const bar = doc.createElement("div");
@@ -460,9 +465,10 @@ function makeShelfFixture() {
   const readErr = doc.createElement("div");
   readErr.setAttribute("data-shelf-read-error", "");
   readErr.hidden = true;
-  directory.append(readErr);
-  bench.append(directory, stageWorkspace, hint, choiceWrap, stage);
-  stageWorkspace.append(preview, bar);
+  bench.append(directory, note);
+  directory.append(readErr, stageWorkspace);
+  stageWorkspace.append(stage);
+  stage.append(preview, bar, hint, choiceWrap, extra);
   doc.body.append(bench);
 
   const listeners: Array<{ target: EventTarget | FakeElement | FakeDocument; name: string; fn: Listener }> = [];
@@ -673,7 +679,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
   assert.equal(shown.length, 0);
 });
 
-test("P1-39 bench sample and use-material actions surface failures via molisWorkRequest.show without unhandled rejections", async () => {
+test("P1-39 empty list sample and inline use-material actions surface failures via molisWorkRequest.show without unhandled rejections", async () => {
   const { doc, page, hint, stageWorkspace } = makeShelfFixture();
   const sampleError = new Error("sample write failed");
   const useError = new Error("use-material failed");
@@ -686,8 +692,10 @@ test("P1-39 bench sample and use-material actions surface failures via molisWork
 
   const sampleBtn = doc.createElement("button");
   sampleBtn.setAttribute("data-shelf-sample", "");
-  page.preview.append(sampleBtn);
-  await benchClick(page, new FakeEvent("click", { target: sampleBtn }));
+  const { installDirectory } = await loadShelfModule<{ installDirectory(p: typeof page): void }>("directory", realm);
+  installDirectory(page);
+  page.directory.append(sampleBtn);
+  await page.directory.dispatch(new FakeEvent("click", { target: sampleBtn }));
   assert.equal(stageWorkspace.hidden, false);
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, sampleError);

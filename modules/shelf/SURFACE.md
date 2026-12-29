@@ -1,6 +1,6 @@
 # 置物架入口
 
-置物架在侧栏展示材料、处理结果和剪贴板记录。材料和结果是个人副本。编辑、隐藏或删除副本，原件和已存入项目的文档都保持不变。
+置物架在侧栏展示材料、处理结果和剪贴板记录。材料和结果是个人副本。编辑、隐藏或删除副本，原件和已存入项目的文档都保持不变。单击一行在下方展开，再次单击收起。放大阅读、编辑副本、确认和对照都在原面板内完成。
 
 平台把 `system.shelf` 作为常驻部件启动一次。[createShelfPart](src/surface/part.ts) 注册动作、路由、侧栏和设置页。包名是 `@molis-ai/molis-work-module-shelf`，界面和动作从 `@molis-ai/molis-work-module-shelf/surface` 导出。存储与同步见 [README](README.md)，布局与交互见[设计指南](../../docs/design/DESIGN.md#product-surfaces)。
 
@@ -43,7 +43,7 @@
 - 文件字节经 `shelf.items.admit` 与 `shelf.items.admit-folder` 传入。仅本机界面可经 `shelf.items.original` 和 `materials:original` 登记原件。路径由平台保管，任务启动前按摘要检查原件（D3）。
 - `POST /items` 只在请求仅含 `text` 且内容是单个 HTTP(S) 网址时尝试读取网页。带有文件信息、敏感标志或 `capture: false` 的文字只保存原内容，不自动读取网页。助理输入框不可用时暂存的网址不触发读取。
 - `shelf.items.capture` 与 `shelf.clipboard.material` 声明 `materials:fetch` 和 `materials:fetch_local`。本人从本机直接操作时，HTTP 回环地址由 `materials.readLocalPage` 处理（S-44）。工作台粘贴入口通过 `materials.readSource` 核对本次提交的确切网址（D-19）。代理配置错误会显示处理建议。保存前复查权限，已删除的剪贴板记录不会生成新材料。
-- `shelf.subject.read` 需要 `shelf:read`，支持分页读取文字副本。读取文档用 `shelf.documents.read`，还需 `materials:read`。页面通过 `host.loadMedia` 预览 PDF 和支持的图片，其他文档可查看抽取出的文字。
+- `shelf.subject.read` 需要 `shelf:read`，支持分页读取文字副本。读取文档用 `shelf.documents.read`，还需 `materials:read`。页面通过 `host.loadMedia` 预览 PDF 和支持的图片，其他文档可查看抽取出的文字。查看 PPTX 时，页面通过 `shelf.documents.read` 的 `slide` 参数按演示顺序读取当前页文字。无字的页面也保留页码。第一页可显示文件内已有、不超过 512 KiB 的 PNG 或 JPEG 封面。预览不访问外链，封面不发给模型。提取、比较和模型读取仍使用全文。
 - 编辑通过 `shelf.items.edit` 写入。单人本机保存时，`expected_content_hash` 仅供核对。多端并发仍由 `compareAndSet` 保护（S-139、C-12）。个人空间只同步可同步的材料、结果和终态任务。设置、剪贴板、原件路径和运行回执留在本机。
 - 置物架用 [shelfErrors](src/errors.ts) 声明错误，SDK 根据 `kind` 返回 HTTP 状态。界面在显示时解析词典键和参数。模型不可用时沿用模型服务的错误与恢复操作。后台任务按独立的 `job_id` 查询或取消。
 

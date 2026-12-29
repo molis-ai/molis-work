@@ -3,8 +3,8 @@ import { clockLabel, emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } fr
 import { escText, escapeAttr, read } from "./dom.js";
 import { chordLabel } from "../../hotkeys.js";
 import { useNote } from "./material-use.js";
-import { batch, clipById, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
-import { paintPreview, syncShelfStage } from "./preview.js";
+import { batch, cap, clipById, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type ShelfTab, type Snapshot } from "./model.js";
+import { paintPreview, syncOpenRow, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
 const CLIP_PREVIEW = 3;
@@ -29,16 +29,24 @@ function waysIn(page: ShelfPage): string {
   return '<li><dl class="shelf-ways">' + ways.map(([way, how]) => "<div><dt>" + escText(way) + "</dt><dd>" + escText(how) + "</dd></div>").join("") + "</dl></li>";
 }
 
+function fileTitle(item: Item | Child, note = ""): string {
+  const extension = splitDisplayFilename(item.name)?.[1].slice(1).toUpperCase();
+  const type = extension || cap(item.kind);
+  const n = item.size_bytes;
+  const size = !n ? "" : " · " + (n < 1024 ? n + " B" : n < 1024 * 1024 ? Math.ceil(n / 1024) + " KB" : +(n / 1024 / 1024).toFixed(1) + " MB");
+  return '<span class="shelf-file" title="' + escapeAttr(item.name) + '">' + yieldName(item.name)
+    + '<span class="shelf-meta">' + escText(type + size) + '</span>' + note + '</span>';
+}
+
 function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): string {
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
   const line = item.group === "material" ? useOf(page, item) : undefined, note = item.output_truncated ? uiText.text("shelf.rows.incomplete") : line ? useNote(line) : "";
   const copyOp = hasFile(item) && (page.host.nativeFiles || item.kind !== "folder") ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
   return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" aria-keyshortcuts="m" data-shelf-entry>'
-    + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind) + "</span>"
-    + yieldName(item.name)
-    + (note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
-    + (item.group === "result" && !failed ? '<span class="shelf-when">' + escText(clockLabel(item.created_at)) + "</span>" : "")
+    + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind, item.name) + "</span>"
+    + fileTitle(item, note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
+    + (!failed ? '<span class="shelf-when">' + escText(clockLabel(item.created_at)) + "</span>" : "")
     + (failed ? '<span class="shelf-status" role="img" data-mw-state="failed" title="' + uiText.text("shelf.rows.failed") + '" aria-label="' + uiText.text("shelf.rows.failed") + '"></span>' : "")
     + '<span class="shelf-ops">' + copyOp + op("hide", hasFile(item) ? uiText.text("shelf.rows.hide-from-list-keep-the") : uiText.text("shelf.rows.hide-record"), "hide", lock) + op("delete", hasFile(item) ? uiText.text("shelf.rows.delete-copy") : uiText.text("shelf.rows.delete-entry"), "trash", lock, true) + "</span></li>";
 }
@@ -46,7 +54,7 @@ function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): st
 function childHtml(page: ShelfPage, folder: Item, child: Child): string {
   const on = page.selectedChild?.item_id === folder.item_id && page.selectedChild.relative === child.relative;
   return '<li class="shelf-row is-child' + (on ? " is-on" : "") + '" data-shelf-item="' + escapeAttr(folder.item_id) + '" data-shelf-child="' + escapeAttr(child.relative) + '" data-shelf-kind="' + escapeAttr(child.kind) + '" data-shelf-group="material" data-shelf-name="' + escapeAttr(child.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(child.name) + '" aria-selected="' + String(on) + '">'
-    + '<span class="shelf-glyph tone-' + toneForKind(child.kind, "material") + '">' + glyphForKind(child.kind) + "</span>" + yieldName(child.name) + "</li>";
+    + '<span class="shelf-glyph tone-' + toneForKind(child.kind, "material") + '">' + glyphForKind(child.kind, child.name) + "</span>" + fileTitle(child) + "</li>";
 }
 
 function clipHtml(page: ShelfPage, clip: Clip): string {
@@ -74,12 +82,13 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
   const query = (page.search?.value || "").trim().toLowerCase();
   const visible = entries.filter((entry) => !query || String("name" in entry ? entry.name : entry.body).toLowerCase().includes(query));
   if (!visible.length && group === "materials" && !query) {
-    list.innerHTML = emptyMaterials(uiText("shelf.ui.drop-files-here-or-press")) + waysIn(page);
+    list.innerHTML = emptyMaterials(uiText("shelf.ui.drop-files-here-or-press")) + waysIn(page)
+      + '<li><button type="button" class="shelf-act" data-shelf-sample>' + uiText("shelf.panes.try-the-sample-pdf") + '</button></li>';
   } else if (!visible.length) {
     const empty = query ? uiText.text("shelf.rows.no-match") : group === "clipboard" ? uiText.text("shelf.rows.clipboard-is-empty") : uiText.text("shelf.rows.no-results-yet");
     list.innerHTML = '<li class="shelf-empty-line" data-shelf-empty>' + escText(empty) + "</li>";
   } else {
-    const busyId = page.selected && !page.selClip && ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name)) ? page.selected.item_id : "";
+    const busyId = page.selected && !page.selClip && stageBusy(page) ? page.selected.item_id : "";
     const html = group === "clipboard"
       ? (visible as Clip[]).map((clip) => clipHtml(page, clip))
       : withChildren(page, visible as Item[]).map(({ row, child }) => child ? childHtml(page, row, child) : itemHtml(page, row, page.selection.has(row.item_id) && !page.selectedChild, busyId === row.item_id));
@@ -89,12 +98,28 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
       return node.content.firstElementChild as Element;
     }));
   }
-  const count = page.directory.querySelector('[data-shelf-count="' + group + '"]');
-  if (count) count.textContent = String(query ? visible.length : total);
+  const tab = page.directory.querySelector('[data-shelf-tab="' + group + '"]');
+  if (tab) tab.setAttribute("aria-label", tab.textContent + " (" + (query ? visible.length : total) + ")");
+}
+
+function currentTab(page: ShelfPage): ShelfTab {
+  return page.selClip ? "clipboard" : page.selected ? page.selected.group === "result" ? "results" : "materials" : page.tab;
+}
+
+function refreshTab(page: ShelfPage): void {
+  const { directory } = page;
+  for (const group of directory.querySelectorAll<HTMLElement>("[data-shelf-stage-group]")) group.hidden = group.dataset.shelfStageGroup !== page.tab;
+  for (const tab of directory.querySelectorAll<HTMLElement>("[data-shelf-tab]")) tab.setAttribute("aria-pressed", String(tab.dataset.shelfTab === page.tab));
+  syncOpenRow(page);
 }
 
 export function paintLists(page: ShelfPage): void {
   const { directory, snapshot } = page;
+  const tab = currentTab(page);
+  if (tab !== page.tab) {
+    page.returnTo ??= page.tab;
+    page.tab = tab;
+  }
   if (page.selected?.group === "result") page.shownResult = page.selected.item_id;
   const clips = snapshot.clipboard || [];
   const shown = page.search?.value.trim() || page.clipExpanded || clips.length <= CLIP_PREVIEW ? clips : clips.slice(0, CLIP_PREVIEW);
@@ -108,17 +133,21 @@ export function paintLists(page: ShelfPage): void {
   }
   const hint = directory.querySelector<HTMLElement>("[data-shelf-clip-hint]");
   if (hint) hint.hidden = clips.length === 0;
+  refreshTab(page);
   updateFoot(page);
 }
 
 export function updateFoot(page: ShelfPage): void {
-  const foot = page.directory.querySelector("[data-shelf-foot-left]");
-  if (foot) {
-    const picked = page.clipSelection.size || batch(page).length;
-    foot.textContent = picked > 1 ? uiText.text("shelf.rows.count-selected", { count: picked }) : uiText.text("shelf.rows.working-copies");
+  const foot = page.directory.querySelector<HTMLElement>(".shelf-side-foot")!;
+  const clips = page.tab === "clipboard";
+  const count = clips ? page.clipSelection.size : batch(page).length;
+  foot.hidden = !page.multiMode && count < 2;
+  page.directory.classList.toggle("is-picking", !foot.hidden);
+  foot.querySelector("[data-shelf-foot-left]")!.textContent = uiText.text("shelf.rows.count-selected", { count });
+  for (const button of foot.querySelectorAll("button")) {
+    button.hidden = button.hasAttribute("data-shelf-join-batch") !== clips || (button.dataset.shelfPut === "assistant" && count < 2);
+    button.disabled = !count;
   }
-  const all = page.directory.querySelector<HTMLElement>("[data-shelf-put=assistant]"), keys = page.directory.querySelector<HTMLElement>("[data-shelf-foot-right]");
-  if (all && keys) { all.hidden = batch(page).length < 2; keys.hidden = !all.hidden; }
 }
 
 export function setMultiMode(page: ShelfPage, on: boolean): void {
@@ -127,15 +156,20 @@ export function setMultiMode(page: ShelfPage, on: boolean): void {
   if (!entry) return;
   entry.textContent = on ? uiText.text("shelf.rows.finish-selecting") : uiText.text("shelf.rows.select-multiple-files");
   entry.setAttribute("aria-pressed", String(on));
+  updateFoot(page);
 }
 
 function followSelection(page: ShelfPage, selectId: string): void {
   page.editing = false;
+  page.bench.classList.remove("is-reading");
   page.selectedChild = null;
+  if (page.multiMode) setMultiMode(page, false);
   page.selected = itemById(page, selectId) || null;
   page.selClip = page.selected ? null : clipById(page, selectId) || null;
   page.clipSelection = new Set(page.selClip ? [page.selClip.clip_id] : []);
   if (page.selClip) page.clipExpanded = true;
+  const query = page.search?.value.trim().toLowerCase();
+  if (page.search && query && !(page.selected?.name || page.selClip?.body || "").toLowerCase().includes(query)) page.search.value = "";
   page.selection = page.selected ? new Set([page.selected.item_id]) : new Set();
   if (selectId === page.wantedId) {
     page.wantedId = null;
@@ -169,6 +203,8 @@ export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string
   page.loadVersion++;
   page.textVersion++;
   page.textCache.clear();
+  // A refresh of the same immutable document can reuse its current page. Changing owners releases the cover.
+  if (selectId && selectId !== page.selected?.item_id) page.documents.clear();
   page.snapshot = next;
   if (selectId) followSelection(page, selectId);
   else keepSelection(page);
@@ -208,8 +244,10 @@ export async function followElsewhere(page: ShelfPage): Promise<void> {
   }
   if (inHand) return;
   if (openPart(page) === before) { renderBar(page, page.lastBarKind); return; }
+  if (page.bench.dataset.expanded === "true") syncShelfStage(page);
   page.textVersion++;
   page.textCache.clear();
+  page.documents.clear();
   paintPreview(page);
 }
 

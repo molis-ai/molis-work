@@ -1,5 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { joinClips, saveSettings, showAdmissionError } from "./admit.js";
+import { joinClips, saveSettings } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
 import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
@@ -9,12 +9,31 @@ import { applySnapshot, paintLists } from "./rows.js";
 
 type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
 
-/** Back to the lists: nothing is chosen, the stage folds. */
+/** Leave no hidden selection behind a group change, a search or the multi-select controls. */
+export function clearShelfSelection(page: ShelfPage): void {
+  page.selected = page.selClip = page.selectedChild = page.compareSourceId = page.pending = null;
+  page.documents.clear();
+  page.selection.clear();
+  page.clipSelection.clear();
+  page.editing = page.compare = page.arranging = false;
+  page.returnTo = undefined;
+  page.stickyHint = "";
+  expandShelfStage(page, false);
+  paintLists(page);
+  paintPreview(page);
+}
+
+/** Fold back to the original row. A result opened by a run returns to the source list. */
 const collapseClick: Handler = async (page, event) => {
   const back = closest(event, "[data-shelf-collapse]") as HTMLButtonElement | null;
   if (!back) return false;
   event.preventDefault();
   if (back.disabled) return true;
+  if (page.bench.classList.contains("is-reading") && !page.editing && !page.compare) {
+    page.bench.classList.remove("is-reading");
+    syncShelfStage(page);
+    return true;
+  }
   const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
   back.disabled = true;
   if (editor) editor.readOnly = true;
@@ -29,13 +48,13 @@ const collapseClick: Handler = async (page, event) => {
   }
   const current = page.selected?.item_id ?? page.selClip?.clip_id;
   const child = page.selectedChild?.relative;
-  Object.assign(page, { selected: null, selection: new Set(), selClip: null, clipSelection: new Set(), selectedChild: null, pending: null, compare: false, editing: false });
-  expandShelfStage(page, false);
-  paintLists(page);
-  paintPreview(page);
+  page.tab = page.returnTo ?? page.tab;
+  clearShelfSelection(page);
+  if (page.listTop != null) page.directory.querySelector(".shelf-side-scroll")!.scrollTop = page.listTop;
+  page.listTop = undefined;
   const previous = [...page.directory.querySelectorAll<HTMLElement>("[role=option]")].find(row =>
     (row.dataset.shelfItem ?? row.dataset.shelfClip) === current && row.dataset.shelfChild === child);
-  (previous ?? page.search)?.focus({ preventScroll: true });
+  (previous?.checkVisibility() ? previous : page.search)?.focus({ preventScroll: true });
   return true;
 };
 
@@ -82,16 +101,9 @@ const hiddenActionClick: Handler = async (page, event) => {
   return true;
 };
 
-const pickClick: Handler = async (page, event) => {
-  if (closest(event, "[data-shelf=directory]")) return false;
-  if (closest(event, "[data-shelf-pick]") || closest(event, "[data-shelf-act=pick]")) { page.fileInput?.click(); return true; }
-  if (!closest(event, "[data-shelf-sample]")) return false;
-  try {
-    const payload = await post<SnapshotAnswer>(page, "/sample");
-    applySnapshot(page, payload.snapshot, payload.item?.item_id);
-  } catch (error) {
-    showAdmissionError(page, error);
-  }
+const pickClick: Handler = (page, event) => {
+  if (!closest(event, "[data-shelf-act=pick]")) return false;
+  page.fileInput?.click();
   return true;
 };
 
@@ -104,8 +116,8 @@ const choiceClick: Handler = (page, event) => {
   return true;
 };
 
-/** Both ways of making a result into a material must use the same saved copy. */
-export async function useResult(page: ShelfPage): Promise<void> {
+/** Save edits before turning the result into a material. */
+async function useResult(page: ShelfPage): Promise<void> {
   if (!page.selected || page.selected.group !== "result" || !page.selected.relative_path) return;
   const { item_id } = page.selected;
   try {
@@ -159,9 +171,9 @@ const actClick: Handler = async (page, event) => {
 
 const HANDLERS: readonly Handler[] = [collapseClick, putClick, retryClick, sourceClick, moreClick, hiddenActionClick, pickClick, choiceClick, actClick];
 
-/** Clicks outside the directory run through the handlers in turn; the first that takes it ends the turn. */
+/** Only the inline workspace dispatches file commands. */
 export async function benchClick(page: ShelfPage, event: Event): Promise<void> {
-  if (page.directory.contains(event.target as Node)) return;
+  if (!closest(event, "[data-shelf-stage-workspace]")) return;
   const command = closest(event, "[data-shelf-more-menu] :is(button, a)");
   // Send opens the destination picker at the command's bounds. Keep it visible until the handler dispatches.
   for (const handler of HANDLERS) if (await handler(page, event)) break;

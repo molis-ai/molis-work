@@ -8,7 +8,7 @@ export async function putClick(page: ShelfPage, event: Event): Promise<boolean> 
   const button = closest(event, "[data-shelf-put]"), to = button?.dataset.shelfPut;
   if (!button) return false;
   event.preventDefault();
-  const items: Item[] = to === "assistant" ? batch(page) : page.selected ? [page.selected] : [];
+  const items: Item[] = to === "assistant" || to === "batch" ? batch(page) : page.selected ? [page.selected] : [];
   if (!items.length || isChildPreview(page)) return true;
   // What is being written goes along. One that could not be kept says so in the editor, and nothing goes.
   try { await flushEdit(page); } catch { return true; }

@@ -50,7 +50,7 @@ async function admitFolder(page: ShelfPage, entry: FileSystemDirectoryEntry): Pr
 }
 
 type Source = File | FileSystemEntry;
-async function admitSource(page: ShelfPage, source: Source): Promise<SnapshotAnswer> {
+export async function admitSource(page: ShelfPage, source: Source): Promise<SnapshotAnswer> {
   if ("isDirectory" in source && source.isDirectory) return admitFolder(page, source as FileSystemDirectoryEntry);
   const file = source instanceof File ? source : await fileOf(source as FileSystemFileEntry);
   page.lifetime.assertCurrent();

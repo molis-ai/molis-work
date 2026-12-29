@@ -4,7 +4,7 @@ The person's own assistant: a conversation it always answers for, the rounds of 
 
 ## Integration and boundaries
 
-**A conversation** (`StoredWork`, `assistant-store.ts`) is one piece of work with its rounds, cards, drafts and settings, in nine tables of the Home block `home` (`ASSISTANT_HOME_TABLES`, `assistant-tables.ts`). What it started from, used and produced are relations in the Context Ledger (`assistant-relations.ts`), and what it changed can be taken back from the change records it shares with the plugins (`change-undos.ts`).
+**A conversation** (`StoredWork`, `assistant-store.ts`) is one piece of work with its rounds, cards, drafts and settings, in ten tables of the Home block `home` (`ASSISTANT_HOME_TABLES`, `assistant-tables.ts`). What it started from, used and produced are relations in the Context Ledger (`assistant-relations.ts`), and what it changed can be taken back from the change records it shares with the plugins (`change-undos.ts`).
 
 **A round** begins in `AssistantService` (`assistant-service.ts`): `assistant-send.ts` takes the person's message, `assistant-round-materials.ts` puts together what the round is given, `assistant-dispatch-rounds.ts` starts it on the Agent Host, and `assistant-round-actions.ts` says which actions it may see and run. `assistant-round-projection.ts` and `assistant-present.ts` read rounds back for the page. The instructions are in `prompts/` and are registered in `assistant-agent.ts`.
 

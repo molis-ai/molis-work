@@ -1,6 +1,6 @@
 import type { HomeTables } from "@molis-ai/molis-work-storage";
 
-/** The Assistant's own nine tables in the Home's library. */
+/** The Assistant's own ten tables in the Home's library. */
 export const ASSISTANT_TABLES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS assistant_works (
   work_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,

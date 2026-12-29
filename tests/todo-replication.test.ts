@@ -10,7 +10,7 @@ import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-tra
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import {type TodoAccess, createTodoActionHandlers, createTodoPlugin, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
+import {type TodoAccess, createTodoActionHandlers, createTodoPlugin, todoActions, todoNudgeActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
 
 const access: TodoAccess = { actor: "user", actorId: "alice" };
 
@@ -76,6 +76,43 @@ test("PCSYNC-TODO-UNDO-01: remote history is undoable through actions after reop
   assert.ok(a!.history(created.id, access).items.find(change => change.change_id === edited.change_id)?.reverted_by);
   assert.equal(f.replicas[0]!.next(), null);
   assert.equal(f.replicas[1]!.next(), null);
+});
+
+test("TDF-06 a delayed nudge follows the original wait when a sync conflict is resolved on another version", async t => {
+  for (const changedPerson of [true, false]) {
+    const f = fixture(t), [here, there] = f.stores, [local, remote] = f.replicas;
+    const client = actionsFor(here!);
+    const waiting = (who: string) => ({ who, what: "Budget", contact: { channel: "email" as const, address: who + "@sample.example" }, follow_up_on: "2026-10-25" });
+    const { id } = here!.create({ title: "Review", waiting: waiting("Alex") }, access).item;
+    const first = f.take();
+    remote!.receive(first);
+    here!.update(id, { notes: "Local" }, access);
+    if (changedPerson) here!.update(id, { waiting: waiting("Blair") }, access);
+    const person = (await client.invoke(todoActions.list, { view: "waiting" })).people[0]!.key;
+    await assert.rejects(actionsFor(here!, []).invoke(todoActions.list, { person }), { code: "actions.forbidden" });
+    const sent = (await client.invoke(todoActions.list, { person })).items[0]!;
+    const record = { ids: [id], read_revisions: [{ id, revision: sent.revision, wait_change_id: sent.wait_change_id }],
+      address: sent.waiting!.contact!.address, follow_up_on: "2026-10-30" };
+    there!.update(id, { notes: "Other device" }, access);
+    local!.receive(f.take(1));
+    assert.equal(local!.counts().conflicts, 1);
+    local!.resolve(first.key, "remote");
+    const picked = here!.get(id, access), history = here!.history(id, access);
+    assert.deepEqual([picked.notes, picked.waiting!.who], ["Other device", "Alex"]);
+    assert.ok(picked.revision > sent.revision);
+    await assert.rejects(actionsFor(here!, ["todo:read"]).invoke(todoNudgeActions.record, record), { code: "actions.forbidden" });
+    const result = await client.invoke(todoNudgeActions.record, record);
+    if (changedPerson) {
+      assert.deepEqual(here!.get(id, access), picked);
+      assert.deepEqual(here!.history(id, access), history);
+      assert.deepEqual(result, { items: [], batch_id: null });
+    } else {
+      assert.deepEqual(result.items.map(item => [item.id, item.notes]), [[id, "Other device"]]);
+      assert.deepEqual(here!.get(id, access).waiting, { ...picked.waiting, follow_up_on: "2026-10-30", nudged_at: f.clock.now.toISOString() });
+      await client.invoke(todoActions.revert, { batch_id: result.batch_id! });
+      assert.deepEqual(here!.get(id, access).waiting, picked.waiting);
+    }
+  }
 });
 
 test("a day to follow up that came from another device rings here too, beside the person's own reminder, until the wait is over there", t => {

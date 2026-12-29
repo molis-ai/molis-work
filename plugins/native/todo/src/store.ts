@@ -61,9 +61,16 @@ function readActivePage(db: TodoSql, day: string, request: PageRequest) {
   return { ...page, items: page.items.map(entry => entry.item), persons: page.items.map(entry => entry.person), total: counts.all, counts };
 }
 
-/** The items of these ids, in the order asked for. */
-const rowsOf = (db: TodoSql, ids: readonly string[]): TodoItem[] => typedRows<ItemRow>(db.all(`SELECT todo_items.* FROM json_each(?) AS picked
-  JOIN todo_items ON todo_items.id = picked.value ORDER BY picked.key`, [JSON.stringify(ids)])).map(fromRow);
+// Sync can renumber the history when adopting a version from another device. The change IDs stay with that version.
+const latestWaitChange = `SELECT change_id FROM todo_changes WHERE item_id = todo_items.id
+  AND (kind = 'create' OR json_type(after_json, '$.status') IS NOT NULL OR json_type(after_json, '$.waiting') IS NOT NULL)
+  ORDER BY revision_after DESC, change_id DESC LIMIT 1`;
+
+/** The items of these ids, in the order asked for. Only a person's follow-up list needs to identify each wait. */
+const rowsOf = (db: TodoSql, ids: readonly string[], forLetter = false) =>
+  typedRows<ItemRow & { wait_change_id?: string | null }>(db.all(`SELECT todo_items.*${forLetter ? `, (${latestWaitChange}) AS wait_change_id` : ""}
+    FROM json_each(?) AS picked JOIN todo_items ON todo_items.id = picked.value ORDER BY picked.key`, [JSON.stringify(ids)]))
+    .map(row => row.wait_change_id ? { ...fromRow(row), wait_change_id: row.wait_change_id } : fromRow(row));
 
 /** The todo store's connection and plumbing: reading, transactions, and the statements every write shares. */
 export abstract class TodoStoreBase {
@@ -115,7 +122,7 @@ export abstract class TodoStoreBase {
       candidates.push(candidate);
     }
     const ids = viewPage(candidates, view, day, request, person);
-    return { ...ids, items: rowsOf(this.db, ids.items), counts: viewCounts(candidates, day) };
+    return { ...ids, items: rowsOf(this.db, ids.items, person !== undefined), counts: viewCounts(candidates, day) };
   }
 
   get(id: string, _access: TodoAccess): TodoItem {
@@ -125,10 +132,11 @@ export abstract class TodoStoreBase {
   }
 
   /** A receipt belongs to the wait seen before sending. Editing an unrelated field such as notes does not start a new wait. */
-  sameWaitSince(item: TodoItem, revision: number | undefined): boolean {
-    if (revision === undefined || revision > item.revision) return false;
-    return revision === item.revision || !this.db.get(`SELECT 1 FROM todo_changes WHERE item_id = ? AND revision_after > ?
-      AND (kind = 'create' OR json_type(after_json, '$.status') IS NOT NULL OR json_type(after_json, '$.waiting') IS NOT NULL) LIMIT 1`, [item.id, revision]);
+  sameWaitSince(item: TodoItem, read: { revision: number; wait_change_id?: string } | undefined): boolean {
+    if (!read) return false;
+    if (!read.wait_change_id) return read.revision === item.revision;
+    const row = this.db.get(`SELECT (${latestWaitChange}) AS wait_change_id FROM todo_items WHERE id = ?`, [item.id]);
+    return row?.wait_change_id === read.wait_change_id;
   }
 
   /** What the same nudge asked about and is still waited on until the same day, `item` included, the oldest first. */

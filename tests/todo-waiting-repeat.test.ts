@@ -213,6 +213,11 @@ test("nudge: the letter is written from what each thing says, sends nothing, and
   assert.deepEqual(draft, { subject: "露台 的两件事", letter: "您好，想再确认两件事。" });
   const told = asked[0]!.materials as unknown as { to: string; waiting_on: Record<string, unknown>[] };
   assert.equal(asked[0]!.prompt_id, "todo.nudge.draft");
+  const { items } = await f.me.invoke(actions.list, { person: (await waitingList(f)).people[0]!.key });
+  for (const item of items) {
+    assert.ok(item.wait_change_id);
+    assert.equal(JSON.stringify(asked).includes(item.wait_change_id), false);
+  }
   assert.deepEqual([told.to, told.waiting_on.map(entry => [entry.title, entry.asked_on, entry.days_waited, entry.needed_by, entry.passages])],
     ["场地方", [["露台借用时间", "2026-12-14", 3, null, []], ["电源在哪一侧", "2026-12-15", 2, "2026-12-18", [{ from: source.title, text: source.excerpt }]]]]);
   assert.equal((await f.me.invoke(actions.get, { id: hours.id })).item.waiting!.nudged_at, null, "a draft is not a nudge");
@@ -270,13 +275,16 @@ test("nudge: recording it marks everything it asked about, says once at nine by 
 test("TDF-01: a delayed nudge receipt leaves a different wait alone and undoes only what the letter still covered", async t => {
   const f = fixture(t);
   const original = () => wait(f, "Budget", "Lee", "2026-12-17", { contact: mail("lee@a.example") });
-  const send = (...items: TodoItem[]) => {
+  const send = async (...items: TodoItem[]) => {
+    const person = (await waitingList(f)).items.find(row => row.id === items[0]!.id)!.person!;
+    const { items: listed } = await f.me.invoke(actions.list, { person });
     const receipt = Promise.withResolvers<void>();
-    const input = { ids: items.map(item => item.id), read_revisions: items.map(({ id, revision }) => ({ id, revision })),
+    const ids = items.map(item => item.id);
+    const input = { ids, read_revisions: listed.filter(item => ids.includes(item.id)).map(({ id, revision, wait_change_id }) => ({ id, revision, wait_change_id })),
       address: "lee@a.example", follow_up_on: "2026-12-19" };
     return { release: receipt.resolve, result: receipt.promise.then(() => f.me.invoke(todoNudgeActions.record, input)) };
   };
-  const first = await original(), single = send(first);
+  const first = await original(), single = await send(first);
   const changed = await f.me.invoke(actions.update, { id: first.id, waiting: {
     who: "Kim", contact: mail("kim@b.example"), what: "Review", follow_up_on: "2026-12-21",
   } });
@@ -287,7 +295,7 @@ test("TDF-01: a delayed nudge receipt leaves a different wait alone and undoes o
   assert.equal(f.store.overviewRemindAt(changed.item.id), local("2026-12-21", "09:00").toISOString());
 
   const another = await original(), restarted = await original(), kept = await original(), deferred = await original();
-  const many = send(another, restarted, kept, deferred);
+  const many = await send(another, restarted, kept, deferred);
   const reassigned = await f.me.invoke(actions.update, { id: another.id, waiting: {
     who: "Lee", contact: mail("lee@b.example"), what: "Budget", follow_up_on: null,
   } });

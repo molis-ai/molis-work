@@ -1,9 +1,10 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml, icon, listArg, renderButton, renderSelect } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TodoListItem } from "../actions.js";
 import type { TodoWaitingPerson } from "../contract.js";
 import type { TodoNudgeDraft, TodoNudged } from "../nudge.js";
 import { isMailAddress } from "../shared.js";
-import { isoDay, readTodoPages, showAfterChange, type TodoPage, type TodoRow } from "./page.js";
+import { isoDay, readTodoPages, showAfterChange, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -18,7 +19,7 @@ interface Letter {
   /** What the draft asks about, so that one nobody touched is written again once that changed. */
   about: string;
   /** What the letter asked about when Send was pressed, from then until it is known what became of it and, if it went out, written down. */
-  sending: Pick<TodoRow, "id" | "revision" | "title">[] | null;
+  sending: Pick<TodoListItem, "id" | "revision" | "title" | "wait_change_id">[] | null;
 }
 type Drafting = "drafting" | "ready" | "no-model" | "unread" | "failed";
 
@@ -32,7 +33,7 @@ export function installNudge(page: TodoPage): void {
   const draftAction = { capability_id: "todo.nudge.draft" };
   page.openNudge = async (person: TodoWaitingPerson) => {
     if (letters.get(person.key)?.sending) { page.showNote(uiText.text("todo.note.letter-on-its-way", { who: person.who })); return; }
-    const items = await readTodoPages<TodoRow>(page.request, `/items?${new URLSearchParams({ view: "waiting", person: person.key })}`, host.scope.signal);
+    const items = await readTodoPages<TodoListItem>(page.request, `/items?${new URLSearchParams({ view: "waiting", person: person.key })}`, host.scope.signal);
     if (!host.scope.alive || !items.length) return;
     const letter = letters.get(person.key) ?? { subject: "", text: "", address: person.contact?.address ?? "", follow: 2, left: new Set<string>(), seen: new Set<string>(), typed: false, about: "", sending: null };
     letters.set(person.key, letter);
@@ -122,7 +123,7 @@ export function installNudge(page: TodoPage): void {
       const record = async () => {
         if (busy) return;
         const selected = letter.sending ?? asked(), to = letter.address.trim();
-        const ids = selected.map(item => item.id), read_revisions = selected.map(({ id, revision }) => ({ id, revision }));
+        const ids = selected.map(item => item.id), read_revisions = selected.map(({ id, revision, wait_change_id }) => ({ id, revision, wait_change_id }));
         if (!ids.length) return;
         busy = true;
         error.hidden = true;

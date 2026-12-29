@@ -182,7 +182,8 @@ const viewSchema = choices([
   ["search", "All unarchived to-dos", { key: "todo.view.search" }],
 ], "View");
 const flagSchema = { enum: ["overdue", "due_today", "planned_past", "planned_today", "stale"] };
-const listedSchema = object({ ...itemFields, flags: array(flagSchema), person: nullable(text) });
+const listedFields = { ...itemFields, flags: array(flagSchema), person: nullable(text) };
+const listedSchema = object({ ...listedFields, wait_change_id: id }, Object.keys(listedFields));
 const personSchema = object({ key: text, who: text, contact: waiting.properties.contact, total: { type: "integer", minimum: 1 }, since: nullable(date), nudged_at: nullable(text), follow_up_on: nullable(date) });
 const changeSchema = object({ change_id: id, item_id: id, batch_id: nullable(id), kind: { enum: ["create", "update", "status", "archive", "unarchive", "link", "source", "revert"] },
   actor: { enum: ["user", "assistant", "other"] }, at: text, before: nullable({ type: "object" }), after: { type: "object" }, revision_after: revision, reverted_by: nullable(id) });
@@ -193,6 +194,8 @@ export interface TodoListItem extends TodoItem {
   readonly flags: TodoFlag[];
   /** Whose this is where people are waited on, in the waiting view and in `all` (a key of `people`); null for anything else. */
   readonly person: string | null;
+  /** The last change to this wait, when listing the items for one person. */
+  readonly wait_change_id?: string;
 }
 export interface TodoListResult extends Page<TodoListItem> {
   readonly total: number;

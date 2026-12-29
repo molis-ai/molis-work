@@ -412,6 +412,9 @@ test("TDF-04 publishing keeps private follow-up fields out of the fixed version,
   const { item } = await personal.invoke(actions.create, { title, notes, status: "waiting", waiting });
   const { items: [nudged] } = await personal.invoke(todoNudgeActions.record, { ids: [item.id], address, follow_up_on: waiting.follow_up_on });
   assert.ok(nudged?.waiting?.nudged_at);
+  const { people } = await personal.invoke(actions.list, { view: "waiting" });
+  const waitChange = (await personal.invoke(actions.list, { person: people[0]!.key })).items[0]!.wait_change_id;
+  assert.ok(waitChange);
   const { file, version_uuid, save } = await publish("todo_item", item.id);
   const body = new TextDecoder().decode(openAssetBlobStore(home).bytesSync(version_uuid));
   const snapshot = JSON.parse(body);
@@ -423,6 +426,7 @@ test("TDF-04 publishing keeps private follow-up fields out of the fixed version,
   for (const content of [file.data, body, JSON.stringify(copy)]) {
     assert.equal(content.includes(address), false);
     assert.equal(content.includes(nudged.waiting.nudged_at), false);
+    assert.equal(content.includes(waitChange), false);
   }
   for (const text of [title, notes, waiting.who, waiting.what]) assert.ok(file.data.includes(text), text);
   assert.deepEqual([snapshot.title, snapshot.notes, snapshot.waiting], [title, notes, waiting]);

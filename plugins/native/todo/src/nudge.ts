@@ -16,8 +16,8 @@ const LETTER_SCHEMA = object({ subject: text, letter: text });
 const draftInput = object({ ids: idsInput });
 const draftOutput = object({ subject: text, letter: text, raw_reply: text, json_invalid: { const: true }, truncated: { const: true } }, ["subject", "letter"]);
 const recordInput = object({ ids: idsInput,
-  read_revisions: { ...array(object({ id, revision })), title: "To-dos as seen before sending", title_text: { key: "todo.field.nudge-revisions" },
-    description: "Include each selected id and revision from before sending. A to-do with a different wait by the time the send is confirmed will be left alone." },
+  read_revisions: { ...array(object({ id, revision, wait_change_id: id }, ["id", "revision"])), title: "To-dos as seen before sending", title_text: { key: "todo.field.nudge-revisions" },
+    description: "Include each selected id, revision and wait_change_id from todo.items.list filtered by person before sending. A to-do with a different wait by the time the send is confirmed will be left alone." },
   follow_up_on: { ...nullable({ ...date, format: "date" }), title: "Follow up on (YYYY-MM-DD)", title_text: { key: "todo.field.follow-up" }, description: "The day to remind the person again if there is no reply, or null for no reminder." },
   address: { ...text, title: "Email address it was sent to", title_text: { key: "todo.field.address" }, description: "Kept as the contact of these to-dos. Omit it when it was not an email." } }, ["ids", "follow_up_on"]);
 
@@ -98,7 +98,7 @@ export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(todoNudgeActions.record, (input, caller) => ports.write(store => {
       // The letter has gone out by now: what was finished or deleted meanwhile must not keep the rest from being written down.
-      const read = input.read_revisions && new Map(input.read_revisions.map(item => [item.id, item.revision]));
+      const read = input.read_revisions && new Map(input.read_revisions.map(item => [item.id, item]));
       const ids = input.ids.filter(itemId => {
         const item = store.find(itemId);
         return item && stillWaits(item) && (!read || store.sameWaitSince(item, read.get(itemId)));

@@ -122,7 +122,7 @@
 
 **项目里的事项页已定稿（用户 2026-12-28），以实物为准**：做法写在[合同 §11](../../../specs/work-mainline/contract-design.md)，组件板「事项」一节有样例，画法参照项目列表首页和角色选择——单色底，只靠字、发丝线和运动，不出事项自己的内容栏，不用卡片和弹窗。下表里「五种关联」「原因」「定了谁先」「打开一件」这几行，以及对应的 `rel-*` 几屏，是定稿以前的画法和文案，不再照做；「本来就在等」「读不全」两行的做法不变，画法以实物为准。实物在 [#4501](https://github.com/molis-ai/molis-work/pull/4501)。
 
-**个人空间、助理提的部分（圆钮、对话、项目之间）2026-12-28 也已定稿**，按上面的画法重画过，以实物和[合同 §12、§13](../../../specs/work-mainline/contract-design.md)为准，下表里对应的几屏不再照做。口径见[决定 128](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-128)，条件和分工见[方案](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-3-plan)。在 122-1 已定的事项页上接着画，没有另起一页，都在 [b-time.js](b-time.js)；圆钮里那一条在 [b-circle-121.js](b-circle-121.js)。原来放在 122-1 的「跨项目」「撞上了」两屏移到这一组。
+**个人空间、助理提的部分（圆钮、对话、项目之间）2026-12-28 也已定稿**，按上面的画法重画过，以实物和[合同 §12、§13、§14](../../../specs/work-mainline/contract-design.md)为准，下表里对应的几屏不再照做。口径见[决定 128](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-128)，条件和分工见[方案](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-3-plan)。在 122-1 已定的事项页上接着画，没有另起一页，都在 [b-time.js](b-time.js)；圆钮里那一条在 [b-circle-121.js](b-circle-121.js)。原来放在 122-1 的「跨项目」「撞上了」两屏移到这一组。
 
 | 在哪 | 做法 | 屏 |
 | --- | --- | --- |

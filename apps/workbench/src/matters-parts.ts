@@ -263,12 +263,12 @@ export function renderMatterList(groups: readonly MatterGroupView[], done: { rea
 }
 
 /** Another project's matters, to be looked at: pressed, one opens in its project. `notes`: why there may be less, or how old it is. */
-export interface AwayRowView { readonly key: string; readonly title: string; readonly note: string; readonly state: MatterRowView["state"]; readonly meta: string }
+export interface AwayRowView extends Linkable { readonly key: string; readonly title: string; readonly note: string; readonly state: MatterRowView["state"]; readonly meta: string }
 export interface AwayGroupView { readonly id: string; readonly name: string; readonly rows: readonly AwayRowView[]; readonly notes: readonly string[] }
 const awayNotes = (notes: readonly string[]) => notes.map(words => `<p class="mt-away-note">${e(words)}</p>`).join("");
 export const renderAwayGroups = (groups: readonly AwayGroupView[]): string => groups.map(group => `<section class="mt-group" data-mt-project="${e(group.id)}"><h2><span>${e(group.name)}</span></h2><div role="list">`
-  + group.rows.map(row => `<div class="mt-item" role="listitem" data-mt-key="${e(row.key)}"><div class="mt-item-head"><span class="mt-tick">${row.state ? `<i data-state="${row.state}"></i>` : ""}</span>`
-    + `<button class="mt-item-name" type="button" data-mt-go="${e(row.key)}" aria-label="${e([t.text("workbench.matters.away-go", { project: group.name }), row.title, row.note, row.meta].filter(Boolean).join(" · "))}"><span title="${e(row.title)}">${e(row.title)}</span><small>${e(row.note)}</small><em class="mt-item-meta">${e(row.meta)}</em></button></div></div>`).join("")
+  + group.rows.map(row => `<div class="mt-item" role="listitem" data-mt-key="${e(row.key)}"${pairOf(row)}><div class="mt-item-head"><span class="mt-tick">${row.state ? `<i data-state="${row.state}"></i>` : ""}</span>`
+    + `<button class="mt-item-name" type="button" data-mt-go="${e(row.key)}" aria-label="${e([t.text("workbench.matters.away-go", { project: group.name }), row.title, row.note, row.meta].filter(Boolean).join(" · "))}"><span title="${e(row.title)}">${e(row.title)}</span><small>${e(row.note)}</small><em class="mt-item-meta">${e(row.meta)}</em></button>${row.pair === "later" ? renderMatterLink(row) : ""}</div>${row.pair === "first" ? renderMatterLink(row) : ""}</div>`).join("")
   + awayNotes(group.notes) + `</div></section>`).join("");
 /** The end of either face in the personal space: which projects are on it, and the way to choose them. */
 export const renderAwayFoot = (joined: string, notes: readonly string[]): string => `${awayNotes(notes)}<div class="mt-away">${joined ? `<span>${e(joined)}</span>` : ""}<button type="button" data-mt-away aria-expanded="false">${e(t.text(joined ? "workbench.matters.away-change" : "workbench.matters.away-open"))}</button></div>`;
@@ -297,10 +297,11 @@ export const renderMatterCard = ({ pair, order, actions, settled }: MatterCardVi
   + (settled ? `<p class="mt-card-over" role="status">${e(settled.words)}${settled.undo ? `<button type="button" data-mt-scene="${e(settled.undo.do)}">${e(settled.undo.label)}</button>` : ""}</p>` : `<div class="mt-scene-acts">${actions ?? ""}</div>`);
 
 /** The end of either face: how the person has their matters read and compared, what that is at, or what came of it. */
-export interface MatterCheckView { readonly words: string; readonly name?: string; readonly action?: { readonly do: "check" | "stop"; readonly label: string }; readonly state: "idle" | "going" | "done" }
-export const renderMatterCheck = ({ words, name, action, state }: MatterCheckView): string => {
+/** `more`: what was left out, besides. */
+export interface MatterCheckView { readonly words: string; readonly more?: string; readonly name?: string; readonly action?: { readonly do: "check" | "stop"; readonly label: string }; readonly state: "idle" | "going" | "done" }
+export const renderMatterCheck = ({ words, name, more, action, state }: MatterCheckView): string => {
   const press = action ? `<button type="button" data-mt-check="" data-do="${action.do}">${e(action.label)}</button>` : "", said = `<span${state === "idle" ? "" : ' role="status"'}>${e(words)}${name ? `<b>${e(name)}</b>` : ""}</span>`;
-  return `<div class="mt-check" data-state="${state}">${state === "idle" ? press + said : said + press}</div>`;
+  return `<div class="mt-check" data-state="${state}">${state === "idle" ? press + said : said + press}${more ? `<small>${e(more)}</small>` : ""}</div>`;
 };
 
 /** The projects at the front of the page: their names, and across from them what the one looked at has now and what joining it means. */

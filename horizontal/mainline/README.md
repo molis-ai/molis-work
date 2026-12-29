@@ -28,6 +28,8 @@ What the records cannot show, an assistant reads: `relations.suggest` keeps what
 
 In the personal space the person sees the matters of the projects they joined to it: `mainline.elsewhere.read` does not come here. The Host answers it from the line it keeps for the project list ([apps/local-host/src/elsewhere.ts](../../apps/local-host/src/elsewhere.ts)), to look at only. See [contract design §12](../../specs/work-mainline/contract-design.md).
 
+Pressed there, `relations.check` also reads the open ones of those projects. The Host opens each for reading ([apps/local-host/src/joined-projects.ts](../../apps/local-host/src/joined-projects.ts)); how what is found is told and put away is in [src/relations-across.ts](src/relations-across.ts), and reading one project's matters, whichever it is, in [src/matter-text.ts](src/matter-text.ts). It is kept in the personal space only. See [contract design §14](../../specs/work-mainline/contract-design.md).
+
 ## Where to read the code
 
 | File | Purpose |

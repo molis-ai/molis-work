@@ -211,24 +211,24 @@ test("miss tracking is private to its owner, survives disable and reopen, and en
   const due = openDueRegistry(home, { now });
   try {
     due.trackUntilMissed(A, key);
-    assert.equal(due.isUnmissed(B, key), false);
+    assert.equal(due.confirmUnmissed(B, key), false);
     for (const owner of [B, other]) due.trackUntilMissed(owner, key);
     due.register(A, { entry_key: key, due_at: "2026-12-14T00:00:00Z" });
     assert.equal(due.dueNow().expired.length, 1);
-    assert.deepEqual([A, B, other].map(owner => due.isUnmissed(owner, key)), [false, true, true]);
+    assert.deepEqual([A, B, other].map(owner => due.confirmUnmissed(owner, key)), [false, true, true]);
     due.trackUntilMissed(other, "cancelled");
     due.cancel(other, "cancelled");
-    assert.equal(due.isUnmissed(other, "cancelled"), false);
+    assert.equal(due.confirmUnmissed(other, "cancelled"), false);
   } finally { due.close(); }
   forgetInstallationPlatformRecords(home, B.install_id, B.partition_id, { dataGoes: false, installedElsewhere: true });
   const reopened = openDueRegistry(home, { now });
   try {
-    assert.deepEqual([A, B, other].map(owner => reopened.isUnmissed(owner, key)), [false, true, true]);
+    assert.deepEqual([A, B, other].map(owner => reopened.confirmUnmissed(owner, key)), [false, true, true]);
     forgetInstallationPlatformRecords(home, B.install_id, B.partition_id, { dataGoes: true, installedElsewhere: true });
-    assert.equal(reopened.isUnmissed(B, key), false);
-    assert.equal(reopened.isUnmissed(other, key), true);
+    assert.equal(reopened.confirmUnmissed(B, key), false);
+    assert.equal(reopened.confirmUnmissed(other, key), true);
     forgetPartitionPlatformRecords(home, other.partition_id);
-    assert.equal(reopened.isUnmissed(other, key), false);
+    assert.equal(reopened.confirmUnmissed(other, key), false);
   } finally { reopened.close(); }
 }));
 

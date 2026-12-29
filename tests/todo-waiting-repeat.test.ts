@@ -332,7 +332,7 @@ async function running(t: TestContext, start = local("2026-12-17")) {
     cancel(key) { told.delete(key); return own.delete(key); },
     list: () => ({ items: [...own].map(([entry_key, due_at]) => ({ entry_key, due_at })), next_cursor: null }),
     repeat: () => null, watch() {}, missed: () => ({ items: [], next_cursor: null }),
-    trackUntilMissed: () => assert.fail("no task creation"), isUnmissed: () => assert.fail("no task undo"),
+    trackUntilMissed: () => assert.fail("no task creation"), confirmUnmissed: () => assert.fail("no task undo"),
   };
   const database = { get: sql.get, all: sql.all, transaction: async (run: (tx: unknown) => unknown) => store.inTransaction(() => run(sql)) };
   const begin = () => createTodoPlugin().start!({ services: { database, due, fixedVersions: {}, ui: { invalidate() {} } } } as never);

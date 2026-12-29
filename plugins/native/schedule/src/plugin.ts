@@ -114,7 +114,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduleActions.discard, async ({ id, creation_token }, caller) => {
       requirePerson(caller);
       await runtime.write(caller, (tx, touched) => {
-        discardCreation(tx, id, creation_token, caller.actor_id, () => services.due.isUnmissed("task:" + id));
+        discardCreation(tx, id, creation_token, caller.actor_id, () => services.due.confirmUnmissed("task:" + id));
         touched(id);
       });
       return { discarded: true as const };

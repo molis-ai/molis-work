@@ -784,10 +784,10 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       assertPluginActionCurrent(instance);
       withRegistry(registry => registry.trackUntilMissed(owner, entryKey));
     },
-    isUnmissed(entryKey) {
+    confirmUnmissed(entryKey) {
       assertActive();
-      assertPluginReadCurrent(instance);
-      return withRegistry(registry => registry.isUnmissed(owner, entryKey));
+      assertPluginActionCurrent(instance);
+      return withRegistry(registry => registry.confirmUnmissed(owner, entryKey));
     },
   });
 }

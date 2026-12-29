@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -119,7 +120,7 @@ test("a repeating entry goes on to its next time by itself, notes the times the 
   now = new Date("2026-12-14T01:00:02.000Z");
   await timer.fire();
   assert.deepEqual(woken, ["2026-12-14T01:00:00.000Z"]);
-  assert.equal(due.isUnmissed(owner, "brief"), true);
+  assert.equal(due.confirmUnmissed(owner, "brief"), true);
   assert.equal(due.next(), "2026-12-15T01:00:00.000Z");
 
   // Off for two days and back five minutes after the third time: the two are missed and never run, the third is still within the grace.
@@ -127,7 +128,7 @@ test("a repeating entry goes on to its next time by itself, notes the times the 
   await timer.fire();
   const missed = ["2026-12-15T01:00:00.000Z", "2026-12-16T01:00:00.000Z"];
   assert.deepEqual(expired, missed);
-  assert.equal(due.isUnmissed(owner, "brief"), false);
+  assert.equal(due.confirmUnmissed(owner, "brief"), false);
   assert.deepEqual(due.expired({ entry_key: "brief", source: "plugin" }).items.map(item => item.due_at), missed);
   assert.deepEqual(woken.slice(1), ["2026-12-17T01:00:00.000Z"]);
   assert.equal(due.next(), "2026-12-18T01:00:00.000Z");
@@ -256,6 +257,27 @@ test("a registry that cannot be read is said so and looked at again later; nothi
   t.mock.timers.tick(1_000);
   await b.settled();
   assert.deepEqual(b.woken, ["reminder"]);
+});
+
+test("an overdue change or overview refresh is still delivered and never counts as a missed time", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-refresh-"));
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
+  const form = { plugin_uuid: "form", kind: "form", id: "signups" };
+  let now = Date.parse("2026-12-20T10:00:00Z");
+  const due = openDueRegistry(home, { now: () => new Date(now) });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  const keys = ["watch:a", OVERVIEW_REFRESH_ENTRY_KEY];
+  for (const key of keys) due.trackUntilMissed(owner, key);
+  due.watch(owner, "watch:a", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });
+  due.changed("p1", form);
+  due.register(owner, { entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: new Date(now + 180_000).toISOString() });
+  now += 60 * 60_000;
+  assert.deepEqual(keys.map(key => due.confirmUnmissed(owner, key)), [true, true]);
+  const ready = due.dueNow();
+  assert.deepEqual(ready.due.map(entry => entry.entry_key), keys);
+  assert.deepEqual(ready.expired, []);
+  due.clearInstall(owner.install_id);
+  assert.deepEqual(keys.map(key => due.confirmUnmissed(owner, key)), [true, true]);
 });
 
 test("124-8 a change the Host was off for is handed over once by the timer, and one whose wake keeps failing is tried again later, not at once", async t => {

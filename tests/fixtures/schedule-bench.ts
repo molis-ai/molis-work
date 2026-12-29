@@ -64,7 +64,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
       catch (error) { db.exec("ROLLBACK"); throw error; }
     } },
     due: {
-      trackUntilMissed: (key: string) => due.trackUntilMissed(owner, key), isUnmissed: (key: string) => due.isUnmissed(owner, key),
+      trackUntilMissed: (key: string) => due.trackUntilMissed(owner, key), confirmUnmissed: (key: string) => due.confirmUnmissed(owner, key),
       register: (entry: { entry_key: string; due_at: string }) => due.register(owner, entry), repeat: (key: string, timing: RecurrenceTiming) => due.repeat(owner, key, timing), cancel: (key: string) => due.cancel(owner, key),
       list: (request = {}) => page(due.entries({ ...request, partition_id: PROJECT })), missed: (request = {}) => page(due.expired({ ...request, partition_id: PROJECT })),
     },

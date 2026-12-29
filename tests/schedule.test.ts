@@ -213,6 +213,9 @@ test("past the grace period, undo cannot beat the next timer scan on restart or 
   await bench.start();
   assert.deepEqual(await undo(boundary), { discarded: true }, "exactly ten minutes is still within grace");
   for (const task of [once, recurring]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"));
+  bench.set("2026-12-14T03:09:59Z");
+  for (const task of [once, recurring]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"), "moving the clock back cannot restore an expired receipt");
+  bench.set("2026-12-14T03:10:01Z");
   bench.due.clearInstall("schedule-install", PROJECT);
   await bench.start();
   for (const task of [once, recurring]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"));

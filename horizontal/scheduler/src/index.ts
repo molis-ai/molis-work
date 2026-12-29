@@ -135,7 +135,9 @@ const VISIBLE = "(repeat_json IS NULL OR held_until IS NULL)";
 // Use the same effective time, hold exclusions and strict grace boundary as dueNow.
 const UNSCANNED_MISS = `EXISTS (SELECT 1 FROM due_entries e
   WHERE e.install_id = due_unmissed.install_id AND e.partition_id = due_unmissed.partition_id
-    AND e.source = 'plugin' AND e.entry_key = due_unmissed.entry_key AND ${VISIBLE} AND ${READY} < ?)`;
+    AND e.source = 'plugin' AND e.entry_key = due_unmissed.entry_key AND ${VISIBLE} AND ${READY} < ?
+    AND e.entry_key <> ? AND NOT EXISTS (SELECT 1 FROM due_watches w
+      WHERE w.install_id = e.install_id AND w.partition_id = e.partition_id AND w.entry_key = e.entry_key))`;
 const missedBefore = (now: Date) => new Date(now.getTime() - RUN_MISSED_GRACE_MS).toISOString();
 const isInterval = (repeat: DueRepeat): repeat is DueInterval => "every_minutes" in repeat;
 /** Its first time after `after`. */
@@ -349,11 +351,16 @@ export class DueRegistry {
       .run(owner.install_id, owner.partition_id, entryKey);
   }
 
-  isUnmissed(owner: DueEntryOwner, entryKey: string): boolean {
+  /** A missed time observed before the next scan must stay missed even if the clock moves back. */
+  confirmUnmissed(owner: DueEntryOwner, entryKey: string): boolean {
     checkOwner(owner);
     checkKey(entryKey);
-    return !!this.db.prepare(`SELECT 1 FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ? AND NOT ${UNSCANNED_MISS}`)
-      .get(owner.install_id, owner.partition_id, entryKey, missedBefore(this.now()));
+    const key = [owner.install_id, owner.partition_id, entryKey] as const;
+    return this.write(() => {
+      this.db.prepare(`DELETE FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ? AND ${UNSCANNED_MISS}`)
+        .run(...key, missedBefore(this.now()), OVERVIEW_REFRESH_ENTRY_KEY);
+      return !!this.db.prepare("SELECT 1 FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ?").get(...key);
+    });
   }
 
   private stopTracking(owner: DueEntryOwner, entryKey: string): void {
@@ -435,7 +442,7 @@ export class DueRegistry {
     const sql = partitionId === undefined ? "install_id = ?" : "install_id = ? AND partition_id = ?";
     const parameters = partitionId === undefined ? [installId] : [installId, partitionId];
     return this.write(() => {
-      this.db.prepare(`DELETE FROM due_unmissed WHERE ${sql} AND ${UNSCANNED_MISS}`).run(...parameters, missedBefore(this.now()));
+      this.db.prepare(`DELETE FROM due_unmissed WHERE ${sql} AND ${UNSCANNED_MISS}`).run(...parameters, missedBefore(this.now()), OVERVIEW_REFRESH_ENTRY_KEY);
       for (const table of ["due_done", "due_watches", "due_watch_changes"]) this.db.prepare(`DELETE FROM ${table} WHERE ${sql}`).run(...parameters);
       return Number(this.db.prepare(`DELETE FROM due_entries WHERE ${sql}`).run(...parameters).changes);
     });

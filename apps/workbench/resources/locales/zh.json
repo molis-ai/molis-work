@@ -99,6 +99,7 @@
     "workbench.assistant-workspace.archive-list": "已归档",
     "workbench.assistant-workspace.archive-empty": "还没有归档的对话",
     "workbench.assistant-workspace.restore": "恢复「{title}」",
+    "workbench.assistant-workspace.restored-list-unread": "对话已恢复，列表暂时无法更新。",
     "workbench.assistant-workspace.loading": "正在读取对话…",
     "workbench.assistant-workspace.sidebar": "对话列表",
     "workbench.assistant-list.failed": "工作列表更新失败，请重试。",

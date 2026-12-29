@@ -104,6 +104,7 @@
     "workbench.assistant-workspace.archive-list": "アーカイブ済み",
     "workbench.assistant-workspace.archive-empty": "アーカイブ済みの会話はありません",
     "workbench.assistant-workspace.restore": "「{title}」を復元",
+    "workbench.assistant-workspace.restored-list-unread": "会話を復元しました。一覧を更新できませんでした。",
     "workbench.assistant-workspace.loading": "会話を読み込んでいます…",
     "workbench.assistant-workspace.sidebar": "会話一覧",
     "workbench.assistant-list.failed": "ワーク一覧を更新できませんでした。もう一度お試しください。",

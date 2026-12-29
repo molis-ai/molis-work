@@ -117,6 +117,7 @@
     "workbench.assistant-workspace.archive-list": "Archived",
     "workbench.assistant-workspace.archive-empty": "No archived conversations",
     "workbench.assistant-workspace.restore": "Restore “{title}”",
+    "workbench.assistant-workspace.restored-list-unread": "Conversation restored. The conversation list couldn’t be updated.",
     "workbench.assistant-workspace.loading": "Loading conversations…",
     "workbench.assistant-workspace.sidebar": "Conversations",
     "workbench.assistant-list.failed": "Couldn’t update the work list. Try again.",

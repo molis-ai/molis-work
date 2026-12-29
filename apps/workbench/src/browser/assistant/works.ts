@@ -255,7 +255,7 @@ export function conversationDirectory(opts: DirectoryOptions) {
   };
   const create = button(say("workbench.assistant-workspace.new"), "edit", true), search = button(say("workbench.assistant-workspace.search"), "search");
   const input = el("input", "mw-input"); input.type = "search"; input.hidden = true; input.placeholder = search.title; input.setAttribute("aria-label", search.title);
-  const feedback = el("div", "conversation-feedback"), error = el("p"), retry = button(say("workbench.assistant-stream.refresh"), "refresh", true);
+  const feedback = el("div", "conversation-feedback"), error = el("p"), retry = button(say("common.conversation.read-again"), "refresh", true);
   feedback.setAttribute("role", "alert"); feedback.hidden = true; feedback.append(error, retry);
   const undo = button(say("workbench.assistant-workspace.undo"), "undo", true); undo.hidden = true; undo.dataset.archiveUndo = "";
   const archive = button(say("workbench.assistant-workspace.archive-list"), "archive", true); archive.dataset.archives = "";
@@ -271,7 +271,9 @@ export function conversationDirectory(opts: DirectoryOptions) {
     const back = document.querySelector<HTMLButtonElement>("[data-workspace-history=back]"), forward = document.querySelector<HTMLButtonElement>("[data-workspace-history=forward]");
     if (back) back.disabled = position <= 0; if (forward) forward.disabled = position >= visits.length - 1;
   };
-  const clearSearch = () => { clearTimeout(timer); searchRequest?.abort(); searchRequest = undefined; matches.clear(); searchError = undefined; rows.removeAttribute("aria-busy"); };
+  const restoring = new Set<string>(), restoredDuringRead = new Set<string>();
+  let navigation = 0;
+  const clearSearch = () => { navigation++; clearTimeout(timer); searchRequest?.abort(); searchRequest = undefined; matches.clear(); searchError = undefined; rows.removeAttribute("aria-busy"); };
   const filter = () => {
     clearSearch(); const query = input.value.trim(), archived = !!history; rows.scrollTop = 0;
     if (!query) { paint(); return; }
@@ -289,17 +291,17 @@ export function conversationDirectory(opts: DirectoryOptions) {
   };
   const showArchive = async (show: boolean) => {
     clearSearch(); historyRequest?.abort(); historyRequest = undefined; historyError = undefined;
-    history = show ? [] : undefined; archive.setAttribute("aria-pressed", String(show)); input.value = ""; rows.scrollTop = 0;
+    restoredDuringRead.clear(); history = show ? [] : undefined; archive.setAttribute("aria-pressed", String(show)); input.value = ""; rows.scrollTop = 0;
     if (!show) { paint(); return; }
     const request = historyRequest = new AbortController(); paint();
     try {
       await readCursorPages<AssistantWork>(cursor => api("/works?archived=true" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), "GET", undefined, undefined, request.signal),
-        items => { if (request.signal.aborted) return false; history!.push(...items); });
+        items => { if (request.signal.aborted) return false; history!.push(...items.filter(item => !restoredDuringRead.has(item.work_id))); });
     } catch (reason) { if (request.signal.aborted) return; history = []; historyError = reason; }
     if (request.signal.aborted) return;
     historyRequest = undefined; paint();
   };
-  const find = (on: boolean) => { create.hidden = on; input.hidden = !on; search.replaceChildren(glyph(on ? "x" : "search")); search.setAttribute("aria-expanded", String(on)); if (!on) { clearSearch(); input.value = ""; paint(); } };
+  const find = (on: boolean) => { if (on) navigation++; create.hidden = on; input.hidden = !on; search.replaceChildren(glyph(on ? "x" : "search")); search.setAttribute("aria-expanded", String(on)); if (!on) { clearSearch(); input.value = ""; paint(); } };
   const reset = () => {
     if (menu.matches(":popover-open")) menu.hidePopover(); undo.hidden = true; undo.onclick = null; clearSearch();
     historyRequest?.abort(); historyRequest = undefined; history = undefined; historyError = undefined; archive.setAttribute("aria-pressed", "false");
@@ -314,17 +316,38 @@ export function conversationDirectory(opts: DirectoryOptions) {
     const title = action === "rename" ? await globalThis.molisWorkPagePrompt({ title: name, confirmLabel: name }, work.title, session.signal) : null;
     if (action === "rename" && (!title?.trim() || title === work.title)) return;
     if (action === "archive" && !await globalThis.molisWorkPageConfirm({ title: say("workbench.assistant-workspace.archive"), body: say("workbench.assistant-workspace.archive-body", { title: work.title }), confirmLabel: say("workbench.assistant-workspace.archive") }, session.signal)) return;
-    if (!active()) return;
+    if (!active() || (action === "restore" && restoring.has(id))) return;
+    const visit = ++navigation;
+    if (action === "restore") {
+      restoring.add(id);
+      if (undo.dataset.archiveUndo === id) undo.disabled = true;
+    }
     const keepDraft = action === "archive" ? retain(id) : undefined, suffix = action === "rename" ? "/rename" : "/archive";
     try {
       await api(workApiPath(id, suffix), "POST", action === "rename" ? { title } : { archived: action === "archive" }, workUrl(work, session, host.route, suffix));
       if (!active()) return; keepDraft?.();
-      if (action === "restore") restored(id);
-      if (action === "archive") { if (session.curId === id) select(null); undo.hidden = false; undo.onclick = () => { void update(work, "restore"); }; }
-      else if (action === "restore") { undo.hidden = true; undo.onclick = null; }
+      if (action === "archive") {
+        if (session.curId === id) select(null);
+        undo.dataset.archiveUndo = id; undo.hidden = undo.disabled = false; undo.onclick = () => { void update(work, "restore"); };
+      } else if (action === "restore") {
+        restored(id);
+        if (undo.dataset.archiveUndo === id) { undo.hidden = true; undo.onclick = null; }
+        if (historyRequest) restoredDuringRead.add(id);
+        if (history) { history = history.filter(item => item.work_id !== id); paint(); }
+      }
       await refresh();
-      if (action === "restore" && active() && nav.isConnected && session.curId === before && session.works.some(item => item.work_id === id)) choose(id);
+      if (action !== "restore" || !active() || !nav.isConnected || session.curId !== before || visit !== navigation) return;
+      if (problem()) {
+        if (history) void showArchive(false);
+        host.showToast?.(say("workbench.assistant-workspace.restored-list-unread"));
+      } else if (session.works.some(item => item.work_id === id)) choose(id);
     } catch (reason) { if (active()) host.showToast?.(reason, true); }
+    finally {
+      if (action === "restore") {
+        restoring.delete(id);
+        if (undo.dataset.archiveUndo === id) undo.disabled = false;
+      }
+    }
   };
   const showMenu = (from: HTMLButtonElement, work: AssistantWork) => {
     const id = work.work_id, on = store.get(scoped("pin:" + id)) === "1"; menu.replaceChildren();

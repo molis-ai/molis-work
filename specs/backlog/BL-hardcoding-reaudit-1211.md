@@ -14,7 +14,6 @@
 | L21 | `packages/plugin-sdk/src/skill-folder.ts` 等 | 扩展名对应 MIME、图片类型清单各写一份 |
 | L48 | `horizontal/agent-host/src/adapters/prologue-conversation-board-project.ts`（`CONVERSATION_KEEP_FINISHED`） | 对话板只留 64 个已完成单元，不说明还有多少 |
 | L54 | `modules/shelf/src/admissions.ts`（`SAMPLE_NAME`） | 示例文件按名字认身份 |
-| L55 | `horizontal/knowledge/src/text.ts`（`NUMBERED`） | 没有 Markdown 标题的文本只认中文编号标题 |
 | L61 | `server/src/team-ai/invocation.mjs`（`attribution`） | 团队 AI 的署名写死中文，存进使用记录；页面上不显示 |
 | L73 | `packages/plugin-sdk/src/page-drafts.ts`、`plugins/native/pages/src/comment-side-notes.ts` | `form-draft:` 前缀写了两份 |
 

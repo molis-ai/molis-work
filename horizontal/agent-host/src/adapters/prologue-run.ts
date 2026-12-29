@@ -29,7 +29,7 @@ import {
   prepareRoundResources,
   type RoundReach,
 } from "./prologue-round-launch.js";
-import { createPrologueCompactor, resultSubmissionTool, type CompactionConnection } from "./prologue-round-lifecycle.js";
+import { aroundSummaries, createPrologueCompactor, resultSubmissionTool, type CompactionConnection } from "./prologue-round-lifecycle.js";
 import type { roundCharacter } from "./prologue-round-setup.js";
 import type { SessionIndex, sessionOpeningReader } from "./prologue-session-index.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
@@ -163,7 +163,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...(input.provenance.frozen.model_context ? { windowTokens: input.provenance.frozen.model_context.window_tokens } : {}),
     } } : {}),
     ...(input.compaction ? {
-      compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt, connection: parts.compactionConnection,
+      compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt, connection: parts.compactionConnection, ...(params.thinking === "disabled" && { thinking: params.thinking }),
         ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }),
         ...(deps.trackTextRun ? { trackTextRun: deps.trackTextRun } : {}),
         selectPrompt: clause => input.selectPrompt?.(clause, input.provenance.frozen.compaction!.prompt_id) }),
@@ -317,7 +317,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       });
       const compact = config.compactor;
       fences.assertStillThere();
-      return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);
+      return runtime.startAgentRun(compact ? { ...config, compactor: aroundSummaries(compact, (request, write) => dispatchCompaction(() => write(request))) } : config);
     };
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
       deps.dispatchGuards.run({ ...res.dispatchGuard, recheckTold: res.recheckTold }, async () => {

@@ -6,7 +6,11 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blockKey, editLayout, homeBlocks, homeButton, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-render.js";
 
 type Request = { change: "save"; layout: HomeLayout } | { change: "read" | "undo" | "reset" };
-type Step = { kind: "edit"; edit: LayoutEdit; block?: string; focus?: string } | { kind: "reset" | "undo" | "done" };
+type EditStep = {
+  kind: "edit"; edit: LayoutEdit; block?: string; focus?: string; shown?: string;
+  uncertain?: { before: HomeLayout | null; sent: HomeLayout };
+};
+type Step = EditStep | { kind: "reset" | "undo" | "done" };
 
 interface EditorHost {
   current(): SurfaceHomeDisplay | null;
@@ -62,6 +66,30 @@ function changeFor(step: Step, display: SurfaceHomeDisplay): Request | null {
   return layout ? { change: "save", layout } : null;
 }
 
+/** Reconcile the field the person saw with the latest read, including a lost save receipt. */
+function resolveEdit(step: EditStep, current: HomeLayout | null): "apply" | "present" | "conflict" | "check" {
+  const { uncertain, edit } = step;
+  if (edit.kind === "text") {
+    const block = current?.blocks.find(item => blockKey(item) === step.block);
+    if (block?.kind !== "text") return "apply"; // changeFor signals that the block is missing.
+    // A textarea presents CRLF as LF. Compare what was shown without rewriting the saved text.
+    const found = block[edit.field].replace(/\r\n?/gu, "\n");
+    if (found === edit.value) return "present";
+    return found === step.shown ? "apply" : "conflict";
+  }
+  if (!uncertain) return "apply";
+  const actual = JSON.stringify(current);
+  if (actual === JSON.stringify(uncertain.sent)) return "present";
+  if (actual === JSON.stringify(uncertain.before)) return "apply";
+  if (edit.kind === "add-text") {
+    const block = current?.blocks.find(item => item.kind === "text" && item.block_id === edit.block_id);
+    if (!block) return "apply";
+    return "present";
+  }
+  // A move, toggle or deletion cannot be safely repeated on a different layout.
+  return "check";
+}
+
 export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: EditorHost) {
   const queue: Step[] = [];
   const lifetime = new AbortController();
@@ -70,7 +98,8 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
   let notice: (() => void) | undefined;
   const displayNotice = () => { const show = notice; notice = undefined; show?.(); };
   const tell = (show: () => void) => { notice = show; settled(displayNotice); };
-  let request: AbortController | undefined, retry: Request | undefined;
+  let request: AbortController | undefined, retry: "save" | "read" | undefined;
+  let separate: { block: HTMLElement; conflict: boolean } | undefined;
   let adjusting = false, redo = false, moved = false, deferred = false;
   const fieldFocused = () => {
     const field = groups.ownerDocument.activeElement;
@@ -78,7 +107,7 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
   };
   const cancel = () => {
     request?.abort();
-    request = retry = notice = undefined;
+    request = retry = notice = separate = undefined;
     queue.length = 0;
     moved = adjusting = redo = deferred = false;
   };
@@ -90,35 +119,83 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
   };
   const failed = () => {
     // A focusout between pointerdown and click must not replace the Retry button being pressed.
-    if (status.querySelector('[data-home-control="layout:retry"]')) return;
-    status.innerHTML = "<p>" + escapeHtml(layoutWord("workbench.home.layout.save-failed")) + "</p>"
-      + homeButton("layout:retry", layoutWord("workbench.home.layout.retry"));
+    if (!retry || status.querySelector('[data-home-control="layout:retry"]')) return;
+    const reread = retry === "read";
+    const message = reread ? "workbench.home.layout.read-failed" : "workbench.home.layout.save-failed";
+    const button = reread ? "workbench.home.layout.reload" : "workbench.home.layout.retry";
+    status.innerHTML = "<p>" + escapeHtml(layoutWord(message)) + "</p>" + homeButton("layout:retry", layoutWord(button));
   };
 
-  async function run(resubmitted?: Request) {
+  // A concurrent edit or reset may have replaced this text. Keep its fields
+  // on screen until the person chooses whether to save both together under a fresh identity.
+  const offerCopy = () => {
+    if (!separate || status.querySelector('[data-home-control="layout:save-new"]')) return;
+    const position = [...groups.querySelectorAll("[data-home-block]")].indexOf(separate.block) + 1;
+    status.innerHTML = "<p>" + escapeHtml(layoutWord(separate.conflict ? "workbench.home.layout.text-changed" : "workbench.home.layout.text-removed", { position })) + "</p>"
+      + homeButton("layout:save-new", layoutWord("workbench.home.layout.save-new"), true)
+      + homeButton("layout:discard", layoutWord("workbench.home.layout.discard"));
+  };
+  const resolveCopy = (save: boolean) => {
+    if (!separate) return;
+    const { block } = separate;
+    const title = block.querySelector<HTMLTextAreaElement>("[data-home-layout-title]")!;
+    const body = block.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")!;
+    // These fields contain the latest edits, including the change from pressing this button.
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const item = queue[i];
+      if (item?.kind === "edit" && item.block === block.dataset.homeBlock) queue.splice(i, 1);
+    }
+    if (save) {
+      const block_id = crypto.randomUUID();
+      block.dataset.homeBlock = "text:" + block_id;
+      queue.unshift({ kind: "edit", edit: { kind: "add-text", block_id, draft: { title: title.value, body: body.value } } });
+    }
+    separate = undefined;
+    deferred = true;
+    tell(() => status.replaceChildren());
+    resume();
+  };
+
+  async function run(reread = false) {
     const current = host.current();
     if (request || !current || retry || !host.visible() || host.reading()) return;
-    const step = resubmitted ? undefined : queue.shift();
+    const step = reread || (moved && queue[0]?.kind === "edit") ? undefined : queue.shift();
     if (step?.kind === "done") {
       adjusting = false;
       host.paint();
       groups.querySelector<HTMLElement>(".mw-first-page__section")?.focus({ preventScroll: true });
       return resume();
     }
-    if (!step && !moved && !resubmitted) return;
-    const change = resubmitted ?? (step ? changeFor(step, current) : { change: "read" as const });
-    if (!change) { host.paint(); return resume(); }
+    if (!step && !moved && !reread) return;
+    const resolution = step?.kind === "edit" ? resolveEdit(step, current.layout?.layout ?? null) : "apply";
+    const change = resolution !== "apply" ? null : step ? changeFor(step, current) : { change: "read" as const };
+    if (!change) {
+      if (resolution === "check") tell(() => { status.textContent = layoutWord("workbench.home.layout.check-change"); });
+      if (resolution === "present") tell(() => { status.textContent = layoutWord("workbench.home.layout.saved"); });
+      if (resolution !== "present" && step?.kind === "edit" && step.edit.kind === "text" && step.block) {
+        const block = [...groups.querySelectorAll<HTMLElement>("[data-home-block]")].find(item => item.dataset.homeBlock === step.block);
+        if (block) { queue.unshift(step); separate = { block, conflict: resolution === "conflict" }; tell(offerCopy); return; }
+      }
+      host.paint();
+      return resume();
+    }
     if (change.change === "read") moved = false;
     const active = groups.ownerDocument.activeElement;
     const control = active instanceof HTMLElement && groups.contains(active) && active.dataset.homeControl;
     const focus = step?.kind === "edit" && step.focus || (control ? '[data-home-control="' + CSS.escape(control) + '"]' : undefined);
     const pending = request = new AbortController();
     if (change.change !== "read") tell(() => { status.textContent = layoutWord("workbench.home.layout.saving"); });
+    else if (reread) tell(() => { status.textContent = layoutWord("workbench.home.layout.reading"); });
+    let confirmed = false;
     try {
       const state = await host.request(change, pending.signal);
+      confirmed = true;
       const latest = host.current();
       if (pending.signal.aborted || !latest) return;
-      if (change.change === "read" && JSON.stringify(latest.layout) === JSON.stringify(state)) return;
+      if (change.change === "read" && JSON.stringify(latest.layout) === JSON.stringify(state)) {
+        if (reread) tell(() => status.replaceChildren());
+        return;
+      }
       const changed = JSON.stringify(rowOverridesOf(latest.layout?.layout)) !== JSON.stringify(rowOverridesOf(state.layout));
       redo = change.change === "undo" && !redo;
       host.replace({ ...latest, layout: state });
@@ -133,30 +210,47 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
     } catch (error) {
       if (pending.signal.aborted) return;
       if (host.unsafeError(error)) { host.drop(); host.readFailed(error); }
-      else if (change.change === "save") {
-        // Retry the same snapshot, never replay a toggle or an undo on an uncertain result.
-        retry = change;
+      else if (!confirmed && change.change === "save" && step?.kind === "edit") {
+        queue.unshift({ ...step, uncertain: { before: current.layout?.layout ?? null, sent: change.layout } });
+        retry = "save";
         tell(failed);
-      } else { queue.length = 0; host.readFailed(error); }
+      } else if (adjusting || queue.length) {
+        // An undo or reset may already have applied. Read its outcome before saving the later fields.
+        retry = "read";
+        tell(failed);
+      } else host.readFailed(error);
     } finally {
       if (request === pending) { request = undefined; resume(); }
     }
   }
 
   function resume(): void {
+    if (separate) { tell(offerCopy); return; }
     if (retry) { tell(failed); return; }
     if (queue.length || moved) void run();
     else if (!request && deferred && !fieldFocused()) host.paint();
   }
   const enqueue = (step: Step) => {
-    queue.push(step);
+    // Done belongs after any edits made while waiting to retry. There can only be one exit.
+    if (queue.at(-1)?.kind === "done") {
+      if (step.kind !== "done") queue.splice(queue.length - 1, 0, step);
+    } else queue.push(step);
     resume();
   };
   const edit = (edit: LayoutEdit, focus?: string) => {
     const block = "index" in edit ? groups.querySelectorAll<HTMLElement>("[data-home-block]")[edit.index]?.dataset.homeBlock : undefined;
     enqueue({ kind: "edit", edit, block, focus });
   };
-  const change = (event: Event) => handleHomeLayoutInputChange(event, adjusting, edit);
+  // Repainting waits for the active field. If it changes twice, the second edit starts from the first one.
+  const written = new WeakMap<HTMLTextAreaElement, string>();
+  const change = (event: Event) => handleHomeLayoutInputChange(event, adjusting, change => {
+    const field = event.target;
+    if (change.kind !== "text" || !(field instanceof HTMLTextAreaElement)) return edit(change);
+    const block = field.closest<HTMLElement>("[data-home-block]")?.dataset.homeBlock;
+    const shown = written.get(field) ?? field.defaultValue;
+    written.set(field, change.value);
+    enqueue({ kind: "edit", edit: change, block, shown });
+  });
   const blur = () => { if (deferred && !retry) queueMicrotask(resume); };
   groups.addEventListener("change", change);
   groups.addEventListener("focusout", blur);
@@ -165,7 +259,7 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
     get redo() { return redo; },
     holdPaint() {
       // Replacing a focused input before its change event drops the person's next field and interrupts composition.
-      deferred = Boolean(retry || fieldFocused());
+      deferred = Boolean(retry || fieldFocused() || queue.some(item => item.kind === "edit" && item.edit.kind === "text"));
       return deferred;
     },
     act(key: string) {
@@ -175,10 +269,10 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
         host.paint();
         groups.querySelector<HTMLElement>("[data-home-adjust-bar] button")?.focus({ preventScroll: true });
       } else if (key === "layout:retry" && retry && !host.reading()) {
-        const submitted = retry;
         retry = undefined;
-        void run(submitted);
-      } else if (key === "layout:done") enqueue({ kind: "done" });
+        void run(true);
+      } else if (key === "layout:save-new" || key === "layout:discard") resolveCopy(key === "layout:save-new");
+      else if (key === "layout:done") enqueue({ kind: "done" });
       else handleLayoutActionKey(key, host, kind => enqueue({ kind }), edit);
     },
     changed() { moved = host.visible(); resume(); },

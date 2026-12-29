@@ -147,7 +147,7 @@ export type LayoutEdit =
   | { kind: "count"; index: number; count: number | null }
   | { kind: "text"; index: number; field: "title" | "body"; value: string }
   | { kind: "remove"; index: number }
-  | { kind: "add-text"; block_id: string }
+  | { kind: "add-text"; block_id: string; draft?: { title: string; body: string } }
   | { kind: "row-hide"; subject: ActionSubject }
   | { kind: "row-form"; subject: ActionSubject; form: FormKind }
   | { kind: "row-restore"; subject: ActionSubject }
@@ -161,7 +161,7 @@ function withOverrides(blocks: HomeBlock[], overrides: HomeRowOverride[]): HomeL
 export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, currentOverrides: readonly HomeRowOverride[] = []): HomeLayout | null {
   const next = [...blocks];
   const overrides = currentOverrides.map(item => ({ ...item, subject: { ...item.subject } }));
-  if (edit.kind === "add-text") return withOverrides([{ kind: "text", block_id: edit.block_id, title: "", body: "" }, ...next], overrides);
+  if (edit.kind === "add-text") return withOverrides([{ kind: "text", block_id: edit.block_id, title: edit.draft?.title ?? "", body: edit.draft?.body ?? "" }, ...next], overrides);
   if (edit.kind === "row-reset-hidden") {
     const remaining = overrides.flatMap(item => {
       if (!item.hidden) return [item];
@@ -243,7 +243,7 @@ export function adjustControls(block: HomeBlock, index: number, total: number): 
   const placeholder = defaultRows(block);
   const rows = placeholder === undefined ? "" : `<label class="home-adjust__field"><span>${e(layoutWord("workbench.home.layout.count"))}</span><input class="mw-input" type="number" min="1" step="1" inputmode="numeric" data-home-layout-count="${index}" value="${count ?? ""}" placeholder="${placeholder}"></label>`;
   // HTML drops the first newline immediately after <textarea>. Supply one before the original text.
-  const text = block.kind === "text" ? `<label class="home-adjust__field"><span>${e(layoutWord("workbench.home.layout.text-title"))}</span><input class="mw-input" data-home-layout-title="${index}" value="${e(block.title)}"></label>`
+  const text = block.kind === "text" ? `<label class="home-adjust__field"><span>${e(layoutWord("workbench.home.layout.text-title"))}</span><textarea class="mw-input" rows="1" data-home-layout-title="${index}">\n${e(block.title)}</textarea></label>`
     + `<label class="home-adjust__field home-adjust__field--wide"><span>${e(layoutWord("workbench.home.layout.text-body"))}</span><textarea class="mw-input" rows="3" data-home-layout-body="${index}">\n${e(block.body)}</textarea></label>` : "";
   const removable = block.kind === "text" || block.kind === "custom_page";
   return `<div class="home-adjust" data-home-adjust="${e(key)}">`

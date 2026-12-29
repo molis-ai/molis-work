@@ -1,7 +1,7 @@
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionUserAction,
-  type ActionReference, type InferActionInput, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionReference, type InferActionInput, type RetainedActionAuthority, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEMA, TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA,
@@ -56,7 +56,7 @@ async function goingOn(entry: Entry, controls: ProtectedReviewEntry): Promise<Pr
 }
 
 async function controls({ host, project, shown, onSaved }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
-  const assertCurrent = () => { exposed.signal?.throwIfAborted(); requireSynchronous(exposed.assert_authority_current?.()); };
+  const assertCurrent = () => { assertCallerCurrent(exposed); };
   const action = exposed.user_action;
   if (action?.source !== "web") throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   const caller = await projectReviewPerson({ host, project }, exposed.signal, assertCurrent);

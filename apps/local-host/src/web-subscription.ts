@@ -1,3 +1,4 @@
+import { errorCode } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { managedAccountLease, managedSpaceOf } from "@molis-ai/molis-work-service-models";
@@ -75,7 +76,7 @@ function billingSubject(home: string, lease: Lease) {
 }
 
 function classifyAccessTokenError(error: unknown): "login" | "forbidden" | "offline" {
-  const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+  const code = errorCode(error) ?? "";
   const details = error && typeof error === "object" && "details" in error ? (error as { details?: unknown }).details : undefined;
   const reason = details && typeof details === "object" && "reason" in details ? (details as { reason?: unknown }).reason : undefined;
   if (code === "account.timeout" || code === "account.rate_limited" || code === "account.upstream_invalid") return "offline";

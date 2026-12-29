@@ -1,6 +1,6 @@
 import { renderFullChange } from "./agent-review-diff.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml, icon, renderButton, renderReturnBar, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderReturnBar, renderMenu, renderMenuItem, renderStateRing, renderTextarea, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const LIST_WORD = { now: "workbench.work-line.list-now", next: "workbench.work-line.list-next", done: "workbench.work-line.list-done" } as const;
@@ -497,6 +497,11 @@ export function renderPlaceCard(card: { readonly waiting: number; readonly count
   return `<section class="work-card-part work-card-now work-place"><div class="work-card-part-head"><h4>${uiText("workbench.work-line.place-stands")}</h4></div>`
     + `<div class="work-place-counts"><span class="work-place-n"${card.waiting ? " data-waits" : " data-zero"}>${renderStateGlyph("you")}<span>${uiText("workbench.work-line.your-turn")}</span><em>${card.waiting}</em></span>${key("now")}${key("next")}${key("done")}</div>`
     + `${card.tasks ? `<div class="work-card-tasks"><small>${uiText("workbench.work-line.handed-from-here")}</small>${card.tasks}</div>` : ""}</section>`;
+}
+
+/** 完成条件, the one line of 信息 the person may write (decision 129): what counts as done in this conversation. The page fills it; hidden where a conversation keeps none. */
+export function renderDoneWhenCard(): string {
+  return `<section class="info-done-when" data-info-done-when hidden><label for="info-done-when-words">${uiText("workbench.assistant-done-when.title")}</label>${renderTextarea({ id: "info-done-when-words", rows: 2, placeholder: uiText.text("workbench.assistant-done-when.hint"), attrs: { "data-fit": "" } })}</section>`;
 }
 
 /**

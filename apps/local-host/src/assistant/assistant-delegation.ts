@@ -447,7 +447,7 @@ export class AssistantDelegations {
     await this.dispatches.forget(conversationOf(ports.store.get(ports.actorId, binding.work_id)));
   }
 
-  hold(work: StoredWork, control: AgentActionReviewControl): Promise<void> { return this.dispatches.hold(conversationOf(work), control); }
+  hold(work: StoredWork, control: AgentActionReviewControl): Promise<void> { return this.dispatches.hold(conversationOf(work), control, this.ports.actorId); }
 
   async roundEnded(work: StoredWork): Promise<void> {
     if (work.delegated_by) this.ports.subtaskReports?.kick(work.work_id);

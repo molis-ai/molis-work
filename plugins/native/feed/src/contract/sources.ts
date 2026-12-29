@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 export type SourceStatus = "active" | "paused" | "error" | "disconnected";
 /** Identity for the Sources owner's portable project section, not a plugin or authorization. */
 export const SOURCE_CONTENT_REPLICA_ID = 'sources_content';
@@ -82,7 +83,7 @@ export const sourceStuck = (source: Pick<SourceRecord, "status" | "last_error_co
 
 export function sourceDeletedAt(source: Pick<SourceRecord, "config">): string | null {
   const lifecycle = source.config._molis_work_lifecycle;
-  if (!lifecycle || typeof lifecycle !== "object" || Array.isArray(lifecycle)) return null;
+  if (!isRecord(lifecycle)) return null;
   const value = (lifecycle as Record<string, unknown>).deleted_at;
   return typeof value === "string" && value ? value : null;
 }

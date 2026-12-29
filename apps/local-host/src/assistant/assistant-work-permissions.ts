@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type AgentRuntimeAdapter, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { requireSynchronous, type ActionExecutionContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionExecutionContext, ActionError, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantRoleOf } from "./assistant-agent.js";
 import { ownerOf, workPartition, RUNTIME, sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
@@ -95,7 +95,7 @@ export function assistantEndControl(store: Pick<AssistantStore, "get">, work: St
 
 export function assistantPermissionCaller(caller: ActionExecutionContext, page?: AgentActionReviewControl): AgentActionReviewControl {
   return { beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); },
-    assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); page?.assertCurrent(); } };
+    assertCurrent: () => { assertCallerCurrent(caller); page?.assertCurrent(); } };
 }
 
 /**

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiTransferHint } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
@@ -119,7 +119,7 @@ export class AggregateSlices {
         // Re-verify THIS caller's authority/signal/owner first, then fall through to run a fresh load.
         check();
         const cancelled = isAbortError(error)
-          || (error instanceof Error && (error as { code?: unknown }).code === "actions.cancelled");
+          || errorCode(error) === "actions.cancelled";
         if (!cancelled) throw error;
       }
       if (collection.get(previousKey) === previous) collection.delete(previousKey);

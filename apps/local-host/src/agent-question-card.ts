@@ -1,3 +1,4 @@
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionPicked, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionQuestion, type InteractionQuestionView, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
@@ -31,7 +32,7 @@ function weekday(date: string): string {
 /** A moment written with an offset, as this computer's date and time; nothing when it is not one. */
 function localMoment(value: unknown): { date: string; time: string } | undefined {
   const at = typeof value === "string" && /T\d{2}:\d{2}/.test(value) ? new Date(value) : null;
-  return at && !Number.isNaN(at.getTime()) ? { date: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, time: `${two(at.getHours())}:${two(at.getMinutes())}` } : undefined;
+  return at && !Number.isNaN(at.getTime()) ? { date: formatLocalDate(at), time: `${two(at.getHours())}:${two(at.getMinutes())}` } : undefined;
 }
 /** This computer's time zone as the person reads it, with its offset on that day: 「中国标准时间（UTC+8）」. */
 function zoneLabel(date: string, say: Say): string {

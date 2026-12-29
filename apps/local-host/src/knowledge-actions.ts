@@ -1,4 +1,4 @@
-import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -100,7 +100,7 @@ export function knowledgeModelWriter(homeDirectory: string, projectId: string | 
 function keptCard(result: { structured?: unknown; value: string }): KnowledgeDraft {
   const value = result.structured as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
   const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
-  if (value && typeof value === "object" && !Array.isArray(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
+  if (isRecord(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
   return { title: "", brief: result.value.trim(), unstructured_reply: true };
 }
 

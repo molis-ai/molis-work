@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 
 /**
@@ -20,7 +20,7 @@ function refuseDanglingLink(path: string): void {
   try { entry = lstatSync(path, { throwIfNoEntry: false }); }
   catch (error) {
     // Below a plain file nothing stands, a link neither.
-    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return;
+    if (errorCode(error) === "ENOTDIR") return;
     throw error;
   }
   if (entry?.isSymbolicLink()) {
@@ -82,7 +82,7 @@ export function realPathThroughExisting(candidate: string): string {
     try {
       return join(realpathSync(at), ...rest.reverse());
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
       refuseDanglingLink(at);
       const parent = dirname(at);
       if (parent === at) return absolute;

@@ -4,7 +4,7 @@ import type { ActionErrorText, ActionExecutionContext } from "@molis-ai/molis-wo
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsScratch, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { GitFileMode, IntegrationPrepareInput, PreparedWriterDirectory, WriterFileTarget, WriterIntegrationFile, WriterIntegrationSource, WriterIntegrationView, WriterPrepareInput, WriterRemoveInput, WriterWorktree } from "./action-definitions.js";
 import { hasConflictBlock } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitFailureText, gitRefusal, gitSays, gitText, gitWorktreeErrors, gitWriterErrors, vcsUnavailable, writerSourceRefusal } from "./errors.js";
@@ -137,7 +137,7 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       if (!row.directory.includes(WRITERS_FOLDER)) continue;
       try { owned.push(await readOwned(ctx, row)); }
       catch (error) {
-        if ((error as { code?: unknown }).code !== "git.worktree.not_owned") throw error;
+        if (errorCode(error) !== "git.worktree.not_owned") throw error;
         const text = gitFailureText(error, "git.error.worktree-gone");
         unavailable.push({ directory: row.directory, branch: row.branch ?? null, reason: gitSays(text.text_key, text.text_args) });
       }

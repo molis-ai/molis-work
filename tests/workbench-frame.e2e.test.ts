@@ -1167,7 +1167,7 @@ test("the input is one row while the words fit, and the last line of a page is r
   assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
   assert.ok(await b.evaluate(`(() => {
     const at = selector => document.querySelector('.work-line-slot ' + selector);
-    const [clock, field, expand, add, send] = ['[data-work-state]', 'textarea', '.work-expand', '[data-composer-add]', '[data-composer-send]'].map(at);
+    const [clock, field, expand, add, send] = ['[data-work-state]', '[data-assistant-composer] textarea', '.work-expand', '[data-composer-add]', '[data-composer-send]'].map(at);
     const menu = document.querySelector('.mw-bar-circle:not([hidden])');
     const rect = el => el.getBoundingClientRect(), center = el => rect(el).top + rect(el).height / 2;
     return !at('[data-composer-more], .mw-composer__to') && rect(clock).width === rect(menu).width

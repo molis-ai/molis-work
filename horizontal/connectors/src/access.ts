@@ -4,7 +4,7 @@ import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnec
 import { type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorCallControl, type ConnectorConnectionRecord, type ConnectorRequestService, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { type PluginConnectionTarget, type PluginConnectionsPort, type SourceAccountPort, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { DOCUMENT_RESPONSE_BYTES, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assertProviderEvents, bindingOf } from "./access-sources.js";
@@ -230,7 +230,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         if (identity && exchange?.as_query && reply.status === 200) {
           let result;
           try { result = JSON.parse(reply.body); } catch { return { ...reply, status: 502, body: "" }; }
-          if (!result || typeof result !== "object" || Array.isArray(result)) return { ...reply, status: 502, body: "" };
+          if (!isRecord(result)) return { ...reply, status: 502, body: "" };
           return { ...reply, body: JSON.stringify({ ...result, login: parts.username }) };
         }
         if (target.kind === "candidate" && declaration.additional_scopes && reply.status >= 200 && reply.status < 300) {

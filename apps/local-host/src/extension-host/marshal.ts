@@ -8,6 +8,7 @@
  *
  * This file is bundled into the ExtensionHost entry and the worker: it imports nothing but Node's built-ins.
  */
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { receiveMessageOnPort, type MessagePort } from "node:worker_threads";
 
 // ---------------------------------------------------------------------------
@@ -460,7 +461,7 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
     for (const item of value) out.add(encode(item, table, binding, seen));
     return out;
   }
-  if (typeof (value as { then?: unknown }).then === "function") {
+  if (isThenable(value)) {
     if (!table.sendPromise) throw new TypeError("A promise cannot be sent as a value");
     const out = { [PROMISE]: table.sendPromise(value as PromiseLike<unknown>, binding) };
     seen.set(value, out);

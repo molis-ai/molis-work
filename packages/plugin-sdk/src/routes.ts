@@ -36,7 +36,7 @@ export async function dispatchChunkedJsonRoute(route: PluginRouteBinding, reques
 
   const invalid = () => new ActionError("actions.input_invalid", "Invalid chunked request", { text_key: "common.error.incomplete-request" });
   const chunk = body.chunked_json;
-  if (!chunk || typeof chunk !== "object" || Array.isArray(chunk) || Object.keys(body).length !== 1) throw invalid();
+  if (!isRecord(chunk) || Object.keys(body).length !== 1) throw invalid();
   const { id, offset, text, final } = chunk as Record<string, unknown>;
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/u.test(id) || typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0
     || typeof text !== "string" || !text.length || /[\uD800-\uDFFF]/u.test(text) || typeof final !== "boolean") throw invalid();

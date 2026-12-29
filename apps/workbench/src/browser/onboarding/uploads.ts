@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { contextFileSkip, contextSkipRuleName } from "@molis-ai/molis-work-contracts/services/materials";
 import { accountCachePrefix, pageSessionScope } from "../../account-cache-key.js";
 import type { Render } from "./parts.js";
@@ -26,7 +27,7 @@ function mergeDirMetadata(prev: FileMetadata, next: FileMetadata): FileMetadata 
       seen.add(f.path);
       files.push(f);
     }
-  files.sort((a, b) => (b.modified_ms || 0) - (a.modified_ms || 0) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  files.sort((a, b) => (b.modified_ms || 0) - (a.modified_ms || 0) || compareCodeUnits(a.path, b.path));
   const pr: Partial<FileMetadata["skipped_reasons"]> = prev?.skipped_reasons || {},
     nr: Partial<FileMetadata["skipped_reasons"]> = next?.skipped_reasons || {},
     skipped = (prev?.skipped || 0) + (next?.skipped || 0);

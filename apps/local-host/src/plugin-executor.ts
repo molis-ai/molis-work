@@ -3,7 +3,7 @@ import { validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, type ExactActionReference, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ExactActionReference, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { type PluginContinuation, type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
@@ -255,8 +255,7 @@ export class PluginHostExecutor implements PluginExecutor {
     const held = this.sessions.get(expected.install_id);
     const definition = held?.definition.manifest.actions?.find(action => action.capability_id === reference.capability_id);
     const check = () => {
-      control.signal?.throwIfAborted();
-      requireSynchronous(control.assert_authority_current?.());
+      assertCallerCurrent(control);
       const record = this.options.record?.(expected.install_id), context = held?.session.context;
       if (!held || this.sessions.get(expected.install_id) !== held || !context || !record || record.state !== "running"
         || record.installation_generation !== expected.installation_generation || record.plugin_id !== expected.plugin_id

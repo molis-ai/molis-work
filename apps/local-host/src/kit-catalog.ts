@@ -1,4 +1,4 @@
-import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -311,7 +311,7 @@ function matchesKitReportSchema(value: unknown, rawSchema: ActionSchema, propert
     const ok = types.some(kind => {
       if (kind === "null") return value === null;
       if (kind === "array") return Array.isArray(value);
-      if (kind === "object") return value !== null && typeof value === "object" && !Array.isArray(value);
+      if (kind === "object") return isRecord(value);
       if (kind === "integer") return typeof value === "number" && Number.isInteger(value);
       return typeof value === kind;
     });
@@ -328,7 +328,7 @@ function matchesKitReportSchema(value: unknown, rawSchema: ActionSchema, propert
   if (Array.isArray(value) && schema.items && typeof schema.items === "object") {
     if (!value.every(item => matchesKitReportSchema(item, schema.items as ActionSchema))) return false;
   }
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+  if (isRecord(value)) {
     const record = value as Record<string, unknown>;
     const properties = (schema.properties && typeof schema.properties === "object" ? schema.properties : {}) as Record<string, ActionSchema>;
     if (Array.isArray(schema.required)) {

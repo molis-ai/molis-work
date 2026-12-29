@@ -1,7 +1,7 @@
 import {
   ActionError,
   bindActionHandler,
-  requireSynchronous,
+  assertCallerCurrent,
   type ActionCallContext,
   type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -408,10 +408,7 @@ export function projectStateMachines(sources: readonly StateMachinePluginSource[
  */
 export function stateMachineActionProvider(readSources?: ReadSources): ActionProviderRegistration {
   const read = async (caller: ActionCallContext, filter?: StateMachineSourceFilter) => {
-    const assertCurrent = () => {
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.(), "State machine registry authority check must be synchronous");
-    };
+    const assertCurrent = () => assertCallerCurrent(caller);
     assertCurrent();
     // The project is the caller's own, never one named in the input (MCP and Agents get it from their connection).
     const entries = readSources ? projectStateMachines(await readSources(caller.project_id ?? undefined, assertCurrent, filter)) : [];

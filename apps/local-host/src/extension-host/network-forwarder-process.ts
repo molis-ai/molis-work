@@ -17,7 +17,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, isIP, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
-import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { LOOPBACK_BIND_HOST, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords, selectSystemProxy, SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 import { trustExtraCertificates } from "@molis-ai/molis-work-service-runtime-host";
 import {
@@ -42,7 +42,7 @@ const ports: ForwarderPorts = {
   proxy: (url, target: ForwarderAddress & { readonly testPort?: number }) =>
     target.testPort !== undefined ? { kind: "direct" } : selectSystemProxy(url, target.address),
   dialProxy: proxy => {
-    const host = proxy.hostname.replace(/^\[|\]$/gu, "");
+    const host = bareHostname(proxy.hostname);
     const port = proxy.port ? Number(proxy.port) : proxy.protocol === "https:" ? 443 : 80;
     return proxy.protocol === "https:"
       ? tlsConnect({ host, port, servername: isIP(host) ? undefined : host, rejectUnauthorized: true })

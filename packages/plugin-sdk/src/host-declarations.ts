@@ -63,7 +63,7 @@ function linkProblems(links: unknown): string[] {
   const problems: string[] = [], seen = new Set<string>();
   for (const value of links) {
     const link = value as Part | null;
-    if (typeof link !== "object" || link === null || Array.isArray(link)) { problems.push("Each entry of artifacts.links must be an object"); continue; }
+    if (!isRecord(link)) { problems.push("Each entry of artifacts.links must be an object"); continue; }
     const kind = link.kind;
     if (typeof kind !== "string" || !/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/u.test(kind)) problems.push(`Link kind ${String(kind)} must be a dot-separated name starting with a lowercase letter (such as "goal.input")`);
     else if (seen.has(kind)) problems.push(`Link kind ${kind} is declared more than once`);
@@ -442,7 +442,7 @@ function defaultProblems(defaultLocale: unknown, available: readonly unknown[]):
 }
 
 function localeListProblems(declared: unknown): string[] {
-  if (declared === null || typeof declared !== "object" || Array.isArray(declared)) return ["ui.locales must be an object"];
+  if (!isRecord(declared)) return ["ui.locales must be an object"];
   const { default: defaultLocale, available, text_prefix } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
   const prefixProblem = text_prefix === undefined
     ? "text_prefix is missing: declaring locale files requires the first segment of the keys, such as notes (keys are written as notes.page.title)"

@@ -5,7 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantSendInput, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { describeManagedBillingTask, isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
@@ -79,6 +79,7 @@ function validateSendInput(deps: SendDeps, input: AssistantSendInput, caller: As
   const context = checkContext(input.context);
   if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("Invalid submission ID", { key: "common.error.invalid" });
   if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("Invalid draft revision", { key: "common.error.invalid" });
+  if (input.done_when !== undefined && (typeof input.done_when !== "string" || input.work_id !== undefined)) throw assistantErrors.invalid("Only a new work takes its completion criteria with a message", { key: "common.error.invalid" });
   if (input.subtask) {
     if (input.work_id !== input.subtask.binding?.work_id || !["send", "continue"].includes(input.subtask.operation)
       || input.character !== undefined || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
@@ -113,7 +114,7 @@ async function handleSendFailure(
   // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
   // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
   const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
-    && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found", "CONTEXT_BUDGET_EXCEEDED"].includes(String((error as { code?: unknown }).code));
+    && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found", "CONTEXT_BUDGET_EXCEEDED"].includes(String(errorCode(error)));
   const uncertain = handed && !stagingRefused;
   if (!uncertain) deps.store.requests.releaseRequest(deps.actorId, input.request_id);
   // Begun before anything here is waited for: this Send lets go of the work's input then, and nothing could tell any more whether it is still the latest.
@@ -180,6 +181,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, serves, workItemId);
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
+    if (!existing && input.done_when !== undefined) { await service.dispatcher.setDoneWhen(work.work_id, input.done_when); work = store.get(actorId, work.work_id); }
     const billingType = work.executor.kind === "plugin" || work.work_item_id || input.subtask || caller.schedule_label || work.delegated_by || serves
       ? "TASK" : materials.length ? "DOCUMENT" : "CHAT";
     const privateSend = input.remembering?.incognito || service.memory.rememberingState(work)?.incognito;

@@ -16,7 +16,7 @@ import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActio
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
-import { createItem, decideRelation, findRelations, MAINLINE_HOME_TABLES, readMainline, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { createItem, decideRelation, findRelations, MAINLINE_HOME_TABLES, readMainline, readMatterTexts, suggestRelation, undoRelation, withdrawRelation } from "@molis-ai/molis-work-service-mainline";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { actionPermission, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
@@ -374,6 +374,9 @@ test("S-plugin-context PCX-14 how the person's work items bear on each other is 
     await assert.rejects(findRelations(caller, untouched, untouched, untouched, {}), { code: "actions.forbidden" }, why);
     await assert.rejects(decideRelation(caller, untouched, untouched, untouched, { relation_id: "r", choice: "dismiss" }), { code: "actions.forbidden" }, why);
     await assert.rejects(undoRelation(caller, untouched, { relation_id: "r" }), { code: "actions.forbidden" }, why);
+    await assert.rejects(suggestRelation(caller, untouched, untouched, untouched), { code: "actions.forbidden" }, why);
+    await assert.rejects(withdrawRelation(caller, untouched, { relation_id: "r" }), { code: "actions.forbidden" }, why);
+    await assert.rejects(readMatterTexts(caller, untouched, untouched, untouched, () => false, () => {}), { code: "actions.forbidden" }, why);
   }
   // Which matter the person put before which is on the list of matters as well: a call with a plugin behind it reads the list without it.
   const home = await mkdtemp(join(tmpdir(), "pcx-14-"));

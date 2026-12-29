@@ -71,6 +71,8 @@
 
 从「添加已有内容」单选一条引用。还在读取时改选，只有最后点的那条能加入当前目标。先前的成功、失败和关闭回执均不能覆盖新选择。改搜索或来源、关面板、切换目标后不添加此前选项。最后一次读取失败时保留可选项，允许重新点选。保留原有读取、保存和拖放规则。用 `node scripts/run-tests.mjs --test-name-pattern='^Goal frame picker' tests/goals-frame-blocks.test.ts` 验证回执先后、再次改选、关闭、筛选和失败重试。
 
+已显示的来源在读取列表时遇到服务断线、且没有读到可展示的内容时，沿用「无法读取要添加的内容，请重试」，本人可以再点「添加已有内容」。读取成功且确实为空时保留空态。仍有内容可选时继续列出，沿用原有各来源可见条件和范围，不披露来源名称或清单，不改连接、确认和公开合同。用 `node scripts/run-tests.mjs --test-name-pattern='^Frame asset list' tests/plugin-frame-browser-diagnostics.test.ts` 核对普通断线、重试、部分可读和空结果。
+
 ### 演示稿大纲的文档列表
 
 在大纲中选过文档后，刷新列表遇到临时故障时，点「再试一次」要重新读取来源和所有后续页。保留粘贴的原文，仍按来源和文档编号找回选择。原文档不可用时请本人重选，不能用其他来源的同编号替代。重试只读列表，不生成大纲，不调用模型。用 `node scripts/run-tests.mjs --test-name-pattern="PPT outline document retry" tests/ppt-actions.test.ts` 验证首次成功、刷新失败、重试成功和选择保留。

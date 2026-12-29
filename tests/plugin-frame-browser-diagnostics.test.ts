@@ -1,4 +1,6 @@
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { createHash } from "node:crypto";
 import { codeStyleKey } from "@molis-ai/molis-work-app-local-host/testing";
 import { releasePage } from "./fixtures/release-pages.js";
@@ -2148,6 +2150,43 @@ test("P1-15 shell-event-stream recomputes followerGap on bfcache pageshow and de
   channel!.onmessage!({ data: { id: `${boot}:18`, prev: `${boot}:17`, frame: { kind: "attention", partition_id: null, seq: 18 } } });
   assert.deepEqual(frames, [["attention", 12], ["reset", 15], ["attention", 16], ["reset", 18], ["attention", 18]]);
   sub.close();
+});
+
+test("Frame asset list distinguishes an interrupted read from an empty project and keeps other sources", async () => {
+  const source = (plugin: string) => ({
+    isConnected: true, dataset: { pluginClient: plugin, pluginProducer: plugin, pluginSlot: "workbench.main" },
+    querySelector: () => ({ textContent: JSON.stringify({ assets: {} }) }),
+  });
+  const sources = [source("notes")], reads: string[] = [];
+  let offline = false;
+  const request = createUiRequest({
+    origin: "https://example.invalid", token: () => "", newKey: () => "test", readText: key => key,
+    fetch: async input => {
+      const path = new URL(input).pathname;
+      if (path === "/api/host/plugin-pages") return Response.json({ page_id: "test-page" });
+      if (!path.startsWith("/api/stage/")) return Response.json({});
+      const producer = path.split("/").at(-1)!;
+      reads.push(producer);
+      if (producer === "notes" && offline) throw new TypeError("offline");
+      const items = producer === "notes" ? [] : [{ kind: producer, id: "one", title: "A", reference: { kind: "message", id: "one" } }];
+      return Response.json({ producer, frame_assets: { items } }, { headers: { "content-language": "zh" } });
+    },
+  }, UI_HOST_CLIENT_CODES);
+  const assets: { list(signal: undefined, page: string): Promise<{ title: string }[]> } =
+    runInNewContext(browserExport("plugin-frame/frame-assets", "frameAssets"), {
+      document: { body: { dataset: {} }, documentElement: { lang: "zh" }, querySelectorAll: () => sources },
+      URLSearchParams, molisWorkRequest: request,
+    });
+  const list = () => assets.list(undefined, "picker");
+  assert.equal((await list()).length, 0);
+  offline = true;
+  await assert.rejects(list(), { code: UI_HOST_CLIENT_CODES.unreachable, status: 0 });
+  offline = false;
+  assert.equal((await list()).length, 0);
+  offline = true;
+  sources.push(source("feed"));
+  assert.deepEqual(Array.from(await list(), item => item.title), ["A"]);
+  assert.deepEqual(reads, ["notes", "notes", "notes", "notes", "feed"]);
 });
 
 test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async t => {

@@ -14,6 +14,8 @@
 
 事项线显示重复日程的下一次，但原打开地址只有系列编号，可能跳到空白的今天，或误开同编号的随手记。事项线日程用平台的可选视图定位，从日历打开这一项或这一次。系列的对象编号、每系列只列一次和授权均不变。目标仍按原日期标识，移动过的那一次在实际日期打开。找不到时保留原有不可读提示，不转到同编号笔记。未指明视图的通用入口继续沿用原有行为。较早的请求晚返回时不能覆盖后来选中的内容。
 
+外部调用可以指定不超过 200 个 Unicode 码点的日程编号。原来校验单次日程或系列时按码点计数，同步时却按 UTF-16 长度，合法编号如 199 个常用字加「𠮷」写入后会卡住后续同步。日程和系列的同步编号沿用原写入上限与计数方式。随手记、分类、编号字符约束及其他同步规则保持不变。
+
 ## 验收标准
 
 1. **JPRV-01** 月历选中月末、相邻月份的可见日期或跨年日期，切到周历、列表，再回月历。核对所加载范围覆盖选中的当天，列表从选中日算起共十四天。运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-local-day.test.ts`。在 CI 用 `tests/jelly-actions.e2e.test.ts` 核对宽窄页面与三种语言下的实际选中日期和列表标题。
@@ -21,3 +23,4 @@
 3. **JPRV-03** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-directory-list.test.ts`。核对目录名、列表标题与后文、动作重读的原文。覆盖编号、运算符、下划线、尖括号、完整 Markdown 标题和手写标题仅与首词前缀相同的情况。
 4. **JPRV-04** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern="published notes" tests/jelly-actions.test.ts`。用隔离个人区和项目核对单日、跨日、单次改期、全天及完成状态的预览。重新打开早先的版本，验证项目副本保留原来的日期、时刻和重复规则，不带个人分类或提醒。
 5. **JPRV-05** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern=JPRV-05 tests/jelly-repeat-change.test.ts`。从隔离项目的实际事项线结果触发页面选择，核对单次、重复、改期、同编号笔记、最长编号、删除、迟到回读和旧入口。平台负责将打开目标的 `view` 原样传递到页面。
+6. **JPRV-06** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern=JPRV-06 tests/jelly-replication.test.ts tests/jelly-actions.test.ts`。从动作核对 200 与 201 码点边界，双库核对单次、系列和后续行的同步与删除，超限键仍被拒绝。

@@ -7,7 +7,7 @@ import { clockInstant, createCreationTokenStore, definePluginSyncErrors, defineP
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CATEGORY_COLORS, dateArg, format, recurrenceTimingText, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyNotesRequest } from "./actions.js";
-import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyDaysBetween, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
+import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyDaysBetween, jellyEntryIdFits, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, clockLabel } from "./ui.js";
 
@@ -406,8 +406,10 @@ function syncInvalid(reason: Parameters<typeof syncError>[1] = "jelly.error.sync
 function parseSyncKey(key: string): { kind: JellyRowKind; id: string } {
   let parts: unknown;
   try { parts = JSON.parse(key); } catch { syncInvalid(); }
-  if (!Array.isArray(parts) || parts.length !== 3 || parts[0] !== "jelly" || !SYNC_KINDS.includes(parts[1]) || typeof parts[2] !== "string" || !parts[2] || parts[2].length > 200) syncInvalid();
-  return { kind: parts[1] as JellyRowKind, id: parts[2] };
+  if (!Array.isArray(parts) || parts.length !== 3 || parts[0] !== "jelly" || !SYNC_KINDS.includes(parts[1]) || typeof parts[2] !== "string" || !parts[2]) syncInvalid();
+  const kind = parts[1] as JellyRowKind, id = parts[2];
+  if (kind === "item" || kind === "series" ? !jellyEntryIdFits(id) : id.length > 200) syncInvalid();
+  return { kind, id };
 }
 
 /** Only the row travels; the platform's tracking observes owner writes. An arriving row is a new revision here: a page that then saves a note or category from the old one merges by line (roadmap item 75), other edits land field by field. */

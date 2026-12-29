@@ -158,3 +158,27 @@ test("PR-42 / P0-32: Jelly project partition attributes pending rows, blocks rec
     value: { format: 1, spaceId: space.spaceId, kind: "note", record: note("p1", "越权笔记") },
   }), /PROJECT_FORBIDDEN/);
 });
+
+test("JPRV-06 a 200-code-point calendar ID syncs and leaves the next row readable", t => {
+  const f = fixture(t), [a, b] = f.stores;
+  const id = "会".repeat(199) + "𠮷", repeated = "𠮷".repeat(200);
+  const { completed_at: _, ...series } = item(repeated, "系列");
+  a!.write(store => {
+    store.insert("item", item(id, "单次"));
+    store.insert("series", { ...series, rule: { unit: "day", every: 1, count: 2 }, completions: {}, exceptions: {} });
+    store.insert("note", note("next", "随后记录"));
+  });
+  const sync = () => f.drain().forEach(event => f.replicas[1]!.receive(event));
+  sync();
+  const read = () => b!.read(store => [store.get("item", id)?.title, store.get("series", repeated)?.title, store.get("note", "next")?.title]);
+  assert.deepEqual(read(), ["单次", "系列", "随后记录"]);
+  for (const kind of ["item", "series"]) {
+    assert.throws(() => f.replicas[1]!.authorizeKey!(JSON.stringify(["jelly", kind, id + "会"])), { code: "jelly.sync_invalid" });
+  }
+  for (const kind of ["note", "category"]) {
+    assert.throws(() => f.replicas[1]!.authorizeKey!(JSON.stringify(["jelly", kind, id])), { code: "jelly.sync_invalid" });
+  }
+  a!.write(store => { store.delete("item", id, 1); store.delete("series", repeated, 1); });
+  sync();
+  assert.deepEqual(read(), [undefined, undefined, "随后记录"]);
+});

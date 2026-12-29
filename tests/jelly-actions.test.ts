@@ -1792,15 +1792,17 @@ test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers ref
   assert.deepEqual(currentDay(), { t1: true, t2: false });
 });
 
-test("Jelly accepts the full occurrence id of a series with the longest allowed id", async t => {
+test("JPRV-06 Jelly accepts the full occurrence id of a series with the longest allowed id", async t => {
   const f = fixture(t), start = "2026-09-14";
   const input = { title: "例会", start_date: start, rule: { unit: "week" as const, every: 1, weekdays: [1] } };
-  const { series } = await f.bound.invoke(a.createSeries, { series: { ...input, id: "会".repeat(200) } });
-  const occurrence = `${series.id}@${start}`;
-  assert.ok((await f.bound.invoke(a.calendar, { start, end: start })).items.some(item => item.id === occurrence));
-  assert.equal((await f.bound.invoke(a.item, { id: occurrence })).series?.id, series.id);
-  assert.equal((await f.bound.invoke(a.changeEntries, { entries: [occurrence], change: "complete" })).changed, 1);
-  await assert.rejects(f.bound.invoke(a.createSeries, { series: { ...input, id: series.id + "会" } }), { code: "actions.input_invalid" });
+  for (const id of ["会".repeat(200), "会".repeat(199) + "𠮷"]) {
+    const { series } = await f.bound.invoke(a.createSeries, { series: { ...input, id } });
+    const occurrence = `${series.id}@${start}`;
+    assert.ok((await f.bound.invoke(a.calendar, { start, end: start })).items.some(item => item.id === occurrence));
+    assert.equal((await f.bound.invoke(a.item, { id: occurrence })).series?.id, series.id);
+    assert.equal((await f.bound.invoke(a.changeEntries, { entries: [occurrence], change: "complete" })).changed, 1);
+    await assert.rejects(f.bound.invoke(a.createSeries, { series: { ...input, id: series.id + "会" } }), { code: "actions.input_invalid" });
+  }
 });
 
 test("125-4 several entries are changed together or not at all, a repeating one by its date, and undone together", async t => {

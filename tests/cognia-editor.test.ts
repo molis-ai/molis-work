@@ -73,7 +73,9 @@ function mount(t: TestContext, locale = "zh") {
   root.innerHTML = '<button data-cognia-action="edit-material"><span></span></button><button class="plugin-stage-back"><span></span></button><div class="cognia-sources"><small></small></div>';
   sheet.setAttribute("data-cognia-editor", "");
   button.setAttribute("data-cognia-save", "");
-  root.append(sheet, button);
+  const reading = new Element();
+  reading.setAttribute("data-cognia-reading", "");
+  root.append(sheet, button, reading);
   const find = root.querySelector.bind(root);
   root.querySelector = key => find(key) ?? new Element();
   const local = new Map<string, string>();
@@ -122,7 +124,20 @@ function mount(t: TestContext, locale = "zh") {
     store, writes, errors, retries, toast, reload, button, drafts: () => [...local.values()],
     holdWrite() { const ready = Promise.withResolvers<void>(); nextWrite = ready.promise; return ready.resolve; },
     fixed(id: string, revision: number) { page.cur = store.detail(id, revision); page.fixedRevision = revision; },
-    viewed: () => page.cur?.material,
+    viewed: () => page.cur?.material, reading, sheet,
+    holdDiscard(step: string) {
+      const wait = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+      const pause = () => { started.resolve(); return wait.promise; };
+      if (step === "confirm") page.host.confirm = async () => { await pause(); return true; };
+      else {
+        const write = storage.compareAndSwap;
+        storage.compareAndSwap = async (key, old, value) => {
+          if (value === null) await pause();
+          return write(key, old, value);
+        };
+      }
+      return { started: started.promise, finish: wait.resolve };
+    },
     rechecks: () => page.state.rechecks,
     async markUnaffected() {
       await editor.reload(page);
@@ -273,14 +288,23 @@ for (const leave of [true, false]) {
   });
 }
 
-for (const view of ["new", "current", "fixed"]) test("Cognia dropping later edits while saving: " + view, async t => {
+for (const view of ["new", "current", "fixed", "confirm", "clear"]) test("Cognia dropping later edits while saving: " + view, async t => {
   const p = mount(t), id = view === "new" ? undefined : p.store.createMaterial({ title: "First", body: "Original" }).id;
   await startFirstSave(p, id);
   p.write("body", id ? "Original" : "Not kept");
-  await p.discard();
+  const wait = view === "confirm" || view === "clear" ? p.holdDiscard(view) : null;
+  const done = p.discard();
+  await (wait?.started ?? done);
   if (view === "fixed") p.fixed(id!, 1);
   await p.release();
+  wait?.finish();
+  await done;
   if (id) assert.equal(p.viewed()?.body, view === "fixed" ? "Original" : "Sent");
+  if (id && view !== "fixed") {
+    assert.equal(p.sheet.hidden, true);
+    assert.equal(p.reading.hidden, false);
+    assert.equal(p.reading.querySelector("[data-cognia-body]")!.textContent, "Sent");
+  }
   p.reload();
   await p.open(p.writes[0]!.id);
   assert.equal(p.read("body"), "Sent");

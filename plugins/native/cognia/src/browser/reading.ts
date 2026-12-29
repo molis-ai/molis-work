@@ -437,7 +437,8 @@ export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<v
   const editing = page.editing;
   if (!editing || (editing.saving && !discard)) return;
   page.opening?.abort();
-  const reading = page.cur, top = editorForm(page).scrollTop;
+  const top = editorForm(page).scrollTop;
+  let cleared: Promise<void> | undefined;
   // During a save the original words can themselves be a new edit relative to the submitted text.
   if ((editing.saving || unsaved(page)) && (discard || page.drafts.state !== "ready")) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
@@ -445,12 +446,13 @@ export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<v
     page.savingEdits?.delete(editing.id);
     putAway(page);
     clearRead(page, editing.id);
-    await editing.kept.clear();
-    if (page.editing || page.cur !== reading) return;
+    cleared = editing.kept.clear();
   } else closeEditor(page);
+  // A save can finish during confirmation. Show the current reader before waiting for draft storage.
   notice(page, "");
-  if (reading && editing.id) { showMaterial(page, reading, page.fixedRevision); restore(page, { top }); }
+  if (page.cur && editing.id) { showMaterial(page, page.cur, page.fixedRevision); restore(page, { top }); }
   else fold(page);
+  await cleared;
 }
 
 /**

@@ -135,8 +135,12 @@ export function createFeedContentHandlers(
   return [
     createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject),
     ...bindWorkflowContentHandlers(feedContentActions, {
-      list: (request, caller) => workflowStartPage([...feed.reads.items(board)]
-        .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller),
+      list: (request, caller) => {
+        const page = workflowStartPage([...feed.reads.items(board)]
+          .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller);
+        const dates = feed.reads.publishedDates(page.items.map(item => item.item_id));
+        return { ...page, items: page.items.map(item => { const published_at = dates.get(item.item_id); return published_at ? { ...item, published_at } : item; }) };
+      },
       read: async ({ item_id }): Promise<WorkflowPayload> => {
         const item = await hydrate(feed.getFeedItem(board, item_id));
         return { title: item.title, body: feedItemWhole(item), url: item.url ?? null, source: item.source_label || item.source_kind || "Feed", source_ref: { kind: "feed_item", id: item.item_id } };

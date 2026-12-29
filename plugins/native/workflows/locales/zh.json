@@ -379,6 +379,8 @@
     "workflows.start.changed-tool": "外部工具于 {time} 修改了此工作流，自动运行已关闭。核对后可重新开启。",
     "workflows.start.closed": "已关闭自动运行",
     "workflows.start.closed-stopped": "已关闭自动运行，当前运行不再自动继续。",
+    "workflows.start.cost": "每次执行{steps}时，都可能按用量收费。",
+    "workflows.start.cost-step": "第 {step} 步",
     "workflows.start.counting": "正在统计条目…",
     "workflows.start.cut": "{time} 发现自动运行中断。已完成的步骤会保留，请核对下方的执行结果。",
     "workflows.start.done": "确定",

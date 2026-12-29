@@ -397,6 +397,8 @@
     "workflows.start.changed-tool": "An external tool edited this workflow at {time}. Automatic runs are off until you review and re-enable them.",
     "workflows.start.closed": "Automatic runs turned off",
     "workflows.start.closed-stopped": "Automatic runs are off. This run won’t continue automatically.",
+    "workflows.start.cost": "Usage charges may apply each time you run {steps}.",
+    "workflows.start.cost-step": "step {step}",
     "workflows.start.counting": "Counting items…",
     "workflows.start.cut": "An interrupted automatic run was detected at {time}. Completed steps are kept. Check any unconfirmed results below.",
     "workflows.start.done": "Done",

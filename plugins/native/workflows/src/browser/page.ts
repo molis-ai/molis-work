@@ -9,7 +9,7 @@ import type { StepGaps } from "../uses.js";
 import type { AutoLook, AutoView } from "../auto-actions.js";
 import type { Ability, JudgeRule, ObjectSource, StepRoles } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
-import type { WorkflowStart, WorkflowStep } from "../shape.js";
+import type { JudgeStep, WorkflowStart, WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
 export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
@@ -200,3 +200,4 @@ export async function seekObjects(page: WorkflowsPage, show: () => void): Promis
 
 export const abilityFor = (ui: Ui, step: WorkflowStep) => step.type === "ability"
   ? ui.abilities?.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined;
+export const ruleFor = (ui: Ui, { rule }: JudgeStep) => rule && ui.rules?.find(one => one.action.capability_id === rule.capability_id && one.action.provider_id === rule.provider_id);

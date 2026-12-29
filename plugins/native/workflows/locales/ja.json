@@ -379,6 +379,8 @@
     "workflows.start.changed-tool": "{time} に外部ツールがワークフローを変更したため、自動実行をオフにしました。確認してから再度オンにしてください。",
     "workflows.start.closed": "自動実行をオフにしました",
     "workflows.start.closed-stopped": "自動実行をオフにしました。今回の実行も自動では続行しません。",
+    "workflows.start.cost": "{steps}を実行するたびに、使用量に応じた料金がかかる場合があります。",
+    "workflows.start.cost-step": "ステップ {step}",
     "workflows.start.counting": "件数を数えています…",
     "workflows.start.cut": "{time} に自動実行の中断を検出しました。完了済みのステップは残ります。以下の実行結果を確認してください。",
     "workflows.start.done": "完了",

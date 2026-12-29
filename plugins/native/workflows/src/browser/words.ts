@@ -2,7 +2,7 @@ import { escapeHtml as esc, format, icon, listArg, t } from "@molis-ai/molis-wor
 import type { HandedValue } from "../catalog.js";
 import { isStepValue, OWN_VALUES, TEST_ANSWERS, type AbilityStep, type AiStep, type EachStep, type JudgePath, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
 import { flatSteps, listsAround, numberOf } from "../tree.js";
-import { abilityFor, type Ui } from "./page.js";
+import { abilityFor, ruleFor, type Ui } from "./page.js";
 
 /** How a step reads: one sentence whose underlined words are what can be changed. */
 
@@ -80,8 +80,7 @@ export function testWords(test: NonNullable<JudgeStep["test"]>): string {
 /** What a judge step can answer: what its rule says it can, or whether a comparison holds. While the rule is not known, the answers chosen for it. */
 export function answersOf(ui: Ui, step: JudgeStep): readonly string[] {
   if (!step.rule) return TEST_ANSWERS;
-  const rule = ui.rules?.find(one => one.action.capability_id === step.rule!.capability_id && one.action.provider_id === step.rule!.provider_id);
-  return rule?.choices ?? [...new Set([...step.pass ?? [], ...(step.paths ?? []).flatMap(path => path.when)])];
+  return ruleFor(ui, step)?.choices ?? [...new Set([...step.pass ?? [], ...(step.paths ?? []).flatMap(path => path.when)])];
 }
 /** Of the answers chosen here, those the rule no longer gives. */
 export const answersGone = (ui: Ui, step: JudgeStep, chosen: readonly string[]) => chosen.filter(answer => !answersOf(ui, step).includes(answer));

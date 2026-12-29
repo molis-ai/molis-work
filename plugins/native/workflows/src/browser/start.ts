@@ -6,8 +6,8 @@ import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrenc
 import { dateArg, escapeHtml as esc, icon, listArg, recurrenceTimingText, renderSwitch, renderToggle, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AutoLook, AutoView } from "../auto-actions.js";
 import type { WatchedObject, WorkflowStart, WorkflowStep } from "../shape.js";
-import { flatSteps } from "../tree.js";
-import type { Asking, WorkflowsPage } from "./page.js";
+import { flatSteps, numberOf } from "../tree.js";
+import { abilityFor, ruleFor, type Asking, type Ui, type WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
 import { pathSentence, restSentence, sentence, stepSentence, word } from "./words.js";
 
@@ -27,6 +27,12 @@ const same = (left: unknown, right: unknown) => JSON.stringify(left ?? null) ===
 
 // ── The first line ──
 
+function costNote(ui: Ui, steps: readonly WorkflowStep[]): string {
+  const charged = flatSteps(steps).filter(step => step.type === "ai" || (step.type === "judge" ? ruleFor(ui, step) : abilityFor(ui, step))?.metered);
+  const names = charged.map(step => t.text("workflows.start.cost-step", { step: numberOf(steps, step.step_id)! }));
+  return names.length ? note(t("workflows.start.cost", { steps: listArg(names) })) : "";
+}
+
 export function startHtml(page: WorkflowsPage, past: boolean): string {
   if (past) return ""; // The run stores its steps, not the current schedule.
   const { ui } = page, { time, watch } = ui.flow!.start ?? {}, itself = !!(time || watch);
@@ -34,7 +40,7 @@ export function startHtml(page: WorkflowsPage, past: boolean): string {
   const says = !itself ? sentence(slots => t.text("workflows.start.by-hand", slots), { press: word("", "start", t("workflows.start.press")) })
     : sentence(slots => time && watch ? t.text("workflows.start.on-both", slots) : watch ? t.text("workflows.start.on-watch", slots) : t.text("workflows.start.on-time", slots), pieces);
   const under = (ui.timing ? timingHtml(!!time) : "") + (itself ? switchHtml(page) : ui.timing ? "" : note(t("workflows.start.hint"))) + noteHtml(page) + (ui.asking ? askingHtml(page, ui.asking) : "");
-  return `<li class="wf-step wf-step--start"><span class="wf-node">${icon(time ? "clock" : watch ? "eye" : "play")}</span><div class="wf-body"><div class="wf-say">${says}</div>${under}</div></li>`;
+  return `<li class="wf-step wf-step--start"><span class="wf-node">${icon(time ? "clock" : watch ? "eye" : "play")}</span><div class="wf-body"><div class="wf-say">${says}</div>${costNote(ui, ui.flow!.steps)}${under}</div></li>`;
 }
 
 /** What a watched object is called now, where the page knows it; else what it was called when it was chosen. */

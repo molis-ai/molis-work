@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { observationActions, type ObservationCleanupPreview, type ObservationCleanupResult } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationCleanupPreview, type ObservationCleanupResult, type ObservationCleanupScopeInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import {
@@ -795,7 +795,7 @@ test("manual cleanup honors an ISO cutoff and its offset without deleting the cu
   await f.service.invoke(person(), observationActions.holdsPut, {
     hold_id: "kept", sample_id: "kept", project_id: "p1", record_ids: [record_id], expires_at: null,
   });
-  const args = { time_range: "custom", before: "2026-11-01T05:00:00-05:00", project_id: "p1" } as const;
+  const args: ObservationCleanupScopeInput = { time_range: "custom", before: "2026-11-01T05:00:00-05:00", project_id: "p1" };
   const preview = await f.service.invoke(person(), observationActions.cleanupPreview, args);
   assert.deepEqual([preview.scope.resolved_until, preview.matching_records], [new Date(at).toISOString(), 1]);
   const result = await f.service.invoke(person(), observationActions.cleanupApply, args);

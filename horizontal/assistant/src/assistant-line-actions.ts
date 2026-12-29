@@ -48,21 +48,21 @@ const own = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =
 const stopInput = { type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["work_id"] } as const;
 
 export const ASSISTANT_LINE_ACTIONS = {
-  events: own(defineWorkEventsAction("assistant.events", [ASSISTANT_WORK_KIND], "助理事件", [], ["work-finished"])),
-  tasks: own(defineBackgroundTasksAction("assistant.background.tasks", [ASSISTANT_WORK_KIND], "助理后台任务", [])),
-  stop: own<InferActionInput<typeof stopInput>, { stopped: boolean }>({ capability_id: "assistant.background.stop", operation: "command", action: { title: "停止助理的后台任务",
-    description: "停止一项在办的助理工作：它正在跑的一轮停下，已做出的保留。", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
+  events: own(defineWorkEventsAction("assistant.events", [ASSISTANT_WORK_KIND], "Assistant events", [], ["work-finished"])),
+  tasks: own(defineBackgroundTasksAction("assistant.background.tasks", [ASSISTANT_WORK_KIND], "Assistant background tasks", [])),
+  stop: own<InferActionInput<typeof stopInput>, { stopped: boolean }>({ capability_id: "assistant.background.stop", operation: "command", action: { title: "Stop an Assistant background task",
+    description: "Stop one piece of Assistant work under way: its running turn stops and what it has done stays.", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
     input_schema: stopInput,
     output_schema: { type: "object", properties: { stopped: { type: "boolean" } }, required: ["stopped"] } } }),
-  decide: own<InferActionInput<typeof decideInput>, { decided: "approve" | "reject" }>({ capability_id: "assistant.background.decide", operation: "command", action: { title: "回答助理任务要你确认的操作",
-    description: "同意或拒绝一项助理工作里等你确认的那一步操作；拒绝时可以带上怎么改，这项工作按你说的接着办。只作用于这一条待确认的操作。", kind: "operation", effect: "local_write", scope: "project",
+  decide: own<InferActionInput<typeof decideInput>, { decided: "approve" | "reject" }>({ capability_id: "assistant.background.decide", operation: "command", action: { title: "Answer what an Assistant task waits on you for",
+    description: "Approve or reject the one step an Assistant task is waiting on. A rejection can say what to change, and the work goes on by it. It decides this one step only.", kind: "operation", effect: "local_write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
     input_schema: decideInput,
     output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"] } } }),
-  servesList: own(defineTaskServesAction("list", "assistant.serves.list", [ASSISTANT_WORK_KIND], "助理任务为哪个事件办", [])),
-  servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", [ASSISTANT_WORK_KIND], "把助理任务挂到事件", [])),
-  servesRelease: own(defineTaskServesAction("release", "assistant.serves.release", [ASSISTANT_WORK_KIND], "把助理任务从事件移开", [])),
-  servesCreate: own(defineTaskServesAction("create", "assistant.serves.create", [ASSISTANT_WORK_KIND], "把助理任务登记成事件", [])),
+  servesList: own(defineTaskServesAction("list", "assistant.serves.list", [ASSISTANT_WORK_KIND], "What an Assistant task is done for", [])),
+  servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", [ASSISTANT_WORK_KIND], "Attach an Assistant task to a work item", [])),
+  servesRelease: own(defineTaskServesAction("release", "assistant.serves.release", [ASSISTANT_WORK_KIND], "Detach an Assistant task from a work item", [])),
+  servesCreate: own(defineTaskServesAction("create", "assistant.serves.create", [ASSISTANT_WORK_KIND], "Register an Assistant task as a work item", [])),
 } as const;
 
 /**
@@ -81,7 +81,7 @@ const SUBJECT = { type: "object", properties: { kind: { type: "string" }, id: { 
 const taskTableInput = { type: "object", properties: {} } as const;
 const LINE_ROW = { subject: SUBJECT, title: { type: "string" }, work_item_id: { type: "string" }, day: { type: "string" }, planned: { const: true } } as const;
 
-export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "后台任务办到哪了",
+export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "Background task status",
   description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on. In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. planned means day is when the person means to do it, not a deadline. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
@@ -476,7 +476,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       return { followups: service().followUps.shown(work ?? undefined) };
     }),
   ];
-  return registry.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "助理", title_text: { owner: "workbench", key: "workbench.provider.assistant" }, kind: "system" },
+  return registry.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "Assistant", title_text: { owner: "workbench", key: "workbench.provider.assistant" }, kind: "system" },
     definitions: [...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS), ...extra.definitions], handlers });
 }
 
@@ -497,7 +497,7 @@ export interface RelatedWorksSource {
  */
 export const assistantRelatedAction: ActionDefinition<InferActionInput<typeof relatedWorksInput>, { works: readonly RelatedWork[] }> = {
   capability_id: "assistant.works.related", provider_id: "system.assistant.rules", operation: "query",
-  action: { title: "相关的助理工作", description: "列出与一个对象相关的助理工作：状态与结果链接，不含对话与材料",
+  action: { title: "Related Assistant work", description: "List the Assistant work related to one object: states and result links, never the conversation or its materials.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.title" },
     description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.description" },
     kind: "query", effect: "read",
@@ -542,10 +542,10 @@ const defineThread = <const S extends ActionSchema>(name: string, title: string,
     execution: { cost: model ? "metered" : "none", timeout_ms: 120000 } }), provider_id: "system.assistant.rules" });
 
 export const assistantThreadActions = {
-  start: defineThread("start", "请助理回复原评论", startThreadInput, true),
-  status: defineThread("status", "查看原评论的助理状态", object({ target }), false, true),
-  retry: defineThread("retry", "重试原评论的助理回复", object({ work_id: id, revision: { type: "integer", minimum: 1 } }), true),
-  stop: defineThread("stop", "停止原评论的助理回复", object({ work_id: id })),
+  start: defineThread("start", "Ask the Assistant to reply to a comment", startThreadInput, true),
+  status: defineThread("status", "Read the Assistant's progress on a comment", object({ target }), false, true),
+  retry: defineThread("retry", "Retry the Assistant's reply to a comment", object({ work_id: id, revision: { type: "integer", minimum: 1 } }), true),
+  stop: defineThread("stop", "Stop the Assistant's reply to a comment", object({ work_id: id })),
 };
 
 export function assistantThreadRegistration(threads: AssistantThreads): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {

@@ -93,7 +93,7 @@
   - **严禁**把 Rust + TS + CI 门禁打包成一个大 PR（如 `127-4a`/`127-4b`/`127-4c` 必须拆分）。
 - **独立并行小 PR vs 同 Hub 单线小 PR**：
   - **目录物理正交、可真正并发的独立插件 / 独立功能**（如 `115-9` Git 插件、`123` 四插件、`125-2` Todo、`124-4` 离线 Office、`126-2` 外观、19 插件各自小 PR）→ **全宽并发拆独立小 PR**，谁先合入立刻解锁对应下游；
-  - **共享同一耦合 Hub 的顺序子功能**（如 `horizontal/plugin-studio/`、`plugins/native/coding/`、`apps/local-host/src/assistant/*`、`packages/ui-host`+`mainline`+`attention`、`apps/desktop/src-tauri` 清单接线、`home-backup.ts`）→ **仍按清晰单一职责拆聚焦小 PR**，但由**单一主人泳道**用栈式分支顺序推进（`pnpm worktree:new <b> --from lane/<a>`），绝不并发互踩，也不揉成一个几千行大杂烩 PR。
+  - **共享同一耦合 Hub 的顺序子功能**（如 `horizontal/plugin-studio/`、`plugins/native/coding/`、`horizontal/assistant/*`、`packages/ui-host`+`mainline`+`attention`、`apps/desktop/src-tauri` 清单接线、`home-backup.ts`）→ **仍按清晰单一职责拆聚焦小 PR**，但由**单一主人泳道**用栈式分支顺序推进（`pnpm worktree:new <b> --from lane/<a>`），绝不并发互踩，也不揉成一个几千行大杂烩 PR。
 - **严禁无意义碎尾巴 PR**：除 `main` 红了或 `C-01..C-12` 安全缺陷须立即热修外，小修、文案微调、非阻断评审意见一律随当前小 PR 修完合并，不另开 `follow-up` / `快修` / `续` 尾巴 PR。
 - **合并队列批合并**：多个互不碰枢纽文件的独立小 PR 分别按[入队条件](#queue-entry)进入受保护的合并队列，由 Merge Queue（`min=3, max=5`）＋ `test-selection` 精准分片自动批合并，单 PR 爆炸半径近乎为零。
 

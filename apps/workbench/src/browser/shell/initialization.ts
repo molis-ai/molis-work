@@ -38,6 +38,7 @@ import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
 import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
+import { subscribeShellEvents } from "../shell-event-stream.js";
 import { installVoicePort } from "../voice-port.js";
 import type { DeferredHost, Records, Route, ShellUi } from "./ports.js";
 import { createSettingsDirectory } from "./settings-directory.js";
@@ -116,7 +117,7 @@ function mountWorkLineAndSearch(
   refs: ShellRefs,
   ui: ShellUi,
   itemTabs: string[],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, navigation, documents, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -211,7 +212,7 @@ function mountHomeAndDeferred(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   api: DeferredHost["api"],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -337,7 +338,7 @@ function mountMainlineWidgets(
   page: Shell,
   refs: ShellRefs,
   barMenus: ReturnType<typeof createBarMenus>,
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
   workLine: ReturnType<typeof globalThis.molisWorkHomeView.installWorkBar> | undefined,
 ) {
   const { route, project, editing, navigation, tabWorkspace: tw } = page;
@@ -377,6 +378,17 @@ function mountMainlineWidgets(
             },
             ask: async (words, itemId) => refs.assistantIsland?.matter(words, itemId) ?? false,
             putIn: (itemId, entries) => workItemContentsHandle?.openPickObject?.(itemId, entries),
+            heard: (run) =>
+              void subscribeShellEvents({
+                frame(frame) {
+                  if (
+                    frame.kind === "reset" ||
+                    (frame.kind === "invalidate" &&
+                      (frame.partition_id === null || frame.partition_id === page.project.project_id))
+                  )
+                    run();
+                },
+              }),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
               isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",
@@ -395,7 +407,7 @@ function mountAssistantAndSurfaces(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   itemTabs: string[],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
   workLine: ReturnType<typeof globalThis.molisWorkHomeView.installWorkBar> | undefined,
   shared: {
     interaction: ReturnType<typeof mountHomeAndDeferred>["interaction"];

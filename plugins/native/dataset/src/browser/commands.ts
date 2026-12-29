@@ -56,7 +56,7 @@ async function createTable(page: DatasetPage): Promise<void> {
   await page.loadList();
   // Typed on in the table still open while the new one was made: that is stored before it gives way.
   if (page.s.editRev !== left && !await leaveEditing(page)) return;
-  await page.fillEditor(await page.readRows(payload.dataset.id));
+  await page.fillEditor(await page.readRows(payload.dataset.id), payload.dataset.version);
   page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }
 
@@ -131,6 +131,8 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
   page.scope.assertCurrent();
   if (el.aiPrompt.value === prompt) el.aiPrompt.value = "";
   if (s.selected?.id === table.id) {
+    // The column is already saved, even if the next read fails.
+    el.bench.removeAttribute("data-stage-new");
     page.showNote("");
     // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
     if (s.saveRun || page.unsaved()) await page.save().catch(page.showSaveFailure);
@@ -274,6 +276,7 @@ async function saveVersion(page: DatasetPage): Promise<void> {
   await page.request("POST", datasetUrl(page, id, "/versions"), { note });
   page.scope.assertCurrent();
   if (seq !== s.editorSeq || s.selected?.id !== id) return;
+  el.bench.removeAttribute("data-stage-new");
   if (el.versionNote.value === note) el.versionNote.value = "";
   await page.loadVersions(id);
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
@@ -288,15 +291,21 @@ async function rollBack(page: DatasetPage, versionId: string | undefined): Promi
   await page.loadList();
 }
 
-async function deleteTable(page: DatasetPage): Promise<void> {
+async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void> {
   const { el, s } = page;
-  const seq = s.editorSeq, table = s.selected!;
-  const same = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === table.id;
+  const seq = s.editorSeq, table = s.selected!, discard = found.hasAttribute("data-stage-discard-new");
+  const same = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === table.id
+    && (!discard || el.bench.hasAttribute("data-stage-new"));
   if (!await page.ask(uiText.text("dataset.dialog.delete-confirm", { title: datasetDisplayTitle({ ...table, title: el.titleInput.value }) }), uiText.text("dataset.action.delete"), async () => {
-    if (!same()) return;
-    clearTimeout(s.saveTimer);
-    if (s.saveRun) await s.saveRun.catch(() => {});
-    if (same()) await page.request("POST", datasetUrl(page, table.id, "/delete"), {});
+    if (same()) {
+      clearTimeout(s.saveTimer);
+      if (s.saveRun) await s.saveRun.catch(() => {});
+    }
+    if (!same()) {
+      if (discard) throw new Error(uiText.text("dataset.error.discard-changed"));
+      return;
+    }
+    await page.request("POST", datasetUrl(page, table.id, "/delete"), discard ? { discard_version: table.version } : {});
   })) return;
   if (same()) page.closeEditor();
   if (page.scope.alive) await page.loadList();

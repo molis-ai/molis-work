@@ -757,7 +757,7 @@ test("S-return-trip-delivery ⑯ a sign-in landing page starts as a new window: 
   const { browser, page, opened, stored } = at;
   await opened();
   const before = await browser.evaluate<string>("sessionStorage.getItem('molis-work:return-window')");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}&settingsPath=${encodeURIComponent("/settings/connectors?setup=a-1")}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}&settingsPath=${encodeURIComponent("/settings/connections?setup=a-1")}` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings'", 15_000);
   assert.notEqual(await browser.evaluate("sessionStorage.getItem('molis-work:return-window')"), before, "a new window number");
   assert.equal(await stored(), undefined, "the trips it was handed are removed");

@@ -173,6 +173,13 @@ export const ARRIVAL_STYLES = String.raw`
 
   /* Titlebar */
   .arrival-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+  .arrival-space { display: flex; align-items: center; gap: 13px; min-width: 0; max-width: min(42vw, 26em); color: var(--ink-soft); font-size: 14px; font-weight: 450; }
+  .arrival-space > [aria-hidden] { font-size: 16px; font-weight: 350; opacity: .45; }
+  .arrival-space > [data-current-space] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 760px) {
+    .arrival-space > [aria-hidden] { display: none; }
+    .arrival-titlebar:has(.arrival-space) { gap: 10px; }
+  }
   .arrival-brand > svg { width: 20px; height: 20px; stroke-width: 1.6; }
   .arrival-spacer { flex: 1; min-width: 0; }
   .arrival-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }

@@ -122,9 +122,9 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
 
   // Where it goes is what Manifests declare. One that is off is turned on by choosing it, and says so there.
   await click("[data-jot-text]");
-  await waitFor("document.querySelector('[data-jot-to] optgroup')?.label === '选择后将在个人空间自动启用'");
+  await waitFor("document.querySelector('[data-jot-to] optgroup')?.label === '选择后将在我的工作台自动启用'");
   await choose("[data-jot]", "待办");
-  await waitFor("document.querySelector('[data-jot-note]').textContent === '已在个人空间启用「待办」。'", 30_000);
+  await waitFor("document.querySelector('[data-jot-note]').textContent === '已在我的工作台启用「待办」。'", 30_000);
   await click("[data-jot-text]");
   assert.equal(await evaluate(`document.querySelector("[data-jot-text]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, cancelable: true, bubbles: true }))`), true, "a candidate being confirmed is not a save");
   await press("Enter");
@@ -189,7 +189,7 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   // The choice holds also while the browser keeps nothing.
   await evaluate("{ const set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('full'); }; window.keepAgain = () => { Storage.prototype.setItem = set; }; }");
   await choose(panel, "待办");
-  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent === '已在个人空间启用「待办」。'`, 30_000);
+  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent === '已在我的工作台启用「待办」。'`, 30_000);
   assert.equal(await evaluate(`document.querySelector('${panel} [data-jot-to]').value`), TODO);
   await evaluate("window.keepAgain()");
   // The answer is lost after it was saved: the sentence stays, and the same one sent again is not a second to-do.

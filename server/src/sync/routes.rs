@@ -38,7 +38,11 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     }
     let access = access::authorize(&req, &url, &env, trace).await?;
     let response = serve(&mut req, &url, &env, trace, &access).await?;
-    if let Some(team) = &access.team {
+    // The atomic sharing transaction guards its own actor. Accepting leadership can itself
+    // supersede that actor's viewer grant. Its only response is an acknowledgement.
+    if let Some(team) = &access.team
+        && !(req.method() == Method::Post && url.path() == "/v1/team/projects")
+    {
         team.access.verify(&access.db).await?;
     }
     Ok(response)
@@ -80,6 +84,12 @@ async fn serve(
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
+        (Method::Get | Method::Post, "/v1/team/workbench") => {
+            super::workbench::request(req, env, team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?, writable).await
+        }
+        (Method::Get | Method::Post, "/v1/team/projects") => {
+            super::projects::sharing(req, env, team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?).await
+        }
         (Method::Get, "/v1/team/status") => {
             let team = team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
             let bearer = req
@@ -87,17 +97,26 @@ async fn serve(
                 .get("Authorization")?
                 .ok_or(Failure(401, "UNAUTHORIZED"))?;
             let credits = super::billing::credits(env, &bearer, &team.id).await.ok();
-            Ok(team.status(
+            let mut status = team.status(
                 quota::read(db, space, limit).await?,
                 env.var("AUTH_ORIGIN")?.to_string(),
                 env.var("BILLING_ORIGIN")?.to_string(),
                 credits,
                 writable,
-            ))
+            );
+            if writable && super::workbench::reconcile(req, env, team).await.is_err() {
+                status["custodyPending"] = json!(true);
+            }
+            status["projectEpoch"] = json!(team.project_epoch());
+            status["projectAccess"] = json!(team.projects(db, None).await?);
+            status["projectTemplate"] = team.template(db).await?;
+            status["membershipId"] = json!(team.membership);
+            status["workbenchEpoch"] = team.access.proof()["versions"]["membership"].clone();
+            Ok(status)
         }
         (Method::Get, "/v1/round") => {
             let mut snapshot =
-                round::read(db, space, include_round_quota.then_some(limit), trace).await?;
+                round::read(db, space, include_round_quota.then_some(limit), trace, team).await?;
             if let Some(team) = team {
                 snapshot["readOnly"] = json!(!writable || team.read_only());
             }
@@ -117,7 +136,7 @@ async fn serve(
         }
         (Method::Get, "/v1/trash") => {
             trace.enter("trash.list");
-            let mut list = retention::list(req, db, space).await?;
+            let mut list = retention::list(req, db, space, team).await?;
             if cleanup {
                 list["permanentCleanup"] = json!(true);
             }
@@ -156,9 +175,13 @@ async fn serve(
                     team_assets::catalog_key(&namespace, &key)?;
                 }
                 trace.enter("changes.current");
-                return Ok(Response::from_json(
-                    &changes::current(db, space, &namespace, &key).await?,
-                )?);
+                let mut current = changes::current(db, space, &namespace, &key).await?;
+                if let Some(team) = team
+                    && team.projects(db, Some(&key)).await?.is_empty()
+                {
+                    current["event"] = Value::Null;
+                }
+                return Ok(Response::from_json(&current)?);
             }
             let Some(after) = query(url, "after").parse::<i64>().ok().filter(|n| *n >= 0) else {
                 // Keep the existing selection error precedence for malformed cursors.
@@ -166,7 +189,7 @@ async fn serve(
                 return Err(Failure(400, "INVALID_CURSOR"));
             };
             trace.enter("changes.page");
-            changes::page(db, space, &namespace, after, team.is_some()).await
+            changes::page(db, space, &namespace, after, team).await
         }
         (Method::Post, "/v1/changes/check") => {
             let team = team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
@@ -224,9 +247,7 @@ async fn serve(
             let mut receipt = mutation.commit(db, space, limit, team).await?;
             if let Some(after) = cursor {
                 trace.enter("changes.followup");
-                match changes::followup(db, space, mutation.namespace, after, team.is_some(), limit)
-                    .await
-                {
+                match changes::followup(db, space, mutation.namespace, after, team, limit).await {
                     Ok(snapshot) => receipt["followup"] = snapshot,
                     // An old receipt can still be replayed after deselection. It
                     // confers no access to the now-disabled stream.

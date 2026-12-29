@@ -2,7 +2,7 @@ import { renderStatusMark, t as uiText, type PluginIconName } from "@molis-ai/mo
 import { renderHint } from "@molis-ai/molis-work-design-system";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createProjectSettingsFolds, renderProjectGeneralSection, type ProjectSettingsFoldId, renderProjectDirectoriesSection } from "./project-settings-folds.js";
+import { createProjectSettingsFolds, renderProjectSharing, renderProjectGeneralSection, type ProjectSettingsFoldId, renderProjectDirectoriesSection } from "./project-settings-folds.js";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { MolisWorkSettingsView, WebSettingsProject } from "./settings-view.js";
 import { KIT_SETTINGS_LOADER_SCRIPT, renderKitSettings, MEMORY_SETTINGS_CLIENT_SCRIPT, renderMemorySettings, knowledgeClientTag, renderKnowledgeSettings } from "./settings-capability-tabs.js";
@@ -112,22 +112,26 @@ function projectKindShort(): string {
   return uiText.text("workbench.settings-project-manager.local-project");
 }
 
-function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds): string {
+function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds, team: MolisWorkSettingsView["team_projects"]): string {
   const { escapeHtml } = primitives;
   const id = project.project_id;
+  const grant = team?.grants.find(row => row.projectId === id && !row.deleted);
   const safe = escapeHtml(id);
   const href = `/projects/${encodeURIComponent(id)}`;
   return `<article class="project-manager-detail" data-project-pane="${safe}" data-route-prefix="${href}"${selected ? "" : " hidden"} aria-labelledby="project-pane-title-${safe}">
     ${folds.renderProjectSettingsHero(project, { headingTag: "h2", showOpenTree: true, hint: renderHint({ id: `settings-hint-project-${project.project_id}`, label: uiText.text("workbench.settings-project-manager.how-applies"), text: uiText.text("workbench.settings-project-manager.project-guidance-lives-project-settings-work-planning-work") }) })}
-    ${folds.renderGeneralBody(project)}
-    ${folds.renderDanger()}
+    ${renderProjectSharing(id, team && grant && { teamId: team.teamId, role: grant.role, readOnly: team.readOnly })}
+    ${!team || grant?.role === "manager" && !team.readOnly ? folds.renderGeneralBody(project) : ""}
+    ${!team || grant?.role === "manager" && !team.readOnly ? folds.renderDanger() : ""}
     ${folds.renderProjectDeleteDialog(project)}
   </article>`;
 }
 
 export function renderProjectSettings(settingsView: MolisWorkSettingsView, primitives: ProjectManagerPrimitives): string {
   // The person's own projects: the personal space is a partition the platform keeps, never renamed or deleted here (batch 106, only add).
-  const view = { ...settingsView, projects: settingsView.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID) };
+  const team = settingsView.team_projects;
+  const view = { ...settingsView, projects: settingsView.projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID &&
+    (!team || team.grants.some(g => g.projectId === project.project_id && !g.deleted))) };
   const { readText, escapeHtml, icon } = primitives;
   const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: primitives.projectDeletionLabels });
   const selectedId = view.projects[0]?.project_id ?? "create";
@@ -138,7 +142,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
   }).join("");
   const creationDenied = view.can_create_project === false;
   const createChecked = selectedId === "create" ? " checked" : "";
-  const details = view.projects.map((project) => renderProjectDetail(project, project.project_id === selectedId, primitives, folds)).join("");
+  const details = view.projects.map((project) => renderProjectDetail(project, project.project_id === selectedId, primitives, folds, view.team_projects)).join("");
   return `<section class="project-manager" data-project-manager aria-labelledby="settings-title">
     <aside class="project-manager-index">
       <header class="project-manager-index-chrome">
@@ -162,7 +166,8 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
         <header class="project-manager-hero">
           <div>
             <div class="settings-heading-title"><h2 id="create-project-title">${uiText("workbench.settings-project-manager.create-project")}</h2>${view.projects.length ? renderHint({ id: "settings-hint-create-project", label: uiText.text("workbench.settings-project-manager.how-applies"), text: uiText.text("workbench.settings-project-manager.user-projects-not-deleted-sample-actions-normal-uninstall") }) : ""}</div>
-            <p>${uiText("workbench.settings-project-manager.create-empty-project-then-open-workbench")}</p>
+            <p>${view.team_projects ? view.team_projects.role === "OWNER" ? uiText("workbench.sharing.create-owner") : uiText("workbench.sharing.create") : uiText("workbench.settings-project-manager.create-empty-project-then-open-workbench")}</p>
+            ${team ? `<p>${team.pluginCount ? uiText("workbench.sharing.plugins", { count: team.pluginCount }) : uiText("workbench.sharing.blank")}</p>` : ""}
           </div>
         </header>
         ${creationDenied ? `<p role="status">${uiText("common.error.team-policy-denied")}</p>` : `<form class="inline-settings-form project-manager-create-form" data-project-create>

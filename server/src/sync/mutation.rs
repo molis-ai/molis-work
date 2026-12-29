@@ -130,17 +130,51 @@ pub(super) async fn commit_batch(
 ) -> ApiResult<Value> {
     let mut statements = Vec::with_capacity(1 + 2 * mutations.len());
     if let Some(team) = team {
+        team.project_scope();
+        if team.allows("work.plugin.manage")
+            && mutations
+                .iter()
+                .any(|m| m.namespace == super::team_assets::CATALOG && m.base == 0)
+        {
+            team.access.observe("work.plugin.manage");
+        }
         statements.push(team.access.guard(db)?);
     }
     statements.push(quota::prepare_publish(db, space, limit)?);
     let mut receipt_indices = Vec::with_capacity(mutations.len());
     for m in mutations {
         // Check each owner in batch order, including duplicate operation IDs.
-        if team.is_some() && m.namespace == super::team_assets::GUIDANCE && m.payload != "null" {
-            statements.push(db.prepare("INSERT INTO team_project_guard(space,project) VALUES(?,json_extract(?,'$[0]'))")
-                .bind(&[space.into(), m.key.into()])?);
+        if let Some(team) = team
+            && m.namespace == super::team_assets::GUIDANCE
+        {
+            // Check in batch order, including a preceding creation in this transaction.
+            statements.push(db.prepare("INSERT INTO team_project_guard(space,project)
+                SELECT ?1,CASE WHEN EXISTS (SELECT 1 FROM team_project_grants
+                  WHERE space=?1 AND project=json_extract(?2,'$[0]') AND user_id=?3 AND membership=?4
+                  AND role IN ('editor','manager')) THEN json_extract(?2,'$[0]') ELSE '' END")
+                .bind(&[space.into(),m.key.into(),team.access.user.as_str().into(),team.membership.as_str().into()])?);
+        }
+        if let Some(team) = team
+            && m.namespace == super::team_assets::CATALOG
+            && m.base == 0
+            && m.payload != "null"
+        {
+            if !team.allows("work.plugin.manage") {
+                statements.push(db.prepare("INSERT INTO team_project_cas(ok) SELECT
+                  json_extract(?2,'$.plugins')=coalesce((SELECT plugins FROM team_project_template WHERE space=?1),'[]')
+                  OR EXISTS(SELECT 1 FROM sync_receipts WHERE space=?1 AND namespace=?3 AND operation=?4 AND fingerprint=?5)")
+                  .bind(&[space.into(),m.payload.as_str().into(),m.namespace.into(),m.operation.into(),m.fingerprint.as_str().into()])?);
+            }
         }
         statements.push(change_store::prepare_insert(db, space, m)?);
+        if let Some(team) = team
+            && m.namespace == super::team_assets::CATALOG
+            && m.base == 0
+            && m.payload != "null"
+            && m.action == "write"
+        {
+            statements.push(team.init_project(db, m.key)?);
+        }
         if team.is_some()
             && m.namespace == super::team_assets::CATALOG
             && m.base > 0
@@ -192,6 +226,9 @@ fn fingerprint_input(
 }
 
 fn write_failure(text: &str) -> Failure {
+    if text.contains("TEAM_PROJECT_CONFLICT") {
+        return Failure(409, "TEAM_PROJECT_CONFLICT");
+    }
     if text.contains("TEAM_PROJECT_DENIED") {
         return Failure(403, "TEAM_PROJECT_DENIED");
     }

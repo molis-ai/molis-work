@@ -1,6 +1,6 @@
 {
-  "revision": "c2674a661d78966aba6f38837aba15c6df82569f",
-  "generatedAt": "2026-12-29T04:52:45Z",
+  "revision": "d0d48e44ba4447a39fefde2ff6a4b85ed1bf385b",
+  "generatedAt": "2026-12-29T05:01:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8981,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c2674a661d78966aba6f38837aba15c6df82569f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d0d48e44ba4447a39fefde2ff6a4b85ed1bf385b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10118,10 +10118,6 @@
       "title": "汇总本轮审查修复，在同一分支继续验证和交接"
     },
     {
-      "number": 4530,
-      "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
-    },
-    {
       "number": 4540,
       "title": "设置按用途直达，技能与工具分列，助理支持 @ 多个技能"
     },
@@ -10138,20 +10134,12 @@
       "title": "项目选择页复用运行指示器，移除重复加载的选项样式"
     },
     {
-      "number": 4564,
-      "title": "新建项目导入资料时，密钥文件按平台统一的名单拦下"
-    },
-    {
       "number": 4565,
       "title": "在设置正文内新建和编辑角色，保留工作台导航和输入栏"
     },
     {
       "number": 4566,
       "title": "修复右栏同一份文件重复展开和窄栏操作被裁切"
-    },
-    {
-      "number": 4567,
-      "title": "开始或继续事项时，行内详情和右侧浮窗只读一次关联内容"
     },
     {
       "number": 4569,
@@ -10166,16 +10154,16 @@
       "title": "助理编辑图片副本后记录实际更新的任务和版本"
     },
     {
-      "number": 4576,
-      "title": "搜索来源的对象种类名跟着界面语言显示"
-    },
-    {
       "number": 4577,
       "title": "换包到 Prologue aa92d8fc3c：旧对话按事情分段压缩"
     },
     {
       "number": 4578,
       "title": "storage、kernel、plugin-sdk 精简，上层改用底层已有的方法"
+    },
+    {
+      "number": 4579,
+      "title": "判断用途卡片的说明跟着界面语言显示"
     },
     {
       "number": 4581,

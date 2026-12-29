@@ -9,7 +9,7 @@ import { buildSync } from "esbuild";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { molisWorkHostProjectReference, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { createHomeCustomPages, createHomeLayouts, HOME_CUSTOM_PAGES_SCHEMA_SQL } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts } from "@molis-ai/molis-work-service-surfaces";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -185,14 +185,9 @@ test("HOME-CUT2: the packaged homepage receives the custom block's measured heig
   const { db } = b.store, caller = person(b.projectId);
   const active = { beforeEffect: async () => undefined, current: () => undefined };
   const now = () => new Date().toISOString();
-  db.exec(HOME_CUSTOM_PAGES_SCHEMA_SQL);
-  const asset = await createHomeCustomPages(db, caller).save({
-    asset_id: "receiving", title: "Receiving", html: '<main id="check"></main>', css: "body{margin:0}",
-    js: 'if (window.molisCustomBlock.assetId === "receiving") document.getElementById("check").style.height = "377px";',
-  }, active, now);
-  await createHomeLayouts(db, caller).save({ blocks: [
-    { kind: "custom_page", block_id: "delivery", asset_id: asset.asset_id, title: asset.title },
-  ] }, active, now);
+  await createHomeLayouts(db, caller).save({ layout: { blocks: [{ id: "delivery", name: "Receiving", kind: "piece", piece_id: "receiving" }] }, pieces: [{ piece_id: "receiving", content: {
+    kind: "page", html: '<main id="check"></main>', css: "body{margin:0}", asked: "",
+    js: 'if (window.molisCustomBlock.assetId === "receiving") document.getElementById("check").style.height = "377px";' } }] }, active, now);
 
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/" }, b.sessionId));
   const frame = "document.querySelector('iframe[data-home-custom-frame=receiving]')";

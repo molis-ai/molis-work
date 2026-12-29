@@ -36,6 +36,15 @@ export const SUGGEST_FIELDS = {
     "Top-level input fields the person may adjust before running it."),
   missing: internalPrompt("system:agent-host", "tool.suggest.missing",
     "Required fields you could not fill, each with the question to ask."),
+  card: internalPrompt("system:agent-host", "tool.suggest.card",
+    "It also makes a card: when the person wants several things put together (objects, figures, actions), send them as items. The card is shown in this conversation at once, and the person can keep it on their home page."),
+  items: internalPrompt("system:agent-host", "tool.suggest.items",
+    [`Several things on one card, when the person asks to have what matters or what is left to do in one place. Use it instead of capability_id, provider_id and input, with at least 2 items, usually no more than 6, in the order worth looking at. Each item is exactly one of:`,
+      "- an object: subject_kind and subject_id, as a read gave them. The card shows its current name and state by itself.",
+      "- an action: capability_id, provider_id, title, summary and input, as for a single suggestion.",
+      "- a figure: plugin_id and block_id from surfaces.blocks.list, with subject_kind and subject_id when that block is about one kind of object.",
+      "Build it straight from what you have read. The card runs nothing, so change, create or prepare nothing for it first: an action the person wants on it goes on it as an action, for them to press.",
+      "The card shows current values itself, so never write them into title or summary. title names the card, summary says in one sentence what stands out."].join("\n")),
 } as const;
 
 /**
@@ -614,6 +623,12 @@ export const GATEWAY_FEEDBACK = {
     "The Host accepted the assignment and will return questions and results. Report its actual state, including queued if waiting for capacity, then end this turn. Do not wait, repeat, or redo it."),
   ownTools: internalPrompt("system:agent-host", "tool.feedback.own-tools",
     "Only one of this round's own action tools can be suggested; nothing was suggested."),
+  offerItems: internalPrompt("system:agent-host", "tool.feedback.offer-items",
+    "No card was made. A card takes at least 2 items, and each is one object (subject_kind, subject_id), one action (capability_id, provider_id, title, summary, input) or one figure (plugin_id, block_id). Correct it once, or say it in your reply."),
+  offeredNone: internalPrompt("system:agent-host", "tool.feedback.offered-none",
+    "No card was made: fewer than two of these can be shown here. Not available: {{items}}. They are not there, or the person cannot see or run them. Suggest the one action that is left by itself, or say it in your reply."),
+  offeredPart: internalPrompt("system:agent-host", "tool.feedback.offered-part",
+    "The card is shown without the items in left_out: they are not there, or the person cannot see or run them here. Do not promise them."),
   offerAsks: internalPrompt("system:agent-host", "tool.feedback.offer-asks",
     "No button was created and this attempt ran no action. Describe the suggestion in your reply. Request execution through normal review only if the person has asked for that action."),
   offerLimit: internalPrompt("system:agent-host", "tool.feedback.offer-limit",

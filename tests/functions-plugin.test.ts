@@ -19,7 +19,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-navigation.js";
-import { choiceCriteriaFollowContext, HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type JudgmentRuleRecord, type JudgmentEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
+import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type JudgmentRuleRecord, type JudgmentEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_USE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import {
   functionsErrors,
@@ -244,14 +244,6 @@ test("an answer that no option fits needs a person, it is not an error", () => {
   const record = { primitive: "choice", function_key: "ticket_route", criteria: [{ key: "a", description: "A" }, { key: "b", description: "B" }] } as unknown as JudgmentRuleRecord;
   const result = readAnswer({ choice: null, probabilities: { a: 0.5, b: 0.5 } }, record, "a-model");
   assert.deepEqual([result.choice, result.model], [null, "a-model"]);
-});
-
-test("choice options follow destination context unless keys are custom", () => {
-  assert.equal(choiceCriteriaFollowContext([], ["inbox.done"]), true);
-  assert.equal(choiceCriteriaFollowContext(["yes", "no"], ["inbox.done", "inbox.dismiss"]), true);
-  assert.equal(choiceCriteriaFollowContext(["inbox.done", "inbox.dismiss"], ["inbox.done", "inbox.dismiss"]), true);
-  assert.equal(choiceCriteriaFollowContext(["urgent", "later"], ["inbox.done", "inbox.dismiss"]), false);
-  assert.equal(choiceCriteriaFollowContext(["inbox.done", "later"], ["inbox.done", "inbox.dismiss"]), false);
 });
 
 const rulesClient = browserBundle("browser/settings/judgment/entry");

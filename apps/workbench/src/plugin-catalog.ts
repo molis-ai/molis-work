@@ -147,8 +147,11 @@ export function sidePlaces(directory: PluginDirectory): { readonly side: Record<
 
 /** Side panel tabs the enabled plugins declare (`slot: "side"`), in Manifest order; the Host serves each one's document. */
 export function sideEntries(enabled: readonly ProjectPluginId[], directory: PluginDirectory = []): UiPlacedView[] {
-  return registryFor(directory, enabled).slot("side");
+  return panelEntries("side", enabled, directory);
 }
+
+/** What the enabled plugins draw in the side panel or on the home, in Manifest order. */
+export const panelEntries = (slot: "side" | "home", enabled: readonly ProjectPluginId[], directory: PluginDirectory = []): UiPlacedView[] => registryFor(directory, enabled).slot(slot);
 
 /** Settings pages for the enabled set, in Manifest order. */
 export function settingsEntries(enabled: readonly ProjectPluginId[], directory: PluginDirectory = []): UiPlacedView[] {

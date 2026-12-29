@@ -335,9 +335,9 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
   const platform = state && projectPluginPlatform(state, pluginId);
   const stage = state && stageEntryFor(state, pluginId);
-  const side = stage && target_slot_id === "workbench.side" && typeof body.view_id === "string"
-    ? runtimePanelView(platform, stage, "side", body.view_id) : undefined;
-  const owner = target_slot_id === "workbench.side" ? side?.owner : state && stage && runtimeStageOwner(state, stage).owner;
+  const beside = target_slot_id === "workbench.side" ? "side" : target_slot_id === "workbench.home" ? "home" : undefined;
+  const side = stage && beside && typeof body.view_id === "string" ? runtimePanelView(platform, stage, beside, body.view_id) : undefined;
+  const owner = beside ? side?.owner : state && stage && runtimeStageOwner(state, stage).owner;
   if (side && side.mount.surface !== surface) throw new ActionError("actions.forbidden", "Stage mount no longer matches the active view", { text_key: "workbench.plugin-page.error.unavailable" });
   const mounted = owner?.view.descriptor.surfaces?.find(item => item.surface_id === surface && item.target_slot_id === target_slot_id);
   if (!owner || !mounted || owner.view.descriptor.contribution_id !== contribution_id)

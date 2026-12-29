@@ -226,6 +226,10 @@
       "types": "./dist/platform/ui-transfer.d.ts",
       "import": "./dist/platform/ui-transfer.js"
     },
+    "./services/home-blocks": {
+      "types": "./dist/services/home-blocks.d.ts",
+      "import": "./dist/services/home-blocks.js"
+    },
     "./services/arrangement": {
       "types": "./dist/services/arrangement.d.ts",
       "import": "./dist/services/arrangement.js"
@@ -421,10 +425,6 @@
     "./modules/workspace-action-schemas": {
       "types": "./dist/modules/workspace-action-schemas.d.ts",
       "import": "./dist/modules/workspace-action-schemas.js"
-    },
-    "./platform/plugin-builder": {
-      "types": "./dist/platform/plugin-builder.d.ts",
-      "import": "./dist/platform/plugin-builder.js"
     },
     "./services/material-formats": {
       "types": "./dist/services/material-formats.d.ts",

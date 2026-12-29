@@ -8,7 +8,8 @@ import { composeHome } from "./home.js";
 import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
 import { deliveredSubjects, positionFor, type Position } from "./operations.js";
 import { checkCurrent, invalidInput, subjectKey, surfaceErrors, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "./ports.js";
-import { homeLayoutRowOverridesAsCorrections, type SurfaceCorrectionsSnapshot } from "./stores.js";
+import { homeLayoutRowOverridesAsCorrections } from "./home-layouts.js";
+import type { SurfaceCorrectionsSnapshot } from "./stores.js";
 import { startDeadline } from "./values.js";
 
 export interface ComposeRead {

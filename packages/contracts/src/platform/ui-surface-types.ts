@@ -1,7 +1,7 @@
 import type { StateRingState } from "./ui-core-types.js";
 import type { JsonSchema } from "./json.js";
 import type { PluginRefreshPolicy } from "./refresh.js";
-import type { UiSettingsOverview, UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiViewGroup, UiViewRail, UiViewSlot } from "./ui.js";
+import type { UiSettingsOverview, UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiHomeViewHeight, UiViewGroup, UiViewRail, UiViewSlot } from "./ui.js";
 
 // ── ui-interaction.ts ──
 
@@ -481,6 +481,8 @@ export interface UiViewDeclaration {
    * own frames, opens without an item and `openBeside` keep their place (context-program §21.6).
    */
   readonly opens_items?: boolean;
+  /** `home` views only: how tall it stands. Omitted means `medium`. */
+  readonly home_height?: UiHomeViewHeight;
   /** Lower sorts earlier inside its slot. Ties fall back to view_id order. */
   readonly order?: number;
   /** `navigator` and `island` views only: the rail group the plugin is listed in. Omitted means 更多. */

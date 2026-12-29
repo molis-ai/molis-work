@@ -2,8 +2,14 @@ import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/ac
 import type { CustomPageBlockRefreshDetail } from "./project-home-custom-block.js";
 
 // The opaque document runs this function in its own realm via Function.prototype.toString(). Only the configuration is passed in.
-function installBlockBridge(cfg: { challenge: string; assetId: string; origin: string }) {
+function installBlockBridge(cfg: { challenge: string; assetId: string; origin: string; tokens: Record<string, string> }) {
   let port: MessagePort | null = null;
+  const paint = (tokens: Record<string, string>) => { for (const name in tokens) document.documentElement.style.setProperty(name, tokens[name]!); };
+  paint(cfg.tokens);
+  // What a script here throws is told to the page around it, which says that this block did not run.
+  let failed: string | null = null;
+  const tellFailed = () => { if (port && failed !== null) port.postMessage({ type: "failed", message: failed }); };
+  window.addEventListener("error", event => { failed ??= String(event.message || "Script error"); tellFailed(); });
   let seq = 0;
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   const readyQueue: object[] = [];
@@ -50,6 +56,7 @@ function installBlockBridge(cfg: { challenge: string; assetId: string; origin: s
         }
       } else if (msg.type === "theme" && msg.dataset) {
         Object.assign(document.documentElement.dataset, msg.dataset);
+        if (msg.tokens) paint(msg.tokens);
       }
     };
     channel.start();
@@ -61,6 +68,7 @@ function installBlockBridge(cfg: { challenge: string; assetId: string; origin: s
     if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
     reportSize();
     channel.postMessage({ type: "ready" });
+    tellFailed();
   };
   hello.port1.start();
   window.parent.postMessage({ type: "molis-custom-block-hello", challenge: cfg.challenge }, cfg.origin, [hello.port2]);

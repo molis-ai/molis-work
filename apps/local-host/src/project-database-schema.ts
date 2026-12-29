@@ -16,7 +16,7 @@ import { ATTENTION_SCHEMA_SQL, ATTENTION_SYNC_TRACKING_SQL } from "@molis-ai/mol
 import { PROJECT_APPROVALS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
 import { publishingLibrarySql } from "@molis-ai/molis-work-service-placement";
 import {
-  HOME_LAYOUT_JOURNAL, homeLayoutJournal, HOME_LAYOUTS_SCHEMA_SQL,
+  HOME_LAYOUT_JOURNAL, homeLayoutJournal, HOME_LAYOUTS_SCHEMA_SQL, HOME_PIECES_JOURNAL, homePiecesJournal,
   SURFACE_CONFIG_JOURNAL, surfaceConfigJournal, SURFACE_CORRECTIONS_SCHEMA_SQL,
 } from "@molis-ai/molis-work-service-surfaces";
 import {
@@ -64,6 +64,9 @@ const SURFACE_CONFIG_TRACKING = personalConfigJournal(SURFACE_CONFIG_JOURNAL, su
 /** The person's home layout goes on the same personal-configuration channel, only between the person's own devices. */
 const homeLayoutTracking = homeLayoutJournal(SINGLE_PROJECT_ROOT_SQL);
 const HOME_LAYOUT_TRACKING = personalConfigJournal(HOME_LAYOUT_JOURNAL, homeLayoutTracking.table, homeLayoutTracking.key, homeLayoutTracking.eligible);
+/** What they put on it goes beside the arrangement, a piece at a time. */
+const homePiecesTracking = homePiecesJournal(SINGLE_PROJECT_ROOT_SQL);
+const HOME_PIECES_TRACKING = personalConfigJournal(HOME_PIECES_JOURNAL, homePiecesTracking.table, homePiecesTracking.key, homePiecesTracking.eligible);
 
 const PROJECT_DATABASE_SCHEMA = [
   STORAGE_SPACE_SCHEMA_SQL,
@@ -82,6 +85,7 @@ const PROJECT_DATABASE_SCHEMA = [
   SURFACE_CONFIG_TRACKING.schema,
   HOME_LAYOUTS_SCHEMA_SQL,
   HOME_LAYOUT_TRACKING.schema,
+  HOME_PIECES_TRACKING.schema,
   PROJECT_APPROVALS_SCHEMA_SQL,
   PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL,
   PROJECT_GUIDANCE_SCHEMA_SQL,

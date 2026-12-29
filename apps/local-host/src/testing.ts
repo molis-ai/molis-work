@@ -58,7 +58,7 @@ export {
   createPersonalArtifactRegistration, createPersonalFixedVersionBindings,
 } from "./personal-config-sync.js";
 export { createPersonalCatalogRegistration, createPersonalEnablementRegistration } from "./personal-catalog-sync.js";
-export { projectApprovalSyncSelection, projectCatalogSyncSelection, onPlatformChange } from "./platform-sync-catalog.js";
+export { homeLayoutsSyncSelection, homePiecesSyncSelection, projectApprovalSyncSelection, projectCatalogSyncSelection, onPlatformChange } from "./platform-sync-catalog.js";
 export {
   openProjectVersionStores, restoreArtifactVersions, type RestoredArtifactVersion, type ProjectVersionStores,
 } from "./project-version-stores.js";
@@ -326,3 +326,4 @@ export { gatherKit, KIT_SYSTEM_REPORTERS } from "./kit-catalog.js";
 export {
   cliFlagValue, dispatchCli, dispatchCliProjectCommand, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts, type CliTextFn,
 } from "./cli-protocol.js";
+export { homePicture, keepHomePicture, releaseHomePictures } from "./surface-home-pictures.js";

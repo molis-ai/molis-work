@@ -495,6 +495,8 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
     for (const round of store.rounds(workId))
       for (const material of round.materials) if (material.object)
         include(material.object, [round.run_id, material.material_id, material.object.version]);
+    // What a card of several things shows is this conversation's too, and what its figures are about: the round read it for the person, and they look at it from there.
+    for (const card of store.workCards(workId)) for (const item of card.items) if (item.kind !== "action" && item.subject) include(item.subject, [card.card_id]);
     const subjects = [...unique.values()];
     // The conversation draws each of them where it belongs (decision 120): here every one is a name that can be looked at, placed or handed over.
     const request = { slot: { kind: "conversation" }, subjects,

@@ -3,6 +3,7 @@ import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionReference, type ActionSchema } from "../platform/actions.js";
 import type { PluginConnectionServiceDeclaration, ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind, ConnectorMethodSupport } from "../platform/plugin-integrations.js";
 import type { McpWaits } from "../platform/mcp-connection.js";
+import type { SourceHttpResponse } from "../platform/public-address.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnectionResponse } from "../platform/plugin-connections.js";
 
@@ -179,19 +180,10 @@ export type ConnectorPollResult = { details?: PollDetails } & (
     });
 
 /** One Host-issued call, passed as an argument through drivers, providers and credential refresh. Never serialized as plugin input. */
-export interface SourceResponse {
-  readonly status: number;
-  readonly final_url: string;
-  readonly content_type?: string;
-  readonly etag?: string;
-  readonly last_modified?: string;
-  readonly body: string;
-}
-
 export interface ConnectorCallControl {
   readonly limits?: import("../platform/plugin-source-pull.js").SourcePullLimits;
   snapshot?(): Promise<{ readonly revision: string; readText(path: string): Promise<string> }>;
-  request?(validators?: { etag?: string; last_modified?: string }): Promise<SourceResponse>;
+  request?(validators?: { etag?: string; last_modified?: string }): Promise<SourceHttpResponse>;
   readonly signal: AbortSignal;
   beforeEffect(): Promise<void>;
   /** Synchronous check after the last wait and immediately before dispatch or persistence. */

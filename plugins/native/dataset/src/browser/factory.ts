@@ -21,7 +21,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
         <p>${uiText("dataset.empty.hint")}</p>
         <p data-placement-target></p>
       </div>
-      <p class="dataset-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <p class="dataset-note" data-dataset-open-error role="alert" hidden></p>
       <div data-dataset-rows></div>
     </div>

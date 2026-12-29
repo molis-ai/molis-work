@@ -1,5 +1,5 @@
 import type { ActionErrorKind } from "../platform/action-errors-and-client.js";
-import type { ActionChangeText, ActionResultPresentation } from "../platform/action-types-meta.js";
+import type { ActionChangeText, ActionResultPresentation, ActionSubject } from "../platform/action-types-meta.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { EffectClass } from "../platform/permissions.js";
 import type { MemorySpaces } from "./memory.js";
@@ -165,8 +165,28 @@ export interface AssistantCard {
   /** A card a page prepared (not the Assistant's own suggestion): which page, and what the selection came from. */
   from?: { surface: string; title?: string };
   source_object?: { kind: string; id: string; version?: number | string | null; title?: string };
+  /** The card of several things it stands on (`AssistantWorkCard`); it is shown there and nowhere else. */
+  on_card?: string;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Several things on one card, as the person asked to see them together (decision 132): objects and figures by reference, read from their
+ * owners when the card is drawn, and actions, each a card of its own (`AssistantCard`) that runs like any other. `off`: the person took it
+ * off; it can be put back.
+ */
+export type AssistantWorkCardItem = ({ kind: "object"; subject: ActionSubject } | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject } | { kind: "action"; card_id: string }) & { off?: true };
+export interface AssistantWorkCard {
+  card_id: string;
+  revision: number;
+  run_id: string | null;
+  title: string;
+  summary: string;
+  items: AssistantWorkCardItem[];
+  /** The person kept it on the home of this project: the block it stands in there. */
+  kept?: string;
+  created_at: string;
 }
 
 // ── assistant-memory.ts ──

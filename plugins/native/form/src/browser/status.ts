@@ -1,7 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import {
-  afterPress, compareTupleKeys, createDirectoryState, createElement, isAbort, pluginRequest, textCell,
-  type DirectoryState as BaseDirectoryState,
+  compareTupleKeys, createDirectoryState, createElement, isAbort, pluginRequest, textCell,
+  type createRecordList, type DirectoryState as BaseDirectoryState,
 } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork, type PageWork, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -69,9 +69,8 @@ export interface FormPage {
   readonly one: <T extends Element = HTMLElement>(selector: string) => T | null;
   readonly list: HTMLElement | null;
   readonly rowsEl: HTMLElement;
-  /** Draws the rows once no press is on them: a row drawn again under a press takes the click with it. */
-  readonly rowsSettled: (draw: () => void) => void;
-  drawRows?: () => void;
+  /** Draws the rows and marks the open one (`formList`). */
+  readonly rows: ReturnType<typeof createRecordList>;
   readonly empty: HTMLElement | null;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
@@ -118,13 +117,12 @@ export interface FormPage {
   tables: ReturnType<typeof createTableLink> | null;
 }
 
-/** Finds the page's nodes under `bench`; the state starts empty. */
-export function formPage(host: FormClientHost, request: FormRequest, bench: HTMLElement): FormPage {
+/** Finds the page's nodes under `bench`; the state starts empty. `rows` draws its directory. */
+export function formPage(host: FormClientHost, request: FormRequest, bench: HTMLElement, rows: (page: FormPage) => FormPage["rows"]): FormPage {
   const one = <T extends Element = HTMLElement>(selector: string) => bench.querySelector<T>(selector);
-  const rowsEl = one("[data-form-rows]")!;
-  return {
-    host, request, bench, one, rowsEl,
-    rowsSettled: afterPress(target => rowsEl.contains(target), host.scope.signal),
+  const page: Omit<FormPage, "rows"> = {
+    host, request, bench, one,
+    rowsEl: one("[data-form-rows]")!,
     list: one("[data-form=directory]"),
     empty: one("[data-form-empty]"),
     workspace: one("[data-form-stage-workspace]")!,
@@ -146,6 +144,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
     submitCall: null, noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
   };
+  return Object.assign(page, { rows: rows(page as FormPage) });
 }
 
 /** Unsaved edits, a failed save or a half-filled preview: leaving now would lose something. */

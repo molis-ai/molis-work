@@ -1,8 +1,9 @@
 import { objectSchema as object } from "./shared-helpers.js";
-import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionReference, ActionSchema } from "./actions.js";
+import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema } from "./actions.js";
 import { type PluginRefreshPolicy, NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, bindActionHandler, type ActionSubject } from "./action-types-meta.js";
 import type { ActionIntake } from "./intake-file-types.js";
+import { isRecord } from "./json.js";
 import type { TextRef } from "./ui-surface-types.js";
 
 // ── schema-fit.ts ──
@@ -12,8 +13,6 @@ import type { TextRef } from "./ui-surface-types.js";
  * extra optional fields and an omitted optional `output_schema` do not matter. One check for the SDK (on a Manifest) and the platform's
  * services (on a directory), so every owner is held to the same reading.
  */
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
 const branchesOf = (schema: Record<string, unknown>, key: "anyOf" | "oneOf" | "allOf"): Record<string, unknown>[] | undefined => {
   const value = schema[key];
   return Array.isArray(value) && value.length > 0 && value.every(isRecord) ? value : undefined;
@@ -241,10 +240,6 @@ export interface WorkflowContentStation {
 }
 /** Whether what a person reads (a message, a note, an event) can be handed to this station. A table goes to a `"table"` station from whoever has one and names it. */
 export const receivesText = (station: WorkflowContentStation | undefined): boolean => station?.role === "receive" && station.receives !== "table";
-export interface WorkflowContentBinding {
-  readonly provider_id: string;
-  readonly actions: Readonly<Partial<Record<WorkflowContentRole, ActionReference>>>;
-}
 export interface WorkflowPayload {
   readonly title: string;
   readonly body: string;

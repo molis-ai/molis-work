@@ -19,6 +19,7 @@ import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
+import { releaseHomePictures } from "./surface-home-pictures.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import { objectStageLocation, retainSurfaceDirectory, surfaceHomeDirectory, surfaceSampleFor, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -145,6 +146,11 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     if (ports.homeDirectory) homeLayoutChanged(ports.homeDirectory, projectId);
     return result;
   };
+  const arranged = async <Result>(caller: ActionExecutionContext, written: Promise<Result>): Promise<Result> => {
+    const result = await announced(written);
+    if (ports.homeDirectory) releaseHomePictures(ports.homeDirectory, { actor_id: caller.actor_id, project_id: projectId }, () => createHomeLayouts(store.db, caller).pieces());
+    return result;
+  };
   return {
     provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", title_text: { owner: "workbench", key: "workbench.provider.surfaces" }, project_id: projectId },
     definitions: SURFACE_ACTION_DEFINITIONS,
@@ -162,9 +168,9 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       bindActionHandler(surfaceCompositionActions.blocks, async (_input, caller) => ({ blocks: await listBlocks(forCall(caller)) })),
       bindActionHandler(surfaceCompositionActions.readBlocks, async ({ blocks }, caller) => ({ results: await readBlocks(blocks, forCall(caller)) })),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
-      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),
-      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.undo(control, now)); }),
-      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.reset(control, now)); }),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.save(input, control, now)); }),
+      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.undo(control, now)); }),
+      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.reset(control, now)); }),
     ],
   };
 }

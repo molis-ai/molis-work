@@ -1,11 +1,11 @@
 {
-  "revision": "a9853b27b8ad4a4d11cb9a88d94d037a1c71d26b",
-  "generatedAt": "2026-12-29T22:57:14Z",
+  "revision": "94967bc2a63084dce0a5727c64002193f164ea6b",
+  "generatedAt": "2026-12-29T23:58:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 6,
-    "ready": 2,
+    "active": 3,
+    "next": 5,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,19 +14,18 @@
     "active": [
       "114-2",
       "115-3",
-      "116-4",
       "117-4"
     ],
     "next": [
       "114-4",
       "115-4",
       "115-12",
-      "116-5",
       "117-5",
       "118-5"
     ],
     "ready": [
       "114-3",
+      "116-4",
       "122-3"
     ],
     "design": [],
@@ -6798,10 +6797,10 @@
       "batch": "116",
       "title": "空闲整理、按需查原话与反馈",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4482",
         "4494",
@@ -6812,12 +6811,10 @@
         "4660",
         "4663"
       ],
-      "openPrs": [
-        "4663"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4663 lane/116-4-always-idle。此前样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。；记忆题库和现有召回的三遍基线。产品行为不变；下一步是打开卡片和切换召回。；打开卡片由 SDK 交付正文、对话内持续有效、过程行可展开。下一步是切换召回，方案 §9 第 1–3 问待定。；方案第二段补上按事情记和安全规则的改法。只改方案，条款和代码没动，三个问题等用户定。；召回换成卡片目录，由 AI 自己打开。下一步是 memory.recall 改成取卡（PR 5，#4582），方案 §9 第 2、3 问待定。；memory.recall 改成取卡，删掉字面排序。下一步是方案 PR 6、10；§9 第 2、3 问待定。；自动记下时在最新一条回答下面说一声。下一步是 PR 6，之后 7、8、9（第 2、3 问已定）。",
+      "who": "",
+      "note": "样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。；记忆题库和现有召回的三遍基线。产品行为不变；下一步是打开卡片和切换召回。；打开卡片由 SDK 交付正文、对话内持续有效、过程行可展开。下一步是切换召回，方案 §9 第 1–3 问待定。；方案第二段补上按事情记和安全规则的改法。只改方案，条款和代码没动，三个问题等用户定。；召回换成卡片目录，由 AI 自己打开。下一步是 memory.recall 改成取卡（PR 5，#4582），方案 §9 第 2、3 问待定。；memory.recall 改成取卡，删掉字面排序。下一步是方案 PR 6、10；§9 第 2、3 问待定。；自动记下时在最新一条回答下面说一声。下一步是 PR 6，之后 7、8、9（第 2、3 问已定）。；每次都参考、本次对话不用、近期未使用。下一步是 PR 7（搜以前的对话）、8、9。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8608,7 +8605,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 116-4",
-      "group": "next",
+      "group": "proactive",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -9077,7 +9074,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a9853b27b8ad4a4d11cb9a88d94d037a1c71d26b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/94967bc2a63084dce0a5727c64002193f164ea6b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

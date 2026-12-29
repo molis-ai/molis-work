@@ -65,7 +65,7 @@ async function mount(projectId = "", locale = "zh") {
   const request = (path: string, init: { body: Record<string, unknown> }) => {
     if (path.endsWith("/api/assistant/names")) return Promise.resolve([{ id: "plugin:writer", title: "Writer", plugin: true }]);
     const pending = Promise.withResolvers<unknown>();
-    calls.push({ ...pending, name: path.slice("/api/sessions/".length), body: structuredClone(init.body) });
+    calls.push({ ...pending, name: path.startsWith("/api/sessions/") ? path.slice("/api/sessions/".length) : path, body: structuredClone(init.body) });
     return pending.promise;
   };
   const language = locale === "zh" ? packs : [...packs, shippedPagePack("workbench", locale)];
@@ -288,4 +288,92 @@ test("SRB-18: a refused parallel request leaves the original choices available f
   assert.deepEqual(retry.body.to, saved.to);
   assert.equal(retry.body.whole, false);
   assert.deepEqual(retry.body.carried, saved.carried);
+});
+
+async function quickOpen(locale = "zh") {
+  const app = await mount("alpha", locale);
+  const panel = app.root.querySelector("[data-sessions-handoff]")!;
+  const actions = panel.add('[data-handoff-slot="end"]');
+  const body = panel.add("[data-handoff-body]");
+  const items = panel.add('[data-handoff-slot="items"]');
+  const press = (action: string) => panel.clickOn("[data-handoff]", { handoff: action });
+  app.root.clickOn("[data-session-key]", { sessionKey: row.session_key });
+  (await app.next("history")).resolve(history(0, 2));
+  const existing = await app.next("handoff");
+  (await app.next("control")).resolve(view("idle", 0));
+  await setImmediate();
+  app.detail.clickOn("[data-session-handoff]");
+  (await app.next("control")).resolve(view("idle", 0));
+  await setImmediate();
+  return { ...app, existing, press, actions, body, items };
+}
+
+for (const outcome of ["existing", "new", "closed", "left"]) {
+  test("SRB-18: a quick press waits for the saved handoff before preparing notes — " + outcome, async () => {
+    const { existing, calls, root, press, next, body } = await quickOpen();
+    assert.equal(calls.length, 0);
+    if (outcome === "closed") press("close");
+    if (outcome === "left") root.clickOn("[data-sessions-back]");
+    existing.resolve({ tools: [], handoff: outcome === "existing" ? { ...saved, stage: "failed" } : null });
+    await setImmediate();
+    if (outcome === "existing") assert.ok(body.innerHTML.includes(saved.task));
+    if (outcome === "new") {
+      const prepare = await next("handoff/prepare");
+      assert.equal(prepare.body.session_key, saved.session_key);
+    }
+    assert.equal(calls.length, 0);
+  });
+}
+
+for (const locale of ["zh", "en", "ja"]) {
+  for (const ready of [false, true]) {
+    test("SRB-18: retrying the read only reads, " + locale + ", ready = " + ready, async () => {
+      const { existing, calls, press, next, actions, items, words } = await quickOpen(locale);
+      existing.reject(new Error("offline"));
+      await setImmediate();
+      assert.ok(actions.innerHTML.includes(words("workbench.sessions.handoff.read-again")));
+      press("read-again");
+      press("read-again");
+      (await next("handoff")).resolve({ tools: [], handoff: ready ? { ...saved, stage: "ready" } : null });
+      await setImmediate();
+      assert.equal(calls.length, 0);
+      if (ready) {
+        assert.ok(actions.innerHTML.includes(words("workbench.sessions.handoff.continue")));
+        press("send");
+        const send = await next("/projects/alpha/api/assistant/send");
+        assert.equal(send.body.request_id, saved.request_id);
+        assert.equal(send.body.text, saved.task);
+      } else {
+        assert.ok(items.innerHTML.includes(words("workbench.sessions.handoff.prepare")));
+        press("prepare");
+        press("prepare");
+        (await next("handoff/prepare")).resolve({ items: [], task: "Draft" });
+      }
+      assert.equal(calls.length, 0);
+    });
+  }
+}
+
+test("SRB-18: a normal reopen still resumes the approved handoff under its existing request id", async () => {
+  const { existing, next, calls } = await quickOpen();
+  existing.resolve({ tools: [], handoff: { ...saved, stage: "ready" } });
+  const send = await next("/projects/alpha/api/assistant/send");
+  assert.equal(send.body.request_id, saved.request_id);
+  assert.equal(send.body.text, saved.task);
+  assert.deepEqual(send.body.hand_to, [{ id: "plugin:writer", title: "Writer" }]);
+  assert.deepEqual(calls, []);
+});
+
+test("SRB-18: skipping preparation survives closing the column and a late model reply", async () => {
+  const { existing, detail, next, calls, press, items } = await quickOpen();
+  existing.resolve({ tools: [], handoff: null });
+  const request = await next("handoff/prepare");
+  press("own");
+  press("close");
+  request.resolve({ task: "Unused", items: [{ text: "Unused", position: "turn:1" }] });
+  detail.clickOn("[data-session-handoff]");
+  (await next("control")).resolve(view("idle", 0));
+  await setImmediate();
+  assert.ok(!items.innerHTML.includes("Unused"));
+  assert.deepEqual(calls, []);
 });

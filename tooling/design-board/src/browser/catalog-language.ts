@@ -24,8 +24,8 @@ const luminance = (rgb: number[]) => rgb.slice(0, 3)
   .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index]!, 0);
 
 // Read the painted swatch, including alpha for translucent washes. CSS mode copies a usable reference.
-function swatchHex(button: HTMLElement, context: CanvasRenderingContext2D): string {
-  const rgba = channels(context, getComputedStyle(button).backgroundColor);
+function surfaceHex(element: Element, context: CanvasRenderingContext2D): string {
+  const rgba = channels(context, getComputedStyle(element, element.classList.contains("mw-color-dot") ? "::before" : null).backgroundColor);
   if (rgba[3] === 255) rgba.pop();
   return "#" + rgba.map(part => part.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
@@ -34,7 +34,7 @@ function measureSwatches(context: CanvasRenderingContext2D): void {
   const css = document.querySelector<HTMLButtonElement>(".mw-board-format [aria-pressed=true]")?.value === "CSS";
   for (const button of all<HTMLButtonElement>("#palette [data-color]")) {
     const sample = button.closest(".mw-swatch")!;
-    const hex = swatchHex(button, context);
+    const hex = surfaceHex(button, context);
     const variable = `var(${button.dataset.color})`;
     const value = css ? variable : hex;
     button.dataset.catalogName = value;
@@ -52,20 +52,18 @@ function showPaint(button: HTMLElement, context: CanvasRenderingContext2D): void
   const palette = button.closest<HTMLElement>("#palette")!;
   const token = button.dataset.color!;
   const sample = button.closest(".mw-swatch")!;
-  const hex = swatchHex(button, context);
+  const hex = surfaceHex(button, context);
   const value = button.dataset.catalogName!;
   const copy = palette.querySelector<HTMLButtonElement>("[data-color-copy]")!;
-  const rgb = channels(context, getComputedStyle(button).backgroundColor);
-  const paper = channels(context, getComputedStyle(document.body).backgroundColor);
-  const alpha = rgb[3]! / 255;
-  const visible = rgb.map((channel, i) => channel * alpha + (1 - alpha) * paper[i]!);
   palette.style.setProperty("--swatch", `var(${token})`);
-  palette.style.setProperty("--on-swatch", luminance(visible) > .18 ? "black" : "white");
   palette.querySelector("[data-color-role]")!.textContent = sample.querySelector("strong")!.textContent;
   palette.querySelector("[data-color-reference]")!.textContent = value === hex ? token : hex;
   copy.dataset.catalogName = value;
   copy.title = button.title;
   copy.querySelector("span")!.textContent = value;
+  for (const sample of all(".mw-ink-example > div", palette)) {
+    sample.querySelector("code")!.textContent = surfaceHex(sample, context);
+  }
 }
 
 function wirePalette() {
@@ -75,7 +73,7 @@ function wirePalette() {
   const select = (choice: HTMLElement) => {
     for (const paint of paints) paint.setAttribute("aria-pressed", String(choice === paint));
   };
-  select(palette.querySelector('[data-color="--accent"]')!);
+  select(palette.querySelector('.mw-garden-grid [data-color]')!);
   palette.addEventListener("click", event => {
     const paint = (event.target as Element).closest<HTMLElement>(paintSelector);
     if (!paint) return;
@@ -447,7 +445,7 @@ function wireFade(): void {
   const fade = createLookFade();
   const label = () => {
     const words = (globalThis as typeof globalThis & { t: UiTextTool }).t.text;
-    const name = root.dataset.look === look ? words(stage.dataset.lookFadeName!) : stage.dataset.lookFadeBase!;
+    const name = root.dataset.look === look ? words(stage.dataset.lookFadeName!) : words(stage.dataset.lookFadeBase!);
     now.textContent = words("workbench.catalog-appearance.using-name", { name });
   };
   const show = (worn: boolean) => {

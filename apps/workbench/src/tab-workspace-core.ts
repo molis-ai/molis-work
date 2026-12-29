@@ -1,6 +1,7 @@
 // @ts-nocheck
+import { CATEGORY_COLOR_IDS } from "@molis-ai/molis-work-plugin-sdk/ui";
 /** Core pure tab-workspace rules for panes, user groups, and split trees. */
-export const TAB_GROUP_COLORS = ["blue", "pink", "green", "purple", "yellow", "cyan", "red", "grey"];
+export const TAB_GROUP_COLORS = [...CATEGORY_COLOR_IDS];
 
 export const tabUid = () => "t" + Math.random().toString(36).slice(2, 10);
 

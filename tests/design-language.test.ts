@@ -136,14 +136,14 @@ test("UXUP-01 the principles name the three questions; UXUP-02 each colour has o
   assert.equal(language.split("<li>").length - 1, 5, "five pairing rules");
 
   const pairing = sectionOf("pairing");
-  for (const token of ["--action", "--accent", "--tone-attention", "--tone-hold", "--tone-blocked", "--tone-done", "--tone-idle"]) {
+  for (const token of ["--action", "--accent", "--tone-progress", "--tone-attention", "--tone-hold", "--tone-blocked", "--tone-done", "--tone-idle"]) {
     assert.ok(pairing.includes(`<code>${token}</code>`), `${token} has a row in the colour-temperature table`);
   }
   const stage = pairing.slice(pairing.indexOf('class="mw-lang-stage"'), pairing.indexOf("</aside>"));
-  assert.equal(stage.split("mw-btn--primary").length - 1, 1, "the roles specimen has exactly one ink-blue button");
+  assert.equal(stage.split("mw-btn--primary").length - 1, 1, "the roles specimen has exactly one primary button");
   assert.equal(stage.split("mw-status--attention").length - 1, 1, "and exactly one warm mark");
-  // Eight inks on four surfaces; the page writes the measured ratio into each cell.
-  assert.equal(pairing.split("data-lang-contrast").length - 1, 32);
+  // Ten inks on four surfaces; the page writes the measured ratio into each cell.
+  assert.equal(pairing.split("data-lang-contrast").length - 1, 40);
   for (const surface of ["--page", "--paper", "--surface-soft", "--rail"]) assert.ok(pairing.includes(`background:var(${surface})`), surface);
   assert.equal(pairing.split('class="mw-lang-tile"').length - 1, 5, "five identity hues");
   assert.doesNotMatch(pairing, /#[0-9a-f]{6}\b/iu, "the specimens take their colours from tokens");

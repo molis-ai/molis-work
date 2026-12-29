@@ -1,6 +1,6 @@
 import type { UiDefinitionRef, UiResourceRegistry, UiTokenValue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fontTokenDeclarations, skinTokenDeclarations, type UiResolvedFont, type UiResolvedSkin } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BASELINE_FONT, BASELINE_SPEC } from "./baseline.js";
+import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC } from "./baseline.js";
 
 const scope = (axis: "skin" | "font" | "mono", ref: UiDefinitionRef): string => `[data-ui-${axis}="${ref.id}@${ref.revision}"]`;
 const rootDark = ':root[data-resolved-theme="dark"]';
@@ -28,10 +28,22 @@ function workLineShadows(skin: UiResolvedSkin, theme: "light" | "dark"): string 
   return skinTokenDeclarations({ ...skin, roles, [theme]: shadows }, { theme });
 }
 
+// The terminal preference can be opposite to the page. Resolve only the colors xterm
+// uses, on its own surface, so a pin cannot recolor plain text or surrounding controls.
+const ansiRoles = ["red", "green", "yellow", "blue", "purple", "cyan"].flatMap(name => ["hue-" + name, "hue-" + name + "-fill"]);
+const terminalRoles = roles.filter(role => role.varies_by === "terminal").map(role => role.name);
+function pinnedTerminals(skin: UiResolvedSkin, root: string) {
+  return (["light", "dark"] as const).map(theme => {
+    const declarations = skinTokenDeclarations(skin, { theme, terminal: theme, names: [...terminalRoles, ...ansiRoles] });
+    return root + '[data-terminal-theme="' + theme + '"] [data-terminal-surface]{' + compactDecls(declarations) + '}';
+  }).join("");
+}
+
 /** One set of inherited tokens for the page and each isolated proof or recovery surface. */
 export function renderSkinScope(skin: UiResolvedSkin, baseline = false): string {
   const target = scope("skin", skin.ref);
   return `
+  ${baseline ? "" : pinnedTerminals(skin, ":root" + target)}
   ${baseline ? ":root, " : ""}${target} { color-scheme: light; ${skinTokenDeclarations(skin, { theme: "light", terminal: baseline ? "unset" : undefined, names: skinTokens })} ${skinAliases} ${workLineShadows(skin, "light")} }
   ${baseline ? `${rootDark}, ` : ""}${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"]) { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} ${workLineShadows(skin, "dark")} }
   `;
@@ -129,3 +141,6 @@ export function renderRootFontFaces(font: UiResolvedFont, registry: UiResourceRe
 export function compactTokenDeclarations(declarations: string): string {
   return compactDecls(declarations);
 }
+
+/** Bundled with xterm, so pages without a terminal never load the independent ANSI palette. */
+export const TERMINAL_SURFACE_STYLES = pinnedTerminals(BASELINE_SKIN, ":root");

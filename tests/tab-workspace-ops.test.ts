@@ -314,6 +314,7 @@ test("W1-18-TAB-FORMAT-01: current grouped items and nested panes remain valid a
   const state = ops.create();
   const goal = ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
   ops.addTabToNewGroup(state, state.focusedPaneId, goal.id);
+  ops.setGroupColor(state, state.focusedPaneId, ops.focused(state).groups[0].id, "lilac");
   ops.toggleGroup(state, state.focusedPaneId, ops.focused(state).groups[0].id);
   ops.splitPane(state, state.focusedPaneId, "right", "copy");
   ops.openItem(state, PAGES_PLUGIN_ID, "DOC", "Document");
@@ -322,6 +323,7 @@ test("W1-18-TAB-FORMAT-01: current grouped items and nested panes remain valid a
   assert.equal(isCurrentTabWorkspace(restored), true);
   ops.normalizeLayout(restored);
   assert.equal(restored.panes.length, 3);
+  assert.equal(restored.panes[0].groups[0].color, "lilac");
   assert.equal(restored.panes[0].groups[0].collapsed, true);
   assert.equal(ops.activeTab(restored)!.itemId, "DOC");
   assert.equal(restored.layout.tree.children[1].children.length, 2);

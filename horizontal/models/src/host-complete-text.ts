@@ -11,7 +11,7 @@ import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
-import { MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences } from "./managed-models.js";
+import { MANAGED_PROVIDER_ID, managedAccountLease, readManagedPreferences } from "./managed-models.js";
 import { modelHost } from "./model-host.js";
 import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection, ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
@@ -175,7 +175,7 @@ function resolveTextSelection(home: string, options: HostTextOptions): ResolvedT
       const selected = selectConfiguredTextModel(home, opened.store, options.selection);
       if (selected) { keepOpen = true; return { kind: "configured", selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id }, opened }; }
       // A managed track that cannot run or a disabled/invalid saved provider never silently activates an environment credential.
-      if (managedPreferences(opened.store).active_track === "managed" || options.selection?.provider_id === MANAGED_PROVIDER_ID || opened.store.list().length) return undefined;
+      if (readManagedPreferences(home, opened.store).active_track === "managed" || options.selection?.provider_id === MANAGED_PROVIDER_ID || opened.store.list().length) return undefined;
     }
     if (options.selection || options.savedOnly) return undefined;
     const env = options.env ?? process.env, initial = environmentModel(env);
@@ -198,6 +198,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
   const claimCatalog = handoffCatalog(resolved.opened);
   if (resolved.kind === "configured") {
     const { selection } = resolved;
+    const payer = selection.provider_id === MANAGED_PROVIDER_ID ? managedAccountLease(home) : undefined;
     return async (prompt, request) => {
       const catalog = callCatalog(home, claimCatalog());
       try {
@@ -207,7 +208,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
         if (!before) throw unavailable();
         assertVisionInput(request, before.model.vision);
         const sent = withUnmarkedImagesNote(home, request, before.model.vision), managed = before.provider.auth_mode === "molis_account";
-        const lease = managed ? managedAccountLease(home) : undefined;
+        const lease = managed ? payer : undefined;
         if (managed && !lease) throw unavailable();
         let token = "";
         if (lease) { lease.assertCurrent(); token = await lease.accessToken(); request?.signal?.throwIfAborted(); lease.assertCurrent(); }

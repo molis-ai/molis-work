@@ -438,7 +438,8 @@ export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<v
   if (!editing || (editing.saving && !discard)) return;
   page.opening?.abort();
   const reading = page.cur, top = editorForm(page).scrollTop;
-  if (unsaved(page) && (discard || page.drafts.state !== "ready")) {
+  // During a save the original words can themselves be a new edit relative to the submitted text.
+  if ((editing.saving || unsaved(page)) && (discard || page.drafts.state !== "ready")) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
       cancelLabel: uiText.text("cognia.edit.keep-writing"), tone: "danger" }) || page.editing !== editing) return;
     page.savingEdits?.delete(editing.id);

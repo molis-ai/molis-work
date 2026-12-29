@@ -273,10 +273,10 @@ for (const leave of [true, false]) {
   });
 }
 
-test("Cognia dropping later edits is final even when the save receipt is still on its way", async t => {
-  const p = mount(t);
-  await startFirstSave(p);
-  p.write("body", "Not kept");
+for (const original of [undefined, "Original"]) test("Cognia dropping later edits while saving: " + (original ? "changed back" : "new"), async t => {
+  const p = mount(t), id = original && p.store.createMaterial({ title: "First", body: original }).id;
+  await startFirstSave(p, id);
+  p.write("body", original ?? "Not kept");
   await p.discard();
   await p.release();
   p.reload();

@@ -11,6 +11,7 @@ import {
   normalizeConnectorTokenInput, rememberCandidateCheck, setLocalMcpIsolation, startConnectorSetupSubmission,
   verifyEnabledConnection, withConnectorConnections, withConnectorProtocols,
 } from "@molis-ai/molis-work-service-connectors";
+import { openConfiguredModels } from "@molis-ai/molis-work-service-models";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { settleConnectionNotices } from "./notifications/platform-notices.js";
 import type { HostActionClients } from "./project-host-ports.js";
@@ -37,11 +38,29 @@ export async function handleLocalConnectorsSettingsHttp(
   return false;
 }
 
+const inUse = () => new ActionError("actions.conflict", "Connection is in use", { text_key: "workbench.connectors.error.connection-in-use" });
+
+// The usage reports are asynchronous. Check the two owners of model keys again at
+// the removal's synchronous effect boundary. A rename alone does not affect either.
+function assertModelKeyUnused(home: string, id: string) {
+  const ref = withConnectorConnections(home, store => {
+    const key = store.get(id);
+    if (key?.service_id !== "model-api") return;
+    if (store.pluginBindings(id).length) throw inUse();
+    return key.credential_ref;
+  }, true);
+  if (!ref) return;
+  const catalog = openConfiguredModels(home);
+  try {
+    if (catalog?.store.list().some(provider => provider.credential_ref === ref)) throw inUse();
+  } finally { catalog?.storage.close(); }
+}
+
 /**
  * Settings checks use the common owner action for both Home and project connections. Where a connection is used, and moving those uses
  * to another account of the service (ASC-59), are the same registered actions Agents and MCP see; the page adds no check of its own.
  */
-export async function handleConnectionActionsHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: BoundActionClient): Promise<boolean> {
+export async function handleConnectionActionsHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: BoundActionClient, homeDirectory: string): Promise<boolean> {
   const match = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)(?:\/(verify|preview|manage|usages|switch))?$/.exec(url.pathname);
   if (!match || !match[1]!.startsWith("mcp-") && !["verify", "manage", "usages", "switch"].includes(match[2] ?? "")) return false;
   const connection_id = match[1]!;
@@ -50,15 +69,17 @@ export async function handleConnectionActionsHttp(request: IncomingMessage, resp
     else if (request.method === "POST" && match[2] === "manage") {
       const body = await readLocalWebBody(request);
       // Another window can reuse a released key while the confirmation is open. A rename alone is immaterial.
-      if (body.action === "remove" && body.only_if_unused === true) {
+      const onlyUnused = body.action === "remove" && body.only_if_unused === true;
+      const stillUnused = () => assertModelKeyUnused(homeDirectory, connection_id);
+      if (onlyUnused) {
         const read = await actions.invoke(connectorUsagesAction, { connection_id });
         if (!("usages" in read) || !Array.isArray(read.usages) || !("issues" in read) || !Array.isArray(read.issues) || read.issues.length)
           throw new ActionError("actions.unavailable", "Connection usages could not be verified", { text_key: "workbench.connectors-settings.couldn-t-check-everywhere" });
-        if (read.usages.length)
-          throw new ActionError("actions.conflict", "Connection is in use", { text_key: "workbench.connectors.error.connection-in-use" });
+        if (read.usages.length) throw inUse();
       }
       sendJson(response, 200, body.action === "remove"
-        ? await actions.invoke(connectorManagementActions.remove, { connection_id })
+        ? await actions.invoke(connectorManagementActions.remove, { connection_id }, onlyUnused
+          ? { beforeEffect: async () => stillUnused(), assert_authority_current: stillUnused } : undefined)
         : await actions.invoke(connectorManagementActions.control, { connection_id, action: body.action }));
     } else if (request.method === "GET" && match[2] === "usages") sendJson(response, 200, await actions.invoke(connectorUsagesAction, { connection_id }));
     // The connection in the address is the one switched to; the body names only the one switched from. Anything else in the body is
@@ -234,7 +255,7 @@ export async function handleConnectorConnectionsHttp(
   host?: Pick<HostActionClients, "actionClient" | "homeActionClient">,
 ): Promise<boolean> {
   if (!homeDirectory) return false;
-  if (actions && await handleConnectionActionsHttp(request, response, url, actions)) return true;
+  if (actions && await handleConnectionActionsHttp(request, response, url, actions, homeDirectory)) return true;
   const sessionCurrent = captureWebSessionAuthority();
   const authorization = /^\/api\/settings\/connectors\/authorizations\/([^/]+)$/u.exec(url.pathname);
   if (authorization && isUuid(authorization[1]) && ["GET", "DELETE"].includes(request.method ?? "")) {

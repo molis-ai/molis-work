@@ -14,6 +14,7 @@ import {
   actionReachesAudience,
   type ActionCallContext,
   type ActionProviderRegistration,
+  type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
@@ -27,9 +28,11 @@ import {
   type ComputerShelf,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerRecords } from "@molis-ai/molis-work-service-computer";
-import { withConnectorConnections, type StoredMcpConfiguration } from "@molis-ai/molis-work-service-connectors";
+import { connectorManagementActions, withConnectorConnections, type StoredMcpConfiguration } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import {
   ModelProviderStore,
+  commitModelProvider,
   createModelSecretPort,
   modelSettingActions,
   modelStatusReadAction,
@@ -428,6 +431,51 @@ test("C-09 + ActionCallLog: voice settings write via ActionService and refuse wr
   const logged = host.callLog!.list(null).map(row => `${row.provider_id}/${row.capability_id}`);
   assert.ok(logged.includes("system.voice.settings/voice.settings.write"), `expected voice.settings.write in ActionCallLog: ${JSON.stringify(logged)}`);
 });
+
+for (const consumer of ["provider", "plugin"] as const) {
+  test(`ASC-57: a model key reused by a ${consumer} during removal stays intact`, async t => {
+    const { home, host } = await createIsolatedHost(t);
+    const withCatalog = makeCatalogRunner(home);
+    const token = randomUUID();
+    const key = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "Spare", token }));
+    let reused = false;
+    const srv = await startRouteServer(t, async (req, res, url) => {
+      const owner = bindLocalWebActions(host, undefined, LOCAL_OWNER_PERMISSIONS);
+      const delayed: BoundActionClient = {
+        ...owner,
+        invoke: async (definition, input, control, transport) => {
+          if (definition.capability_id !== connectorManagementActions.remove.capability_id)
+            return owner.invoke(definition, input, control, transport);
+          // A second window starts using the key after all usage reports, inside the removal's authority check.
+          return owner.invoke(definition, input, { ...control, beforeEffect: async () => {
+            await control?.beforeEffect();
+            if (reused) return;
+            if (consumer === "provider") {
+              await withCatalog({ homeDirectory: home }, catalog => commitModelProvider(catalog, home, {
+                provider_id: "window-b", api_key: "", connection_id: key.connection_id, check_connection: false,
+                input: { provider_id: "window-b", display_name: "Window B", base_url: "http://127.0.0.1:9/v1",
+                  api_format: "anthropic-messages", enabled: true, models: [{ model_id: "local-a", enabled: true }] },
+              }));
+            } else {
+              withConnectorConnections(home, store => store.bind({
+                scopeId: pluginBindingScope({ install_id: "install-b" }), pluginId: randomUUID(),
+                slotId: "model", serviceId: "model-api", connectionId: key.connection_id,
+              }));
+            }
+            reused = true;
+          } }, transport);
+        },
+      };
+      return handleConnectorConnectionsHttp(req, res, url, home, host.connectorMcp?.remember, delayed, undefined, host);
+    });
+    const reply = await srv.request(`/api/settings/connectors/connections/${key.connection_id}/manage`, {
+      method: "POST", body: { action: "remove", only_if_unused: true },
+    });
+    assert.equal(reused, true, "the second window saved its change");
+    assert.deepEqual([reply.status, reply.body.code], [409, "actions.conflict"]);
+    assert.equal(withConnectorConnections(home, store => store.resolveToken(key.connection_id, "model-api")), token);
+  });
+}
 
 test("prompts + models + connectors non-secret writes log to ActionCallLog while secrets stay direct and models.status.read stays sanitized", async t => {
   const { home, host } = await createIsolatedHost(t);

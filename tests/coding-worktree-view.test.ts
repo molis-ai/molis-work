@@ -1,48 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createContext, runInContext } from "node:vm";
+import { runInContext } from "node:vm";
 import { codingModule } from "./coding-piece.js";
-import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-
-class Node extends EventTarget {
-  constructor(readonly tag: string) { super(); }
-  open = false; value = ""; checked = false; disabled = false; readOnly = false; textContent = ""; dataset = {};
-  children: Node[] = [];
-  parent?: Node;
-  append(...nodes: Node[]) { this.children.push(...nodes); for (const node of nodes) node.parent = this; }
-  replaceChildren(...nodes: Node[]) { this.children = []; this.append(...nodes); }
-  querySelectorAll(tag: string): Node[] { return this.children.flatMap(node => [...(node.tag === tag ? [node] : []), ...node.querySelectorAll(tag)]); }
-  querySelector(tag: string) { return this.querySelectorAll(tag)[0]; }
-  setAttribute() {}
-  focus() {}
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter(node => node !== this); }
-  showModal() { this.open = true; }
-  close() { this.open = false; this.dispatchEvent(new Event("close")); }
-  click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
-  typeIn(text: string) { assert.equal(this.readOnly, false); this.value = text; this.dispatchEvent(new Event("input")); }
-  choose(checked: boolean) { assert.equal(this.disabled, false); this.checked = checked; this.dispatchEvent(new Event("change")); }
-}
+import { codingPageView, typeIn } from "./fixtures/coding-page-view.js";
+import type { MiniElement } from "./fixtures/mini-element.js";
 
 const code = codingModule("worktrees");
 
 function page(locale = "zh") {
-  const slots = new Map<string, Node>(), store = new Map<string, string>();
-  const q = (selector: string) => {
-    if (!slots.has(selector)) slots.set(selector, new Node(selector));
-    return slots.get(selector)!;
-  };
-  const sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
-  const document = { documentElement: {}, createElement: (tag: string) => new Node(tag) };
-  const ctx = createContext({ document, window: { sessionStorage }, sessionStorage, crypto, location: { pathname: "/coding" },
-    molisWorkRequest: { show: (node: Node, error: Error) => { node.textContent = error.message; } } });
-  const packs = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));
-  runInContext(pageTextScriptForPacks(locale, packs), ctx);
-  const cleanup: Array<() => void> = [];
-  const lifetime = { alive: true, listen: (node: Node, name: string, fn: EventListener) => node.addEventListener(name, fn),
-    own: (fn: () => void) => cleanup.push(fn) };
-  const dispose = () => { lifetime.alive = false; for (const fn of cleanup) fn(); };
-  return { q, lifetime, dispose, store, words: pageTextForPacks(locale, packs), client: runInContext(code, ctx) };
+  const view = codingPageView(locale);
+  view.ctx.molisWorkRequest = { show: (node: MiniElement, error: Error) => { node.textContent = error.message; } };
+  return { ...view, client: runInContext(code, view.ctx) };
+}
+
+function choose(node: MiniElement, checked: boolean) {
+  assert.equal(node.disabled, false);
+  node.checked = checked;
+  node.dispatchEvent({ type: "change" });
 }
 
 const conflict = (revision: string) => "<<<<<<< Main\nmain-" + revision + "\n=======\ncopy-" + revision + "\n>>>>>>> Copy\n";
@@ -81,15 +56,15 @@ async function integrate(locale?: string) {
 test("Coding C5: reading the same file keeps unselected and unfinished edits, including changes during the read", async () => {
   const { editor, refresh, use, prepare, posts, store } = await integrate();
   const text = "My new start\n" + conflict("first");
-  editor().typeIn(text);
+  typeIn(editor(), text);
   await refresh(Promise.resolve(view("first")));
   assert.equal(editor().value, text);
   assert.ok(use().disabled && prepare.disabled);
-  editor().typeIn("My change");
-  use().choose(true);
+  typeIn(editor(), "My change");
+  choose(use(), true);
   const request = Promise.withResolvers<ReturnType<typeof view>>();
   await refresh(request.promise);
-  editor().typeIn("My change\nplus this line\n");
+  typeIn(editor(), "My change\nplus this line\n");
   assert.ok(prepare.disabled);
   request.resolve(view("first"));
   await setImmediate();
@@ -105,18 +80,18 @@ test("Coding C5: reading the same file keeps unselected and unfinished edits, in
 
 for (const locale of ["zh", "en", "ja"]) test("Coding C5: the earlier draft is available only to copy after a change — " + locale, async () => {
   const { list, use, refresh, editor, prepare, posts, words } = await integrate(locale);
-  editor().typeIn("Chosen on first");
-  use().choose(true);
+  typeIn(editor(), "Chosen on first");
+  choose(use(), true);
   await refresh(Promise.resolve(view("second")));
   assert.equal(editor().value, conflict("second"));
   assert.ok(!use().checked && use().disabled && prepare.disabled);
   assert.equal(list.querySelectorAll("textarea").find(node => node.readOnly)?.value, "Chosen on first");
   assert.ok(list.querySelectorAll("summary").some(node => node.textContent === words("coding.integration.previous-draft", { path: "story.txt" })));
-  editor().typeIn("Unselected on second");
+  typeIn(editor(), "Unselected on second");
   await refresh(Promise.resolve(view("third", true)));
   assert.deepEqual(list.querySelectorAll("textarea").map(node => node.readOnly && node.value), ["Chosen on first", "Unselected on second"]);
   assert.ok(!use().checked && prepare.disabled);
-  use().choose(true);
+  choose(use(), true);
   prepare.click();
   await setImmediate();
   assert.deepEqual(posts.map(request => request.files), [[{ path: ["story.txt"], revision: "third" }]]);
@@ -124,8 +99,8 @@ for (const locale of ["zh", "en", "ja"]) test("Coding C5: the earlier draft is a
 
 test("Coding C5: a failed refresh cannot prepare old files, and retrying the read keeps the choice", async () => {
   const { editor, use, prepare, posts, refresh } = await integrate();
-  editor().typeIn("I meant this");
-  use().choose(true);
+  typeIn(editor(), "I meant this");
+  choose(use(), true);
   await refresh(Promise.reject(new Error("offline")));
   assert.ok(prepare.disabled);
   prepare.click();
@@ -137,8 +112,8 @@ test("Coding C5: a failed refresh cannot prepare old files, and retrying the rea
 
 for (const reason of ["other workspace", "missing file", "close", "dispose"]) test("Coding C5: a handwritten merge stays only on its open file — " + reason, async () => {
   const { list, slot, editor, use, refresh, open, dispose, posts } = await integrate();
-  editor().typeIn("Not for any other file");
-  use().choose(true);
+  typeIn(editor(), "Not for any other file");
+  choose(use(), true);
   if (reason === "other workspace") await refresh(Promise.resolve(view("first", false, "other")));
   if (reason === "missing file") {
     await refresh(Promise.resolve({ ...view("first"), files: [] }));
@@ -169,9 +144,9 @@ test("Coding C6: a skipped file without a revision cannot join the selected file
   const checks = list.querySelectorAll("input");
   assert.ok(checks[0]!.disabled && !checks[0]!.checked);
   assert.ok(list.querySelectorAll("p").some(node => node.textContent === skipped.reason));
-  checks[1]!.choose(true);
-  checks[2]!.choose(true);
-  checks[1]!.choose(false);
+  choose(checks[1]!, true);
+  choose(checks[2]!, true);
+  choose(checks[1]!, false);
   assert.ok(!prepare.disabled);
   prepare.click();
   await setImmediate();
@@ -181,7 +156,7 @@ test("Coding C6: a skipped file without a revision cannot join the selected file
 test("Coding C6: no file with a reviewable version leaves preparation unavailable", async () => {
   const { list, prepare, posts, refresh, use } = await integrate();
   await refresh(Promise.resolve(view("chosen", true)));
-  use().choose(true);
+  choose(use(), true);
   assert.ok(!prepare.disabled);
   const skipped = view(undefined);
   await refresh(Promise.resolve({ ...skipped, files: [...skipped.files, { ...view(undefined, true).files[0]!, path: ["other.txt"] }] }));

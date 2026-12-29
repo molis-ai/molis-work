@@ -1,94 +1,55 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createContext, runInContext } from "node:vm";
+import { runInContext } from "node:vm";
 import { codingModule } from "./coding-piece.js";
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { codingPageView, typeIn } from "./fixtures/coding-page-view.js";
 
 const code = codingModule("subagents");
-const packs = chinesePagePacks("coding"), translate = pageTextForPacks("zh", packs);
 const child = { state: "completed", role_id: "worker", role_name: "Worker", task: "Review", subagent_id: "c" };
 
 // Exercise the real redraw and listeners, including replacing a focused feedback field during an outstanding request.
-class Node extends EventTarget {
-  constructor(readonly tag: string) { super(); }
-  children: Node[] = [];
-  dataset: Record<string, string> = {};
-  classList = { add() {} };
-  open = false; hidden = false; disabled = false; readOnly = false; textContent = ""; value = "";
-  append(...children: Node[]) { this.children.push(...children); }
-  prepend(text: string) { this.textContent = text + this.textContent; }
-  replaceChildren(...children: Node[]) { this.children = children; }
-  querySelectorAll(selector: string): Node[] {
-    return this.children.flatMap(node => [
-      ...(node.tag === selector || selector === "details[open]" && node.tag === "details" && node.open ? [node] : []),
-      ...node.querySelectorAll(selector),
-    ]);
-  }
-  contains(node: Node | null) { return !!node && this.querySelectorAll(node.tag).includes(node); }
-  querySelector() { return null; }
-  toggleAttribute() {}
-  attributes = new Map<string, string>();
-  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
-  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
-  removeAttribute() {}
-  focus() {}
-  after(node: Node) { this.next = node; }
-  next?: Node;
-  select() {}
-  remove() {}
-}
-
 function view() {
-  let current = "s";
-  const store = new Map<string, string>(), region = new Node("section");
-  class Field extends Node {
-    override focus() { document.activeElement = this; }
-    setSelectionRange() {}
-  }
-  const document = Object.assign(new EventTarget(), { documentElement: {}, activeElement: null as Node | null, createElement: (tag: string) => tag === "textarea" ? new Field(tag) : new Node(tag) });
-  const ctx = createContext({
-    document, window: {}, HTMLTextAreaElement: Field, location: { pathname: "/coding" },
-    sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) },
-  });
-  runInContext(pageTextScriptForPacks("zh", packs), ctx);
+  const page = codingPageView(), { ctx, lifetime, words: translate, s, q } = page;
+  const region = q("[data-coding-subagents]");
+  const current = () => s.current;
   const factory = runInContext(code, ctx).subagentGroups as (ports: object) => { update(id: string, groups: object[]): void };
   const posts: { path: string; body: { action: string; notes: string } }[] = [], rework: string[] = [], messages: unknown[] = [];
   const reply = Promise.withResolvers<void>();
-  const lifetime = { alive: true, listen: (node: Node, type: string, fn: EventListener) => node.addEventListener(type, fn) };
   const panel = factory({
-    lifetime, q: () => region, current: () => current, translate, roleName: () => child.role_name, status: (value: unknown) => messages.push(value),
+    lifetime, q, current, translate, roleName: () => child.role_name, status: (value: unknown) => messages.push(value),
     api: async (path: string, method: string, body: typeof posts[number]["body"]) => {
       assert.equal(method, "POST");
       posts.push({ path, body });
       await reply.promise;
     },
     prepareRework: async (_id: string, _run: string, _child: unknown, notes: string) => { rework.push(notes); },
-    refresh: async () => show(current, "r", { verdict: { status: posts[0]!.body.action, notes: posts[0]!.body.notes } }),
+    refresh: async () => show(current(), "r", { verdict: { status: posts[0]!.body.action, notes: posts[0]!.body.notes } }),
   });
   function show(id = "s", run = "r", extra = {}) {
-    current = id;
+    s.current = id;
     panel.update(id, [{ run_id: run, children: [{ ...child, ...extra }] }]);
   }
   show();
   region.children.at(-1)!.open = true;
-  const field = () => region.querySelectorAll("textarea")[0] as Field;
+  const field = () => {
+    const node = region.querySelector("textarea");
+    assert.ok(node instanceof page.TextArea);
+    return node;
+  };
   const edit = (text: string) => {
     const box = field();
-    assert.ok(!box.disabled && !box.readOnly);
     box.focus();
-    box.value = text;
-    box.dispatchEvent(new Event("input"));
+    typeIn(box, text);
   };
   const button = (key = "coding.sub.accept") => region.querySelectorAll("button").find(node => node.textContent === translate(key))!;
-  return { edit, show, button, field, reply, posts, rework, store, region, messages, document, panel, ctx, lifetime,
-    select(id: string) { current = id; }, current: () => current };
+  return { ...page, edit, show, button, field, reply, posts, rework, region, messages, panel, current, select(id: string) { s.current = id; } };
 }
 
 function submitted(action = "accepted") {
   const page = view();
   page.edit("A");
-  page.button(action === "accepted" ? "coding.sub.accept" : "coding.sub.rework").dispatchEvent(new Event("click"));
+  page.button(action === "accepted" ? "coding.sub.accept" : "coding.sub.rework").dispatchEvent({ type: "click" });
   return page;
 }
 
@@ -97,8 +58,10 @@ for (const action of ["accepted", "needs-work"]) {
     const page = submitted(action);
     assert.ok(page.button().disabled && page.button("coding.sub.rework").disabled);
     page.edit(" A updated!\n原文 ");
+    page.field().setSelectionRange(2, 5);
     page.show("s", "r", { task: "Updated assignment" });
     assert.equal(page.document.activeElement, page.field());
+    assert.deepEqual([page.field().selectionStart, page.field().selectionEnd], [2, 5]);
     assert.equal(page.field().value, " A updated!\n原文 ");
     page.reply.resolve();
     await setImmediate();
@@ -106,7 +69,7 @@ for (const action of ["accepted", "needs-work"]) {
     assert.deepEqual(page.rework, action === "accepted" ? [] : ["A"]);
     assert.equal(page.field().value, " A updated!\n原文 ");
     assert.ok(page.region.children.at(-1)!.open && !page.button().disabled);
-    page.button().dispatchEvent(new Event("click"));
+    page.button().dispatchEvent({ type: "click" });
     await setImmediate();
     assert.equal(page.posts[1]!.body.notes, " A updated!\n原文 ");
     assert.equal(page.field().value, "");
@@ -159,7 +122,7 @@ test("the same child id on a different run or session owns its own pending state
 // Keep the real select → first read → open results path. Hold only the page request, before any new session data arrives.
 const selection = codingModule("main/select"), reader = codingModule("main/read"), clicks = codingModule("main/click");
 function switching() {
-  const page = view(), { ctx, panel, lifetime } = page;
+  const page = view(), { ctx, panel, lifetime, q, words: translate, root, input, turns } = page;
   const reads: string[] = [], failures: unknown[] = [];
   const block = Promise.withResolvers<object>(), earlier = Promise.withResolvers<object>();
   const writes: { path: string; method: string; body: Record<string, unknown>; reply: PromiseWithResolvers<object> }[] = [];
@@ -171,26 +134,21 @@ function switching() {
       return reply.promise;
     }
     reads.push(url);
-    return url.startsWith("/sessions/s?") ? earlier.promise : block.promise;
+    if (url.startsWith("/sessions/s?")) return earlier.promise;
+    if (url.startsWith("/sessions/next?")) return block.promise;
+    throw new Error("Unexpected read: " + url);
   }, { show: (_place: unknown, error: unknown) => failures.push(error) });
   const { openCodingItem } = runInContext(selection, ctx);
   const { renderQueued, readCurrent } = runInContext(reader, ctx);
   const { onClick } = runInContext(clicks, ctx);
-  const nodes = new Map([["[data-coding-subagents]", page.region]]);
-  const q = (selector: string) => {
-    if (!nodes.has(selector)) nodes.set(selector, new Node("div"));
-    return nodes.get(selector)!;
-  };
   const noop = () => {};
-  const s = {
-    generation: 1, itemTicket: 0, state: { sessions: [{ session_id: "s", title: "Original" }, { session_id: "next", title: "Next title" }] }, sessionOnShow: true, drawn: "s", follow: { state: "following" }, offsets: new Map(),
-    get current() { return page.current(); }, set current(id: string) { page.select(id); },
-    choiceDialogs: [], freshRuns: new Set(), freshSentText: new Set(), records: [],
-    lastData: { session: { session_id: "s" } }, read: { id: "s", title: "Old" }, windowRuns: [],
+  const s = Object.assign(page.s, {
+    generation: 1, state: { sessions: [{ session_id: "s", title: "Original" }, { session_id: "next", title: "Next title" }] }, sessionOnShow: true, drawn: "s", follow: { state: "following" },
+    lastData: { session: { session_id: "s" } }, read: { id: "s", title: "Old" },
     subagentGroups: [{ run_id: "r", children: [child, { ...child, subagent_id: "running", state: "running" }] }],
-  };
+  });
   const scope = {
-    s, q, root: new Node("body"), lifetime, turns: new Node("div"),
+    s, q, root, lifetime, turns, input, readText: translate,
     host: { messages: { send: noop }, projectId: () => "p", pluginRoute: (url: string) => url, showNetwork: noop },
     refs: {
       subagents: panel, changeReview: { active: () => false, close: noop }, drawHome: noop, composerModels: { controls: noop },
@@ -201,20 +159,22 @@ function switching() {
   };
   renderQueued(scope, "s", null);
   q("[data-coding-result]").textContent = "old run details";
-  q("[data-coding-changed-list]").append(new Node("button"));
+  q("[data-coding-changed-list]").append(page.document.createElement("button"));
   const queued = q("[data-coding-queued]"), stop = queued.querySelectorAll("button")[0]!;
   assert.equal(stop.textContent, translate("coding.queued.stop-subtasks"));
-  const start = (id: string): Promise<void> => openCodingItem(scope, id);
-  const pressControl = (selector: string): Promise<void> => {
-    const button = q(selector);
-    Object.assign(button, { closest: () => button, matches: (key: string) => key === selector });
-    return onClick(scope, { target: button });
+  const startNext = () => {
+    const count = reads.length, pending: Promise<void> = openCodingItem(scope, "next");
+    assert.equal(reads.length, count + 1);
+    assert.ok(reads[count]!.startsWith("/sessions/next?"));
+    return () => { block.reject(new Error("new session unavailable")); return pending; };
   };
+  const pressControl = (selector: string): Promise<void> => onClick(scope, { target: q(selector) });
   const results = async () => {
     await pressControl("[data-coding-results-open]");
     assert.equal(scope.root.dataset.codingResults, "true");
   };
-  return { ...page, scope, pressControl, s, start, results, q, reads, failures, writes, block, queued, stop, earlier,
+  return { ...page, scope, pressControl, s, startNext, results, reads, failures, writes, queued, stop, earlier,
+    back: (): Promise<void> => openCodingItem(scope, "s"),
     refresh: (): Promise<string> => readCurrent(scope) };
 }
 
@@ -222,9 +182,7 @@ test("opening results while the new session loads or after it fails never offers
   const page = switching();
   const accept = page.button();
   page.edit("The old draft");
-  const pending = page.start("next");
-  if (!page.reads.length) await pending;
-  assert.ok(page.reads[0]?.startsWith("/sessions/next?"));
+  const failRead = page.startNext();
   await page.results();
   assert.equal(page.region.querySelectorAll("button").length, 0);
   assert.equal(page.queued.querySelectorAll("button").length, 0);
@@ -232,12 +190,11 @@ test("opening results while the new session loads or after it fails never offers
   assert.equal(page.s.read, null);
   assert.notEqual(page.q("[data-coding-result]").textContent, "old run details");
   assert.equal(page.q("[data-coding-changed-list]").children.length, 0);
-  accept.dispatchEvent(new Event("click"));
-  page.stop.dispatchEvent(new Event("click"));
+  accept.dispatchEvent({ type: "click" });
+  page.stop.dispatchEvent({ type: "click" });
   assert.equal(page.posts.length, 0);
   assert.equal(page.writes.length, 0);
-  page.block.reject(new Error("new session unavailable"));
-  await pending;
+  await failRead();
   assert.ok(page.failures.length);
   assert.equal(page.region.querySelectorAll("button").length, 0);
   assert.equal(page.queued.querySelectorAll("button").length, 0);
@@ -245,9 +202,9 @@ test("opening results while the new session loads or after it fails never offers
   assert.equal(page.field().value, "");
   page.show();
   assert.equal(page.field().value, "The old draft");
-  accept.dispatchEvent(new Event("click"));
+  accept.dispatchEvent({ type: "click" });
   assert.equal(page.posts.length, 0, "a detached button does not come back to life when the session is visited again");
-  page.button().dispatchEvent(new Event("click"));
+  page.button().dispatchEvent({ type: "click" });
   page.reply.resolve();
   await setImmediate();
   assert.equal(page.posts[0]!.body.notes, "The old draft");
@@ -256,23 +213,21 @@ test("opening results while the new session loads or after it fails never offers
 test("a read already under way in the previous session cannot refill the panel", async () => {
   const page = switching(), refresh = page.refresh();
   assert.ok(page.reads[0]?.startsWith("/sessions/s?"));
-  const pending = page.start("next");
-  assert.ok(page.reads[1]?.startsWith("/sessions/next?"));
+  const failRead = page.startNext();
   page.earlier.resolve({ session: { session_id: "s" }, runs: [], subagents: [{ run_id: "r", children: [child] }] });
   assert.equal(await refresh, "gone");
   await page.results();
   assert.equal(page.s.read, null);
   assert.equal(page.region.querySelectorAll("button").length, 0);
-  page.block.reject(new Error("new session unavailable"));
-  await pending;
+  await failRead();
   assert.equal(page.region.querySelectorAll("button").length, 0);
 });
 
 test("the page cannot act for another session even before the old controls are detached", async () => {
   const page = switching();
   page.select("next");
-  page.button().dispatchEvent(new Event("click"));
-  page.stop.dispatchEvent(new Event("click"));
+  page.button().dispatchEvent({ type: "click" });
+  page.stop.dispatchEvent({ type: "click" });
   assert.deepEqual(page.posts, []);
   assert.deepEqual(page.writes, []);
 });
@@ -280,12 +235,11 @@ test("the page cannot act for another session even before the old controls are d
 test("late rework and queue replies do not write into a newly selected session", async () => {
   const page = switching();
   page.edit("A");
-  page.button("coding.sub.rework").dispatchEvent(new Event("click"));
-  page.stop.dispatchEvent(new Event("click"));
+  page.button("coding.sub.rework").dispatchEvent({ type: "click" });
+  page.stop.dispatchEvent({ type: "click" });
   assert.deepEqual(page.writes.map(w => [w.method, w.path]), [["POST", "/sessions/s/queued"]]);
   assert.equal(page.posts.length, 1);
-  const pending = page.start("next");
-  if (!page.reads.length) await pending;
+  const failRead = page.startNext();
   page.reply.resolve();
   page.writes[0]!.reply.resolve({});
   await setImmediate();
@@ -294,32 +248,28 @@ test("late rework and queue replies do not write into a newly selected session",
   assert.deepEqual(page.failures, []);
   assert.equal(page.q("[data-coding-status]").textContent, "");
   assert.equal(page.region.querySelectorAll("button").length, 0);
-  page.block.reject(new Error("new session unavailable"));
-  await pending;
+  await failRead();
 });
 
 const composer = codingModule("main/mount-submit");
 function headerPage() {
   const page = switching(), { scope, ctx, q } = page;
   const { mountComposer } = runInContext(composer, ctx), { renderPriority } = runInContext(reader, ctx);
-  Object.assign(scope, { input: new Node("textarea"), readText: translate });
   Object.assign(scope.host, { returns: { arrived: async () => null } });
-  Object.assign(scope.s, { ports: { status() {} } });
   mountComposer(scope);
   const priority = q("[data-coding-priority]");
   renderPriority(scope, "s", false);
-  const press = () => priority.dispatchEvent(new Event("click"));
+  const press = () => priority.dispatchEvent({ type: "click" });
   const loaded = (on: boolean) => renderPriority(scope, page.s.current, on);
   return { ...page, priority, press, loaded };
 }
 
 test("the old priority command is unavailable while the next read is pending and after it fails", async () => {
-  const page = headerPage(), pending = page.start("next");
+  const page = headerPage(), failRead = page.startNext();
   page.press();
   assert.equal(page.writes.length, 0);
   assert.ok(page.priority.disabled);
-  page.block.reject(new Error("new session unavailable"));
-  await pending;
+  await failRead();
   page.press();
   assert.equal(page.writes.length, 0);
   page.loaded(true);
@@ -338,7 +288,7 @@ for (const saved of [true, false]) {
     page.press();
     page.press();
     assert.equal(page.writes.length, 1);
-    const pending = page.start("next");
+    const failRead = page.startNext();
     page.loaded(false);
     assert.ok(!page.priority.disabled);
     page.press();
@@ -354,17 +304,16 @@ for (const saved of [true, false]) {
     await setImmediate();
     assert.equal(page.priority.getAttribute("aria-checked"), "true");
     assert.ok(!page.priority.disabled);
-    page.block.reject(new Error("read unavailable"));
-    await pending;
+    await failRead();
   });
 }
 
 test("returning before a priority write lands keeps that conversation busy until its reply", async () => {
   const page = headerPage();
   page.press();
-  const pending = page.start("next");
+  const failRead = page.startNext();
   page.loaded(true);
-  const back = page.start("s");
+  const back = page.back();
   page.loaded(false);
   assert.ok(page.priority.disabled);
   page.press();
@@ -374,8 +323,7 @@ test("returning before a priority write lands keeps that conversation busy until
   assert.equal(page.priority.getAttribute("aria-checked"), "true");
   assert.ok(!page.priority.disabled);
   page.earlier.reject(new Error("read unavailable"));
-  page.block.reject(new Error("read unavailable"));
-  await Promise.all([pending, back]);
+  await Promise.all([failRead(), back]);
 });
 
 test("a priority request with a lost reply checks the mark without repeating the notification", async () => {
@@ -399,12 +347,16 @@ function titles() {
   title.textContent = "Original";
   const editTitle = async () => {
     await page.pressControl("[data-coding-rename]");
-    return q("[data-coding-rename]").next!;
+    const field = q("[data-coding-rename]").nextElementSibling;
+    assert.ok(field instanceof page.Field);
+    assert.equal(page.document.activeElement, field);
+    assert.deepEqual([field.selectionStart, field.selectionEnd], [0, field.value.length]);
+    return field;
   };
   const rename = async () => {
     const input = await editTitle();
     input.value = "New title 🦊";
-    input.dispatchEvent(new Event("blur"));
+    input.dispatchEvent({ type: "blur" });
     assert.deepEqual(writes.map(w => [w.method, w.path, w.body.title]), [["PATCH", "/sessions/s", "New title 🦊"]]);
   };
   const saved = () => writes[0]!.reply.resolve({ session: { session_id: "s", title: "New title 🦊", untitled: false } });
@@ -439,15 +391,14 @@ test("a failed name write restores the original name and reports the words that 
 test("a late save never relabels another session, even if its first read fails", async () => {
   const page = titles();
   await page.rename();
-  const pending = page.start("next");
+  const failRead = page.startNext();
   assert.equal(page.title.textContent, "Next title");
   page.saved();
   await setImmediate();
   assert.equal(page.title.textContent, "Next title");
   assert.equal(page.tabs.length, 0);
   assert.equal(page.failures.length, 0);
-  page.block.reject(new Error("new session unavailable"));
-  await pending;
+  await failRead();
   assert.equal(page.title.textContent, "Next title");
 });
 
@@ -511,9 +462,7 @@ test("an older list arriving after undo cannot remove the restored conversation"
   const ask = page.ctx.molisWorkRequest;
   let reads = 0;
   page.ctx.molisWorkRequest = Object.assign((path: string, options: object) => path === "/state" && !reads++ ? old.promise : ask(path, options), ask);
-  Object.assign(page.s, { creating: true, configurations: new Map() });
-  Object.assign(page.scope.turns, { hasAttribute: () => false });
-  Object.assign(page.lifetime, { visible: true });
+  Object.assign(page.s, { creating: true });
   Object.assign(page.scope.refs.composerModels, { fill() {} });
   const archiving = page.archive();
   page.complete(0);

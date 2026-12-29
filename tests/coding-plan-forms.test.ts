@@ -1,73 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createContext, runInContext } from "node:vm";
+import { runInContext } from "node:vm";
 import { codingModule } from "./coding-piece.js";
-import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-
-class Node extends EventTarget {
-  constructor(readonly tag: string) { super(); }
-  children: Node[] = [];
-  parent?: Node;
-  open = false; disabled = false; checked = false; textContent = ""; value = ""; className = ""; type = ""; title = "";
-  dataset = {}; style = { setProperty() {} };
-  append(...nodes: Node[]) { this.children.push(...nodes); for (const node of nodes) node.parent = this; }
-  prepend(...nodes: Node[]) { this.children.unshift(...nodes); for (const node of nodes) node.parent = this; }
-  replaceChildren(...nodes: Node[]) { this.children = []; this.append(...nodes); }
-  after(node: Node) { this.parent!.append(node); }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter(node => node !== this); }
-  querySelectorAll(selector: string): Node[] {
-    return this.children.flatMap(child => [
-      ...(child.tag === selector || "." + child.className === selector || selector === "[type=submit]" && child.type === "submit" ? [child] : []),
-      ...child.querySelectorAll(selector),
-    ]);
-  }
-  querySelector(selector: string) { return this.querySelectorAll(selector)[0]; }
-  setAttribute() {}
-  focus() {}
-  showModal() { this.open = true; }
-  close() { this.open = false; this.dispatchEvent(new Event("close")); }
-  click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
-  typeIn(value: string) { assert.ok(!this.disabled); this.value = value; this.dispatchEvent(new Event("input")); }
-}
+import { codingPageView, typeIn } from "./fixtures/coding-page-view.js";
+import type { MiniElement } from "./fixtures/mini-element.js";
 
 function page(locale: string) {
-  let card: Node | undefined, current = "session";
+  const { ctx, q, root, words, lifetime } = codingPageView(locale);
+  let current = "session";
   const messages: unknown[] = [];
-  const document = { documentElement: {}, querySelector: () => card, createElement: (tag: string) => new Node(tag) };
-  const store = new Map<string, string>();
-  const sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
-  const ctx = createContext({ document, window: {}, sessionStorage, location: { pathname: "/coding" }, CSS: { escape: (s: string) => s } });
-  const packs = ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale));
-  runInContext(pageTextScriptForPacks(locale, packs), ctx);
-  const words = pageTextForPacks(locale, packs);
-  const lifetime = { alive: true, listen: (node: Node, type: string, fn: EventListener) => node.addEventListener(type, fn) };
   const run = { phase: "running", ref: { run_id: "run" } };
   const node = { id: "step-1", state: "running", reports: [{ note: "Work in progress" }] };
   const board = { taskboard_id: "board", plan: 1, version: 4, nodes: [node] };
   const entry = { run_id: "run", revision: 2, board, plan: { content: { title: "Plan", steps: [{ title: "Step A", acceptance: "Check the result" }] } } };
-  const ports = { lifetime, translate: words, current: () => current, status: (message: unknown) => messages.push(message) };
-  return { ctx, words, messages, run, entry, ports, switchTo: (id: string) => { current = id; }, show: (view: Node) => { card = view; } };
+  const ports = { lifetime, q, translate: words, current: () => current, status: (message: unknown) => messages.push(message) };
+  return { ctx, words, q, root, messages, run, entry, ports, switchTo: (id: string) => { current = id; } };
 }
 
 const plan = codingModule("plan-progress");
 function progress(locale = "zh") {
-  const { ctx, words, messages, ports, run, entry, show, switchTo } = page(locale);
+  const { ctx, words, messages, ports, run, entry, root, switchTo } = page(locale);
   const changes: unknown[] = [], reply = Promise.withResolvers<{ told: boolean }>();
   const client = runInContext(plan, ctx).planProgress({ ...ports, now: () => ({}), word: (value: string) => value, tasks: () => undefined,
     change: async (change: unknown) => { changes.push(structuredClone(change)); return reply.promise; },
-    refresh: async () => { entry.board.version++; show(client.render(run, entry, true, true)); },
+    refresh: async () => { entry.board.version++; client.render(run, entry, true, true); },
   });
-  const card: Node = client.render(run, entry, true, true);
-  show(card);
+  const card: MiniElement = client.render(run, entry, true, true);
+  root.append(card);
   const edit = (key: string) => {
     card.querySelectorAll("button").find(button => button.title === words(key))!.click();
     return card.querySelector("form")!.querySelectorAll("input");
   };
   const fields = edit("coding.board.progress-edit");
-  fields[0]!.typeIn("45");
-  fields[1]!.typeIn("Initial basis");
-  const submit = () => card.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  typeIn(fields[0]!, "45");
+  typeIn(fields[1]!, "Initial basis");
+  const submit = () => card.querySelector("form")!.dispatchEvent({ type: "submit" });
   submit();
   return { card, reply, changes, fields, messages, edit, submit, words, switchTo };
 }
@@ -75,25 +43,27 @@ function progress(locale = "zh") {
 for (const locale of ["zh", "en", "ja"]) test("Coding B5: the step keeps later input, including a return to identical text — " + locale, async () => {
   const { card, reply, changes, fields, messages, submit, words } = progress(locale);
   submit();
-  fields[1]!.typeIn("Later basis");
-  if (locale === "ja") fields[1]!.typeIn("Initial basis");
+  typeIn(fields[1]!, "Later basis");
+  if (locale === "ja") typeIn(fields[1]!, "Initial basis");
   reply.resolve({ told: false });
   await setImmediate();
   assert.deepEqual(changes, [{ kind: "progress", node: "plan-1.step-1", progress: 0.45, basis: "Initial basis" }]);
   assert.equal(card.querySelector("form")?.querySelectorAll("input")[1], fields[1]);
-  assert.equal(fields[1]!.value, locale === "ja" ? "Initial basis" : "Later basis");
+  const later = locale === "ja" ? "Initial basis" : "Later basis";
+  assert.equal(fields[1]!.value, later);
   assert.deepEqual(messages, [words("common.board.saved") + " " + words("common.board.newer")]);
   submit();
   await setImmediate();
   assert.equal(changes.length, 2);
-  assert.equal(card.querySelector("form"), undefined);
+  assert.deepEqual(changes[1], { kind: "progress", node: "plan-1.step-1", progress: 0.45, basis: later });
+  assert.equal(card.querySelector("form"), null);
 });
 
 test("Coding B5: a late progress result keeps the newly opened estimate and needs another deliberate submit", async () => {
   const { reply, card, edit, changes, submit, messages, words } = progress();
   const next = edit("coding.board.estimate");
-  next[0]!.typeIn("3");
-  next[1]!.typeIn("The remaining case");
+  typeIn(next[0]!, "3");
+  typeIn(next[1]!, "The remaining case");
   reply.resolve({ told: true });
   await setImmediate();
   assert.deepEqual(messages, [words("common.board.told")]);
@@ -107,7 +77,7 @@ test("Coding B5: a late progress result keeps the newly opened estimate and need
 
 test("Coding B5: a failed change keeps the current words, an old session's status stays there", async () => {
   const failed = progress();
-  failed.fields[1]!.typeIn("Different reason");
+  typeIn(failed.fields[1]!, "Different reason");
   failed.reply.reject(new Error("offline"));
   await setImmediate();
   assert.equal(failed.card.querySelector("form")?.querySelectorAll("input")[1]?.value, "Different reason");
@@ -123,19 +93,14 @@ test("Coding B5: a failed change keeps the current words, an old session's statu
 const steps = codingModule("steps");
 
 async function report(locale = "zh", unknown = false) {
-  const { ctx, ports, words, run, entry } = page(locale);
+  const { ctx, ports, q, words, run, entry } = page(locale);
   run.phase = "completed";
   const node = { ...entry.board.nodes[0]!, state: "succeeded", unknown_outcome: unknown };
   const board = { ...entry.board, nodes: [node] };
-  const slots = new Map<string, Node>();
-  const q = (selector: string) => {
-    if (!slots.has(selector)) slots.set(selector, new Node(selector));
-    return slots.get(selector)!;
-  };
   const slot = (name: string) => q("[data-coding-step-" + name + "]");
   const posts: object[] = [];
   const verdict = { status: "needs-work", notes: "Earlier reason", revision: 1, taskboard_id: board.taskboard_id, board_version: board.version };
-  const client = runInContext(steps, ctx).stepReports({ ...ports, q, refresh: async () => {},
+  const client = runInContext(steps, ctx).stepReports({ ...ports, refresh: async () => {},
     api: async (path: string, method: string, body: { action: string; notes: string }) => {
       if (method === "POST") {
         assert.equal(path, "/sessions/session/runs/run/steps/step-1");
@@ -157,7 +122,7 @@ for (const action of ["accept", "reject"]) test("Coding B6: clearing an earlier 
   const { slot, open, reload, posts } = await report();
   const notes = slot("notes");
   assert.equal(notes.value, "Earlier reason");
-  notes.typeIn("");
+  typeIn(notes, "");
   await reload();
   assert.equal(notes.value, "");
   slot("close").click();
@@ -174,7 +139,7 @@ test("Coding B6: an untouched field follows the saved reason, an unsent draft st
   await reload();
   const notes = slot("notes");
   assert.equal(notes.value, verdict.notes);
-  notes.typeIn("A newer thought");
+  typeIn(notes, "A newer thought");
   verdict.notes = "A later reply";
   await reload();
   assert.equal(notes.value, "A newer thought");
@@ -208,14 +173,8 @@ for (const locale of ["zh", "en", "ja"]) test("Coding B7: an unknown outcome wai
 const plans = codingModule("plans");
 
 function planEditor(locale = "zh") {
-  const { ctx, ports, words, messages, switchTo } = page(locale);
-  Object.assign(ctx, { HTMLTextAreaElement: class {}, structuredClone,
-    molisWorkRequest: { show(node: Node, _error: unknown, text: string) { node.textContent = text; } } });
-  const slots = new Map<string, Node>();
-  const q = (selector: string) => {
-    if (!slots.has(selector)) slots.set(selector, new Node(selector));
-    return slots.get(selector)!;
-  };
+  const { ctx, ports, q, words, messages, switchTo } = page(locale);
+  ctx.molisWorkRequest = { show(node: MiniElement, _error: unknown, text: string) { node.textContent = text; } };
   const slot = (name: string) => q("[data-coding-plan" + (name ? "-" + name : "") + "]");
   const content = { title: "Plan A", steps: [
     { title: "Read", acceptance: "Listed", story_points: 4, estimate_source: "agent" },
@@ -225,7 +184,7 @@ function planEditor(locale = "zh") {
   let revision = draft.revision;
   const posts: { path: string; method: string; content: typeof content }[] = [];
   const reply = Promise.withResolvers<void>();
-  const client = runInContext(plans, ctx).plansClient({ ...ports, q,
+  const client = runInContext(plans, ctx).plansClient({ ...ports,
     api: async (path: string, method: string, body: { content: typeof content }) => {
       posts.push({ path, method, ...structuredClone(body) });
       const saved = { ...draft, revision: ++revision, content: body.content };
@@ -244,33 +203,29 @@ function planEditor(locale = "zh") {
   };
   const input = (label: string, index = 0) => slot("fields").querySelectorAll("label")
     .filter(node => node.querySelector("span")?.textContent === words(label))[index]!.querySelector("input")!;
-  const type = (node: Node, text: string) => {
-    node.typeIn(text);
-    slot("form").dispatchEvent(new Event("input")); // EventTarget in this fixture has no parent bubbling.
-  };
-  const submit = () => slot("form").dispatchEvent(new Event("submit", { cancelable: true }));
+  const submit = () => slot("form").dispatchEvent({ type: "submit" });
   load("session", content.title);
   open();
-  return { slot, words, messages, posts, reply, load, open, input, type, submit, client };
+  return { slot, words, messages, posts, reply, load, open, input, submit, client };
 }
 
 test("Coding B11: incomplete waits, estimates and reasons survive reopening and still have to be corrected to submit", async () => {
-  const { slot, words, posts, reply, open, input, type, submit } = planEditor();
+  const { slot, words, posts, reply, open, input, submit } = planEditor();
   const after = () => input("coding.plan.after-field", 1), points = () => input("coding.plan.points-field", 1);
   const reason = () => input("coding.plan.points-reason-field", 1);
-  type(after(), "1, x");
-  type(points(), "2x");
-  type(reason(), "  keep both  spaces  ");
+  typeIn(after(), "1, x");
+  typeIn(points(), "2x");
+  typeIn(reason(), "  keep both  spaces  ");
   slot("close").click();
   open();
   assert.deepEqual([after().value, points().value, reason().value], ["1, x", "2x", "  keep both  spaces  "]);
   submit();
   assert.equal(slot("error").textContent, words("coding.server.plan-after", { step: 2 }));
-  type(after(), "1");
+  typeIn(after(), "1");
   submit();
   assert.equal(slot("error").textContent, words("coding.server.plan-story-points"));
   assert.equal(posts.length, 0);
-  type(points(), "3");
+  typeIn(points(), "3");
   submit();
   reply.resolve();
   await setImmediate();
@@ -282,12 +237,12 @@ test("Coding B11: incomplete waits, estimates and reasons survive reopening and 
 });
 
 test("Coding B11: keep the reason before the points and the checkbox apart from the unfinished waits until deliberately discarded", () => {
-  const { slot, words, posts, load, open, input, type } = planEditor();
-  type(input("coding.plan.points-reason-field", 1), "Two paths");
-  type(input("coding.plan.after-field", 1), "1, ");
+  const { slot, words, posts, load, open, input } = planEditor();
+  typeIn(input("coding.plan.points-reason-field", 1), "Two paths");
+  typeIn(input("coding.plan.after-field", 1), "1, ");
   const check = input("coding.plan.no-wait", 1);
   check.checked = true;
-  check.dispatchEvent(new Event("change"));
+  check.dispatchEvent({ type: "change" });
   load("other", "Another session");
   open();
   assert.equal(input("coding.plan.points-reason-field", 1).value, "");
@@ -311,14 +266,13 @@ test("Coding B11: keep the reason before the points and the checkbox apart from 
   assert.equal(posts.length, 0);
 });
 
-for (const locale of ["zh", "en", "ja"]) test("Coding B12: saving keeps later edits and waits for another submit, even after typing the same title — " + locale, async () => {
-  const { slot, words, messages, posts, reply, open, input, type, submit } = planEditor(locale);
+for (const [locale, later] of [["zh", "In progress"], ["en", "Plan A"], ["ja", "Submitted"]] as const) test("Coding B12: saving keeps later edits and waits for another submit, even after typing the same title — " + locale, async () => {
+  const { slot, words, messages, posts, reply, open, input, submit } = planEditor(locale);
   const title = input("coding.plan.title-field");
-  type(title, "Submitted");
+  typeIn(title, "Submitted");
   submit();
-  type(title, "In progress");
-  if (locale === "en") type(title, "Plan A");
-  if (locale === "ja") type(title, "Submitted");
+  typeIn(title, "In progress");
+  if (later !== "In progress") typeIn(title, later);
   submit();
   reply.resolve();
   await setImmediate();
@@ -328,7 +282,6 @@ for (const locale of ["zh", "en", "ja"]) test("Coding B12: saving keeps later ed
   assert.equal(input("coding.plan.title-field"), title);
   assert.equal(slot("error").textContent, words("coding.plan.more-edits"));
   assert.deepEqual(messages, []);
-  const later = locale === "en" ? "Plan A" : locale === "ja" ? "Submitted" : "In progress";
   assert.equal(title.value, later);
   slot("close").click();
   open();
@@ -345,7 +298,7 @@ test("Coding B12: removing a step after submit survives cancellation and a late 
   const { slot, words, messages, posts, reply, open, submit } = planEditor();
   submit();
   slot("fields").querySelectorAll("button").find(button => button.textContent === words("coding.plan.remove-step"))!.click();
-  slot("dialog").dispatchEvent(new Event("cancel", { cancelable: true }));
+  slot("dialog").dispatchEvent({ type: "cancel" });
   slot("dialog").close();
   reply.resolve();
   await setImmediate();
@@ -361,13 +314,13 @@ test("Coding B12: removing a step after submit survives cancellation and a late 
 });
 
 test("Coding B12: a late receipt keeps the old session's unfinished value without touching the current editor", async () => {
-  const { slot, messages, posts, reply, load, open, input, type, submit, client } = planEditor();
-  type(input("coding.plan.title-field"), "Submitted");
+  const { slot, messages, posts, reply, load, open, input, submit, client } = planEditor();
+  typeIn(input("coding.plan.title-field"), "Submitted");
   submit();
-  type(input("coding.plan.points-field", 1), "2x");
+  typeIn(input("coding.plan.points-field", 1), "2x");
   load("other", "Other");
   client.prepareStepRework("Other session's reason");
-  type(input("coding.plan.title-field"), "Other changes");
+  typeIn(input("coding.plan.title-field"), "Other changes");
   reply.resolve();
   await setImmediate();
   assert.ok(slot("dialog").open);
@@ -385,13 +338,13 @@ test("Coding B12: a late receipt keeps the old session's unfinished value withou
 });
 
 for (const failed of [true, false]) test("Coding B12: reopening while waiting isolates the new editor from a late " + (failed ? "failure" : "success"), async () => {
-  const { slot, messages, posts, reply, words, open, input, type, submit } = planEditor();
-  type(input("coding.plan.title-field"), "Submitted");
+  const { slot, messages, posts, reply, words, open, input, submit } = planEditor();
+  typeIn(input("coding.plan.title-field"), "Submitted");
   submit();
   slot("close").click();
   open();
   const title = input("coding.plan.title-field");
-  type(title, "New edit");
+  typeIn(title, "New edit");
   if (failed) reply.reject(new Error("offline"));
   else reply.resolve();
   await setImmediate();
@@ -408,10 +361,10 @@ for (const failed of [true, false]) test("Coding B12: reopening while waiting is
 });
 
 test("Coding B12: a save failure keeps what is still being edited and a successful retry cannot displace a newer version", async () => {
-  const { slot, words, posts, reply, load, open, input, type, submit } = planEditor();
-  type(input("coding.plan.title-field"), "Submitted");
+  const { slot, words, posts, reply, load, open, input, submit } = planEditor();
+  typeIn(input("coding.plan.title-field"), "Submitted");
   submit();
-  type(input("coding.plan.title-field"), "Later");
+  typeIn(input("coding.plan.title-field"), "Later");
   reply.reject(new Error("offline"));
   await setImmediate();
   assert.equal(slot("error").textContent, words("coding.error.request"));
@@ -427,10 +380,10 @@ test("Coding B12: a save failure keeps what is still being edited and a successf
 });
 
 test("Coding B12: compare a later local edit with the latest revision if an earlier save returns last", async () => {
-  const { slot, words, messages, posts, reply, load, input, type, submit } = planEditor();
-  type(input("coding.plan.title-field"), "Submitted");
+  const { slot, words, messages, posts, reply, load, input, submit } = planEditor();
+  typeIn(input("coding.plan.title-field"), "Submitted");
   submit();
-  type(input("coding.plan.title-field"), "Later");
+  typeIn(input("coding.plan.title-field"), "Later");
   load("session", "Saved in another window", 3);
   reply.resolve();
   await setImmediate();
@@ -444,15 +397,15 @@ test("Coding B12: compare a later local edit with the latest revision if an earl
 });
 
 test("Coding B12: discard during a save detaches the replacement editor and keeps the next unsaved draft", async () => {
-  const { slot, words, messages, posts, reply, load, open, input, type, submit } = planEditor();
-  type(input("coding.plan.title-field"), "Local");
+  const { slot, words, messages, posts, reply, load, open, input, submit } = planEditor();
+  typeIn(input("coding.plan.title-field"), "Local");
   slot("close").click();
   load("session", "Changed elsewhere", 2);
   open();
   submit();
   slot("fields").querySelectorAll("button").find(button => button.textContent === words("coding.plan.discard", { revision: 2 }))!.click();
   assert.equal(input("coding.plan.title-field").value, "Changed elsewhere");
-  type(input("coding.plan.title-field"), "New local");
+  typeIn(input("coding.plan.title-field"), "New local");
   reply.resolve();
   await setImmediate();
   assert.equal(slot("dialog").open, true);

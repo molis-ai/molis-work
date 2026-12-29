@@ -1,55 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createContext, runInContext } from "node:vm";
+import { runInContext } from "node:vm";
 import { codingModule } from "./coding-piece.js";
-import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { codingPageView } from "./fixtures/coding-page-view.js";
 
 const code = codingModule("session-mail");
 
-class Node extends EventTarget {
-  constructor(readonly tag: string) { super(); }
-  children: Node[] = [];
-  dataset = {};
-  textContent = "";
-  disabled = false;
-  click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
-  append(...children: Node[]) { this.children.push(...children); }
-  replaceChildren(...children: Node[]) { this.children = children; }
-  contains(node: Node): boolean { return node === this || this.children.some(child => child.contains(node)); }
-  find(tag: string): Node[] { return this.children.flatMap(child => child.tag === tag ? [child] : child.find(tag)); }
-}
-
 async function page(locale = "zh") {
-  const mail = new Node("section"), background = new Node("section");
-  const document = { documentElement: {}, createElement: (tag: string) => new Node(tag), createTextNode: () => new Node("text") };
-  const ctx = createContext({ document, window: {} });
-  const packs = ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale));
-  runInContext(pageTextScriptForPacks(locale, packs), ctx);
-  const words = pageTextForPacks(locale, packs);
+  const { ctx, lifetime, words, q } = codingPageView(locale);
+  const mail = q("[data-coding-mail]"), background = q("[data-coding-background]");
   const reply = Promise.withResolvers<{ stopped: boolean }>(), cancel = Promise.withResolvers<{ cancelled: boolean }>();
   const reads: string[] = [], posts: string[] = [], notices: unknown[] = [];
   const task = { task_id: "task/1", summary: "Example", state: "running", started_at_ms: 5000 };
   const message = { message_id: "msg/1", kind: "request", state: "queued", outgoing: true, body: "Here", sent_at_ms: 6000 };
-  const lifetime = { alive: true, listen: (node: Node, type: string, fn: EventListener) => node.addEventListener(type, fn) };
   let current = "first", wait: Promise<void> | undefined;
   const client = runInContext(code, ctx).sessionMail({
-    lifetime, current: () => current, status: (value: unknown) => notices.push(value),
-    q: (selector: string) => selector === "[data-coding-mail]" ? mail : background,
-    api: async (path: string, method: string) => {
+    q, lifetime, current: () => current, status: (value: unknown) => notices.push(value),
+    api: async (path: string, method = "GET") => {
+      const base = "/sessions/" + current;
       if (method === "POST") {
         posts.push(path);
-        return path.endsWith("/stop") ? reply.promise : cancel.promise;
+        if (path === base + "/background/task%2F1/stop") return reply.promise;
+        if (path === base + "/messages/msg%2F1/cancel") return cancel.promise;
+      } else if (method === "GET") {
+        reads.push(path);
+        await wait;
+        if (path === base + "/messages") return { messages: [message] };
+        if (path === base + "/background") return { commands: [task] };
       }
-      reads.push(path);
-      await wait;
-      return path.endsWith("/messages") ? { messages: [message] } : { commands: [task] };
+      throw new Error("Unexpected " + method + " " + path);
     },
   });
   const refresh = async () => client.refresh(true);
   await refresh();
   return { posts, reads, notices, reply, cancel, task, message, background, refresh, words,
-    stop: () => background.find("button")[0]!, withdraw: () => mail.find("button")[0]!,
+    stop: () => background.querySelector("button")!, withdraw: () => mail.querySelector("button")!,
     hold: (p: Promise<void>) => { wait = p; },
     open: (id: string) => { client.reset(); current = id; return refresh(); } };
 }
@@ -61,8 +47,8 @@ for (const locale of ["zh", "en", "ja"]) test("Coding B8: an unsuccessful stop r
   p.reply.resolve({ stopped: false });
   await setImmediate();
   assert.deepEqual(p.posts, ["/sessions/first/background/task%2F1/stop"]);
-  assert.equal(p.stop(), undefined);
-  assert.ok(p.background.find("span").some(item => item.textContent === p.words("coding.background.succeeded")));
+  assert.equal(p.stop(), null);
+  assert.ok(p.background.querySelectorAll("span").some(item => item.textContent === p.words("coding.background.succeeded")));
   assert.notEqual(p.notices[0], p.words("coding.background.stopped"));
   assert.deepEqual(p.notices, [p.words("coding.background.stop-unconfirmed")]);
 });
@@ -85,12 +71,12 @@ test("Coding B8: a stop and a withdrawal stay separate through redraws and delay
   p.message.state = "cancelled";
   read.resolve();
   await setImmediate();
-  assert.equal(p.withdraw(), undefined);
+  assert.equal(p.withdraw(), null);
   assert.ok(p.stop().disabled);
   p.task.state = "stopped";
   p.reply.resolve({ stopped: true });
   await setImmediate();
-  assert.equal(p.stop(), undefined);
+  assert.equal(p.stop(), null);
   assert.deepEqual(p.notices, [p.words("coding.mail.withdrawn"), p.words("coding.background.stopped")]);
 });
 
@@ -117,7 +103,7 @@ test("Coding B8: returning to the original conversation only refreshes its own r
   p.task.state = "stopped";
   p.reply.resolve({ stopped: true });
   await setImmediate();
-  assert.equal(p.stop(), undefined);
+  assert.equal(p.stop(), null);
   assert.deepEqual(p.notices, []);
 });
 

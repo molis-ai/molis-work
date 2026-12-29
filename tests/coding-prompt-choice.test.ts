@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createContext, runInContext } from "node:vm";
+import { runInContext } from "node:vm";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { command, CONTEXT, ended, wrote } from "./fixtures/coding-round-data.js";
 import { createRoundReading } from "../plugins/native/coding/dist/page/round-reading.js";
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { codingModule } from "./coding-piece.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { codingPageView, typeIn } from "./fixtures/coding-page-view.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import type { PromptCommands } from "../plugins/native/coding/src/browser/main/prompt-commands.js";
 
 const row = (text = "First $ARGUMENTS", origin = "project") => ({
@@ -25,17 +26,18 @@ const words = "Title\n  keep   spacing";
 const commands = codingModule("main/prompt-commands"), composer = codingModule("main/composer-mount"), codingModuleHelpers = codingModule("main/helpers");
 
 async function mount(locale: "zh" | "en" | "ja" = "zh", active = true) {
-  const packs = ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), readText = pageTextForPacks(locale, packs);
+  const view = codingPageView(locale), { ctx, input, words: readText, dispose } = view;
+  input.value = words;
   const reads: { path: string; resolve(value: unknown): void; reject(reason: Error): void }[] = [];
   const tasks: unknown[][] = [], scopes: string[] = [], starts: Record<string, unknown>[] = [];
   const waiting = Promise.withResolvers<void>();
-  let mounted!: ComposerOptions, input!: () => void, hold = false, refreshes = 0;
-  const ctx = createContext({
+  let mounted!: ComposerOptions, hold = false, refreshes = 0;
+  Object.assign(ctx, {
     window: { molisComposer(_el: unknown, options: ComposerOptions) {
       mounted = options;
-      return { files: () => [], materials: () => [], hold() {}, setRunning() {}, focus() {}, refresh() { refreshes++; } };
+      return { files: () => [], materials: () => [], hold(reason: string | null) { input.disabled = reason !== null; }, setRunning() {}, focus() {}, refresh() { refreshes++; } };
     } },
-    navigator: { platform: "MacIntel" }, document: { documentElement: {} }, structuredClone,
+    navigator: { platform: "MacIntel" },
     molisWorkRequest: async (path: string) => {
       if (path.endsWith("/scope-check")) { scopes.push(path); if (hold) await waiting.promise; return { overlaps: [] }; }
       if (!path.startsWith("/commands")) throw new Error("Unrelated page refresh");
@@ -44,20 +46,15 @@ async function mount(locale: "zh" | "en" | "ja" = "zh", active = true) {
       return request.promise;
     },
   });
-  runInContext(pageTextScriptForPacks(locale, packs), ctx);
-  const s = {
+  const s = Object.assign(view.s, {
     current: "one", workspaceId: "a", generation: 1, sessionOnShow: true, intent: "execute", writes: true, stateLoaded: true,
     lastRun: active ? { phase: "running", ref: { run_id: "run" }, frozen: {} } : null, allRuns: [],
-    materialSelections: new Map(), characterSelections: new Map(), methodSelections: new Map(), mcpSourceSelections: new Map(),
-    characterSkills: new Map(), configurations: new Map(), follow: { resume() {} },
+    follow: { resume() {} },
     state: { models: [{ provider_id: "p", model_id: "m" }], sessions: [], workspaces: ["a", "b"].map(workspace_id => ({ workspace_id })) },
-  };
-  const lifetime = { alive: true, visible: true, listen(_node: unknown, event: string, callback: () => void) { if (event === "input") input = callback; }, whenVisible() {} };
+  });
   const page = {
-    s, lifetime, readText, input: { value: words }, root: { dataset: {}, querySelectorAll: () => [] },
+    ...view, s, readText,
     host: { pluginRoute: (p: string) => p },
-    turns: { querySelector: () => null },
-    q: () => ({ dataset: {}, querySelector: () => null, querySelectorAll: () => [] }),
     refs: {
       prompts: null as PromptCommands | null, nextRound: undefined,
       composerModels: { current: () => "", summary: () => "", controls() {}, value: () => '["p","m"]', effort: () => ({}) },
@@ -66,12 +63,12 @@ async function mount(locale: "zh" | "en" | "ja" = "zh", active = true) {
       inputReceipts: {
         inDoubt: () => false,
         steer: async (id: string, run: string, task: string, _delivery: unknown, _given: unknown, arrived: () => void, prompt?: true) => {
-          tasks.push([id, run, task, prompt]); lifetime.alive = false; arrived(); return "ok";
+          tasks.push([id, run, task, prompt]); dispose(); arrived(); return "ok";
         },
         open: (_id: string, _task: string, _arrived: unknown, start: () => Promise<boolean>) => start(),
         start: async (id: string, request: { workspace_id: string; task: string; command_prompt?: true }) => {
           starts.push(structuredClone(request));
-          tasks.push([id, request.workspace_id, request.task, request.command_prompt]); lifetime.alive = false; return {};
+          tasks.push([id, request.workspace_id, request.task, request.command_prompt]); dispose(); return {};
         },
       },
     },
@@ -81,12 +78,13 @@ async function mount(locale: "zh" | "en" | "ja" = "zh", active = true) {
   runInContext(composer, ctx).mountCodingComposer(page, s.current);
   page.refs.nextRound = undefined;
   const list = () => prompts.commands(new Set());
-  const send = () => mounted.submit({ text: words, materials: [], controls: {}, request_id: "one" }, new AbortController().signal, () => {});
+  const send = () => mounted.submit({ text: input.value, materials: [], controls: {}, request_id: "one" }, new AbortController().signal, () => {});
   list();
   reads[0]!.resolve({ commands: [row()] });
   await setImmediate();
   const first = list()[0]!;
   const draw = runInContext(codingModuleHelpers, ctx).drawComposer;
+  draw(page);
   return { ctx, starts, list, send, first, prompts, reads, tasks, scopes, page, s, mounted, readText, input,
     holdScope() { hold = true; return waiting.resolve; }, draw() { draw(page); return refreshes; } };
 }
@@ -145,9 +143,10 @@ test("only a custom prompt needs an extra read, for a new round as well as a sup
     assert.equal(prompts.chip(), null);
   }
   for (const builtin of [true, false]) {
-    const { prompts, send, tasks, reads } = await mount("en", false);
+    const { prompts, send, tasks, reads, readText } = await mount("en", false);
     if (builtin) prompts.init().run();
-    const text = prompts.chip()?.prompt?.text ?? words;
+    const text = builtin ? readText("coding.commands.init-prompt") + "\n\n" + words : words;
+    assert.equal(prompts.chip()?.prompt?.text, builtin ? text : undefined);
     assert.equal((await send()).state, "sent");
     assert.equal(reads.length, 1);
     assert.deepEqual(tasks, [["one", "a", text, builtin ? true : undefined]]);
@@ -223,11 +222,10 @@ test("an authorized folder replaced in a list of the same length also clears the
 });
 
 test("typing slash while a failed request was pending retries promptly, using only the current folder", async () => {
-  const { s, reads, input, page, list } = await mount();
+  const { s, reads, input, list } = await mount();
   s.workspaceId = "b";
   list();
-  page.input.value = "/";
-  input();
+  typeIn(input, "/");
   reads[1]!.reject(new Error("temporary"));
   await setImmediate();
   assert.equal(reads.length, 3);
@@ -282,7 +280,7 @@ test("the result button starts one read-only round, without steering, rewriting 
   const packs = chinesePagePacks("coding");
   t.after(installTextForTest({ locale: "zh", packs }));
   const reading = createRoundReading(codingTimelineWords(pageTextForPacks("zh", packs)));
-  const clicks = codingModule("main/click-round");
+  const clicks = codingModule("main/click");
   const ref = { session_id: "runtime-one", run_id: "r1" };
   for (const stale of [false, true]) for (const intent of ["execute", "discuss", "review", "plan"]) {
     const { ctx, starts, page, s, mounted, tasks } = await mount("zh", false);
@@ -297,16 +295,16 @@ test("the result button starts one read-only round, without steering, rewriting 
     const [action] = reading.read(run, CONTEXT).results.flatMap(row => row.actions ?? []);
     assert.ok(action?.attrs);
     Object.assign(ctx.molisWorkRequest, { show() {} });
-    const handlers = runInContext(clicks, ctx).ROUND_CLICKS;
-    const attrs = action.attrs;
-    const click = handlers.find(([selector]: [string]) => Object.keys(attrs).some(key => selector === "[" + key + "]"))[1];
-    const target = { dataset: { codingRerunChecks: attrs["data-coding-rerun-checks"], codingCheckCall: attrs["data-coding-check-call"] } };
+    page.turns.innerHTML = renderButton(action);
+    const { onClick } = runInContext(clicks, ctx), target = page.turns.querySelector("button:enabled");
+    assert.ok(target);
+    const click = () => onClick(page, { target });
     const updated = ended([...run.activity, command("later", "pnpm build", 0)], { ref, frozen: { role_id: "builder" } });
     Object.assign(s, { lastRun: updated, allRuns: [updated] });
-    await click(page, target);
+    await click();
     assert.equal(starts.length, 0, "a changed check cannot become another request");
     Object.assign(s, { lastRun: run, allRuns: [run] });
-    await Promise.all([click(page, target), click(page, target)]);
+    await Promise.all([click(), click()]);
     assert.equal(tasks.length, 1);
     assert.equal(starts.length, 1);
     const request = starts[0]!;

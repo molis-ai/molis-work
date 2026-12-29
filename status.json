@@ -1,6 +1,6 @@
 {
-  "revision": "e95796898c918eccdd8f2975b5003c24a0a1f3b6",
-  "generatedAt": "2026-12-29T16:18:50Z",
+  "revision": "2259ff22dc43dbc635a33658ec5423d3eaebd573",
+  "generatedAt": "2026-12-29T16:35:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6808,13 +6808,12 @@
         "4582"
       ],
       "openPrs": [
-        "4495",
         "4525",
         "4582"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4495 lane/116-4-matters、#4525 lane/116-4-card-directory、#4582 lane/116-4-recall-by-card。此前样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。；记忆题库和现有召回的三遍基线。产品行为不变；下一步是打开卡片和切换召回。；打开卡片由 SDK 交付正文、对话内持续有效、过程行可展开。下一步是切换召回，方案 §9 第 1–3 问待定。",
+      "note": "开放 PR：#4525 lane/116-4-card-directory、#4582 lane/116-4-recall-by-card。此前样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。；记忆题库和现有召回的三遍基线。产品行为不变；下一步是打开卡片和切换召回。；打开卡片由 SDK 交付正文、对话内持续有效、过程行可展开。下一步是切换召回，方案 §9 第 1–3 问待定。；方案第二段补上按事情记和安全规则的改法。只改方案，条款和代码没动，三个问题等用户定。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9069,7 +9068,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e95796898c918eccdd8f2975b5003c24a0a1f3b6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2259ff22dc43dbc635a33658ec5423d3eaebd573/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10126,18 +10125,6 @@
     {
       "number": 4603,
       "title": "122-3 ⑥ 圆钮和对话里的事项关联，动手前先停下问"
-    },
-    {
-      "number": 4618,
-      "title": "docs(skill): 补齐历史治理 5 项通用审查原则，校准决定口径并精简 molis-code-review 重复条款"
-    },
-    {
-      "number": 4633,
-      "title": "灵光右栏简化重复标题和新建按钮，调整笔记与来源间距"
-    },
-    {
-      "number": 4634,
-      "title": "风险右栏为详情和操作留出空间，空态居中"
     },
     {
       "number": 4635,

@@ -174,3 +174,37 @@ test("the same source keeps its column picker while loading so another selection
   assert.ok(!view.html().includes(">728<"));
   assert.equal(view.saves.length, 2);
 });
+
+for (const locale of ["zh", "en", "ja"]) test("an interrupted refresh identifies the previous result and lets the person retry in " + locale, async t => {
+  const view = await page(t, locale);
+  view.source.read = async () => { throw new Error("Offline"); };
+  await view.refresh();
+  assert.ok(view.html().includes(">31<"));
+  assert.ok(view.html().includes(view.word("workbench.home.figure.stale")));
+  assert.ok(view.html().includes(view.word("workbench.home.word.reread")));
+  view.source.read = async () => figure(18);
+  view.click("cell:refresh:fig"); await setImmediate();
+  assert.ok(view.html().includes(">18<"));
+  assert.ok(!view.html().includes(view.word("workbench.home.figure.stale")));
+  assert.deepEqual(view.requests, ["rows", "rows", "rows"]);
+  assert.equal(view.saves.length, 0);
+});
+
+test("a source that can no longer be read replaces the previous result, even after a temporary failure", async t => {
+  const view = await page(t);
+  view.source.read = async () => { throw new Error("Offline"); };
+  await view.refresh();
+  view.source.read = async () => ({ state: "unreadable" });
+  await view.refresh();
+  assert.ok(view.html().includes(view.word("common.presentation.unreadable")));
+  assert.ok(!view.html().includes(">31<"));
+  assert.ok(!view.html().includes(view.word("workbench.home.figure.stale")));
+  view.source.read = async () => figure(29);
+  view.click("cell:refresh:fig"); await setImmediate();
+  assert.ok(view.html().includes(">29<"));
+  view.source.read = async () => { throw Object.assign(new Error("Gone"), { status: 404 }); };
+  await view.refresh();
+  assert.ok(!view.html().includes(">29<"));
+  assert.ok(view.html().includes(view.word("common.presentation.unreadable")));
+  assert.equal(view.saves.length, 0);
+});

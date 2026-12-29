@@ -8160,6 +8160,7 @@
     "workbench.home.look.card": "Cards",
     "workbench.home.look.wall": "Gallery",
     "workbench.home.look.single": "Single image",
+    "workbench.home.figure.stale": "Refresh failed. Showing the previous result.",
     "workbench.home.figure.unoffered": "No plugin provides this now",
     "workbench.home.card.done-at": "Done {at}",
     "workbench.home.cell.look": "Display style",

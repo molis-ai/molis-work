@@ -7527,6 +7527,7 @@
     "workbench.home.look.card": "卡片",
     "workbench.home.look.wall": "图墙",
     "workbench.home.look.single": "单张大图",
+    "workbench.home.figure.stale": "刷新失败，当前显示的是上次的结果。",
     "workbench.home.figure.unoffered": "现在没有插件提供这块内容",
     "workbench.home.card.done-at": "已做，{at}",
     "workbench.home.cell.look": "显示方式",

@@ -461,6 +461,7 @@ export function mountHome(host: HomeHost) {
   let notice = "";
   const life = new AbortController();
   const figures = createHomeFigures({
+    temporary: error => !unsafeError(error),
     read: async figures => (await withAnswerWords(await host.read<HomeFiguresAnswer>("", { figures }, life.signal), host.keepWords, life.signal)).figures,
     redraw: () => redraw(),
   });
@@ -902,6 +903,7 @@ export function mountHome(host: HomeHost) {
       own.quiet(); addAll([block], null, [{ piece_id, content: { kind: "page", html: "", css: "", js: "", asked: "" } }]);
       box.focus(); return;
     }
+    if (key.startsWith("cell:refresh:")) { const id = decoded(key)[2]; readFigures((_, cell) => cell === id); return; }
     if (key.startsWith("cell:open:")) { own.flush(); const id = decoded(key)[2]!; openCell = openCell === id ? null : id; redraw(); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); return; }
     if (key.startsWith("add:")) return addOffered(key);
     const changed = layoutEditOf(key);

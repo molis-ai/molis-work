@@ -100,8 +100,12 @@ export function cellHtml(block: HomeBlock, blocks: readonly HomeBlock[], content
       <button type="button" class="home-cell__grip" data-home-grip="${e(block.id)}" aria-label="${e(word("workbench.home.cell.move", { name: content.title }))}">${icon("grip")}</button>
       <button type="button" class="home-cell__title" data-home-control="${e(key("open", block.id))}" aria-expanded="${open}">${e(content.title)}${icon("chevron-down")}</button>
       ${control(word("workbench.home.cell.put-away"), key("hide", block.id))}</div>${open ? options(block, blocks, view, content) : ""}` : "";
+  const read = block.kind === "figure" ? view.figures.get(block.id) : undefined;
+  const stale = read?.state === "ok" && read.stale;
+  // Remain reachable while the figure itself is inert in the layout editor.
+  const retry = stale || read?.state === "unreadable" ? `<p class="mw-first-page__quiet">${stale ? `<span role="status">${e(word("workbench.home.figure.stale"))}</span> ` : ""}${control(word("workbench.home.word.reread"), key("refresh", block.id))}</p>` : "";
   const resize = view.editing ? `<button type="button" class="home-cell__resize" data-home-resize="${e(block.id)}" aria-label="${e(word("workbench.home.cell.resize", { name: content.title }))}"></button>` : "";
-  return `<div class="home-cell${state}" data-home-cell="${e(block.id)}" data-home-width="${widthOf(block)}">${head}<div class="home-cell__body"${view.editing && !content.live ? " inert" : ""}>${content.body || (view.editing && !content.told && !content.beside && !(content.piece?.kind === "page" && open) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.cell.nothing-yet"))}</p>` : "")}</div>${content.beside ?? ""}${resize}</div>`;
+  return `<div class="home-cell${state}" data-home-cell="${e(block.id)}" data-home-width="${widthOf(block)}">${head}<div class="home-cell__body"${view.editing && !content.live ? " inert" : ""}>${content.body || (view.editing && !content.told && !content.beside && !(content.piece?.kind === "page" && open) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.cell.nothing-yet"))}</p>` : "")}</div>${content.beside ?? ""}${retry}${resize}</div>`;
 }
 
 export interface EditBarView {

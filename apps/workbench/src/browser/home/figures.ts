@@ -1,13 +1,14 @@
 import type { PresentationBlockChoice } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { HomeBlock, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
-export type HomeFigure = SurfaceBlockResult | {
+export type HomeFigure = (SurfaceBlockResult & { stale?: true }) | {
   state: "loading"; title: SurfaceBlockResult["title"]; choices: readonly PresentationBlockChoice[];
 };
 
 interface Request { id: string; block: SurfaceBlockRequest }
 interface FigurePort {
   read(asked: readonly Request[]): Promise<Record<string, SurfaceBlockResult>>;
+  temporary(error: unknown): boolean;
   redraw(): void;
 }
 
@@ -38,12 +39,14 @@ export function createHomeFigures(port: FigurePort) {
     }
     for (const id of latest.keys()) if (!visible.has(id)) { latest.delete(id); values.delete(id); }
     if (!asked.length) return;
-    const answers = await port.read(asked).catch(() => undefined);
+    let temporary = false;
+    const answers = await port.read(asked).catch(error => { temporary = port.temporary(error); return undefined; });
     let changed = false;
     for (const request of asked) {
       const { id } = request;
       if (latest.get(id) !== request) continue;
-      if (answers || values.get(id)?.state !== "ok") values.set(id, answers?.[id] ?? { state: "unreadable" });
+      const previous = values.get(id);
+      values.set(id, temporary && previous?.state === "ok" ? { ...previous, stale: true } : answers?.[id] ?? { state: "unreadable" });
       changed = true;
     }
     if (changed) port.redraw();

@@ -7482,6 +7482,7 @@
     "workbench.home.look.card": "カード",
     "workbench.home.look.wall": "並べて表示",
     "workbench.home.look.single": "大きく 1 枚",
+    "workbench.home.figure.stale": "更新できませんでした。前回の結果を表示しています。",
     "workbench.home.figure.unoffered": "この内容を提供するプラグインがありません",
     "workbench.home.card.done-at": "完了：{at}",
     "workbench.home.cell.look": "表示形式",

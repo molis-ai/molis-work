@@ -24,14 +24,14 @@
 
 > 注：不再手写固定份数以免与目录漂移；以下按任务列出参考稿，实施状态以对应规格和代码为准。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
 
-- [133-1 · 助理最大化对话界面](assistant-maximized/README.md)（2026-12-21 已定） · [打开交互稿](assistant-maximized/index.html)。普通浮窗保持现状，产品待实现。
+- [133-1 · 助理最大化对话界面](assistant-maximized/README.md)（2026-12-21 已定） · [打开交互稿](assistant-maximized/index.html)。这次只改最大化界面，普通浮窗保持原样。[133-1](../../specs/post-anticorruption-roadmap/reference/batches/133.md) 已实现，2026-12-26 在 Mac 隔离工作台代验通过。
 - [65-0 · 没有系统沙箱时的知情放行（可点，已确认）](command-sandbox-consent/README.md) — 2026-12-20 新增：「命令执行」里写明没有系统沙箱，本人勾选后生效，只对这台电脑、随时可撤回，放行后每条命令仍逐条问。实现与定样同一个 PR，核对完按决定 60 移入归档
 - [131-1 · 外部会话页面与工作台内整理](external-sessions/README.md)（2026-12-20 已定）。[首次接入](external-sessions/index.html#first) · [查找与阅读](external-sessions/index.html#read) · [整理稿](external-sessions/index.html#summary)。交接预演留给第 115 批。
-- [整体设计（可点，工作台骨架 2026-12-14、91-2T 任务板 2026-12-15、111-3a 空间与发布 2026-12-17 已定稿，其余各批细节待确认）](whole-product/index.html)：91-0c、91-2T、111-3a、114-2、115 两波、116-1～126-1、128-1，以及 114-4、114-6、63-2、75-A、129-6、REL-4、SRV 各批的定样合成一版。点「按批次看」逐批翻；每批定了什么、对应哪几屏、和路线书不同的地方见[说明](whole-product/README.md)
+- [整体设计（可点，工作台骨架 2026-12-14、91-2T 任务板 2026-12-15、111-3a 空间与发布 2026-12-17 已定稿）](whole-product/index.html)：91-0c、91-2T、111-3a、114-2、115 两波、116-1～126-1、128-1，以及 114-4、114-6、63-2、75-A、129-6、REL-4、SRV 各批的定样合成一版。点「按批次看」逐批翻阅。各批的确认状态、对应画面和后续改动见[说明](whole-product/README.md)。
 - [91B-3 · Cognia 定样（可点，已确认）](cognia-library/README.md) — 2026-12-20 新增：搜索和提问合成一个框，草稿上列表，阅读和编辑就在页面上，导入先看再写。实现与定样同一个 PR，核对完按决定 60 移入归档
 - [105-1b · 一轮多项待批的逐项选择与命令执行档位定样（可点）](batch-review-105-1b/README.md) — 2026-12-15 新增：本人定了批量审批用 D（一次一张卡），视觉按 #3226 整体设计重画，A / B / C 留作对比；档位开关只放设置页（甲）。随实现落地，核对完按决定 60 移入归档
 - [91B-3 · Git 定样（可点，已确认）](git-changes/README.md) — 2026-12-20 新增：列表做首页、打开的文件占满中间，一次能暂存多个文件，审批卡只显示改动，冲突逐处选。实现与定样同一个 PR，核对完按决定 60 移入归档
-- [134-1 · 对话内体验定样（可点，已确认）](conversation-reading/README.md) — 2026-12-23 新增：助理和 Coding 一轮对话怎么读，资料就近放，附件先看一眼、做出来的直接打开，过程收在原处。还没实现
+- [134-1 · 对话内体验定样（可点，已确认）](conversation-reading/README.md) — 2026-12-23 新增：助理和 Coding 一轮对话怎么读，资料就近放，附件先看一眼、做出来的直接打开，过程收在原处。两端已接入，见[联合验收记录](../../specs/conversation-execution-ui/spec.md#conversation-134-6-record)。独立五秒试读、本人试用、真机触屏和读屏听感[仍待验](../../specs/backlog/BL-conversation-reading.md)。
 - [115-9 · Git 的 PR 定样（可点，已确认）](git-pull-requests/README.md) — 2026-12-23 新增：PR 在 Git 首页原处展开，修复、批准、回复、评审和合并都不换页，提交写明谁签名。方案见 [spec](../../specs/git-pull-requests/spec.md)
 - [126-2 · 一句话做一套风格（可点）](custom-appearance/README.md) — 2026-12-23 新增：真实模型按六句话做出的六套外观，和「只改一处」的效果。126-2 本期暂停，没有请用户逐屏确认，留给恢复时用
 - [助理三条路径定样](assistant-proactive-paths/README.md)

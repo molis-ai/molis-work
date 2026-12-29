@@ -1,6 +1,6 @@
 # 主线：顶部事项切换定样
 
-状态：方案已定（2026-11-03，用户选 C：最近切过加折叠分组），记入 [`specs/work-mainline/spec.md`](../../../specs/work-mainline/spec.md) §9 第 3 条与 MLN-23。11-04 按组件板实件重做，用户确认：版面与选定的方案不变，零件换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。产品没有实现；页面里全是示例数据，不连 Home、不调模型。
+状态：方案已定（2026-11-03，用户选 C：最近切过加折叠分组），记入 [`specs/work-mainline/spec.md`](../../../specs/work-mainline/spec.md) §9 第 3 条与 MLN-23。11-04 按组件板实件重做，用户确认：版面与选定的方案不变，零件换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。后续事项页和入口见[第 122 批](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)。页面里全是示例数据，不连 Home、不调模型。
 
 > **2026-11-12**：切换器的位置改到底部事项线的线头，列表向上展开（用户定，[主线 §9 第 4 条](../../../specs/work-mainline/spec.md)）。本原型的列表内容与规则仍是定样；位置部分随[事项线](../archive/work-line/README.md)在路线书第 32 批重出。
 
@@ -55,4 +55,4 @@ python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
 
 主线顶部事项切换：切换器、列表菜单、这件事的东西、放进事项、整理主线的可点定样（三个方案，正常与异常状态）
 
-方案已定（2026-11-03：最近切过加折叠分组），产品未实现；里面是示例数据
+方案已定（2026-11-03：最近切过加折叠分组），出稿时尚未实现，里面是示例数据

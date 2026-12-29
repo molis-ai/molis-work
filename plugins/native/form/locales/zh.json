@@ -102,6 +102,8 @@
     "form.fill.failed": "未能提交答卷，请稍后重试。",
     "form.fill.keep": "继续填写",
     "form.fill.kicker": "答卷与问卷保存在同一空间。开启同步后，答卷也会同步。",
+    "form.fill.later-edits": "刚才的答卷已提交，不含之后的修改。再次提交会另计一份答卷。",
+    "form.fill.leave-pending": "暂时无法确认提交结果。退出会清空本页输入，已提交的答卷不会撤回。",
     "form.fill.leave-confirm": "这份答卷还未提交，现在退出将丢失已填内容。",
     "form.fill.missing-required-title": "请回答必填题「{title}」。",
     "form.fill.next": "下一位填写",

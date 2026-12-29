@@ -5,7 +5,9 @@ import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { formFillPageHtml } from "@molis-ai/molis-work-plugin-form";
+import { createFormActionHandlers, FORM_PLUGIN_ID, formActions, formFillPageHtml } from "@molis-ai/molis-work-plugin-form";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import type { FormQuestion, FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -69,7 +71,17 @@ class FakeElement {
   addEventListener(type: string, fn: Listener) { const list = this.listeners.get(type) ?? []; list.push(fn); this.listeners.set(type, list); }
   removeEventListener() {}
   /** Fire what the browser would fire, onto the handlers the page registered. */
-  fire(type: string, target: FakeElement = this) { for (const fn of this.listeners.get(type) ?? []) fn({ target, preventDefault() {}, stopPropagation() {} }); }
+  fire(type: string, target: FakeElement = this) {
+    const event = { target, preventDefault() {}, stopPropagation() {} };
+    for (const fn of this.listeners.get(type) ?? []) fn(event);
+    if (type === "submit") this.onsubmit?.(event);
+    if (type === "click") this.onclick?.();
+  }
+  open = false;
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  onsubmit?: Listener;
+  onclick?: () => void;
   hasListeners(type: string) { return (this.listeners.get(type) ?? []).length > 0; }
   querySelectorAll(selector: string) { return descendants(this).filter(node => matchSelector(node, selector)); }
   querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
@@ -225,7 +237,13 @@ const fakeScope = (lifetime: AbortController) => ({
   },
 });
 /** Mount the same browser module in an empty document and open a form from its list. */
-const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortController) => {
+const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortController, ports?: {
+  locale: "zh" | "en" | "ja";
+  submit(body: Record<string, unknown>): Promise<unknown>;
+  results(): Promise<unknown>;
+  confirm(title: string): boolean;
+}) => {
+  const locale = ports?.locale ?? "zh";
   const bench = new FakeElement("section");
   const requests: Array<{ method: string; path: string }> = [];
   const document = {
@@ -244,21 +262,26 @@ const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortControlle
   const molisWorkRequest = Object.assign(async (url: string, init?: { method?: string; body?: string | Record<string, unknown> }) => {
     const method = init?.method ?? "GET";
     requests.push({ method, path: url });
+    const path = new URL(url, "http://localhost").pathname;
+    if (ports && path.endsWith("/results")) return ports.results();
     if (method === "POST" && init?.body) {
       const parsed = typeof init.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : init.body;
+      if (ports && path.endsWith("/submit")) return ports.submit(parsed);
       return { form: { ...record, ...parsed, version: record.version + 1 } };
     }
     if (method === "GET" && url.includes("/forms/")) return { form: record };
     if (method === "GET") return { items: [record], next_cursor: null, ai_available: false };
     return {};
-  }, { show: () => {} });
-  const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${pageClientScript("form")})`, {
+  }, { show: (node: FakeElement, _error: unknown, fallback: string) => { node.textContent = fallback; } });
+  const factory = vm.runInNewContext(`${pageTextScript(locale, "form")}\n(${pageClientScript("form")})`, {
     document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, AbortController, AbortSignal, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
     HTMLTextAreaElement: FakeTextarea, HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect,
     requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => true, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
-    route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
+  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText(locale, "form"), download: async () => true, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+    route: (path: string) => path, pluginRoute: (path: string) => path,
+    confirmBox: async (dialog: FakeElement) => ports?.confirm(dialog.querySelector("[data-confirm-text]")!.textContent) ?? false,
+    confirm: async ({ title }: { title: string }) => ports?.confirm(title) ?? false });
   await settle();
   const rows = bench.querySelector("[data-form-rows]")!;
   const preview = bench.querySelector("[data-form-preview]")!;
@@ -269,7 +292,7 @@ const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortControlle
   await settle();
   const input = preview.querySelectorAll("textarea")[0];
   assert.ok(input instanceof FakeTextarea, `the workbench's own fill fields built a multiline textarea answer box (${note.textContent})`);
-  return { bench, input, requests };
+  return { bench, input, requests, body: document.body };
 };
 const settle = async () => { for (let index = 0; index < 20; index += 1) await new Promise(resolve => setImmediate(resolve)); };
 
@@ -388,4 +411,101 @@ test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> a
   assert.deepEqual(Array.from(sentBodies[0]!.edited as string[]), [], "untouched CRLF question title is not edited");
   assert.equal("description" in sentBodies[0]!, false, "untouched CRLF description is omitted from save payload");
   assert.equal(savedForm.description, originalDescription, "stored CRLF description stays intact");
+});
+
+for (const source of ["preview", "fill"] as const) test(`A late ${source} receipt leaves later edits in place and a lost reply never duplicates the response`, async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-receipt-"));
+  const store = openFormStore(home, "p");
+  t.after(() => { store.close(); return rm(home, { recursive: true, force: true }); });
+  const action = formActions.submit;
+  const handlers = createFormActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
+  const caller = { actor_id: "writer", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions } as const;
+  const { actions } = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { provider_id: FORM_PLUGIN_ID, kind: "plugin", title: "Forms" }, availability: { available: true } }],
+    invoke: (ref, input, who) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...who, beforeEffect: async () => {} }, input),
+  }] });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const lifetime = new AbortController();
+    t.after(() => lifetime.abort());
+    const words = pageText(locale, "form");
+    const record = store.publish(store.receive(locale, "Feedback", [textQuestion()]).id);
+    const replies = Promise.withResolvers<void>(), finalReply = Promise.withResolvers<void>(), totals = Promise.withResolvers<void>();
+    const keys: unknown[] = [], confirmations: string[] = [];
+    const { bench, body } = await runWorkbenchFillPage(record, lifetime, {
+      locale,
+      async submit({ project_id, ...payload }) {
+        assert.equal(project_id, "p");
+        keys.push(payload.request_id);
+        const saved = await actions.invoke(caller, { capability_id: action.capability_id }, { ...payload, id: record.id });
+        if (keys.length === 1) throw Object.assign(new Error("Reply lost after commit"), { recovery: "check_result" });
+        if (keys.length === 2) await replies.promise;
+        if (keys.length === 3) await finalReply.promise;
+        return saved;
+      },
+      async results() {
+        if (source === "preview") throw new Error("Results unavailable");
+        await totals.promise;
+        return { analysis: store.analyze(record.id) };
+      },
+      confirm(title) { confirmations.push(title); return false; },
+    });
+    bench.fire("click", bench.querySelector(source === "preview" ? "[data-form-tab=preview]" : "[data-form-fill]")!);
+    await settle();
+    const area = source === "preview" ? bench.querySelector("[data-form-pane=preview]")! : body.querySelector(".form-fill-sheet")!;
+    const answer = area.querySelector("textarea")!;
+    const enter = (value: string) => { answer.value = value; bench.fire("input", answer); };
+    const stored = () => store.listSubmissions(record.id).map(item => [item.source, item.answers.words]);
+    enter("第一份\n  A");
+    area.fire("submit");
+    await settle();
+    assert.deepEqual(stored(), [[source, "第一份\n  A"]]);
+    if (source === "preview") bench.fire("click", bench.querySelector("[data-form-back]")!);
+    else body.querySelector("dialog")!.fire("cancel");
+    await settle();
+    assert.deepEqual(confirmations, [words("form.fill.leave-pending")]);
+    assert.equal(answer.value, "第一份\n  A");
+    assert.equal(area.hidden, false);
+    area.fire("submit");
+    await settle();
+    assert.equal(keys.length, 2);
+    assert.ok(keys[0] && keys[0] === keys[1], "retry uses the same request id");
+    if (source === "fill") {
+      body.querySelector("dialog")!.fire("cancel");
+      await settle();
+      assert.deepEqual(confirmations, [words("form.fill.leave-pending"), words("form.fill.leave-pending")]);
+    }
+    enter("后来输入\n  B");
+    replies.resolve();
+    await settle();
+    assert.equal(area.hidden, false);
+    assert.equal(area.querySelector("textarea")?.value, "后来输入\n  B");
+    assert.deepEqual(stored(), [[source, "第一份\n  A"]]);
+    const note = source === "preview" ? bench.querySelector("[data-form-note]") : area.querySelector("[role=status]");
+    assert.equal(note?.textContent, words("form.fill.later-edits"));
+    area.fire("submit");
+    await settle();
+    assert.ok(keys[2] && keys[2] !== keys[0]);
+    enter("还在改");
+    enter("后来输入\n  B");
+    finalReply.resolve();
+    await settle();
+    assert.deepEqual(stored().sort(), [[source, "第一份\n  A"], [source, "后来输入\n  B"]].sort());
+    if (source === "preview") {
+      assert.equal(area.hidden, true);
+      assert.equal(note?.textContent, words("form.result.submitted"));
+      assert.equal(bench.querySelector("[data-form-results-retry]")?.hidden, false);
+    } else {
+      const next = area.querySelectorAll("button").find(item => item.textContent === words("form.fill.next"));
+      assert.ok(next, "the receipt does not wait for an unrelated count");
+      next.fire("click");
+      const nextAnswer = area.querySelector("textarea")!;
+      assert.equal(nextAnswer.value, "");
+      nextAnswer.value = "下一位";
+      totals.resolve();
+      await settle();
+      assert.equal(area.querySelector("textarea")?.value, "下一位");
+    }
+    assert.equal(keys.length, 3, "reading results never resubmits");
+    lifetime.abort();
+  }
 });

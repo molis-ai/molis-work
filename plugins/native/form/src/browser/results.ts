@@ -1,3 +1,4 @@
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -287,30 +288,48 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
 };
 
 /** The preview's 提交: a trial answer, sent once per distinct set of answers. */
-export const submitPreview = (page: FormPage) => page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
-  const { sel } = page;
-  if (!sel) return;
-  try {
-    const answers = collectAnswers(page.previewEl);
-    const missing = missingRequired(page.previewQuestions, answers);
-    if (missing) { showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required"); return; }
-    const fingerprint = JSON.stringify({ id: sel.id, answers });
+export const submitPreview = async (page: FormPage) => {
+  const { sel, editorSeq } = page;
+  if (!sel || page.tab !== "preview") return;
+  const answers = collectAnswers(page.previewEl);
+  const missing = missingRequired(page.previewQuestions, answers);
+  if (missing) { showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required"); return; }
+  const fingerprint = JSON.stringify(answers);
+  const current = () => !page.host.scope.signal.aborted && page.editorSeq === editorSeq && page.tab === "preview";
+  await page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
+    if (!current()) return;
     if (!page.submitCall || page.submitCall.fingerprint !== fingerprint) page.submitCall = { fingerprint, request_id: crypto.randomUUID() };
-    await page.request("POST", formPath(sel.id, "/submit"), { answers, request_id: page.submitCall.request_id, source: "preview" });
-  } catch (error) {
-    // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
-    // preview was drawn, say so plainly; what was filled in stays on the page.
-    const now = (error as { code?: unknown }).code === "form.invalid"
-      ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
-    if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
-    else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
-    return;
-  }
-  page.dirty = false;
-  setTab(page, "results");
-  showNote(page, uiText.text("form.result.submitted"), false);
-  await loadResults(page);
-}));
+    try {
+      await page.request("POST", formPath(sel.id, "/submit"), { answers, request_id: page.submitCall.request_id, source: "preview" });
+    } catch (error) {
+      // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
+      // preview was drawn, say so plainly; what was filled in stays on the page.
+      if (!current()) return;
+      const failure = error as UiRequestFailure;
+      if (failure.recovery === "check_result") {
+        page.submitCall.unconfirmed = true;
+        page.dirty = true;
+      }
+      const now = failure.code === "form.invalid"
+        ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
+      if (!current()) return;
+      if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
+      else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
+      return;
+    }
+    if (!current()) return;
+    page.submitCall = null;
+    if (JSON.stringify(collectAnswers(page.previewEl)) !== fingerprint) {
+      page.dirty = true;
+      showNote(page, uiText.text("form.fill.later-edits"), false);
+      return;
+    }
+    page.dirty = false;
+    setTab(page, "results");
+    showNote(page, uiText.text("form.result.submitted"), false);
+    await loadResults(page);
+  }));
+};
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */
 export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.work.press(page.one<HTMLButtonElement>("[data-form-import]"), () => page.work.inTurn(async () => {

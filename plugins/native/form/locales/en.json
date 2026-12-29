@@ -120,6 +120,8 @@
     "form.fill.failed": "Couldn’t submit right now. Please try again.",
     "form.fill.keep": "Continue answering",
     "form.fill.kicker": "Responses are saved in the same space as the form. They sync when you enable sync for that space.",
+    "form.fill.later-edits": "Your response was submitted without your later edits. Submitting again will add a separate response.",
+    "form.fill.leave-pending": "Your submission hasn’t been confirmed yet. Leaving clears this page without withdrawing any submitted response.",
     "form.fill.leave-confirm": "This response hasn’t been submitted yet. Leaving now will discard it.",
     "form.fill.missing-required-title": "Please answer the required question “{title}”.",
     "form.fill.next": "Next person",

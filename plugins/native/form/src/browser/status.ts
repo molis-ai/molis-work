@@ -103,7 +103,7 @@ export interface FormPage {
   aiUnavailableReason: string;
   previewQuestions: readonly FormQuestion[];
   dirty: boolean;
-  submitCall: { fingerprint: string; request_id: string } | null;
+  submitCall: { fingerprint: string; request_id: string; unconfirmed?: boolean } | null;
   noteScope: string;
   resultsSeq: number;
   resultRead: Promise<void>;

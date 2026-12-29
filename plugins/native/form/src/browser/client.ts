@@ -57,7 +57,9 @@ const leaveEditing = async (page: FormPage) => {
     }
   }
   if (saveFailed) return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.discard"));
-  return !page.dirty || await ask(page, uiText.text("form.dialog.leave-confirm"), uiText.text("form.dialog.discard"));
+  if (!page.dirty) return true;
+  const warning = page.submitCall?.unconfirmed ? uiText.text("form.fill.leave-pending") : uiText.text("form.dialog.leave-confirm");
+  return ask(page, warning, uiText.text("form.dialog.discard"));
 };
 
 const selectForm = async (page: FormPage, id: string, panel = "editor", signal = page.host.scope.signal) => {

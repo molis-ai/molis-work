@@ -62,8 +62,8 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
     ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: () => () => sent?.() };
 
   const receipts: Array<{ callId: string; receipt: PrologueUsageReceipt }> = [];
-  const compactor = createPrologueCompactor({ runtime, prompt: compaction.prompt, connection: { current: target }, timeoutMs: MAX_TIMER_MS,
-    ...(maxOutputTokens !== undefined && { maxOutputTokens }), ...(thinking === "disabled" && { thinking }), ...(deps.trackTextRun && { trackTextRun: deps.trackTextRun }), ...(select && { selectPrompt: clause => { select(clause); } }) });
+  const compactor = createPrologueCompactor({ runtime, prompt: compaction.prompt, connection: { current: target, ...(thinking === "disabled" && { thinking }) }, timeoutMs: MAX_TIMER_MS,
+    ...(maxOutputTokens !== undefined && { maxOutputTokens }), ...(deps.trackTextRun && { trackTextRun: deps.trackTextRun }), ...(select && { selectPrompt: clause => { select(clause); } }) });
   const counted = aroundSummaries(compactor, (request, write) => write({ ...request, reportUsage: async entry => { receipts.push(entry); await request.reportUsage?.(entry); } }));
   /** What it spent is on record however it ended. The conversation's own total is written only while the caller is still current (C-09). */
   const settle = async (outcome: "compacted" | "nothing" | "failed", code?: string) => {

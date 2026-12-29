@@ -13,7 +13,7 @@ import { watchSourceLinks } from "./prologue-source-links.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps, ChildMaterials, ChildDispatches } from "./prologue-node-port.js";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { GATEWAY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { feedbackFor, GATEWAY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -22,6 +22,7 @@ import { AGENT_TOOLS, assertChildRoleTools, resultReaders, worksInFolder } from 
 import { childGatewayTools } from "./prologue-action-gateway.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextReader } from "./prologue-common.js";
+import { earlierStepReader } from "./prologue-earlier-steps.js";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
@@ -451,14 +452,22 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
   const allowed = [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools), ...childGatewayTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
   if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("Subtask requested unauthorized action tools", { key: "workbench.agent-host.error.subtask-tools" });
-  // Never bind the parent's original-text reader. Each child can only read the results of its own grants.
+  // Never bind the parent's original-text reader. Each child reads the results of its own grants, and its own earlier rounds and steps.
   const readers = promptReader ? [promptReader] : [];
-  if (requested.includes(ROUND_TEXT_READER)) readers.push(roundTextReader(async (id, offset, length) => {
+  const ownReader = requested.includes(ROUND_TEXT_READER) ? roundTextReader(async (id, offset, length, runId) => {
     authority.assertCurrent();
     const page = await parts.results.read(id, offset, length);
     authority.assertCurrent();
-    return page;
-  }, ref.id, authority.selectPrompt));
+    if (page) return page;
+    const earlier = await earlierStepReader(deps, session!, gateway.client, feedbackFor(authority.selectPrompt), parts.actionController.signal)(id, runId);
+    authority.assertCurrent();
+    return parts.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
+  }, ref.id, authority.selectPrompt) : undefined;
+  if (ownReader) {
+    readers.push(ownReader);
+    deps.state.childReaders.set(ref.id, ownReader);
+    parts.actionController.signal.addEventListener("abort", () => { if (deps.state.childReaders.get(ref.id) === ownReader) deps.state.childReaders.delete(ref.id); }, { once: true });
+  }
   const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches, deps.network.attempt), ...readers] });
   if (!session) throw agentErrors.session_unknown("Child session not found", { key: "workbench.agent-host.error.session-missing" });
   deps.state.sessions.set(ref.id, ref);

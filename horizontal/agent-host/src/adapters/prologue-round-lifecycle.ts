@@ -38,6 +38,8 @@ import { createHash } from "node:crypto";
 export interface CompactionConnection {
   current: ModelTarget;
   pending?: ModelTarget;
+  /** The person has thinking off for `current`: a cold call does not think either. Another model may refuse the field, so a switch drops it. */
+  thinking?: "disabled";
 }
 
 const SUMMARIES = { stretch: COMPACTION_STRETCH, page: COMPACTION_PAGE };
@@ -58,8 +60,6 @@ export function createPrologueCompactor(input: {
   prompt: string;
   /** Cold calls take this limit. Same-prefix calls inherit it from the round, including after a model switch. */
   maxOutputTokens?: number;
-  /** The person has thinking off for this model: a cold call does not think either. */
-  thinking?: "disabled";
   /** How long one cold call may take. Absent: the runtime's own limit. */
   timeoutMs?: number;
   selectPrompt?(prompt: OwnedPrompt): void;
@@ -113,7 +113,7 @@ export function createPrologueCompactor(input: {
     prompt: page!,
     segments: { stretch: stretch!, page: page! },
     maxOutputTokens: input.maxOutputTokens,
-    ...(input.thinking ? { params: { thinking: input.thinking } } : {}),
+    get params() { return input.connection.thinking && { thinking: input.connection.thinking }; },
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
   return aroundSummaries(compact, (request, write, summary) => {
@@ -287,6 +287,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     if (event.type === "model-switched" && at.compactionConnection.pending) {
       at.compactionConnection.current = at.compactionConnection.pending;
       at.compactionConnection.pending = undefined;
+      delete at.compactionConnection.thinking;
     }
     observeSupplement(event);
     at.reminders?.observe(event);

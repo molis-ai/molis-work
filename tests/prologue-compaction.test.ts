@@ -326,6 +326,48 @@ test("a switched round writes each stretch once and the page anew, preserves the
   } finally { release.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("thinking the person turned off stays off in a summary asked for by itself, and is not said to a model the round was switched to", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-thinking-off-"));
+  await writeFile(join(root, "sample.txt"), "First line\nSecond line\n");
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const sides: Array<{ path: string; model: string; thinking: unknown }> = [];
+  let parents = 0;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body), path = compactionPath(body);
+    if (path) { sides.push({ path, model: body.model, thinking: body.thinking?.type }); return cogniaModelResponse("What was so then."); }
+    if (++parents === 4) { entered.resolve(); await release.promise; }
+    return parents <= 6 ? readAfterProgress(parents) : cogniaModelResponse("Second line.");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: join(root, "sdk"),
+    modelConfiguration: async selection => ({ protocol: "anthropic-compatible", endpoint, model: selection?.model_id ?? "first", credential_ref: "first", context_tokens: 64_000, max_output_tokens: 2_000,
+      ...(selection?.model_id === "second" ? {} : { thinking_off: true as const }) }),
+    resolveCredential: () => "test" });
+  const compaction = { window_ratio: 1000 / 64_000, prompt: resolvedPrompt("compact", prompt, { layer: "base" }) };
+  const start = async (window_ratio: number) => {
+    const session = await adapter.createSession({ ...owner, title: "Thinking off" });
+    return { session, ref: (await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "reader", task, model_selection: { provider_id: "p", model_id: "first" },
+      role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"], prompts: [], compaction: { ...compaction, window_ratio } } })).ref };
+  };
+  try {
+    const { ref } = await start(compaction.window_ratio);
+    await entered.promise;
+    await adapter.control(ref, { kind: "switch-model", provider_id: "p", model_id: "second" });
+    release.resolve();
+    await finished(adapter, ref);
+    const second = sides.filter(one => one.model === "second");
+    // The new model was sent nothing yet to go on from: its first summaries are calls of their own.
+    assert.ok(second.some(one => one.path === "cold"));
+    assert.deepEqual([...new Set(second.map(one => one.thinking))], [undefined]);
+    // Between two rounds every summary is one, on the model it was turned off for.
+    parents = 5;
+    const { session, ref: short } = await start(0.9);
+    await finished(adapter, short);
+    sides.length = 0;
+    assert.equal((await adapter.conversation!.compact(session, { ...compaction, prompt })).status, "compacted");
+    assert.deepEqual([...new Set(sides.map(one => `${one.path} ${one.model} ${one.thinking}`))], ["cold first disabled"]);
+  } finally { release.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("ACC-11 Live correction survives every rewritten page and a later write still needs review", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-steered-review-"));
   await writeFile(join(root, "sample.txt"), "Check this finding.\n");

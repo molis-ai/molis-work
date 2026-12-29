@@ -259,8 +259,8 @@ async function continueSubagentAttempt(
   }
   // It goes on as it was handed out: the runtime keeps its window settings, and what only the Host can give is given again.
   const summarize = words === undefined ? undefined : createPrologueCompactor({ runtime, prompt: words,
-    connection: { current: { protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef } },
-    ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }), ...(params.thinking === "disabled" ? { thinking: "disabled" } : {}), ...(deps.trackTextRun ? { trackTextRun: deps.trackTextRun } : {}),
+    connection: { current: { protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef }, ...(params.thinking === "disabled" ? { thinking: "disabled" } : {}) },
+    ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }), ...(deps.trackTextRun ? { trackTextRun: deps.trackTextRun } : {}),
     selectPrompt: clause => { dispatch!.select(clause, compaction!.prompt_id); } });
   const compactor: typeof summarize = summarize && aroundSummaries(summarize, (request, write) => deps.dispatchGuards.run({ ...control, bindModelDispatch: () => () => dispatch!.sent(compaction!.prompt_id) }, () => write(request)));
   const parentFolder = parentAttempt.frozen.directory?.canonical_path;

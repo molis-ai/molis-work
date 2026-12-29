@@ -280,7 +280,7 @@ function buildRoundReader(
   }, index.ref.id, input.selectPrompt, id => {
     const quotes = heldQuotes.get(id);
     return originals.has(id) ? fences.openings.whole(id) : quotes ? fences.openings.of(subject => quotes.some(quote => quote.subject.kind === subject.kind && quote.subject.id === subject.id)) : gateway.results.from(id);
-  }) : undefined;
+  }, deps.state.childReaders) : undefined;
   return { readOpening, reader };
 }
 

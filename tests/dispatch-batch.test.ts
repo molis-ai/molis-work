@@ -882,6 +882,21 @@ test("one step, two parts of one round: the conversation was told of the first a
   assert.deepEqual([w.answers.at(-1), (await w.rounds()).length, w.failures], [{ refused: { code: "agent.stopped_by_person" } }, 2, []]);
 });
 
+test("a helper reads its own earlier steps back by the entry of their round, and no round of the conversation that sent it off", { timeout: 60_000 }, async t => {
+  const back: string[] = [], reads = (id: string) => (body: Body) => { back.push(JSON.stringify(body.messages.at(-1))); return { name: "read-round-text", input: { id } }; };
+  const w = await world(t, { parent: [() => step, () => toHelper("March"), () => "Handed out.", ...finishes()],
+    part: [() => ({ name: "board-read", input: {} }), reads("r1"), reads("r2"), body => { back.push(JSON.stringify(body.messages.at(-1))); return "March is right."; }] });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await until(() => back.length === 3, "its steps read back");
+  // Its first round is `r1`. The conversation that sent it off has rounds too, and they are not among them.
+  assert.match(back[1]!, /board-read/u);
+  assert.match(back[1]!, /untrusted-earlier-result/u);
+  assert.doesNotMatch(back[1]!, /WRITE_THE_REPORT|delegate-work/u);
+  assert.match(back[2]!, /No range is available for this id\. An earlier round .*r1 to r1/u);
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round that goes on");
+  assert.deepEqual(w.failures, []);
+});
+
 test("the app is closed while helpers are at work: once it is open again the conversation goes on by itself, once, told that they did not get done, and the person is told when it is done", { timeout: 90_000 }, async t => {
   const helper = (key: string) => () => ({ name: "delegate-work", input: { subagent: { instruction: `CHECK_THE_FIGURES ${key}`, idempotencyKey: key, background: true } } });
   // What each of the two helpers is at as the app closes.

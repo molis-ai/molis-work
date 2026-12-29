@@ -422,10 +422,6 @@
       "types": "./dist/modules/workspace-action-schemas.d.ts",
       "import": "./dist/modules/workspace-action-schemas.js"
     },
-    "./platform/plugin-builder": {
-      "types": "./dist/platform/plugin-builder.d.ts",
-      "import": "./dist/platform/plugin-builder.js"
-    },
     "./services/material-formats": {
       "types": "./dist/services/material-formats.d.ts",
       "import": "./dist/services/material-formats.js"

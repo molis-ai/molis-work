@@ -6,11 +6,6 @@ import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
 export { type AttentionState, type FieldRole, type FormKind, HOME_PLATFORM_BLOCKS, type HomePlatformBlock, type OwnedPresentationObject, PRESENTATION_ATTENTION_STATES, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, type PresentationDeclaration, type PresentationField, type PresentationItemSource, type PresentationObject, type PresentationObjectAction, type PresentationOverviewDeclaration, type PresentationStartForm, type PresentationStatusMapping, SURFACE_SLOT_KINDS, type SurfaceSlotKind } from "./plugin-role-state-specs.js";
 
-/** A `judgment` value: the owner's call on the thing. `reason` may be a `literal`: a sentence the owner writes (a-section §2.4). */
-export interface PresentationJudgment {
-  readonly label: TextRef;
-  readonly reason?: TextRef;
-}
 /** A `held_in` value: whether the thing is the project's or the person's own, given by the owner from its real relation. Not `scope`. */
 export type PresentationHeldIn = "project" | "personal";
 

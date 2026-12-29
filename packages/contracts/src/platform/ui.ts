@@ -22,7 +22,7 @@ export type { UiSlotDescriptor } from "./ui-core-types.js";
 export type { UiHelpDeclaration, UiHelpSectionDeclaration, UiHelpTopicDeclaration } from "./ui-core-types.js";
 export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./placement-review-types.js";
 export type { UiPageInstructionSettings, UiPageWorkspaces } from "./ui-core-types.js";
-export { UI_HOST_CLIENT_CODES, type UiHostClientCode } from "./ui-core-types.js";
+export { UI_HOST_CLIENT_CODES } from "./ui-core-types.js";
 
 /** The platform's own receiver of 「放到…」 on the work line, first in every list: the Shelf, by its identity as a platform part. No plugin's
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */

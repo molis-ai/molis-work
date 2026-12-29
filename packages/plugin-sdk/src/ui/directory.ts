@@ -60,14 +60,29 @@ export interface DirectoryPanelOptions {
   label?: string;
 }
 
-/** A directory row's date, omitting the year for entries from this local calendar year. */
-export function formatDirectoryDate(value: string | null | undefined, uiText: Pick<UiTextTool, "text">): string {
+/** A directory row's date, omitting the year for entries from this local calendar year. `clockToday` says the time instead for one from today. */
+export function formatDirectoryDate(value: string | null | undefined, uiText: Pick<UiTextTool, "text">, options: { readonly clockToday?: boolean } = {}): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  const style = date.getFullYear() === new Date().getFullYear() ? "month-day" : "date";
+  const now = new Date();
+  const style = options.clockToday && date.toDateString() === now.toDateString() ? "time" : date.getFullYear() === now.getFullYear() ? "month-day" : "date";
   return uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), style) });
 }
+
+/** The line under a list's head that says where what is made here goes. The empty page has its own. */
+export const PLACEMENT_LINE_STYLES = `
+  .mw-placement-line { margin: 2px 0 10px; }
+  .mw-empty:not([hidden]) ~ .mw-placement-line { display: none; }
+`;
+
+/** The rows `createRecordList` draws, with that line. A plugin that uses it puts this before its own styles, where it sets the columns. */
+export const RECORD_LIST_STYLES = `${PLACEMENT_LINE_STYLES}
+  .creative-artifact-row { display: flex; align-items: center; min-width: 0; }
+  body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
+  :not([data-has-fixed]) > .creative-artifact-row .mw-entry-status[aria-hidden] { display: none; }
+  .creative-artifact-row .mw-stage-entry .mw-entry-status { justify-self: start; }
+`;
 
 export function renderDirectoryHeading(label: string): string {
   return `<h2 class="mw-dir__heading" data-slot="directory-heading">${escapeHtml(label)}</h2>`;

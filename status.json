@@ -1,6 +1,6 @@
 {
-  "revision": "5c3675e91c1a9a560be0c05dcb57af67d41f6ebd",
-  "generatedAt": "2026-12-29T22:19:45Z",
+  "revision": "a9853b27b8ad4a4d11cb9a88d94d037a1c71d26b",
+  "generatedAt": "2026-12-29T22:57:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -9077,7 +9077,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5c3675e91c1a9a560be0c05dcb57af67d41f6ebd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a9853b27b8ad4a4d11cb9a88d94d037a1c71d26b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10154,10 +10154,6 @@
     {
       "number": 4662,
       "title": "事项新建表单分别检查窄窗鼠标操作和 44px 触屏目标"
-    },
-    {
-      "number": 4664,
-      "title": "修复 2026-12-28 每日代码审查全部已确认缺陷（P0/P1/P2 与文档/Skill/卫生治理）"
     }
   ]
 }

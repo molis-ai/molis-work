@@ -14,8 +14,8 @@ export interface LookedAbout { readonly session: MemorySessionTarget }
 export type MountLooked = (place: HTMLElement, about: LookedAbout, signal: AbortSignal, opened?: () => void) => void;
 
 /** What one conversation keeps out, the same under each of its answers on the page. Undefined while it is not known. */
-const skips = new Map<string, { out: ReadonlySet<string> | undefined; asked: number; readonly shown: Set<() => void> }>();
-const skipsOf = (session: MemorySessionTarget) => { const key = conversationPath(session, "skip"), known = skips.get(key) ?? { out: undefined, asked: 0, shown: new Set() }; skips.set(key, known); return known; };
+const skips = new Map<string, { out: ReadonlySet<string> | undefined; /** Presses asked, answered and the latest one answered. */ presses: number; under: number; latest: number; readonly shown: Set<() => void> }>();
+const skipsOf = (session: MemorySessionTarget) => { const key = conversationPath(session, "skip"), known = skips.get(key) ?? { out: undefined, presses: 0, under: 0, latest: 0, shown: new Set() }; skips.set(key, known); return known; };
 
 const button = (label: string, act: string, pressed?: boolean, quiet = false) =>
   renderButton({ label, size: "sm", variant: quiet ? "ghost" : "secondary", ...(pressed ? { icon: "check" as const } : {}), attrs: { "data-memory-looked-act": act, ...(pressed === undefined ? {} : { "aria-pressed": String(pressed) }) } });
@@ -38,7 +38,7 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   };
   const line = (id: string): string => {
     const row = store.row(id);
-    if (!row) return `<p class="memory-hint" data-reading-key="${e(id)}">${e(say(store.reading ? "workbench.memory-page.reading" : "workbench.memory-page.gone"))}</p>`;
+    if (!row) return `<p class="memory-hint" data-reading-key="${e(id)}">${e(say(store.reading ? "workbench.memory-page.reading" : store.failure ? "workbench.memory-page.unread" : "workbench.memory-page.gone"))}</p>`;
     const tag = kept.out?.has(id) ? say("workbench.memory-page.skip-tag") : tagOf(row);
     return `<details class="memory-looked__row" data-reading-key="${e(id)}" data-memory-looked-row="${e(id)}"><summary><span class="memory-looked__words">${e(row.text)}</span>${tag ? `<span class="memory-row__tag">${e(tag)}</span>` : ""}</summary>${body(row)}</details>`;
   };
@@ -47,12 +47,14 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
     if (!place.isConnected) { own.abort(); return; }
     paintReading(place, store.board ? ids().map(line).join("") : `<p class="memory-hint" role="${store.failure ? "alert" : "status"}">${e(say(store.failure ? "workbench.memory-page.unread" : "workbench.memory-page.reading"))}</p>`);
   };
-  /** Only the latest question's answer counts: one pressed after another settles on what is so in the end. */
-  const settleSkips = async (ask: Promise<{ skipped: string[] }>) => {
-    const mine = ++kept.asked, answer = await ask;
-    if (mine === kept.asked) { kept.out = new Set(answer.skipped); for (const shown of [...kept.shown]) shown(); }
+  const settle = ({ skipped }: { skipped: string[] }) => { kept.out = new Set(skipped); for (const shown of [...kept.shown]) shown(); };
+  /** Of several presses the latest one answered says what is so in the end. */
+  const setSkip = async (id: string, skip: boolean) => {
+    const mine = ++kept.presses; kept.under++;
+    try { const answer = await molisWorkRequest<{ skipped: string[] }>(path("skip"), { body: { memory_id: id, skip, operation_id: crypto.randomUUID() } }); if (mine > kept.latest) { kept.latest = mine; settle(answer); } } finally { kept.under--; }
   };
-  const setSkip = (id: string, skip: boolean) => settleSkips(molisWorkRequest<{ skipped: string[] }>(path("skip"), { body: { memory_id: id, skip, operation_id: crypto.randomUUID() } }));
+  /** What was read beside a press may be from before it: then the press's own answer stands. */
+  const readSkips = async () => { const { presses, under } = kept, answer = await molisWorkRequest<{ skipped: string[] }>(path("skipped"), { signal }); if (!under && presses === kept.presses) settle(answer); };
   /** One noted since the memories were last read is not on that reading yet. */
   const readMissing = () => { if (!store.reading && (!store.board || ids().some(id => !store.row(id)))) void store.load(); };
   const save = async (id: string, row: HTMLElement) => {
@@ -81,5 +83,5 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   signal.addEventListener("abort", () => { named.disconnect(); kept.shown.delete(draw); }, { once: true });
   readMissing(); draw();
   // Not known just now, whether one is kept out is not offered: a press must not say the opposite of what is so.
-  void settleSkips(molisWorkRequest<{ skipped: string[] }>(path("skipped"), { signal })).catch(() => undefined);
+  void readSkips().catch(() => undefined);
 };

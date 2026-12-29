@@ -11,6 +11,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { createMemoryPromotion } from "../horizontal/memory/dist/forgetting.js";
+import { createPrologueMemoryAuthority } from "../horizontal/agent-host/dist/adapters/prologue-memory-authority.js";
 import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 
 // MR-20, MR-24: what the person closes or forgets while a round runs is out of its next model request, and the round goes on to its answer.
@@ -253,4 +254,20 @@ test("P1-14 assertStands enforces character_id across write, update/reclassify/r
     at: new Date(now).toISOString(),
   });
   assertMinaOnly(promoMemId, "recordPromoted character memory");
+});
+
+test("a round is held to what the person kept out of the conversation as it began; a helper gone on with later also to what they kept out since", async () => {
+  const live = ["kept-out-first"], seen: (readonly string[] | undefined)[] = [];
+  const at = (session_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "assistant", current_scene: "assistant", purpose: "task" as const, session_id, skipped: [...live] });
+  const attempt = (skipped?: string[]) => ({ memory_context: { spaces: ["a"], consumer: "assistant", current_scene: "assistant", ...(skipped ? { skipped } : {}) } });
+  const saved = { ref: { kind: "session", id: "talk", revision: 1 }, owner: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", plugin_id: "p", install_id: "i" }, attempts: [attempt([...live]), attempt()] };
+  const memory = createPrologueMemoryAuthority({ callerForSession: async (_owner: unknown, id: string) => at(id), authorize: async (caller: { skipped?: readonly string[] }) => { seen.push(caller.skipped); return { allowed: true, current: () => true }; } } as never,
+    { read: async () => saved } as never, { beforeEffect: async () => {}, assertCurrent() {} });
+  const reads = (session: string) => async () => { await memory.authority.authorize({ operation: "read", context: memory.binding.context({ ...at(session), run_explicit: true, spaces: ["a"] }), refs: [{ kind: "memory", id: "m", revision: 1 }] } as never); return { run: { subscribe: () => () => {} } } as never; };
+  live.push("kept-out-since");
+  await memory.forAttempt("talk", 0, reads("talk"));
+  await memory.forAttempt("talk", 0, reads("helper"), undefined, { kind: "session", id: "helper", revision: 1 } as never);
+  await memory.forAttempt("talk", 1, reads("talk"));
+  assert.deepEqual(seen, [["kept-out-first"], ["kept-out-first", "kept-out-since"], ["kept-out-first", "kept-out-since"]], "the last from a round that does not say what it began with");
+  memory.close();
 });

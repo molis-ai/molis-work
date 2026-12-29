@@ -229,6 +229,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     if (!state || caller.project_id && !state.deletion && await state.owner.projectExists(caller.project_id) !== true) return undefined;
     return state.owner.alive() ? state : undefined;
   };
+  const withSkips = async (caller: AgentMemoryCaller): Promise<AgentMemoryCaller | undefined> => { const state = await current(caller); return state && { ...caller, skipped: [...state.owner.skipped(caller.actor_id, caller.session_id!)] }; };
   // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
   const initialScenes = scenes();
   const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
@@ -266,11 +267,11 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
         if (owner.install_id !== ASSISTANT_INSTALL_ID) return undefined;
         const caller: AgentMemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id,
           consumer: "assistant", current_scene: "assistant", purpose: "task", session_id: sessionId };
-        return await current(caller) ? caller : undefined;
+        return withSkips(caller);
       }
       const caller: AgentMemoryCaller = { actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id,
         consumer: "agent", current_scene: pluginMemoryScene(owner.plugin_id, undefined, owner.project_id, home), purpose: "task", session_id: sessionId };
-      return await current(caller) ? caller : undefined;
+      return withSkips(caller);
     },
   };
 }

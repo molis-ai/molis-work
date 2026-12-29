@@ -12,6 +12,7 @@ import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // 116-4: a card an AI opens is brought by the runtime, whole, and stays with the conversation: given again as each later round starts, asked for anew.
@@ -272,4 +273,8 @@ for (const who of ["assistant", "coding"] as const) test(`kept out of a conversa
   assert.deepEqual((await told(here, [open(CARDS[0]!), open(CARDS[0]!)])).requests, [both, both, both]);
   during.at = undefined;
   assert.deepEqual((await told(here)).requests, [rest]);
+  // With nothing let up by itself any more, what an earlier round was given still stands in the conversation: what is kept out is refused all the same.
+  await skip(out, false); assert.deepEqual((await told(here)).requests, [both]); await skip(out, true);
+  for (const scope of ["personal", "project"] as const) await changeMemoryPrefsByPage(asked(f, project), scope, { task_recall: false });
+  assert.ok((await told(here)).requests.every(all => !all.includes("对外的通知先给赵敏看一遍")));
 });

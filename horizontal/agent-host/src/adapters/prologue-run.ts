@@ -61,7 +61,7 @@ function assertRound(input: PrologueStartInput, index: SessionIndex | undefined)
 async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number], openings: Pick<RoundOpenings, "needed">) {
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
     spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, ...(input.memory.for_plugin ? { for_plugin: input.memory.for_plugin } : {}), current_scene: input.memory.current_scene,
-    ...(input.memory.facts ? { facts: input.memory.facts } : {}), ...(input.memory.skipped?.length ? { skipped: input.memory.skipped } : {}),
+    ...(input.memory.facts ? { facts: input.memory.facts } : {}), ...(input.memory.skipped ? { skipped: input.memory.skipped } : {}),
     ...(carriedMemories(input.memory).length ? { carried: carriedMemories(input.memory) } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });

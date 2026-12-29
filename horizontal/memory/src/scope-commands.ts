@@ -112,9 +112,9 @@ interface ScopeReadContext {
   shown(caller: MemoryCaller, item: MemoryItem): MemoryItem;
 }
 
-/** 本次对话不用: what the person keeps out of the conversation this AI works in. */
+/** 本次对话不用: what the person keeps out of the conversation this AI works in. In a round, what they kept out as it began, as its store is asked. */
 const skippedHere = (ports: Pick<ScopeCommandsPorts, "conversations">, caller: MemoryCaller): ReadonlySet<string> =>
-  new Set(caller.person || !caller.session_id ? [] : ports.conversations.skipped(caller.actor_id, caller.session_id));
+  new Set(caller.person || !caller.session_id ? [] : caller.skipped ?? ports.conversations.skipped(caller.actor_id, caller.session_id));
 
 async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> {
   const { ports } = ctx;
@@ -270,16 +270,16 @@ function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, re
  * The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened come first:
  * the runtime carries as many as the round has room for.
  */
-async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory" | "skipped">> {
+async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
   const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
   if (!automatic.length) return { pinned: [] };
-  const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader), out = skippedHere(ctx.ports, caller);
+  const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader), out = new Set(recipe.skipped);
   const readable = (await refusedAsNothing(ctx.located(reader))).filter(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic) && !out.has(entry.memory_id));
   const { cards, unfiled } = ctx.ports.cards.directory(reader, readable.map(({ entry }) => ({ cards: cardsOf(entry.memory_id) })));
   // Without the counts: one more memory on a card would have the whole directory said again.
   const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when })), unfiled: unfiled > 0 };
   const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], always = new Set(readable.flatMap(({ entry }) => isAlways(entry.meta) ? [entry.memory_id] : [])), there = new Set(readable.map(({ entry }) => entry.memory_id));
-  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(out.size ? { skipped: [...out] } : {}), ...(readable.length ? { directory } : {}) };
+  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(readable.length ? { directory } : {}) };
 }
 
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
@@ -404,7 +404,8 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     list: (caller, request) => listScopedMemories(readCtx, caller, request),
     recall: (caller, request, options) => recallScopedMemories(readCtx, caller, request, options),
     forRun: async (caller, request, unread) => {
-      const recipe = buildRunRecipe(rule, caller, request);
+      // Said also where nothing is brought: what an earlier round was given still stands in the conversation, and is refused by this.
+      const recipe: MemoryRunRecipe = { ...buildRunRecipe(rule, caller, request), skipped: [...skippedHere(ports, caller)] };
       return { ...recipe, ...await openingOf(readCtx, caller, recipe).catch((error: unknown) => {
         caller.signal?.throwIfAborted();
         if (!unread) throw error;

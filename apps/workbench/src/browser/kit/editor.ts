@@ -447,7 +447,7 @@ export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, strin
 /** In a Skill's detail: change or delete one's own, or start a copy of any other. */
 export function ownership(key: string, mine: boolean): string {
   return mine ? `<div class="au-own">${button(readText("workbench.skill-authoring.edit"), { icon: "edit", attrs: act("skill-edit", key) })}${button(readText("common.control.delete"), { variant: "ghost", icon: "trash", attrs: act("skill-delete", key) })}</div>`
-    : `<div class="au-readonly"><span>${esc(readText("workbench.skill-authoring.read-only"))}</span>${button(readText("workbench.skill-authoring.copy-mine"), { icon: "copy", attrs: act("skill-copy", key) })}</div>`;
+    : `<div class="au-readonly"><span class="skill-sr">${esc(readText("workbench.skill-authoring.read-only"))}</span>${button(readText("workbench.skill-authoring.copy-mine"), { icon: "copy", attrs: { ...act("skill-copy", key), title: readText("workbench.skill-authoring.read-only") } })}</div>`;
 }
 
 const COMPARE_WORD = { how: "workbench.skill-improve.compare-how", out: "workbench.skill-improve.compare-out" } as const;

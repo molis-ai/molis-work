@@ -8,7 +8,7 @@ import type { MolisWorkSettingsView, WebSettingsProject } from "./settings-view.
 import { KIT_SETTINGS_LOADER_SCRIPT, renderKitSettings, MEMORY_SETTINGS_CLIENT_SCRIPT, renderMemorySettings, knowledgeClientTag, renderKnowledgeSettings } from "./settings-capability-tabs.js";
 import { renderCharacters, CHARACTERS_SETTINGS_LOADER_SCRIPT } from "./characters/ui.js";
 import { type MolisWorkWebView, ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
-import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
+import { type createWorkbenchSettingsNavigation, renderSettingsLocation } from "./settings-navigation.js";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -17,6 +17,7 @@ import {
   PROJECT_SETTINGS_CLIENT_SCRIPT,
   SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
   SETTINGS_REREAD_CLIENT_SCRIPT,
+  SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT,
   WRITE_CHECKERS_CLIENT_SCRIPT,
 } from "./browser-assets.js";
 import { PLUGIN_RETAINED_ICONS, renderPluginTrustSettings } from "./settings-plugins.js";
@@ -212,7 +213,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id, projects: view.projects });
     if (section === "knowledge") return renderKnowledgeSettings({ readText, projectId: escapeHtml(view.project!.project_id) });
-    if (section === "kit") return renderKitSettings({ projectId: view.project!.project_id });
+    if (section === "kit" || section === "scenes") return renderKitSettings({ projectId: view.project!.project_id, section });
     // 项目设置 › 角色 (docs/design/role-scope, plan C): this project's default and members; the person's own roles are in Settings › 角色.
     if (section === "characters") return renderCharacters({ route_prefix: view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`, scope: "project", primitives: { escape: escapeHtml } });
     if (section === "plugins") return renderPluginTrustSettings({ readText, projectId: escapeHtml(view.project!.project_id), chevron: icon("chevron-down"), kinds: Object.fromEntries(Object.entries(PLUGIN_RETAINED_ICONS).map(([kind, name]) => [kind, icon(name)])) });
@@ -238,13 +239,13 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
 <body${ports.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page" data-route-prefix="${escapeHtml(routePrefix)}" data-settings-section="${open}" data-desktop-shell="false">
   <!-- THESIS: Project settings are a dedicated space for deliberate changes. OWN-WORLD: Coss neutral surfaces, fine dividers, 8px controls. STORY: Choose a category, edit the shared project contract, return to the same workspace. FIRST VIEWPORT: 224px rail, 840px content column, 24px title, settings rows with controls on the right. FORM: Independent preferences; project-settings-v2. Interaction: category navigation preserves workspace tabs; disclosures reveal advanced controls with 160ms arrow motion and reduced-motion support. FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance -->
   ${renderIconSprite()}
-  <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${uiText("workbench.project-settings-pages.project-settings")}</span><a href="${routePrefix}" aria-label="${uiText("workbench.project-settings-pages.back-workbench")}" title="${uiText("workbench.project-settings-pages.back-workbench")}">${icon("x")}</a></header>
+  <header class="project-preferences-chrome" data-tauri-drag-region="deep">${renderSettingsLocation(uiText("workbench.project-settings-pages.project-settings"), icon)}<a href="${routePrefix}" aria-label="${uiText("workbench.project-settings-pages.back-workbench")}" title="${uiText("workbench.project-settings-pages.back-workbench")}">${icon("x")}</a></header>
   <main class="settings-shell">
     ${navigation}
     <div class="settings-content" id="settings-content">${page}</div>
   </main>
   ${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(ports.environmentName?.())}
-  <script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${open === "rules" ? AUTHORIZATION_SETTINGS_CLIENT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${appearanceClientTag(appearance)}${knowledgeClientTag()}
+  <script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${open === "rules" ? AUTHORIZATION_SETTINGS_CLIENT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${appearanceClientTag(appearance)}${knowledgeClientTag()}
 </body></html>`;
   }
 

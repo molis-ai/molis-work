@@ -9,6 +9,8 @@ import type {
   SkillState,
   SkillUnavailableReason,
 } from "@molis-ai/molis-work-contracts/services/skills";
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { readMarkdown } from "./markdown.js";
 import { actionButton, element as el } from "./elements.js";
 
 interface SkillReplies {
@@ -30,7 +32,6 @@ const button = (text: string, fn: () => void, variant = "secondary") => {
   n.addEventListener("click", fn);
   return n;
 };
-const projectScope = (project: string) => (project && project !== "personal" ? project : "");
 const api = <K extends keyof SkillReplies>(project: string, path: K, body: object = {}, key?: string) => {
   return molisWorkRequest<SkillReplies[K]>((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/skills/" + path, {
     body,
@@ -105,11 +106,11 @@ const stateControls = (
   failure: (cause: unknown, retry: Retry) => void,
   compact = false,
 ) => {
-  const group = el("fieldset", compact ? "skill-segments" : "mw-radio-group");
+  const group = el("fieldset", compact ? "mw-toggle-group skill-segments" : "mw-radio-group");
   group.append(el("legend", "skill-sr", skill.name + " · " + readText("workbench.settings-skills.usage")));
   group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
   for (const state of ["off", "auto", "manual"] as const) {
-    const label = el("label", "mw-check-row");
+    const label = el("label", compact ? "mw-toggle" : "mw-check-row");
     const radio = el("input", "", null, {
       type: "radio",
       name: "skill-state-" + skillKey(skill),
@@ -197,7 +198,7 @@ const facts = (skill: SkillCatalogEntry | SkillInstallPreview, list: readonly Sk
       )
       .join("\n") || readText("workbench.settings-skills.no-included-files"),
   );
-  fact("workbench.settings-skills.start-of-the-text", skill.excerpt);
+  if (!("ref" in skill) || !skill.availability.available || skill.state === "off") fact("workbench.settings-skills.start-of-the-text", skill.excerpt);
   return dl;
 };
 
@@ -233,8 +234,7 @@ export const preview = (
 };
 
 export const enable = async (panel: HTMLElement, project: string, pluginId: string, done: () => void) => {
-  const scopeId = projectScope(project);
-  const data = await api(scopeId, "list");
+  const data = await api(project, "list");
   if (Array.isArray(data.scenes)) setScenes(data.scenes);
   const skills = data.skills.filter((s) => s.pack.plugin_id === pluginId);
   if (!skills.length) return done();
@@ -244,7 +244,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
       "h3",
       "",
       readText(
-        scopeId
+        project
           ? "workbench.settings-skills.choose-skills-for-this-project"
           : "workbench.settings-skills.choose-global-defaults",
       ),
@@ -259,7 +259,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
       el("p", "settings-muted", s.description),
       stateControls(
         s,
-        scopeId,
+        project,
         () => {
           fail.hidden = true;
         },
@@ -364,7 +364,8 @@ function renderImportResults(
             .map((x) => ({ skill_id: x.c.skill_id, applies_to: x.who.value })),
         });
         await reload();
-        await enable(panel, project, result.plugin_id, close);
+        // Personal-space imports install in Home. Enable at that same layer, independently of the current partition's detail page.
+        await enable(panel, isProject ? project : "", result.plugin_id, close);
       } catch (cause) {
         showError(fail, cause, rescan);
       }
@@ -501,8 +502,9 @@ export const detail = (
   );
   header.append(
     title,
-    el("p", "", skill.description),
-    el("p", "settings-muted", [skill.pack.title, skill.pack.publisher_label].filter(Boolean).join(" · ")),
+    el("p", "kit-source", [skill.pack.title, skill.pack.publisher_label,
+      readText(skill.pack.scope === "home" ? "workbench.index.personal-space" : "workbench.settings-skills.current-project")].filter(Boolean).join(" · ")),
+    el("p", "kit-description", skill.description),
     el(
       "p",
       "settings-muted",
@@ -517,8 +519,9 @@ export const detail = (
     ),
   );
   const failure = el("div", "", null, { hidden: true });
-  box.append(
-    header,
+  const usage = el("div", "kit-skill-use");
+  usage.append(
+    el("span", "", readText("workbench.settings-skills.usage"), { ariaHidden: "true" }),
     stateControls(
       skill,
       project,
@@ -528,9 +531,11 @@ export const detail = (
         if (committed) showSavedNotice(hooks, skill, project, restore);
       },
       (cause, retry) => showError(failure, cause, retry),
+      true,
     ),
-    failure,
   );
+  const controls = el("div", "kit-reading-controls");
+  box.append(header, usage, failure);
   if (!skill.availability.available) {
     const reason = el("div", "mw-alert");
     reason.setAttribute("role", "status");
@@ -539,40 +544,53 @@ export const detail = (
       ...(skill.availability.detail ? [el("p", "settings-muted", skill.availability.detail)] : []),
     );
     if (skill.availability.reason === "connection_missing") {
-      const scopeId = projectScope(project);
       reason.append(
         el("a", "mw-btn mw-btn--link", readText("workbench.settings-skills.manage-connections"), {
-          href: "/settings/connections" + (scopeId ? "?project=" + encodeURIComponent(scopeId) : ""),
+          href: "/settings/connections" + (project ? "?project=" + encodeURIComponent(project) : ""),
         }),
       );
     }
     box.append(reason);
   }
-  box.append(facts(skill));
   if (skill.state !== "off" && skill.availability.available) {
-    const full = el("div");
-    const open = button(
-      "workbench.settings-skills.read-full-text",
-      async () => {
-        open.disabled = true;
-        try {
-          const result = (await api(project, "body", { refs: [skill.ref] })).results[0];
-          if (!result.ok) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
-          full.className = "";
-          full.removeAttribute("role");
-          full.replaceChildren(el("pre", "skill-full-text", result.body));
-        } catch (cause) {
-          showError(full, cause, () => open.click());
-          open.disabled = false;
-        }
-      },
-      "link",
-    );
+    const full = el("article", "skill-full-text", skill.excerpt);
+    full.setAttribute("aria-label", readText("workbench.kit.skill-text"));
+    const open = actionButton(readText("workbench.kit.source"));
     open.dataset.skBody = "";
-    box.append(open, full);
-  }
+    controls.append(open);
+    const documentBody = el("section", "kit-skill-body");
+    documentBody.append(el("h4", "", readText("workbench.kit.skill-text")), controls, full);
+    box.append(documentBody);
+    let raw = false, source: string | undefined;
+    const show = () => {
+      open.textContent = readText(raw ? "workbench.kit.preview" : "workbench.kit.source");
+      if (source === undefined) return;
+      if (raw) full.replaceChildren(el("pre", "skill-full-text", source));
+      else void readMarkdown(full, skill.pack.authored_here ? source : stripSkillFrontmatter(source), skill.name);
+    };
+    const read = async () => {
+      full.ariaBusy = "true";
+      try {
+        const result = (await api(project, "body", { refs: [skill.ref] })).results[0];
+        if (!full.isConnected) return;
+        if (!result?.ok) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
+        full.removeAttribute("role");
+        full.className = "skill-full-text";
+        source = result.body;
+        show();
+      } catch (cause) {
+        if (full.isConnected) showError(full, cause, () => void read());
+      } finally { full.ariaBusy = null; }
+    };
+    open.onclick = () => { raw = !raw; show(); };
+    void read();
+  } else box.append(controls);
+  const info = el("details", "mw-disclosure kit-facts");
+  info.append(el("summary", "", readText("workbench.kit.requirements")), facts(skill));
+  box.append(info);
+  const activity = box.querySelector(".kit-activity") ?? info;
   if (skill.enabled) {
-    box.append(
+    activity.append(
       el(
         "p",
         "settings-muted",
@@ -593,7 +611,7 @@ export const detail = (
     );
   }
   if (skill.last_used) {
-    box.append(
+    activity.append(
       el(
         "p",
         "mw-list-detail__used",
@@ -609,7 +627,7 @@ export const detail = (
     plugin_disabled: "workbench.home-plugin-page.enable-plugin",
     resource_invalid: "workbench.settings-skills.reinstall",
   };
-  box.append(
+  (skill.availability.available ? info : box).append(
     el(
       "a",
       "mw-btn mw-btn--link",

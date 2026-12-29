@@ -514,6 +514,61 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   assert.ok(commands.every((row: { label: string }) => row.label.includes("saved")));
 });
 
+test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple picks, and rejects stale menus", async () => {
+  let partition = "personal", painted = 0;
+  const document = { ...listener, querySelectorAll: () => [], documentElement: { dataset: {} } };
+  const files: { method: { ref: { install_id: string; skill_id: string } }; explicit: boolean }[] = [];
+  const tray = { files, materialRevision: 0 };
+  let firstState = "manual", install = "personal";
+  const skill = (id: string, invocable = true, state = "manual") => ({ kind: "skill", skill: { user_invocable: invocable, state, name: "Review " + id,
+    description: "Read a report", pack: { title: "Research" }, ref: { source: { kind: "plugin", plugin_id: "research" }, install_id: install, skill_id: id } } });
+  const menu = assistantModule("catalog", { document, crypto }).createCatalog({
+    compose: listener, input: { value: "", focus: noop }, session: {}, readText: t.text,
+    choices: { selectedPartition: () => partition, partitionApi: async () => ({
+      methods: [skill("first", true, firstState), skill("second", true, "auto"), skill("hidden", false), skill("off", true, "off")],
+    }) },
+    starters: { startersFor: () => [] }, materials: { paintMats: () => painted++ }, tray,
+  });
+  const signal = new AbortController().signal;
+  const rows = await menu.mentions("review", signal);
+  assert.equal(rows.length, 2);
+  // Closing a clicked menu refocuses the field and starts a refresh before the chosen row runs.
+  const refresh = menu.readCatalog();
+  rows[0].pick(); rows[1].pick(); menu.commands()[0].run();
+  assert.deepEqual(files.map(file => file.method.ref.skill_id), ["first", "second"]);
+  assert.ok(files.every(file => file.explicit && file.method.ref.install_id === "personal"));
+  await refresh;
+  files.shift();
+  // The same focus refresh can also finish after the choices appear but before the click.
+  const pending = menu.readCatalog();
+  const shown = await menu.mentions("first", signal);
+  await pending;
+  shown[0].pick();
+  assert.deepEqual(files.map(file => file.method.ref.skill_id), ["second", "first"]);
+  files.pop();
+  const active = await menu.mentions("first", signal);
+  firstState = "off";
+  await menu.readCatalog();
+  active[0].pick();
+  assert.equal(files.length, 1, "a disabled skill cannot be attached from a stale menu");
+  firstState = "manual";
+  install = "replacement";
+  await menu.readCatalog();
+  active[0].pick();
+  assert.equal(files.length, 1, "a different installation cannot stand in for the original");
+  const reopened = await menu.mentions("review", signal);
+  tray.materialRevision++;
+  reopened[0].pick();
+  assert.equal(files.length, 1);
+  const previous = await menu.mentions("review", signal);
+  partition = "other";
+  previous[0].pick();
+  assert.equal(files.length, 1);
+  assert.equal(painted, 4);
+  assert.equal((await menu.mentions("second", signal)).length, 1);
+  assert.equal((await menu.mentions("", AbortSignal.abort())).length, 0);
+});
+
 test("the context pane keeps both previews for identically named files and lists a reused file only once", async () => {
   const create = assistantModule("side-context", { t: { text: pageText("zh") }, window: {} }).createSideContext;
   const previews: string[] = [], node = { dataset: {} };

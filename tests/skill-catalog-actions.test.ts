@@ -57,6 +57,7 @@ test("the catalog and import declarations match the design and do not wait for a
     "skills.catalog.list:query:read",
     "skills.body.read:query:read",
     "skills.resource.read:query:read",
+    "skills.scenes.set:command:local_write",
     "skills.settings.set:command:local_write",
     "skills.import.directory.select:command:local_write",
     "skills.import.preview:command:local_write",
@@ -75,6 +76,22 @@ test("who may call each: the catalog and its reads are the person's, a plugin's,
   assert.deepEqual(offered(agent), reads);
   assert.deepEqual(offered(context("mcp")), reads);
   assert.deepEqual(offered(context("workflow")), []);
+});
+
+test("SDIR-07 only the person can assign skills to a scene, scoped by the host", async () => {
+  const seen: unknown[] = [];
+  const input = { scene: "assistant", skills: [{ source: ref.source, skill_id: ref.skill_id }], expected_revision: 0 };
+  const { service, calls } = serving((_, received) => {
+    seen.push(received);
+    return { scene: input.scene, skills: input.skills, scope: "project", revision: 1 };
+  });
+  const action = reference(skillCatalogActions.setScene);
+  for (const caller of [context("agent"), context("plugin"), context("mcp"), context("workflow"), context("user", [SKILLS_READ_PERMISSION])])
+    await assert.rejects(service.invoke(caller, action, input), code("actions.forbidden"));
+  await assert.rejects(service.invoke(person, action, { ...input, expected_revision: -1 }), invalid);
+  assert.deepEqual(calls, []);
+  await service.invoke(person, action, { ...input, project_id: "other", actor_id: "another-person" });
+  assert.deepEqual(seen, [input]);
 });
 
 test("only the person with skill management permission may open the directory picker", async () => {

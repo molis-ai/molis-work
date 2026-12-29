@@ -142,14 +142,14 @@ type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
  * One original or project member as an AI kit role (§4.8): who it is and the tools it declares, never how it works (its instructions
  * are its own content, not a registered prompt). Runs report only the last one; no description line is synthesized here.
  */
-function kitRoleEntry(entry: Pick<CatalogOf["members"][number], "title" | "host_tools" | "availability">, scope: "home" | "project",
+function kitRoleEntry(entry: Pick<CatalogOf["members"][number], "title" | "host_tools" | "skills" | "availability">, scope: "home" | "project",
   entry_id: string, role: PersonalCharacterRef | ProjectCharacterMemberRef, usage: KitReportedEntry["usage"],
   manage: Pick<KitReportedEntry, "manage">): KitReportedEntry {
   const tools = entry.host_tools ?? [];
   return { kind: "role", entry_id, name: entry.title, description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope, where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage, ...manage, export: "reference", ref: role, role: { subagent: false, host_tools: tools },
+    usage, ...manage, export: "reference", ref: role, role: { subagent: false, host_tools: tools, ...(entry.skills?.length ? { skills: entry.skills } : {}) },
     source: { kind: "character", role, title: entry.title }, pack: "system:characters" };
 }
 

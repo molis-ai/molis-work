@@ -226,8 +226,9 @@ function renderDrawer(scope: "personal" | "project"): string {
           <section class="roles-dsec" aria-labelledby="roles-skills-title" data-character-skills-section>
             <div class="roles-dsec__head"><h3 id="roles-skills-title">${uiText("workbench.roles.skills")}</h3></div>
             <p class="mw-field__hint">${uiText("workbench.characters.skills-hint")}</p>
+            <div class="skill-strip" data-character-skill-chips></div>
             <input type="search" class="mw-input" data-character-skill-search aria-label="${uiText("workbench.roles.find-skill")}" placeholder="${uiText("workbench.roles.find-skill")}">
-            <div class="mw-scroll" data-character-skills-list></div>
+            <div class="mw-scroll skill-grid" data-character-skills-list></div>
             <p class="mw-field__hint" data-character-skills-status role="status"></p>
           </section>
           <div class="roles-source">${renderCharacterSource()}</div>

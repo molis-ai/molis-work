@@ -1,17 +1,16 @@
 import type { SettingsReread } from "../settings/reread.js";
 import {
-  PROJECT_ID_HASH_SECTION,
-  PROJECT_SETTINGS_QUERY_EXTRAS,
-  SETTINGS_ADDRESS_DEFAULTS,
-} from "../../platform-settings-registry.js";
-import { settingsContentOf } from "../../platform-settings-registry.js";
-import {
-  KIT_SETTINGS_SECTIONS,
+  KIT_SETTINGS_SECTION,
   PLATFORM_PROJECT_SETTINGS_REGISTRY,
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
+  PROJECT_ID_HASH_SECTION,
+  PROJECT_SETTINGS_QUERY_EXTRAS,
+  SETTINGS_ADDRESS_DEFAULTS,
   UNLISTED_SETTINGS_ROWS,
+  settingsContentOf,
 } from "../../platform-settings-registry.js";
+import type { PanelLifetime } from "../settings/elements.js";
 import type { DirectoryHost } from "./ports.js";
 
 interface PanelOptions {
@@ -19,10 +18,6 @@ interface PanelOptions {
   preset: string;
   sectionPath(section: string): string;
   local?(section: string): HTMLElement | null;
-}
-interface PanelLifetime {
-  dispose(): void;
-  beforeReplace(): Promise<boolean>;
 }
 type PanelChange = { history?: string };
 type SectionLoad = { fresh?: boolean };
@@ -238,6 +233,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
     env.host.noteCover?.(options.kind, place);
     setPanelAddress(cached, sectionPath, fetchPath);
     panel.showNode(cached, dir);
+    env.retained.get(cached)?.onShow?.();
     env.bindEmbed(cached, options);
     panel.active = section;
     panel.markNav(section);
@@ -253,7 +249,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   // A linked Skill replaces the cached kit even though it belongs to the same settings section.
   if (cached && options.kind === "project-settings" && section === "kit" && !load.fresh && !staleStamp) {
     const lifetime = env.retained.get(cached);
-    if (lifetime) {
+    if (lifetime?.beforeReplace) {
       const replace = await lifetime.beforeReplace();
       if (panel.loading !== request) return;
       if (!replace) {
@@ -345,7 +341,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
       return fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex ? "back" : "forward";
     },
     markNav: (section) => {
-      if (options.kind === "settings" && section && !KIT_SETTINGS_SECTIONS.includes(section))
+      if (options.kind === "settings" && section && section !== KIT_SETTINGS_SECTION)
         noteSettingsSection(section);
       navRows().forEach((button) => {
         const current = button.dataset.settingsSection === section;
@@ -383,7 +379,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     const current = () => caches.get(section) === root && root.isConnected && !root.hidden &&
       root.dataset.settingsSource === keep.settingsSource;
     const lifetime = retained.get(root);
-    if (lifetime && !(await lifetime.beforeReplace())) return;
+    if (lifetime?.beforeReplace && !(await lifetime.beforeReplace())) return;
     try {
       const embedded = await readEmbeddedSection(section, source, current);
       if (!current() || embedded === undefined) return;
@@ -769,7 +765,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       const peer = selected === "rules" ? "authorizations" : selected;
       if (peer && settingsRow(peer)) return openShell("settings", peer);
       const active = globalSettings?.getActive() || "";
-      openShell("settings", active && !KIT_SETTINGS_SECTIONS.includes(active) ? active : lastSettingsSection);
+      openShell("settings", active && active !== KIT_SETTINGS_SECTION ? active : lastSettingsSection);
     },
     openProj: (fromGlobal) => {
       const selected = fromGlobal && globalSettings?.selectedSection();

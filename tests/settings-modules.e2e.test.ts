@@ -76,7 +76,8 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     assert.equal(await page.evaluate("typeof molisWorkBindKit"), "undefined");
     await page.command("Network.setBlockedURLs", { urls: [] });
     await page.click(retryKit);
-    await page.wait("document.querySelector('[data-kit-body] .mw-item__pick')");
+    await page.wait("document.querySelector('[data-kit-body] .kit-row')");
+    await page.click("[popovertarget=kit-import-menu]");
     await page.click("[data-kit-act=import-local]");
     await page.wait(
       "document.querySelector('[data-kit-local-import]:not([hidden]) select option[value=project_directory]')",
@@ -109,6 +110,8 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
 
     // D-16: the host toast restores the actual prompt that was edited.
     await go("/settings/prompts");
+    await page.click("[data-prompt-body] [data-prompt-open]");
+    await page.wait("!!document.querySelector('.prompt-editor .mw-prose')?.innerText");
     await page.click("[data-prompt-body] [data-prompt-edit]");
     const key = await page.evaluate<string>("document.querySelector('.prompt-editor').closest('[data-key]').dataset.key");
     const readPrompt = async () => (await home.web.get<{ prompt: { body: string } }>(

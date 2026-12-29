@@ -1,5 +1,5 @@
 import { directorySurface, readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
-import { KIT_SETTINGS_SECTIONS } from "../../platform-settings-registry.js";
+import { KIT_SETTINGS_SECTION } from "../../platform-settings-registry.js";
 import { platformSearchRows } from "../../client-directory.js";
 import { snapSplitRatio, splitRatioRange, TAB_SPLIT_RATIO } from "../../tab-split-drop.js";
 import {
@@ -410,7 +410,6 @@ function buildTabWorkspaceCore(
     Boolean(
       document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(plugin) + '"]' + UNAVAILABLE_STAGE),
     );
-  const capabilityCoverSections = new Set(KIT_SETTINGS_SECTIONS);
   const watchers = createWorkspacePersistenceAndWatchers(() => workspace, saved);
 
   const ops: TabOps = withLayout(
@@ -512,7 +511,7 @@ function buildTabWorkspaceCore(
     tabMenuAnchor: null,
     activeCoverOpener: () =>
       workspace.state.exclusive === "settings" &&
-      capabilityCoverSections.has(String(workspace.coverPlace || "").split(" ")[0])
+      workspace.coverPlace.split(" ", 1)[0] === KIT_SETTINGS_SECTION
         ? "capabilities"
         : workspace.state.exclusive,
     saveRecords: watchers.saveRecords,

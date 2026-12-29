@@ -1,5 +1,15 @@
+import { SKILL_CARD_STYLES } from "../styles/skill-cards.js";
+
 /** The roster and editor share the same portrait. Only a new role starts with an empty silhouette. */
-export const ROLE_CREATION_STYLES = `
+export const ROLE_CREATION_STYLES = SKILL_CARD_STYLES + `
+  [data-character-skills-section] { container: kit / inline-size; }
+  [data-character-skills-list] { grid-template-columns: repeat(auto-fit,minmax(min(160px,100%),1fr)); margin-top: 12px; gap: 10px; }
+  [data-character-skills-list] .skill-tile input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  [data-character-skills-list] .skill-face { padding: 14px; min-height: 166px; gap: 6px; }
+  [data-character-skills-list] .skill-face__top { margin: 0; }
+  [data-character-skills-list] .skill-face > strong { font-size: 15px; }
+  [data-character-skills-list] .skill-face > small { -webkit-line-clamp: 2; }
+  [data-character-skill-chips]:not(:empty) { margin-bottom: 12px; }
   .roles-portrait { display: block; flex: none; width: 72px; height: auto; color: var(--ink); fill: none; }
   .roles-first { padding: clamp(20px,4vh,56px) 12px clamp(40px,7vh,80px); text-align: center; }
   .roles-first .roles-first-lines { display: block; width: min(218px,70%); height: auto; color: var(--ink); opacity: .75; margin: 0 auto 18px; }

@@ -1,5 +1,5 @@
 import { actionRefusalText } from "./permission-words.js";
-import { listArg, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, listArg, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord, JudgmentRulePlace } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
@@ -7,7 +7,7 @@ import type { WebProjectNavigation } from "./settings-navigation.js";
 import { renderCallRow, type CallRowView } from "./settings-call-diagnostics.js";
 
 /**
- * The two settings pages drawn from the action directory: 设置 › 能力包 › 全部能力 (`library`) and 设置 › 诊断 › 调用记录 (`history`).
+ * The two settings pages drawn from the action directory: 设置 › 全部能力 (`library`) and 设置 › 调用记录 (`history`).
  * Both live under /settings like every other platform page; `project` in their address is the scope they show.
  */
 export type CapabilitySection = "library" | "history";
@@ -40,7 +40,7 @@ export interface CapabilitiesView {
 const kinds: Record<string, string> = { query: "workbench.capabilities.query", judgment: "workbench.capabilities.evaluation", operation: "workbench.capabilities.action", navigation: "workbench.capabilities.open-page" };
 
 export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: CapabilitiesView, project: WebProjectNavigation | null, projects: readonly WebProjectNavigation[]) {
-  const { escapeHtml: e, icon } = p;
+  const { escapeHtml: e } = p;
   const libraryTitleText = (action: ActionView) => model.library_titles?.get(action) ?? action.action.title;
   const libraryDescriptionText = (action: ActionView) => model.library_descriptions?.get(action) ?? action.action.description;
   const libraryProviderText = (action: ActionView) => model.library_providers?.get(action) ?? action.provider.title;
@@ -52,8 +52,30 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
     return `/settings/${section}${query.size ? `?${e(query.toString())}` : ""}`;
   }
   const filters = { ...(model.query ? { q: model.query } : {}), ...(model.kind ? { kind: model.kind } : {}) };
+  const categories = {
+    all: uiText("workbench.kit.all"), skill: uiText("workbench.settings-skills.skills"), role: uiText("workbench.assistant-island.role"),
+    prompt: uiText("workbench.settings-renderer.prompts"), tool: uiText("workbench.context-toolbar.tools"), mcp: uiText("workbench.kit.mcp"), action: uiText("workbench.kit.actions"),
+  } as const;
+  const actionType = model.kind && !Object.hasOwn(categories, model.kind) ? model.kind : "";
+  const projectOptions = `<option value="">${uiText("workbench.capabilities.global-capabilities")}</option>${projects.map(item => `<option value="${e(item.project_id)}"${project?.project_id === item.project_id ? " selected" : ""}>${e(item.display_name)}</option>`).join("")}`;
   function scopeForm(): string {
-    return `<form class="capability-filters" action="/settings/${model.section}" method="get"><label>${uiText("workbench.capabilities.scope")}<select name="project" aria-label="${uiText("workbench.capabilities.capability-scope")}"><option value="">${uiText("workbench.capabilities.global-capabilities")}</option>${projects.map(item => `<option value="${e(item.project_id)}"${project?.project_id === item.project_id ? " selected" : ""}>${e(item.display_name)}</option>`).join("")}</select></label>${model.section === "library" ? `<label class="capability-search">${uiText("workbench.capabilities.search")}<input type="search" name="q" value="${e(model.query)}" placeholder="${uiText("workbench.capabilities.name-purpose-provider")}"></label><label>${uiText("workbench.capabilities.type")}<select name="kind"><option value="">${uiText("workbench.capabilities.all-types")}</option>${Object.keys(kinds).map(id => `<option value="${id}"${model.kind === id ? " selected" : ""}>${uiText.text(kinds[id]!)}</option>`).join("")}</select></label>` : ""}<button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.capabilities.update-list")}</button></form>`;
+    return `<form class="capability-filters" action="/settings/history" method="get"><label>${uiText("workbench.capabilities.scope")}<select name="project" aria-label="${uiText("workbench.capabilities.capability-scope")}">${projectOptions}</select></label><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.capabilities.update-list")}</button></form>`;
+  }
+  function libraryToolbar() {
+    const title = uiText("workbench.kit.all-capabilities");
+    const category = actionType || model.selected && model.kind ? "action" : model.kind || "all";
+    const tabs = model.preview ? "" : `<div class="kit-states" role="group" aria-label="${uiText("workbench.kit.filter-kind")}">${Object.entries(categories).map(([id, name]) =>
+      `<button type="button" data-kit-category="${id}" aria-pressed="${id === category}">${name}</button>`).join("")}</div>`;
+    return `<form class="kit-toolbar" action="/settings/library" method="get">
+      <header class="settings-page-heading"><h1>${title}</h1><span data-kit-count></span></header>
+      <select class="mw-select" data-slot="select" name="project" aria-label="${uiText("workbench.capabilities.capability-scope")}">${projectOptions}</select>
+      <span class="kit-search">${icon("search")}<input type="search" name="q" class="mw-input" data-slot="input" data-kit-search value="${e(model.query)}" placeholder="${uiText("workbench.capabilities.name-purpose-provider")}" aria-label="${uiText("workbench.capabilities.search")}"></span>
+      <span class="library-types"${category === "action" || model.preview ? "" : " hidden"}><select class="mw-select" data-slot="select" name="kind" aria-label="${uiText("workbench.capabilities.type")}"><option value="">${uiText("workbench.capabilities.all-types")}</option>${Object.keys(kinds).map(id => `<option value="${id}"${model.kind === id ? " selected" : ""}>${uiText.text(kinds[id]!)}</option>`).join("")}</select></span>
+      <button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.capabilities.update-list")}</button>
+    </form>
+    <div class="kit-tools">${tabs}<span class="kit-spacer"></span>
+      <a class="capability-rules-link mw-btn mw-btn--ghost mw-btn--sm" href="${href("library").replace("/settings/library", "/settings/judgment-rules")}">${uiText("workbench.capabilities.edit-judgment-rules")}</a>
+    </div>`;
   }
   function status(action: ActionView): string {
     return `<span class="capability-status${action.availability.available ? "" : " is-unavailable"}">${uiText(action.availability.available ? "workbench.capabilities.available" : "workbench.capabilities.unavailable")}</span>`;
@@ -74,30 +96,72 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
       ...(model.reported_usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong>${usage.detail ? `<span>${e(usage.detail)}</span>` : ""}<span>${e(usage.reporter)} · ${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}</span></li>`),
     ];
     const noPlaces = action.action.kind === "judgment" && !model.places?.length ? `<p>${uiText("workbench.capabilities.no-consumer-scenes-registered-scope-choose-project-check")}</p>` : "";
-    return `<section><h3>${uiText("workbench.capabilities.compatible-uses")}</h3>${available.length ? `<ul class="capability-uses">${available.join("")}</ul>` : `<p>${uiText("workbench.capabilities.only-its-own-plugin-uses-capability")}</p>`}${noPlaces}`
-      + `<h3>${uiText("workbench.capabilities.current-uses")}</h3>${used.length ? `<ul class="capability-uses">${used.join("")}</ul>` : `<p>${uiText("workbench.capabilities.nothing-scope-uses-yet")}</p>`}`
-      + (model.usage_issues ?? []).map(issue => `<p class="capability-unavailable" role="status">${e(issue)}</p>`).join("") + `</section>`;
+    const permissions = action.action.permissions.length
+      ? uiText("common.generated.formatted", { value: listArg(action.action.permissions) })
+      : uiText("workbench.capabilities.no-additional-permissions");
+    return `<dl class="capability-facts" aria-label="${uiText("workbench.capabilities.call-requirements")}">
+      <dt>${uiText("workbench.capabilities.compatible-uses")}</dt>
+      <dd>${available.length ? `<ul class="capability-uses">${available.join("")}</ul>` : uiText("workbench.capabilities.only-its-own-plugin-uses-capability")}${noPlaces}</dd>
+      <dt>${uiText("workbench.capabilities.capability-scope")}</dt>
+      <dd>${uiText(action.action.scope === "home" ? "workbench.capabilities.everywhere" : "workbench.capabilities.project")}</dd>
+      <dt>${uiText("workbench.capabilities.required-permissions")}</dt><dd>${permissions}</dd>
+      <dt>${uiText("workbench.capabilities.current-uses")}</dt>
+      <dd>${used.length ? `<ul class="capability-uses">${used.join("")}</ul>` : uiText("workbench.capabilities.nothing-scope-uses-yet")}
+      ${(model.usage_issues ?? []).map(issue => `<p class="capability-unavailable" role="status">${e(issue)}</p>`).join("")}</dd>
+      </dl>`;
   }
   function detail(action: ActionView): string {
     const properties = action.action.input_schema.properties as Record<string, Record<string, unknown>> | undefined;
     const required = action.action.input_schema.required as readonly string[] | undefined;
-    const schema = (label: string, value: unknown) => `<details class="capability-contract"><summary>${uiText(label)}</summary><pre>${e(JSON.stringify(value, null, 2))}</pre></details>`;
-    return `<article class="capability-detail"><a class="capability-back" href="${href("library", filters)}">${icon("back")}${uiText("workbench.capabilities.back-capabilities")}</a><header><div class="capability-detail-meta">${e(libraryProviderText(action))} · ${uiText(kinds[action.action.kind]!)} ${status(action)}</div><h2${titleId(action, "detail")}>${libraryTitle(action)}</h2>${libraryDescriptionText(action) === libraryTitleText(action) ? "" : `<p>${e(libraryDescriptionText(action))}</p>`}</header>${!action.availability.available ? `<p class="capability-unavailable" role="status">${e(actionRefusalText(action.availability, uiText.text))}</p>` : ""}
-      <section><h3>${uiText("workbench.capabilities.required-input")}</h3>${properties && Object.keys(properties).length ? `<dl class="capability-fields">${Object.entries(properties).map(([name, field]) => `<div><dt><code>${e(name)}</code><small>${uiText(required?.includes(name) ? "workbench.capabilities.required" : "workbench.capabilities.optional")}</small></dt><dd>${e(typeof (field.description ?? field.title) === "string" ? String(field.description ?? field.title) : field.type ?? uiText.text("workbench.capabilities.structured-input"))}</dd></div>`).join("")}</dl>` : `<p>${uiText("workbench.capabilities.review-input-contract-supply-required-parameters")}</p>`}${schema("workbench.capabilities.view-input-contract", action.action.input_schema)}${action.action.output_schema ? schema("workbench.capabilities.view-result-contract", action.action.output_schema) : `<p>${uiText("workbench.capabilities.capability-does-not-declare-fixed-result-structure")}</p>`}</section>
-      ${uses(action)}
-      <section><h3>${uiText("workbench.capabilities.call-requirements")}</h3><p>${uiText("workbench.capabilities.scope-2", { scope: uiText.text(action.action.scope === "home" ? "workbench.capabilities.everywhere" : "workbench.capabilities.project") })}</p><p>${uiText("workbench.capabilities.required-permissions", { permissions: action.action.permissions.length ? listArg(action.action.permissions) : uiText.text("workbench.capabilities.no-additional-permissions") })}</p><details class="capability-contract"><summary>${uiText("workbench.capabilities.capability-identity")}</summary><p><code>${e(action.capability_id)}</code></p></details></section></article>`;
+    const schema = (label: string, value: unknown) => `<details class="mw-disclosure capability-contract"><summary>${uiText(label)}</summary><pre>${e(JSON.stringify(value, null, 2))}</pre></details>`;
+    const fields = properties && Object.keys(properties).length
+      ? `<dl class="capability-fields">${Object.entries(properties).map(([name, field]) => `<div><dt><code>${e(name)}</code><small>${uiText(required?.includes(name) ? "workbench.capabilities.required" : "workbench.capabilities.optional")}</small></dt><dd>${e(typeof (field.description ?? field.title) === "string" ? String(field.description ?? field.title) : field.type ?? uiText.text("workbench.capabilities.structured-input"))}</dd></div>`).join("")}</dl>`
+      : `<p>${uiText("workbench.capabilities.review-input-contract-supply-required-parameters")}</p>`;
+    return `<article class="capability-detail"><a class="capability-back" href="${href("library", filters)}">${icon("back")}${uiText("workbench.capabilities.back-capabilities")}</a>
+      <header><h2${titleId(action, "detail")}>${libraryTitle(action)}</h2>
+        <div class="capability-detail-meta kit-source">${status(action)}<span>${uiText(kinds[action.action.kind]!)}</span><span>${e(libraryProviderText(action))}</span></div>
+        ${libraryDescriptionText(action) === libraryTitleText(action) ? "" : `<p class="kit-description">${e(libraryDescriptionText(action))}</p>`}</header>
+      ${!action.availability.available ? `<p class="capability-unavailable" role="status">${e(actionRefusalText(action.availability, uiText.text))}</p>` : ""}
+      <section class="mw-section-well kit-records">${uses(action)}
+      <details class="mw-disclosure capability-contract">
+        <summary>${uiText("workbench.capabilities.technical-details")}</summary>
+        <p>${uiText("workbench.capabilities.capability-identity")} <code>${e(action.capability_id)}</code></p>
+        <h3>${uiText("workbench.capabilities.required-input")}</h3>${fields}
+        ${schema("workbench.capabilities.view-input-contract", action.action.input_schema)}
+        ${action.action.output_schema ? schema("workbench.capabilities.view-result-contract", action.action.output_schema) : `<p>${uiText("workbench.capabilities.capability-does-not-declare-fixed-result-structure")}</p>`}
+      </details></section></article>`;
   }
   function library(): string {
     const needle = model.query.trim().toLocaleLowerCase();
     const actions = model.actions.filter(item => {
-      if (model.kind && item.action.kind !== model.kind) return false;
+      if (actionType && item.action.kind !== actionType) return false;
       if (!needle) return true;
       const words = [item.action.title, libraryTitleText(item), item.action.description, libraryDescriptionText(item),
         item.provider.title, libraryProviderText(item), item.capability_id];
       for (const names of model.library_names ?? []) words.push(names.get(item) ?? "");
       return words.join(" ").toLocaleLowerCase().includes(needle);
     });
-    return `<section class="capability-library${(model.selected || model.selection_error) ? " has-selection" : ""}"><header class="capability-heading"><div class="settings-heading-title"><h1>${uiText("workbench.kit.all-capabilities")}</h1></div><a class="capability-rules-link" href="${href("library").replace("/settings/library", "/settings/judgment-rules")}">${uiText("workbench.capabilities.edit-judgment-rules")}</a><p>${uiText("workbench.capabilities.see-what-each-capability-does-what-requires")}</p>${model.preview ? `<p role="status">${uiText("workbench.capabilities.interactive-preview-sample-data-no-real-operations")}</p>` : ""}${scopeForm()}</header><div class="capability-browser"><section class="capability-index" aria-label="${uiText("workbench.capabilities.capabilities-2")}"><p class="capability-count" role="status">${uiText("workbench.capabilities.count-count", { count: actions.length })}</p><nav>${actions.map(action => `<a class="capability-row" href="${href("library", { ...filters, action: action.capability_id, provider: action.provider.provider_id })}"${action.capability_id === model.selected?.capability_id && action.provider.provider_id === model.selected.provider.provider_id ? ' aria-current="true"' : ""}><span><strong${titleId(action, "index")}>${libraryTitle(action)}</strong></span>${status(action)}</a>`).join("")}</nav>${actions.length ? "" : `<div class="settings-empty"><strong>${uiText(model.actions.length ? "workbench.capabilities.no-matching-capabilities" : "workbench.capabilities.no-capabilities-scope")}</strong><span>${uiText("workbench.capabilities.try-another-search-choose-different-project")}</span></div>`}</section>${model.selected ? detail(model.selected) : `<div class="capability-empty">${model.selection_error ? `<a class="capability-back" href="${href("library", filters)}">${uiText("workbench.capabilities.back-capabilities")}</a>` : ""}<h2>${uiText(model.selection_error ? "workbench.capabilities.capability-unavailable" : "workbench.capabilities.select-capability")}</h2><p>${e(model.selection_error ?? uiText.text("workbench.capabilities.review-its-purpose-required-input-current-uses"))}</p></div>`}</div></section>`;
+    const rows = actions.map(action => {
+      const target = href("library", { ...filters, action: action.capability_id, provider: action.provider.provider_id });
+      const current = action.capability_id === model.selected?.capability_id && action.provider.provider_id === model.selected.provider.provider_id;
+      const provider = e(libraryProviderText(action));
+      return `<a class="capability-row" href="${target}" data-purpose="${e(libraryDescriptionText(action))}"${current ? ' aria-current="true"' : ""}><small title="${provider}">${provider}</small><strong${titleId(action, "index")}>${libraryTitle(action)}</strong>${status(action)}</a>`;
+    });
+    const empty = `<div class="settings-empty"><strong>${uiText(model.actions.length ? "workbench.capabilities.no-matching-capabilities" : "workbench.capabilities.no-capabilities-scope")}</strong><span>${uiText("workbench.capabilities.try-another-search-choose-different-project")}</span></div>`;
+    const error = model.selection_error ? `<div class="capability-empty"><a class="capability-back" href="${href("library", filters)}">${uiText("workbench.capabilities.back-capabilities")}</a><h2>${uiText("workbench.capabilities.capability-unavailable")}</h2><p>${e(model.selection_error)}</p></div>` : "";
+    // Keep the host-rendered links usable on their own, including the static catalog preview.
+    const live = !model.preview && !model.selection_error && (!model.selected || actions.includes(model.selected));
+    return `<section class="settings-document kit-library kit-settings capability-library${model.selected || error ? " kit-reading" : ""}" ${live ? 'data-kit-settings data-kit-section="library"' : ""} data-project="${e(project?.project_id ?? "")}" aria-label="${uiText("workbench.capabilities.capabilities-2")}">
+      ${libraryToolbar()}
+      <div data-kit-notice hidden></div><div data-kit-body></div>
+      <div class="capability-index">
+        ${model.preview ? `<p role="status">${uiText("workbench.capabilities.interactive-preview-sample-data-no-real-operations")}</p>` : ""}
+        ${model.selected ? detail(model.selected) : error}
+        <p class="capability-count" role="status">${uiText("workbench.capabilities.count-count", { count: actions.length })}</p>
+        <nav>${rows.join("")}</nav>${rows.length ? "" : empty}
+      </div>
+      <p class="kit-note library-note">${uiText("workbench.capabilities.see-what-each-capability-does-what-requires")}</p>
+    </section>`;
   }
   function history(): string {
     const calls = model.calls ?? [];

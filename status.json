@@ -1,6 +1,6 @@
 {
   "revision": "ebc5d349dbbde1a7d1afe5c10ab1e7b33aebe575",
-  "generatedAt": "2026-12-29T14:31:50Z",
+  "generatedAt": "2026-12-29T14:43:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10161,6 +10161,10 @@
     {
       "number": 4623,
       "title": "测试：盖住「开启插件」的用例只数开启请求，修偶发失败"
+    },
+    {
+      "number": 4626,
+      "title": "修复工作台标签页聚焦时的双重描边"
     }
   ]
 }

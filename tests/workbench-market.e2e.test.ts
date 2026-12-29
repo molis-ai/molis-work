@@ -16,6 +16,23 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const plugin = builtinPluginUuid("todo");
   const card = '[data-market-plugin="' + plugin + '"]';
+  const checkActions = async (count: 1 | 2 | 3) => {
+    const rows = await evaluate<{ top: number; bottom: number }[]>(`(() => {
+      const card = document.querySelector('${card}');
+      return [card.querySelector(".plugin-market-copy"), ...card.querySelectorAll("button")]
+        .filter(node => node.checkVisibility()).map(node => {
+          const { top, bottom } = node.getBoundingClientRect();
+          return { top, bottom };
+        });
+    })()`);
+    const [copy, ...actions] = rows;
+    assert.equal(actions.length, count);
+    const top = Math.max(...actions.map(r => r.top));
+    const bottom = Math.min(...actions.map(r => r.bottom));
+    assert.ok(top < bottom, "the actions share a row");
+    if (count === 3) assert.ok(actions.every(r => r.top >= copy.bottom), "three actions go below the description");
+    else assert.ok(top < copy.bottom && bottom > copy.top, "one or two actions stay beside the description");
+  };
   for (const lang of ["zh", "en", "ja"]) {
     await setViewport(1440, 900);
     await open("/locale?lang=" + lang + "&next=" + encodeURIComponent("/projects/" + projectId + "/"));
@@ -57,6 +74,7 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
           assert.ok(group.overflow <= 1 && group.revealed === 0, at);
         }
         if (width === 390) assert.ok(layout.scrolled, at);
+        if (width === 1440) await checkActions(1);
         if (shouldSaveReviewScreenshots()) {
           await mkdir(REVIEW_EVIDENCE, { recursive: true });
           const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
@@ -87,6 +105,7 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
   await click(card + " [data-market-membership=available]");
   await waitFor(`document.querySelector('${card} [data-market-membership=added]:enabled') && document.querySelector('${card} [data-market-open]').checkVisibility()`, 30_000);
   assert.ok(await evaluate("window.landed"), "the card of the newly added plugin receives the landing feedback");
+  await checkActions(2);
   const installed = "[data-market-installed]";
   const shortcut = `[data-market-focus="${plugin}"]`;
   await waitFor(`document.querySelector('${installed} summary')?.checkVisibility()`);
@@ -103,7 +122,23 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
     await command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, sessionId);
   }
   await waitFor(`document.activeElement.matches('${card} [data-market-open]')`);
+  // Only the update list is a fixture. The market reads the installed project and renders all three actions.
+  await evaluate(`(() => {
+    const transport = window.molisWorkUiTransport;
+    window.molisWorkUiTransport = (url, options) => {
+      if (options.method !== "GET" || !new URL(url).pathname.endsWith("/api/plugins/runtime/updates")) return transport?.(url, options);
+      window.molisWorkUiTransport = transport;
+      return Promise.resolve(Response.json({ updates: [{ plugin_id: "${plugin}" }] }));
+    };
+    document.dispatchEvent(new CustomEvent("molis-work:plugins-changed"));
+  })()`);
+  await waitFor(`document.querySelector('${card} [data-market-upgrade]:enabled')?.checkVisibility()`);
+  await checkActions(3);
   await setViewport(390, 840, true);
+  assert.ok(await evaluate(`(() => {
+    const card = document.querySelector('${card}');
+    return card.scrollWidth <= card.clientWidth + 1 && [...card.querySelectorAll("button")].every(button => button.checkVisibility());
+  })()`), "all three actions fit the narrow card");
   for (const selector of [installed + " summary", shortcut]) {
     assert.ok(await evaluate(`document.querySelector('${selector}').getBoundingClientRect().height >= 44`), selector);
   }

@@ -972,8 +972,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   }
   ${WORKBENCH} .plugin-market-body .mw-card:hover { border-color: var(--line-strong); }
   /* A card with a third action keeps its description readable and moves the actions to a row of their own. */
-  ${WORKBENCH} .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
-  ${WORKBENCH} .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
+  ${WORKBENCH} .plugin-market-body .mw-card:has(> :nth-child(3 of .mw-btn:not([hidden]))) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
   ${WORKBENCH} .plugin-market-icon { border-radius: 8px; background: var(--nav-hover); color: var(--ink-soft); }
   ${WORKBENCH} .plugin-market-installed-row > * { transition: border-color var(--dur-hover) var(--ease-quint); }
 

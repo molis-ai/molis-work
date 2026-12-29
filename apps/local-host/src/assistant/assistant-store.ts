@@ -1,7 +1,7 @@
 import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { workPartition, workReference } from "./assistant-service-shared.js";
 import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "../change-undos.js";
 import path from "node:path";
@@ -21,7 +21,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { createAssistantSearch, type AssistantSearchIndex } from "./assistant-search.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantWorkCard, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -130,9 +130,13 @@ export interface StoredRound {
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
   opening?: { kind: "page"; event: import("./assistant-inputs.js").PageEvent } | { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" | "subtask-update" }
-    | { kind: "handback"; title: string; results: string[]; pending: number }
+    | { kind: "handback"; title: string; results: string[]; pending: number } | { kind: "delegation"; person_said: readonly string[] }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] };
   text: string;
+  /** Whom the person named with it. */
+  hand_to?: readonly import("@molis-ai/molis-work-contracts/services/assistant").AssistantNamed[];
+  /** What the person sent while it ran, each by the key its words went into the round with: what came along, and whom they named. */
+  added?: ReadonlyArray<{ readonly key: string; readonly materials: readonly AssistantMaterial[]; readonly hand_to?: StoredRound["hand_to"] }>;
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;
   started_at: string;
@@ -195,6 +199,8 @@ export interface StoredCard {
    * actions in the work's scope, never through the Assistant's. Nothing else sets it: not a page's card, not a round's suggestion.
    */
   runs_as?: "person";
+  /** The card of several things it stands on (`AssistantWorkCard`). */
+  on_card?: string;
   created_at: string;
   updated_at: string;
 }
@@ -206,14 +212,13 @@ function readWorkCards(db: DatabaseSync, workId: string, latestPersonProvider: s
   return rows.map(row => JSON.parse(String(row.body)) as StoredCard);
 }
 
-function roundWithAttachmentRefs(round: StoredRound): StoredRound {
-  const materials = round.materials.map(item => {
-    if (!item.file_attachment) return item;
-    const { text: _text, ...reference } = item;
-    return reference;
-  });
-  return { ...round, materials };
-}
+/** A file's text stays with the file: here is only which one it is. */
+const attachmentRefs = (materials: readonly AssistantMaterial[]): AssistantMaterial[] => materials.map(item => {
+  if (!item.file_attachment) return item;
+  const { text: _text, ...reference } = item;
+  return reference;
+});
+const roundWithAttachmentRefs = (round: StoredRound): StoredRound => ({ ...round, materials: attachmentRefs(round.materials) });
 
 export function readStoredWork(body: unknown): StoredWork {
   const work = JSON.parse(String(body)) as StoredWork;
@@ -299,9 +304,13 @@ class AssistantStoreEntries {
   /** Close readers before project deletion begins clearing related resources. */
   removing(workId: string): void { this.emitChange(workId, "removed"); }
 
-  addCard(card: StoredCard): StoredCard {
+  private keepCard(card: StoredCard): void {
     this.db.prepare("INSERT INTO assistant_cards(card_id,work_id,revision,status,created_at,body) VALUES (?,?,?,?,?,?)")
       .run(card.card_id, card.work_id, card.revision, card.status, card.created_at, JSON.stringify(card));
+  }
+
+  addCard(card: StoredCard): StoredCard {
+    this.keepCard(card);
     this.emitChange(card.work_id);
     return card;
   }
@@ -314,6 +323,33 @@ class AssistantStoreEntries {
     const row = this.db.prepare("SELECT body FROM assistant_cards WHERE work_id=? AND card_id=?").get(workId, cardId);
     if (!row) throw assistantErrors.not_found("Suggestion no longer available", { key: "workbench.assistant.error.suggestion-gone" });
     return JSON.parse(String(row.body)) as StoredCard;
+  }
+
+  /** The card and the actions that stand on it, written together. */
+  addWorkCard(workId: string, card: AssistantWorkCard, actions: readonly StoredCard[]): AssistantWorkCard {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const action of actions) this.keepCard(action);
+      this.db.prepare("INSERT INTO assistant_work_cards(card_id,work_id,revision,created_at,body) VALUES (?,?,?,?,?)").run(card.card_id, workId, card.revision, card.created_at, JSON.stringify(card));
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    this.emitChange(workId);
+    return card;
+  }
+
+  workCards(workId: string): AssistantWorkCard[] {
+    return (this.db.prepare("SELECT body FROM assistant_work_cards WHERE work_id=? ORDER BY created_at, card_id").all(workId) as { body: string }[]).map(row => JSON.parse(row.body) as AssistantWorkCard);
+  }
+
+  /** The person's own change to what is on the card or in which order, on the card as they saw it. */
+  updateWorkCard(workId: string, cardId: string, expected: number, patch: Partial<Pick<AssistantWorkCard, "items" | "kept">>): AssistantWorkCard {
+    const card = this.workCards(workId).find(one => one.card_id === cardId);
+    if (!card) throw assistantErrors.not_found("Card no longer available", { key: "workbench.assistant.error.suggestion-gone" });
+    const next: AssistantWorkCard = { ...card, ...patch, revision: expected + 1 };
+    if (!this.db.prepare("UPDATE assistant_work_cards SET revision=?, body=? WHERE card_id=? AND work_id=? AND revision=?").run(next.revision, JSON.stringify(next), cardId, workId, expected).changes)
+      throw assistantErrors.conflict("Card changed meanwhile", { key: "workbench.assistant.error.card-refresh" });
+    this.emitChange(workId);
+    return next;
   }
 
   /** Compare-and-set on the card's revision: two clicks, two tabs or a retry after a restart claim it once. */
@@ -512,9 +548,18 @@ export class AssistantStore extends AssistantStoreEntries {
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    const joined = this.joining.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId); this.joining.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
-    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(made ? { made } : {}), ...(path ? { path } : {}) })));
+    const joined = this.joining.get(round.run_id), added = this.adding.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId); this.joining.delete(round.run_id); this.adding.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
+    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(added ? { added } : {}), ...(made ? { made } : {}), ...(path ? { path } : {}) })));
     this.emitChange(workId, "round");
+  }
+
+  private readonly adding = new Map<string, NonNullable<StoredRound["added"]>>();
+  /** What came with words the person sent into a running round, or that wait for the one after it. */
+  addToRound(workId: string, runId: string, { materials, ...more }: NonNullable<StoredRound["added"]>[number]): void {
+    const added = { ...more, materials: attachmentRefs(materials) };
+    const round = this.round(workId, runId);
+    if (!round) { this.adding.set(runId, [...this.adding.get(runId) ?? [], added]); return; }
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, added: [...round.added ?? [], added] }), workId, runId);
   }
 
   private readonly joining = new Map<string, AssistantMaterial[]>();
@@ -718,7 +763,7 @@ export function recoverAssistantDrafts(
   db: PartitionLibrary["reader"],
   readHeld: (raw: unknown) => string[],
 ): RecoveredAssistantDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
+  if (!sqliteTableExists(db, "assistant_works")) return [];
   const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
     json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_base') AS draft_base,
     json_extract(body,'$.draft_revision') AS revision,

@@ -1,3 +1,4 @@
+import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -37,16 +38,16 @@ const lineFailure = zh("workbench.project-arrival-http.can-t-read-project-summar
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 /** What was kept of the seeded project when it was last open: every kind of row, and one title longer than its place. */
 const FRONT = "确认周六入场指引，时间和入口都改了";
-const keptLine = () => ({ read_at: hoursAgo(1), waiting: 2, past: { title: "开发者排好了两个场次", at: hoursAgo(26) },
-  now: { title: FRONT, reason: { code: "asked", who: "编辑", since: hoursAgo(3) }, said: "", matter: "河岸放映会", open: { surface: builtinPluginUuid("goals"), id: "guide", title: "入场指引" }, source: { icon: "document", title: "Pages" } },
+const keptLine = (): ProjectLine => ({ read_at: hoursAgo(1), waiting: 2, yours: 2, past: { title: "开发者排好了两个场次", at: hoursAgo(26) },
+  now: { title: FRONT, subjects: [], reason: { code: "asked", who: "编辑", since: hoursAgo(3) }, said: "", matter: "河岸放映会", open: { surface: builtinPluginUuid("goals"), id: "guide", title: "入场指引" }, source: { icon: "document", title: "Pages" } },
   rows: [
-    { title: "给报名页加场次选择，同时核对每一场的人数上限和候补规则，改完要再通知一遍志愿者", way: { code: "waiting", reason: { code: "asked", who: "开发者", since: hoursAgo(50) } }, open: null },
-    { title: "场地方在回：露台能用到几点", way: { code: "running", who: "助理" }, open: null },
-    { title: "放映后收反馈", way: { code: "dated", at: hoursAgo(-48) }, open: null },
+    { title: "给报名页加场次选择，同时核对每一场的人数上限和候补规则，改完要再通知一遍志愿者", subjects: [], way: { code: "waiting", reason: { code: "asked", who: "开发者", since: hoursAgo(50) } }, open: null },
+    { title: "场地方在回：露台能用到几点", subjects: [], way: { code: "running", who: "助理" }, open: null },
+    { title: "放映后收反馈", subjects: [], way: { code: "dated", at: hoursAgo(-48) }, open: null },
   ] });
 
 /** The seeded project (with goals), three empty ones, and the chooser's own memory of when each was opened. */
-async function openChooser(t: TestContext) {
+async function openChooser(t: TestContext, line = keptLine()) {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return null;
   const { homeDirectory, projectId } = browser;
@@ -57,7 +58,7 @@ async function openChooser(t: TestContext) {
   mkdirSync(join(homeDirectory, "config"), { recursive: true });
   const memory = { schema_version: 1, last_project_id: projectId!, projects: {
     // Under an hour ago: two hours ago is yesterday when the test runs just after midnight.
-    [projectId!]: { last_opened_at: hoursAgo(1 / 3), description: "把目录交互的每一步都在真实浏览器里走一遍，确认它们顺手。", line: keptLine() },
+    [projectId!]: { last_opened_at: hoursAgo(1 / 3), description: "把目录交互的每一步都在真实浏览器里走一遍，确认它们顺手。", line },
     [others[0]!]: { last_opened_at: hoursAgo(30), description: null },
     [others[1]!]: { last_opened_at: hoursAgo(200), description: null },
   } };
@@ -99,6 +100,8 @@ async function openChooser(t: TestContext) {
   const open = async (path = "/", mode: "pass" | "hold" | "fail" = "pass") => {
     await briefs(mode);
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
+    // The initial line is server-rendered. The chooser sets the letters after it binds the arrow keys.
+    await waitFor("document.querySelector('#row-personal .credit-letter')");
   };
   const settled = () => waitFor("document.querySelector('#chooser-line :is(.credits-say, .mt-line)') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
   return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory, remember, openInHost };
@@ -579,6 +582,34 @@ test("the personal space opens from the list with one click", { timeout: 60_000 
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
 });
 
+test("a live project shows its running indicator beside the name when nothing is waiting", { timeout: 90_000 }, async t => {
+  const line = keptLine();
+  const chooser = await openChooser(t, { ...line, waiting: 0, yours: 0, now: null, rows: line.rows.filter(row => row.way.code === "running") });
+  if (!chooser) return;
+  await chooser.openInHost(chooser.projectId);
+  chooser.remember();
+  const rowId: string = "row-" + chooser.projectId;
+  for (const width of [1440, 390]) {
+    await chooser.view(width);
+    await chooser.open("/", "hold");
+    await chooser.settled();
+    const mark: { visible: boolean; fits: boolean; count: boolean; followsText: boolean; stroke: number } = await chooser.evaluate(`(() => {
+      const row = document.getElementById(${JSON.stringify(rowId)}), icon = row.querySelector('[data-running] svg');
+      const box = icon.getBoundingClientRect(), parent = row.getBoundingClientRect();
+      const size = parseFloat(getComputedStyle(row.querySelector('.credit-name')).fontSize) + 2;
+      const segment = icon.querySelector('[data-ring-segments] path');
+      const stroke = parseFloat(getComputedStyle(segment).strokeWidth) * box.width / icon.viewBox.baseVal.width;
+      return { visible: icon.checkVisibility() && box.width > 0 && box.height > 0,
+        followsText: Math.abs(box.width - size) < 0.1 && Math.abs(box.height - size) < 0.1, stroke,
+        fits: box.left >= parent.left && box.right <= parent.right && box.top >= parent.top && box.bottom <= parent.bottom,
+        count: row.querySelector('[data-waiting]').checkVisibility() };
+    })()`);
+    assert.ok(mark.visible && mark.fits && mark.followsText, JSON.stringify({ width, mark }));
+    assert.ok(mark.stroke >= 1.4, String(mark.stroke));
+    assert.equal(mark.count, false, String(width));
+  }
+});
+
 test("reading the open projects again fails quietly over what was kept; a line that never came says so, and retry reads it", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
@@ -593,6 +624,7 @@ test("reading the open projects again fails quietly over what was kept; a line t
   await press("Home");
   assert.ok((await evaluate<string>(lineText)).includes(FRONT), "the one that was kept stands as it was");
   assert.equal(await evaluate("document.querySelector('.credit[aria-current] [data-waiting]').textContent"), "2");
+  assert.equal(await evaluate("document.querySelector('.credit[aria-current] [data-running]').checkVisibility()"), false, "the count takes precedence");
   await press("End");
   await briefs("pass");
   // A typed Enter (a key with its character), which presses a button as a person's would.

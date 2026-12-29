@@ -7,7 +7,7 @@ import { shippedPack } from "./fixtures/shipped-language-file.js";
 import { installTextForTest, pluginTextOwner, presentationBlockSubject, renderPresentationBlock } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listBlocks, readBlocks, type SurfaceBlockPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 
-// Decision 130: a plugin says which figures, series and pictures it gives, the platform says how they can be drawn and draws them.
+// Decision 132: a plugin says which figures, series and pictures it gives, the platform says how they can be drawn and draws them.
 const WEATHER = "5d0f2b0e-6a51-4a7b-9f0e-2a7f0f1d9c33", locales = { default: "en", available: ["en"], text_prefix: "weather" };
 const days = definePresentationBlockAction("weather.block.days", "series", "Days", ["weather:read"]);
 const now = definePresentationBlockAction("weather.block.now", "value", "Now", ["weather:read"], { of: "city" });
@@ -164,4 +164,18 @@ test("one block that cannot be shown says why and costs the others nothing", asy
     const other = service({ views: [view(days as ActionDefinition, change)] });
     assert.deepEqual([await listBlocks(other.ports), (await readBlocks([want("days")], other.ports))[0]!.state, other.asked], [[], "unreadable", []]);
   }
+});
+
+test("an exact figure preserves all digits and cannot be used for floating point progress or comparisons", t => {
+  t.after(english());
+  const problems = (answer: PresentationBlockAnswer) => presentationBlockProblems({ gives: "value" }, {}, answer);
+  for (const decimal of ["9007199254740993", "0.0001", "-0.0001"]) {
+    const exact = { as_of, value: { decimal } };
+    assert.deepEqual(problems(exact), []);
+    assert.deepEqual(presentationBlockLooks("value", exact), ["figure"]);
+    assert.ok(draw(exact, "value").includes(decimal));
+    assert.ok(problems({ ...exact, max: 4 }).length);
+    assert.ok(problems({ ...exact, previous: { value: 1, label: { literal: "Prior" } } }).length);
+  }
+  for (const decimal of ["", "-", "1e3", "NaN", "3.4.5", "01", "1,000"]) assert.ok(problems({ as_of, value: { decimal } }).length);
 });

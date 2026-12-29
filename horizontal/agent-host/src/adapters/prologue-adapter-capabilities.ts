@@ -8,6 +8,7 @@ import type {
   AgentRuntimeCapabilityMatrix,
   AgentRuntimeDescriptor,
   AgentSessionView,
+  AgentSubagentRequestResult,
   AgentSubagentsCapability,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentConversationCapability, AgentConversationCompactResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -64,6 +65,10 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
     if (store.startingSessions.has(sessionId)) throw agentErrors.session_busy("The subtask session is starting", { key: "workbench.agent-host.error.subtask-starting" });
     return store.withSessionHeld(sessionId, work);
   };
+  const receipt = async (run: AgentRunRef, result: AgentSubagentRequestResult) => {
+    if (result.state === "applied" && result.answer_delivery === "queued") await store.refreshRecovery(run.session_id);
+    return result;
+  };
   return {
     list: async run => { await read(run); return subagents.list(run); },
     ...(subagents.listForRuns ? { listForRuns: parents => subagents.listForRuns!(parents, read) } : {}),
@@ -83,10 +88,14 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
     ...(subagents.assertCurrent ? { assertCurrent: (...args) => subagents.assertCurrent!(...args) } : {}),
     ...(subagents.command ? { command: async (run, id, input, control) => {
       await read(run);
-      if (input.kind !== "continue" && input.kind !== "retry" && input.kind !== "resume-answer") return subagents.command!(run, id, input, control);
+      if (input.kind === "resume-answer") await store.refreshRecovery(run.session_id);
+      if (input.kind !== "continue" && input.kind !== "retry" && input.kind !== "resume-answer") return receipt(run, await subagents.command!(run, id, input, control));
       return hold(subagents.sessionOf(run, id), () => subagents.command!(run, id, input, control));
     } } : {}),
-    ...(subagents.checkRequest ? { checkRequest: async (run, id, request, actor) => { await read(run); return subagents.checkRequest!(run, id, request, actor); } } : {}),
+    ...(subagents.checkRequest ? { checkRequest: async (run, id, request, actor) => {
+      await read(run);
+      return receipt(run, await subagents.checkRequest!(run, id, request, actor));
+    } } : {}),
 
   };
 }

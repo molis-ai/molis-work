@@ -16,6 +16,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { decideMemoryForgetting, decodeMemoryForgetting } from "./memory-forgetting.js";
 import { memoryErrors, sameFileStat, withoutContent } from "../support.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * The Host's memory ledger: what the platform knows around Prologue memory entries, in the unified `home` block
@@ -127,7 +128,7 @@ export function inspectMemoryLedgerSnapshot<T>(homeDirectory: string, read: (db:
     if (homeSpace && !isDeepStrictEqual(databaseSpace, homeSpace)) throw inspectionErrors.invalid("Memory ledger space differs from the Home", { key: "common.error.invalid" });
     if (db.prepare("PRAGMA integrity_check").all().some(row => Object.values(row).some(value => value !== "ok"))
       || db.prepare("PRAGMA foreign_key_check").all().length) throw inspectionErrors.invalid("Memory ledger integrity check failed", { key: "common.error.invalid" });
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_switches'").get()) return undefined;
+    if (!sqliteTableExists(db, "memory_switches")) return undefined;
     const result = read(db);
     if (!unchanged()) throw inspectionErrors.changed("Memory ledger changed during inspection", { key: "common.error.conflict" });
     return result;

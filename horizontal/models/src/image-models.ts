@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { isImageModelApiFormat, type ModelChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -66,7 +66,6 @@ export function imageModelStatus(home: string): { choices: (ModelChoice & { labe
     current: standing ? choice(standing) : null, ...(gone === undefined ? {} : { unavailable: { label: gone } }) };
 }
 
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /**
  * One image model as a generation reaches it. `revision` moves with anything a request is sent by (`modelSendBinding`), for the check
@@ -76,12 +75,12 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 export function imageModelAccess(home: string, selection: ModelChoice): { available: boolean; revision: string; authorization_id: string | null;
   target?: { readonly provider: ModelProviderRecord; readonly connection_id: string; resolveCredential(): string | null } } {
   const service = imageServices(home).find(row => row.provider.provider_id === selection.provider_id);
-  if (!service?.keyed) return { available: false, revision: digest([selection.provider_id, selection.model_id]), authorization_id: null };
+  if (!service?.keyed) return { available: false, revision: sha256Json([selection.provider_id, selection.model_id]), authorization_id: null };
   const { provider, keyed: { connection_id, credential_snapshot } } = service;
   const available = provider.models.some(model => model.enabled && model.model_id === selection.model_id);
   return {
-    available, revision: digest([available, modelSendBinding(home, { provider, model_id: selection.model_id, connection_id, credential_snapshot })]),
-    authorization_id: digest([provider.provider_id, new URL(provider.base_url).origin, provider.credential_ref, credential_snapshot, connection_id, connectorChangeMark(home, connection_id)]),
+    available, revision: sha256Json([available, modelSendBinding(home, { provider, model_id: selection.model_id, connection_id, credential_snapshot })]),
+    authorization_id: sha256Json([provider.provider_id, new URL(provider.base_url).origin, provider.credential_ref, credential_snapshot, connection_id, connectorChangeMark(home, connection_id)]),
     // The secret port gives the key only while its connection is pinned to this very record's origin.
     ...(available ? { target: { provider, connection_id, resolveCredential: () => createModelSecretPort(home).get(provider.credential_ref, provider) } } : {}),
   };

@@ -272,7 +272,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     island.toggleAttribute("data-incognito", quiet);
     input.readOnly = !!work?.reply_target;
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
-    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : quiet ? readText("workbench.memory-page.incognito-say") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title }) : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
+    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : quiet ? readText("workbench.memory-page.incognito-say") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title }) : hint || (work && !composer.handsOn() ? readText("workbench.assistant-island.say-plain") : readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say"));
     if (sync) composer.syncComposer();
   };
   keyless?.addEventListener?.("change", () => paintAim(), { signal: lifetime.signal });
@@ -292,9 +292,12 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     draw: () => { board.draw(); display.stepRow?.paint(); }, render: () => renderer.render(), writing: () => Boolean(input.value) || composer.hasMaterials(), fold: () => setPanel(false),
     reveal: () => { if (layout.spacious() && !layout.sideOpen()) layout.setSide(true); } });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
+  /** Only a panel over the page needs to make way for what is opened. */
+  const makeWay = () => { if (!panel.hasAttribute("data-paired")) setPanel(false); };
   const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
     // What the person is writing, and what waits with it, stays in the box.
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
+    objects: { row: (subject) => acts.row(subject), peek: (subject, trigger) => acts.peek(subject, trigger), here: () => acts.canPeek() }, inPartition, fold: () => makeWay(),
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   session.signal.addEventListener("abort", mountTurnIndex(thread, {
     label: readText("common.conversation.index"),
@@ -302,9 +305,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     round: ":scope > [data-round]", prompt: ":scope > :is(.assistant-msg--user,.assistant-msg--host)", reply: ":scope > .assistant-msg--assistant",
     go(top) { const owner = conversation.scrollOwner(); if (owner) owner.restore(top); else thread.scrollTop = top; },
   }), { once: true });
-  const acts = createTurnActs({ thread, panel, session, api, host, readText, kit, showObject: conversation.showObject,
-    // Only a panel over the page needs to make way for the opened document.
-    fold: () => { if (!panel.hasAttribute("data-paired")) setPanel(false); },
+  const acts = createTurnActs({ thread, panel, session, api, host, readText, kit, showObject: conversation.showObject, objectsChanged: () => conversation.refreshWorkCards(),
+    fold: () => makeWay(),
     openThere: (open, title, project) => { setPanel(false); if (host.openItem && session.project?.id === project) host.openItem(open.surface, open.id, title); else conversation.openOnItsPage(open, title, project); },
     adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
   const library = createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside: () => panel.dataset.side === "open", loadMore: () => renderer.moreObjects() });
@@ -342,7 +344,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
   const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
-  const composer = createComposer({ api, permissions, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
+  const composer = createComposer({ api, permissions, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, store, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, and a message whose fate is not known yet stay where they are. */
   const carries = () => !session.curId && !drafts.draftFor(null).sending;

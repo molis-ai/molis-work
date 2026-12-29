@@ -74,10 +74,6 @@ export function resolveMolisWorkHome(): string {
   return resolveHomeDirectory(readProductEnv("HOME") ?? defaultHomeDirectory());
 }
 
-export function resolveProjectDatabaseFile(directory: string): string {
-  return path.join(directory, PROJECT_DATABASE_FILENAME);
-}
-
 /**
  * The Home's platform security directory: the SecretStore's `secrets.json`, its lock and file key, and the sealed evidence bodies
  * (`evidence/`). It is the platform's, not a plugin's (BL-b44-feed-home-dir-and-styles).

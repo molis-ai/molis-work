@@ -9,8 +9,6 @@ export function ruleFunctionKey(reference: { readonly provider_id?: string; read
 // A plugin's own uses and options (Feed's capture, Inbox's next step) are declared and exported by that plugin (M9); this contract
 // keeps the platform's use (Home) and the general shapes.
 export const HOME_DOCK_USE_ID = "home.dock";
-export const HOME_CONTINUE_OPTION_ID = "home.continue";
-export const HOME_ASK_OPTION_ID = "home.ask";
 export const SYSTEM_HOME_DOCK_FUNCTION_KEY = "system_pick_home_dock";
 export const AGENT_MCP_DESTINATION_ID = "agent.mcp";
 export const NOUL_TRUE_MAP_KEY = "true";
@@ -47,19 +45,9 @@ export interface JudgmentRuleSample {
   readonly input: string;
 }
 
-export interface JudgmentRulePreviewRecord {
+export interface JudgmentRulePreviewRecord extends JudgmentEvaluateResult {
   readonly input: string;
   readonly outcome: JudgmentRuleOutcome;
-  readonly primitive: JudgmentRulePrimitive;
-  readonly choice: string | null;
-  /** A yes/no answer. `probability` is present only when the model that answered computes one (124-3a); it is never made up. */
-  readonly holds: boolean | null;
-  readonly probability: number | null;
-  readonly score: number | null;
-  readonly legend: ScoreCriteria | null;
-  readonly probabilities: Readonly<Record<string, number>>;
-  readonly confidence: number | null;
-  readonly model: string;
   readonly config_hash: string;
   readonly at: string;
 }
@@ -251,6 +239,7 @@ export interface JudgmentRecord {
 export interface JudgmentEvaluateResult {
   readonly primitive: JudgmentRulePrimitive;
   readonly choice: string | null;
+  /** A yes/no answer. `probability` is present only when the model that answered computes one (124-3a); it is never made up. */
   readonly holds: boolean | null;
   readonly probability: number | null;
   readonly score: number | null;
@@ -294,16 +283,6 @@ export const JUDGMENT_RULE_AUTHORING_SUBJECTS: readonly (JudgmentRuleAuthoringSu
   { subject_kind: "home_event", title: "Home item", title_text: { key: "workbench.capabilities.home-item" } },
   { subject_kind: "mcp_invoke", title: "Agent", title_text: { key: "workbench.object-kind.agent" } },
 ];
-
-export function choiceCriteriaFollowContext(
-  keys: readonly string[],
-  catalogOptionIds: readonly string[],
-): boolean {
-  if (keys.length === 0) return true;
-  if (keys.length === 2 && keys[0] === "yes" && keys[1] === "no") return true;
-  const ids = new Set(catalogOptionIds);
-  return keys.every((key) => ids.has(key));
-}
 
 export function functionOutputKeys(record: {
   readonly primitive: JudgmentRulePrimitive;

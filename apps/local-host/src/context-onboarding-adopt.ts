@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { realpath } from "node:fs/promises";
 import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -337,7 +337,7 @@ export async function draftFromMaterials(
 ): Promise<void> {
   if (!ports.take) return;
   // Batches belong to the materials they came from; after the person chose again, the drafts start over.
-  const bKey = createHash("sha256").update(JSON.stringify(references.map(r => [r.source_id, r.version]))).digest("hex").slice(0, 16);
+  const bKey = sha256Json(references.map(r => [r.source_id, r.version])).slice(0, 16);
   // Drafts are made by a taker the drafting partition has (batch 108): the platform adds no plugin there on its own (V6), so a personal
   // space without Todo drafts nothing.
   const present = chosen && await ports.withCatalog({ homeDirectory: home }, catalog => catalog.listProjectPlugins(draftPartition(journey)).some(id => id === chosen.plugin_id));
@@ -463,7 +463,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
   for (const ref of refs) {
     // A material from an external session is that session's in the project, whichever round read it: the same text comes back as the
     // same material (Artifacts reuses an unchanged version) and the same source page, so importing again records nothing new (SRB-09).
-    const session = ref.session_key ? createHash("sha256").update(JSON.stringify([ref.session_key, ref.original.sha256])).digest("hex") : null;
+    const session = ref.session_key ? sha256Json([ref.session_key, ref.original.sha256]) : null;
     const sourceId = ref.session_key ? "sessions:" + ref.session_key : "onboarding:" + id + ":" + ref.source_id;
     if (!ref.artifact) {
       const body = await readStagedText(home, id, ref.text);
@@ -522,17 +522,17 @@ export async function importAdoptedMaterialsAndSummary(options: {
   const text = journey.adoption!.body + (sources ? "\n\n## " + uiText.text("workbench.context-onboarding-service.sources") + "\n\n" + sources : "");
   const summaryTitle = uiText.text("workbench.context-onboarding-service.title-work-summary", { title: journey.adoption!.title });
   // The accepted text and the fixed references identify an import across journeys. Draft selections are a separate write.
-  const sameSessionImport = refs.some(ref => ref.session_key) ? createHash("sha256").update(JSON.stringify([
+  const sameSessionImport = refs.some(ref => ref.session_key) ? sha256Json([
     journey.project_id, journey.adoption!.title, journey.adoption!.body,
     refs.map(ref => [ref.label, ref.artifact, ref.parts]),
-  ])).digest("hex") : null;
+  ]) : null;
   const summaryRequest = (sameSessionImport ? "sessions:" + sameSessionImport : id) + ":summary";
-  const summaryHash = createHash("sha256").update(JSON.stringify({
+  const summaryHash = sha256Json({
     title: journey.adoption!.title,
     body: journey.adoption!.body,
     blank: journey.adoption!.blank,
     keep: journey.adoption!.keep ?? [],
-  })).digest("hex");
+  });
   const summary = (await keepDocuments({
     request_id: summaryRequest,
     request_hash: sameSessionImport ?? summaryHash,

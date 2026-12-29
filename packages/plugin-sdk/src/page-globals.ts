@@ -322,8 +322,8 @@ export interface ComposerCommandMenu { groups?: readonly { label: string; empty?
  */
 export interface ComposerChip { kind?: "command" | "folder"; name: string; source: string; remove: { label: string; run(): void }; prompt?: { label: string; text: string } }
 
-/** A named group's row beside the system search (`mentionChoices`): only choosing it runs `pick`, and nothing goes in the text. */
-export interface ComposerChoiceMention { title: string; hint: string; group: string; icon: PluginIconName; disabled?: boolean; pick(): void }
+/** A named group's row beside the system search (`mentionChoices`): only choosing it runs `pick`. `label`, the plain words that go in the text in place of the `@words`; without it nothing does. */
+export interface ComposerChoiceMention { title: string; hint: string; group: string; icon: PluginIconName; disabled?: boolean; label?: string; pick(): void }
 /** One thing the page's own `@` names (`mentions`): its name, a line saying where it is, and how the page takes it once chosen. */
 export interface ComposerMention { title: string; hint?: string; take(signal: AbortSignal): Promise<ComposerMentionPick> }
 /**

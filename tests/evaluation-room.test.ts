@@ -359,14 +359,15 @@ test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with 
 });
 
 test("P2-6: evaluation bench child process routes model fetch() through inherited credential-free HTTPS_PROXY", { timeout: 120_000 }, async t => {
-  const PROXY_HOST = "eval-proxy-model.example";
+  // The SDK pins CONNECT to an address. Use a benchmark address so the loopback proxy needs no DNS.
+  const PROXY_HOST = "198.18.0.1";
   const certDir = mkdtempSync(join(tmpdir(), "molis-eval-proxy-ca-"));
   t.after(() => rmSync(certDir, { recursive: true, force: true }));
   const keyPath = join(certDir, "key.pem"), certPath = join(certDir, "cert.pem");
   execFileSync("openssl", [
     "req", "-x509", "-newkey", "rsa:2048", "-nodes",
     "-keyout", keyPath, "-out", certPath, "-days", "1",
-    "-subj", `/CN=${PROXY_HOST}`, "-addext", `subjectAltName=DNS:${PROXY_HOST}`,
+    "-subj", `/CN=${PROXY_HOST}`, "-addext", `subjectAltName=IP:${PROXY_HOST}`,
   ], { stdio: "ignore" });
 
   const { base } = await scriptedModelServer(t, () => "通过代理完成了回答。");

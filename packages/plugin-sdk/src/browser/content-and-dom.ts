@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { SAFE_HTML_CONTENT_TAGS as CONTENT_TAGS, SAFE_HTML_NON_TEXT_TAGS as NON_TEXT_TAGS } from "@molis-ai/molis-work-contracts/platform/html-sanitize";
 import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PAGE_PRESS_HEADER, UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -191,16 +192,8 @@ export async function collectPages<T, P extends BrowserPage<T> = BrowserPage<T>>
 export const jsonComparisonText = (value: unknown): string | undefined => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(name => [name, (item as Record<string, unknown>)[name]])) : item);
 
-/** Shared content vocabulary for server rendering and browser consumption. */
-export const CONTENT_TAGS = /* @__PURE__ */ Object.freeze([
-  "p", "br", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "strong", "em",
-  "del", "code", "pre", "hr", "a", "table", "thead", "tbody", "tr", "th", "td", "details", "summary", "sup", "sub", "kbd",
-] as const);
-
-export const NON_TEXT_TAGS = /* @__PURE__ */ Object.freeze([
-  "script", "style", "textarea", "option", "xmp", "noscript", "template", "iframe", "object", "embed",
-  "svg", "math", "form", "noembed", "noframes", "title", "plaintext",
-] as const);
+/** Shared content vocabulary for server rendering and browser consumption; the lists are the contracts'. */
+export { CONTENT_TAGS, NON_TEXT_TAGS };
 
 /** D0103: render returned content inertly; only presentation markup and explicit safe links survive. */
 export function setContentHtml(target: Element, markup: string): void {

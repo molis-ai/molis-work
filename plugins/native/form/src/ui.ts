@@ -1,22 +1,17 @@
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
+import { RECORD_LIST_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const FORM_UI_CONTRIBUTION_ID = "io.molis.work.native.form.ui.v1";
 
 export const formUiContribution: UiPageContribution = definePrimaryPageContribution(FORM_UI_CONTRIBUTION_ID, "Forms");
 
-export const FORM_STYLES = `
-  .creative-artifact-row { display: flex; align-items: center; min-width: 0; }
-  body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
+export const FORM_STYLES = `${RECORD_LIST_STYLES}
   /* The facts of a row stand under each other from form to form: how many questions, when, how it stands, the fixed version. */
   @container plugin-stage (min-width: 761px) {
     body.immersive-workbench [data-form-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) 5rem 5rem 7rem; }
     body.immersive-workbench [data-form-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) 5rem 5rem 7rem 7.5rem; }
   }
-  [data-form-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
-  [data-form-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .form-placement-line { margin: 2px 0 10px; }
-  [data-form-empty]:not([hidden]) ~ .form-placement-line { display: none; }
 
   [data-form-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
   .plugin-stage-detail-bar .form-collect-state, .plugin-stage-detail-bar [data-form-editor-status] { flex: none; white-space: nowrap; }

@@ -1,7 +1,7 @@
 import type { ActionRecovery } from "../platform/action-errors-and-client.js";
 import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
-import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview, AssistantRoundResult } from "./assistant-parts.js";
+import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantWorkCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview, AssistantRoundResult } from "./assistant-parts.js";
 import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
 import type { ModelThinking } from "./models.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -17,6 +17,7 @@ import type { MemoryChange, MemoryConversation, MemorySpaces } from "./memory.js
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
+export type { AssistantWorkCard, AssistantWorkCardItem } from "./assistant-parts.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-parts.js";
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
 export { assistantChildActivity, type AssistantChanges, type AssistantActivity, type AssistantActivityFailure, type AssistantRoundResult } from "./assistant-parts.js";
@@ -380,6 +381,8 @@ export interface AssistantRound {
   text: string;
   /** Set when `text` is not the person's: a timed round, the round a work goes on in when its sub-tasks came back, or the brief of a part another AI handed over. */
   written_by?: "host";
+  /** On such a brief: the person's own words it was handed out for, each as they wrote it. */
+  person_said?: readonly string[];
   /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
   trigger?: "subtask-update";
   materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated" | "use" | "file_attachment" | "reference">>;
@@ -549,10 +552,14 @@ export interface AssistantWorkView {
   /** What its sub-tasks, and the helpers of its own rounds, ask that is the person's to answer. No round of this work waits for it: each is answered where it was asked (`delegated_from`). */
   delegated_questions?: AssistantDelegatedQuestion[];
   cards: AssistantCard[];
+  /** The cards of several things, each with the round it answered. */
+  work_cards?: AssistantWorkCard[];
   /** The objects this work started from, used, produced and handed to, as their owners have them now: a page of them, then any other that a round shown here made or was given. */
   objects: AssistantWorkObject[];
   /** Continue reading the work’s related objects from their owners. */
   objects_next_cursor?: string;
+  /** Whom the person named with their last words and nothing was given to, once all that came of those words is over. */
+  not_handed?: readonly AssistantNamed[];
   /** Only steps observed on this parent's board and still held by the delegated session. */
   delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; /** Who does it, where that is not the Assistant itself: the plugin it went to, or the role it was given to. */ by?: { readonly title: string; readonly plugin?: true }; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
@@ -609,6 +616,19 @@ export function folderQuestion(questions?: readonly import("./agent-interaction.
   return one?.id === PROJECT_FOLDER_QUESTION && one.type === "text" && !one.required ? one : undefined;
 }
 
+/**
+ * Somebody the person named with @ for one message, by the name they saw. `id`: a role's, as the roles directory has it, or `plugin:<uuid>` for a
+ * plugin that takes work; which of its ways is meant their words say. It lets nothing happen by itself (S-agent-handover).
+ */
+export interface AssistantNamed { id: string; title: string }
+
+/** One row of what @ offers: a role that works here, or a plugin that takes work, each once. */
+export interface AssistantNameable extends AssistantNamed {
+  plugin?: true;
+  /** Why it can take nothing now, in words. It can still be named: the Assistant says so and offers a way on. */
+  problem?: string;
+}
+
 export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   workspace_id?: string;
   /** The child conversation never silently redirects to a newer execution or starts from a plain supplement. */
@@ -631,6 +651,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   /** A new work defaults to the page's partition. An existing work keeps its own. */
   scope?: PartitionId;
   text: string;
+  /** Whom the person named for this message, each once. */
+  hand_to?: AssistantNamed[];
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];
   /**

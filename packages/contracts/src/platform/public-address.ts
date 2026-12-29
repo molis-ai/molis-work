@@ -81,7 +81,7 @@ export interface SourceHttpControl {
   current(): void;
 }
 
-/** One Host-fetched source response, structurally compatible with `services/connector-host`'s `SourceResponse`. */
+/** One Host-fetched source response. */
 export interface SourceHttpResponse {
   readonly status: number;
   readonly final_url: string;

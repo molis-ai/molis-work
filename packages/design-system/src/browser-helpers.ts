@@ -1,6 +1,9 @@
 /// <reference lib="dom" />
 import type { SearchHit, SearchQueryRequest, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 export { naturalFold, overflowSides } from "./micro-rules.js";
+export { installComposerLoader } from "./browser/composer-install.js";
+export { createTypedDateInteraction } from "./interaction-client.js";
+export { createReceiptClient } from "./input-receipts-client.js";
 export { voiceField, type VoiceField } from "./voice-field.js";
 export { captureTransferSnapshot, readTransferSource, pressLook, rememberPresses, type TransferPress, type TransferSource } from "./transfer-snapshot.js";
 

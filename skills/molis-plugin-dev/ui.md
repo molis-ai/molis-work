@@ -18,7 +18,7 @@ In an editor that saves by itself, never freeze the page during a write. `create
 
 ## Mount the page
 
-List the contribution ID in `ui.contributions` and reference it from `ui.views`. Return each `UiPageContribution` once in the `views` array from `start`. Its only field is `descriptor`. The host supplies `plugin_id`. This path needs no `ui:register` grant. Valid `ui.views[].slot` values (`UI_VIEW_SLOTS`) are `"navigator"` (directory column), `"stage"` (main tabbed work area), `"settings"` (global settings directory), `"island"` (personal island above the project card) and `"side"` (a tab in the side panel beside the work). For the main page use `kind: "primary-page"` and a `workbench` surface targeting `workbench.main`. The surface format `"declarative-html"` describes the mount. Keep page markup and event handlers in the browser module.
+List the contribution ID in `ui.contributions` and reference it from `ui.views`. Return each `UiPageContribution` once in the `views` array from `start`. Its only field is `descriptor`. The host supplies `plugin_id`. This path needs no `ui:register` grant. Valid `ui.views[].slot` values (`UI_VIEW_SLOTS`) are `"navigator"` (directory column), `"stage"` (main tabbed work area), `"settings"` (global settings directory), `"island"` (personal island above the project card), `"side"` (a tab in the side panel beside the work) and `"home"` ([a block on the person's home](elements.md#home-views)). For the main page use `kind: "primary-page"` and a `workbench` surface targeting `workbench.main`. The surface format `"declarative-html"` describes the mount. Keep page markup and event handlers in the browser module.
 
 The frame calls the default export of `client.mjs` with a `UiPluginClientHost`. Keep `host.root` in place. On the first `stage` view, or the first `navigator` if there is no `stage`, `stage_data.action` can name a single-version `query` with effect `read` and audience `user`. For example, if it returns a person's saved title as `{ title }`, the first paint can be this small.
 
@@ -91,11 +91,11 @@ Use this only when another surface needs to show a plugin-owned object.
 
 ## Figures, charts and pictures on other pages
 
-Declare `presentation.blocks` when people would want one of your figures, a chart or your pictures outside your own page. Say only what you give. The platform lists the looks it can take, the person picks one, and the platform draws it.
+Declare `presentation.blocks` when people would want one of your figures, a chart or your pictures outside your own page. Say only what you give. The platform lists the looks it can take, the person picks one, and the platform draws it. When none of its looks can show what you mean, [draw a home view yourself](elements.md#home-views).
 
 | `gives` | What the read returns | Looks |
 | --- | --- | --- |
-| `value` | One figure, or `null`. Optional unit, `max`, and `previous` with a label such as "last week" | figure; progress when there is a `max` |
+| `value` | A number or `null`, with optional unit, `max` and `previous`. For exact digits use `{ decimal: "0.0001" }` with an optional unit only | figure; progress when there is a `max` |
 | `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | columns, list; a line when every point has a day; shares and a total when you give the `total` |
 | `media` | `items`, each a `path` under your own GET routes and an `alt` | a wall, or one picture |
 

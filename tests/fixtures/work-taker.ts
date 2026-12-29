@@ -16,7 +16,7 @@ type Start = Parameters<DispatchTakers["start"]>[2];
 
 export function workTaker(at: () => { readonly host: AgentHost; readonly adapter: AgentRuntimeAdapter }, home: string, person: { readonly project_id: string; readonly actor_id: string }) {
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
-  const taker = { on: true, /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when?: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many rounds hold each plugin up as the one that does them. */ kept: new Map<string, number>(), get up(): number { return this.kept.get(TAKER) ?? 0; }, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
+  const taker = { on: true, /** Its rounds change files. */ changes: false, /** It has a way that changes nothing too. */ looks: false, /** By conversation, what the person set it to work as since it was opened. */ modes: new Map<string, "make" | "look">(), /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when?: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many rounds hold each plugin up as the one that does them. */ kept: new Map<string, number>(), get up(): number { return this.kept.get(TAKER) ?? 0; }, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
     /** Told right before it opens or starts anything: a test changes the world there. */
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
@@ -31,6 +31,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     await taker.before("open"); check(); standing();
     const { session_id } = await at().host.createSession("prologue", { ...owner, title: given.title, role_id: "maker" }, authority());
     taker.opened.push({ place, given });
+    taker.modes.set(`made:${session_id}`, place.role_id === "looker" ? "look" : "make");
     return { session_id: `made:${session_id}`, runtime_session_id: session_id };
   };
   const start = async (id: string, { task, materials, resume_answer, original_input, caller_tells, pieces_of_work }: Pick<Start, "task" | "materials" | "resume_answer" | "original_input" | "caller_tells" | "pieces_of_work">, check: () => void) => {
@@ -46,7 +47,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     // It says itself that a turn that ended is not its end while it waits for something of its own.
     standing();
     const open = openWait((await adapter.collaboration!.read(owner.project_id, session.session_id))[0]), waits = open !== undefined && !heldForPerson(open);
-    return { session_id: id, title: "", mode: null, runs, runtime_session_id: session.session_id, recovery: null, queued_inputs: view.queued_inputs,
+    return { session_id: id, title: "", mode: taker.modes.get(id) ?? null, runs, runtime_session_id: session.session_id, recovery: null, queued_inputs: view.queued_inputs,
       state: !phase ? "idle" : ["awaiting-input", "awaiting-review", "paused"].includes(phase) ? "waiting-person" : phase === "reconcile-required" ? "needs-check" : !isTerminalAgentPhase(phase) ? "running" : waits ? "waiting" : open ? "waiting-person" : "ended" };
   };
   const control = async (id: string, run_id: string, { continue_after_answer, ...given }: { kind?: string; pending_id?: string; continue_after_answer?: false }, check: () => void) => {
@@ -60,7 +61,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   };
 
   const takers: DispatchTakers = {
-    list: async () => [{ plugin_id: TAKER, title: "Workshop", roles: taker.on ? [{ role_id: "maker", title: "Maker", purpose: "Makes things" }] : [], folders: taker.folders, folder: taker.folders[0]?.workspace_id ?? null }],
+    list: async (_space, why) => [{ plugin_id: TAKER, title: "Workshop", ...(why && !taker.on ? { idle: { roles: [{ role_id: "maker", title: "Maker" }], problem: "还没有模型" } } : {}), roles: taker.on ? [{ role_id: "maker", title: "Maker", mode: "make", purpose: "Makes things", ...(taker.changes ? { changes_files: true as const } : {}) }, ...(taker.looks ? [{ role_id: "looker", title: "Looker", mode: "look", read_only: true as const }] : [])] : [], folders: taker.folders, folder: taker.folders[0]?.workspace_id ?? null }],
     standing: async () => { standing(); return { title: "Workshop", session_kind: "made_thing", version: "taker", stoppedByPerson: () => false, assertCurrent: standing }; },
     open: async (_space, { role_id, workspace_id }, given, check) => open({ role_id, workspace_id }, given, check),
     start: async (_space, { session_id }, given, check) => start(session_id, given, check),

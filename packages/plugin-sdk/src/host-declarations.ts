@@ -3,7 +3,7 @@ import { intakeMaterial, isArtifactCompareAction, isArtifactPinAction, isArtifac
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID, PLUGIN_ATTENTION_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { NOTIFICATION_LEVELS, REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -255,12 +255,6 @@ export function backgroundDeclarationProblems(value: unknown, permissions: Reado
 const SLOT_FIELDS = new Set(["slot_id", "service_id", "service_kind", "reason", "reason_text", "binding"]);
 
 const BINDINGS: readonly unknown[] = ["installation", "per_record"];
-
-export function parseConnectionSlots(value: unknown, used: readonly string[]): PluginConnectionsDeclaration | undefined {
-  const problems = connectionDeclarationProblems(value, new Set(used.length ? [PLUGIN_CONNECTIONS_PERMISSION] : []), used);
-  if (problems.length) throw new Error("Invalid connection slot declaration", { cause: problems });
-  return value as PluginConnectionsDeclaration | undefined;
-}
 
 /**
  * `connections:use` may stand without slots (统筹 12-05 ruling, decision 70's rule that the platform does not refuse a plugin over a

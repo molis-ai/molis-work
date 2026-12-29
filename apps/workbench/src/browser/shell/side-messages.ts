@@ -2,7 +2,7 @@ import { mount } from "../contextual/pane.js";
 import type { MakeToolbar } from "../contextual/view.js";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
 import type { FrameUp } from "../plugin-frame/types.js";
-import { paneMessages, sideForward } from "./pane-messages.js";
+import { paneMessages, homeFrameFrom, reportedRecord, sideForward } from "./pane-messages.js";
 
 const SIDE_ANSWER_MS = 350;
 const TOUCH_WAIT_MS = 250;
@@ -344,13 +344,14 @@ export function bindSideMessages(side: {
       return;
     }
     const frame = sideForward.from(event),
+      home = homeFrameFrom(event),
       { type } = data;
     if (type === "molis:side-forward") {
-      const made = frame && sideForward.event(data.name, data.detail);
+      const made = (frame || home) && sideForward.event(data.name, data.detail);
       if (made) window.dispatchEvent(made);
     } else if (type === "molis:side-open") {
       // Only a visible, active side frame may open a side block, and never with `close` (S-30).
-      if (!sideVisible(frame)) return;
+      if (!sideVisible(frame) && !home) return;
       const { tab, view, target, focus, follow } = data;
       side.request({
         ...(typeof tab === "string" || tab === null ? { tab } : {}),
@@ -366,7 +367,7 @@ export function bindSideMessages(side: {
       side.status(sideKeyOf(frame), (data.status as "running" | "attention" | null | undefined) ?? null);
     else if (type === "molis:side-key") {
       // Shortcuts from a side view count only while the view is visible and active (S-30).
-      if (!sideVisible(frame)) return;
+      if (!sideVisible(frame) && !home) return;
       const { keys } = data;
       if (keys === "Mod+Backslash") side.toggleAll();
       else if (keys === "Mod+K" || keys === "Mod+F")
@@ -625,8 +626,23 @@ export function bindSideBridge(toolbar: MakeToolbar) {
       dispatchShelf(next.name, next.detail);
     }
   };
-  if (surface)
-    new MutationObserver(flush).observe(surface, { attributes: true, attributeFilter: ["data-deferred-surface"] });
+  if (surface) {
+    const frame = window.frameElement;
+    // Only the selected identity crosses into the layout. The host already knows which tool owns the frame.
+    const sync = () => {
+      flush();
+      if (!frame?.matches("iframe[data-side-frame]")) return;
+      const ready = !surface.matches("[hidden], [data-deferred-surface]");
+      const id = ready && surface.getAttribute("data-expanded") === "true" ? reportedRecord(surface) : undefined;
+      if ((id ?? null) === frame.getAttribute("data-side-detail")) return;
+      if (id) frame.setAttribute("data-side-detail", id);
+      else frame.removeAttribute("data-side-detail");
+    };
+    new MutationObserver(sync).observe(surface, {
+      attributes: true, attributeFilter: ["data-deferred-surface", "data-assistant-context", "data-expanded", "hidden"],
+    });
+    sync();
+  }
   addEventListener("message", (event) => {
     if (!messages.fromParent(event)) return;
     if (event.data.type === "molis:side-target") {

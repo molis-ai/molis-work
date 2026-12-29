@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assertVersionedFileWritable, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, atomicWriteFileSync, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { computerErrors } from "./computer-policy.js";
 
@@ -85,12 +85,7 @@ export class ComputerRecords {
   }
 
   private save(record: ComputerRecord): ComputerRecord {
-    const folder = this.folder(record.id);
-    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const file = path.join(folder, "record.json");
-    const temp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(record, null, 2), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    atomicWriteFileSync(path.join(this.folder(record.id), "record.json"), JSON.stringify(record, null, 2));
     return record;
   }
 

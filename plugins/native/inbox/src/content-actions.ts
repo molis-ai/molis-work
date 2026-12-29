@@ -137,7 +137,7 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
         // What its owner says it asks: a decision or an acceptance has stopped for the person, and so has what failed; a message put here to look at has not.
         ...(entry.asks ? { state: entry.asks === "failed" ? "failed" as const : "answer" as const } : {}), needs_attention: true, open: target };
     }));
-    return { source: { surface: INBOX_PLUGIN_ID, title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
+    return { source: { surface: INBOX_PLUGIN_ID, title: uiText.text("inbox.directory.name"), icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
   });
 }
 

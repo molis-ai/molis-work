@@ -7,6 +7,7 @@ import { observationErrors } from "./queries.js";
 import { SIMULATED_SOURCE_CLASSES } from "./read-actions.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
+import { sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 
 /** What a record names beside the objects: the action called and the plugin that read. */
 const ABOUT_THE_RECORD: ReadonlySet<string> = new Set(["action", "plugin"]);
@@ -31,7 +32,7 @@ export async function readObjectTouches({ env, writer }: { readonly env: Observa
   const scope = await authorizeObservationScope(env, caller, { use: "assistant" });
   return writer.withDatabaseForAction((db): ObjectTouches => {
     if (!allowed(db)) return off;
-    const records = recordsScopeFilter(scope), gaps = coverageScopeFilter(scope), simulated = SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ");
+    const records = recordsScopeFilter(scope), gaps = coverageScopeFilter(scope), simulated = sqlPlaceholders(SIMULATED_SOURCE_CLASSES.length);
     const rows = (fact: string, more: string) => db.prepare(`SELECT seq, fact, subjects, occurred_at, audience, runtime_session_id FROM records
       WHERE ${records.sql} AND fact = ? AND occurred_at >= ? AND outcome = 'succeeded' AND source_class NOT IN (${simulated}) ${more}`)
       .all(...records.params, fact, since, ...SIMULATED_SOURCE_CLASSES) as { seq: number; fact: string; subjects: string; occurred_at: string; audience: string; runtime_session_id: string | null }[];

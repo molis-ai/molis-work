@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
@@ -106,7 +107,7 @@ export class PersonalAuth {
   constructor(readonly config: PersonalCloudConfig, private readonly secrets: AccountSecrets, private readonly http: typeof fetch = fetch, private readonly now = () => Date.now()) {
     const generation = localAccountGeneration();
     const scope = generation ? { config, generation } : config;
-    this.key = `molis.installation.account:${createHash("sha256").update(JSON.stringify(scope)).digest("hex")}`;
+    this.key = `molis.installation.account:${sha256Json(scope)}`;
     this.active = this.owner(true);
     // Home borrows this stable port, while its original installation lease fences every operation.
     this.sessions = new Proxy(this.active.manager, {

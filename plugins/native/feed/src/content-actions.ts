@@ -99,7 +99,7 @@ function createFeedHomeEventsHandler(
         open: { kind: "item", surface: FEED_PLUGIN_ID, id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") },
       });
     }
-    return { source: { surface: FEED_PLUGIN_ID, title: "Feed", icon: "rss" }, events };
+    return { source: { surface: FEED_PLUGIN_ID, title: uiText.text("feed.directory.name"), icon: "rss" }, events };
   });
 }
 

@@ -218,7 +218,7 @@ test("restore rejects blank ids at schema and deduplicates keys while keeping sy
   assert.equal(b.table(table.id).row_count, 4);
 });
 
-// Decision 130: what another page may put of a table. The figures are the table's own, added up by its own reads.
+// Decision 132: what another page may put of a table. The figures are the table's own, added up by its own reads.
 test("a table gives its counts by group and its figures as display blocks, each answering the variant asked for", async t => {
   const { store, id, name, show, people } = openStore(t), subject = { kind: "dataset", id };
   const handlers = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
@@ -236,8 +236,23 @@ test("a table gives its counts by group and its figures as display blocks, each 
   await assert.rejects(tally({ subject: { kind: "dataset", id: "gone" } }), { code: "dataset.not_found" });
 
   const rows = await figure({ subject });
-  assert.deepEqual([rows.value, rows.choice, rows.choices?.map(choice => choice.id)], [6, "rows", ["rows", people]]);
-  assert.equal((await figure({ subject, choice: people })).value, 8.3);
+  assert.deepEqual([rows.value, rows.choice, rows.choices?.map(choice => choice.id)], [6, "rows", ["rows", `column:${people}`]]);
+  assert.equal((await figure({ subject, choice: rows.choices![1]!.id })).value, 8.3);
+
+  const special = store.create({ title: "合计" }), target = { kind: "dataset", id: special.id };
+  const columns = ["rows", "column:rows"].map(id => ({ id, name: id, type: "number" as const }));
+  store.update(special.id, { columns, rows: [{ id: "line", cells: { rows: "73", "column:rows": "17" } }] });
+  const counts = await figure({ subject: target });
+  assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject: target }, counts), []);
+  assert.equal(counts.value, 1);
+  const values = await Promise.all(counts.choices!.map(async ({ id: choice }) => {
+    const input = { subject: target, choice }, result = await figure(input);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, input, result), []);
+    return result.value;
+  }));
+  assert.deepEqual(values, [1, 73, 17]);
+  store.update(special.id, { columns: columns.slice(1), rows: [] });
+  await assert.rejects(figure({ subject: target, choice: counts.choices![1]!.id }), { code: "dataset.not_found" });
 
   const dated = store.importCsv(store.create({ title: "签到" }).id, `日期,人\n${Array.from({ length: 30 }, (_, at) => `2026-11-${String(30 - at).padStart(2, "0")},x`).join("\n")}`);
   const day = dated.columns[0]!.id;
@@ -257,4 +272,17 @@ test("a table gives its counts by group and its figures as display blocks, each 
   const long = store.importCsv(store.create({ title: "名单" }).id, `姓名\n${Array.from({ length: 600 }, (_, at) => `n${at}`).join("\n")}`);
   const names = await tally({ subject: { kind: "dataset", id: long.id }, choice: long.columns[0]!.id });
   assert.deepEqual([names.points.length, names.rest, names.total], [24, 576, 600]);
+});
+
+test("a displayed column sum keeps digits beyond a number or its default precision", async t => {
+  const { store } = openStore(t);
+  const handler = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) })
+    .find(action => action.capability_id === datasetActions.figureBlock.capability_id)!;
+  for (const [values, decimal] of [["9007199254740992\n1", "9007199254740993"], ["0.0002\n-0.0001", "0.0001"]] as const) {
+    const table = store.importCsv(store.create({ title: "合计" }).id, "金额\n" + values), subject = { kind: "dataset", id: table.id };
+    const read = async (choice?: string) => await handler.handle({} as never, { subject, choice } as never) as PresentationBlockValue;
+    const choice = (await read()).choices![1]!.id, figure = await read(choice);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject, choice }, figure), []);
+    assert.deepEqual(figure.value, { decimal });
+  }
 });

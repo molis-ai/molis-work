@@ -36,7 +36,10 @@ export function changedObjects(definition: Pick<ActionDefinition, "operation" | 
     const revision = at(output, "revision");
     return named(at(output, "subject")).map(one => text(revision) ? { ...one, revision } : one);
   }
-  if (action.subject_kinds.length !== 1) return [];
+  if (action.subject_kinds.length !== 1) {
+    const result = actionResultSubject(action, input, output);
+    return result ? [{ subject: result.subject, ...(result.revision === null ? {} : { revision: result.revision }) }] : [];
+  }
   for (const link of [input, at(output, "relation")]) {
     const ends = [...object(kind, at(link, `from_${kind}_id`)), ...object(kind, at(link, `to_${kind}_id`))];
     if (ends.length === 2) return ends;

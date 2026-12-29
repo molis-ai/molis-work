@@ -12,6 +12,21 @@ import {
   payload, plans, reportSamples, type LoadingSession, type Sample,
 } from "./fixtures/settings-loading-performance.js";
 
+test("standalone subscription opens sign-in from its own login notice", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Page.navigate", { url: home.origin + "/settings/subscription" });
+  const login = "[data-subscription-settings] [data-unified-account-link]";
+  await page.wait(`document.querySelector('${login}')?.checkVisibility()`);
+  await page.click(login);
+  await page.wait("document.querySelector('.mw-dialog.account-dialog')?.checkVisibility()");
+  assert.equal(await page.evaluate("location.pathname"), "/settings/subscription");
+});
+
 test("settings modules bind once, retry sync and history reads, and reopen capabilities after a failed download", async (t) => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
   const home = await openTestHome(t);
@@ -126,6 +141,8 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       globalThis.reads = { status: 0, history: 0 };
       globalThis.molisWorkRequest = Object.assign(async (path, options) => {
         if (path === "/api/sync") {
+          if (globalThis.syncUnavailable) return globalThis.syncUnavailable;
+          if (globalThis.recoveryRequests) recoveryRequests.push([path, options.method]);
           if (++reads.status === 1) throw Error("status offline");
           return { available: true, device: { automatic: false }, policy: { spaceId: "s", revision: 1, selections: [selection] },
             progress: { selected: 1 }, unavailable: [], collections: [{ selection, title: "Notes", group: "plugins",
@@ -151,6 +168,35 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     await page.click("[data-sync-history-problem] [data-molis-failure-step=retry]");
     await page.wait("document.querySelector('[data-sync-dialog] code')?.textContent === 'retained note'");
     assert.deepEqual(await page.evaluate("reads"), { status: 2, history: 2 });
+
+    // Revisit after a status change. Only local and expired sessions have an account action.
+    await page.evaluate("document.querySelector('[data-sync-dialog][open]')?.close()");
+    const status = "document.querySelector('[data-sync-status]')";
+    const account = "document.querySelector('[data-sync-account]')";
+    const unavailable = async (reason: string, state: { localAction?: "sign-in" | "switch-space"; expired?: true }) => {
+      await page.evaluate(`(() => {
+        globalThis.syncUnavailable = ${JSON.stringify({ available: false, reason, ...state })};
+        const root = document.querySelector("[data-sync-settings]");
+        document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root } }));
+      })()`);
+      await page.wait(`${status}.textContent === ${JSON.stringify(reason)}`);
+    };
+    await unavailable("Local space", { localAction: "sign-in" });
+    await page.click("[data-sync-account] [data-unified-account-link]");
+    await page.wait("document.querySelector('.mw-dialog.account-dialog')?.checkVisibility()");
+    await page.evaluate("document.querySelector('.mw-dialog.account-dialog').close()");
+    await unavailable("Signed in on this device", { localAction: "switch-space" });
+    assert.equal(await page.evaluate(`${account}.querySelector('[data-personal-action=spaces]')?.checkVisibility()`), true);
+    await unavailable("Session expired", { expired: true });
+    assert.equal(await page.evaluate(`${account}.querySelector('[data-personal-action=login]')?.checkVisibility()`), true);
+    await unavailable("Service offline", {});
+    assert.equal(await page.evaluate(`${account}.querySelector('button')`), null);
+    assert.equal(await page.evaluate("document.querySelector('[data-sync-retry]').checkVisibility()"), true);
+    await page.evaluate("globalThis.recoveryRequests = []; delete globalThis.syncUnavailable");
+    await page.click("[data-sync-retry]");
+    await page.wait("!document.querySelector('[data-sync-form]').hidden && document.querySelector('[data-sync-retry]').hidden");
+    assert.deepEqual(await page.evaluate("recoveryRequests"), [["/api/sync", "GET"]]);
+    assert.equal(await page.evaluate("document.querySelector('[data-sync-fields] [data-collection]').checkVisibility()"), true);
 
     await go("/settings/authorizations");
     await page.wait(

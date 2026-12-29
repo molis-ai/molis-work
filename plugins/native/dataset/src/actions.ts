@@ -10,7 +10,7 @@ import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUG
 import { datasetErrors } from "./errors.js";
 import { fixedDatasetContent, fixedDatasetCsv, pageFields, readFixedDataset, toCsv, type DatasetStore, type DatasetStores } from "./store.js";
 import { datasetDisplayTitle } from "./display-title.js";
-import { bindDatasetBlocks, bindDatasetPresentation, datasetFigureBlock, datasetPresentationValues, datasetTallyBlock } from "./presentation.js";
+import { bindDatasetBlocks, bindDatasetPresentation, datasetFigureBlock, datasetPresentationOverview, datasetPresentationValues, datasetTallyBlock } from "./presentation.js";
 
 const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
 const columnFields = { id: text, name: text, type: { enum: ["text", "number", "date"] } } as const;
@@ -181,6 +181,7 @@ export const datasetActions = {
   searchEntries: datasetSearchActions.entries,
   directoryList: defineDirectoryListAction("dataset.directory.list", read),
   presentation: datasetPresentationValues,
+  overview: datasetPresentationOverview,
   tallyBlock: datasetTallyBlock,
   figureBlock: datasetFigureBlock,
   subject: datasetSearchActions.subject,

@@ -483,6 +483,15 @@ function sheetOf(words: Words): HTMLElement {
   return sheet;
 }
 
+/** A receipt may arrive after leaving the editor. Follow the current reader, never a historical version. */
+async function refreshWritten(page: CogniaPage, id: string): Promise<void> {
+  if (!page.editing && !page.opening && page.fixedRevision === undefined && page.cur?.material.id === id) {
+    try { await openMaterial(page, id, undefined, { refresh: page.host.scope.signal }); }
+    catch (error) { noticeFailure(page, error, { retry: () => void refreshWritten(page, id) }); }
+  }
+  await reload(page);
+}
+
 /** A save met a version written elsewhere since the sheet was opened: say what became of it, with one press to have it the other way. */
 function sayMerged(page: CogniaPage, sent: Words, base: Words, previous: Material, material: Material): void {
   const merged = sent.body !== base.body && material.body !== sent.body, theirs = previous.title !== base.title && previous.title !== material.title;
@@ -492,10 +501,7 @@ function sayMerged(page: CogniaPage, sent: Words, base: Words, previous: Materia
   const undo = async (): Promise<void> => {
     const read = { title: material.title, body: material.body, domain_id: material.domain_id };
     await page.api(`/materials/${encodeURIComponent(material.id)}/update`, { ...read, ...(merged && { body: sent.body }), ...(theirs && { title: previous.title }), read: { ...read, undo_merge: true } });
-    if (!page.editing && !page.opening && page.fixedRevision === undefined && page.cur?.material.id === material.id) {
-      await openMaterial(page, material.id, undefined, { refresh: page.host.scope.signal });
-    }
-    await reload(page);
+    await refreshWritten(page, material.id);
   };
   page.host.showToast(toastText(words, () => message(uiText.text("cognia.edit.title-kept-short"))), { duration: "long", undo: () => void undo().catch((error: unknown) => noticeFailure(page, error)) });
 }
@@ -512,7 +518,7 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   // The version just written is read before the sheet turns back: editing it again must never start from the old text.
   const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
   // An explicit discard, or words on another new sheet, have taken this draft out of the save's hands.
-  if (page.savingEdits?.get(editing.id) !== editing) return reload(page);
+  if (page.savingEdits?.get(editing.id) !== editing) return refreshWritten(page, material.id);
   page.savingEdits.delete(editing.id);
   const rest = here() ? written(page) : editing.left ?? sent;
   if (changed(rest, sent)) {

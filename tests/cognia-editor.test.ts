@@ -273,12 +273,14 @@ for (const leave of [true, false]) {
   });
 }
 
-for (const original of [undefined, "Original"]) test("Cognia dropping later edits while saving: " + (original ? "changed back" : "new"), async t => {
-  const p = mount(t), id = original && p.store.createMaterial({ title: "First", body: original }).id;
+for (const view of ["new", "current", "fixed"]) test("Cognia dropping later edits while saving: " + view, async t => {
+  const p = mount(t), id = view === "new" ? undefined : p.store.createMaterial({ title: "First", body: "Original" }).id;
   await startFirstSave(p, id);
-  p.write("body", original ?? "Not kept");
+  p.write("body", id ? "Original" : "Not kept");
   await p.discard();
+  if (view === "fixed") p.fixed(id!, 1);
   await p.release();
+  if (id) assert.equal(p.viewed()?.body, view === "fixed" ? "Original" : "Sent");
   p.reload();
   await p.open(p.writes[0]!.id);
   assert.equal(p.read("body"), "Sent");

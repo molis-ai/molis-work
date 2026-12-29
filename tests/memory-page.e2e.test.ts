@@ -530,6 +530,35 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
   assert.deepEqual((await f.stored()).filter(one => one.memory_id === over.memory_id).map(one => [one.state, one.expires_at]), [["active", null]]);
 });
 
+test("the Assistant's memory overview and both settings links fit a narrow page", { timeout: 90_000 }, async t => {
+  const f = await opened(t);
+  const old = await f.write("暂时不用的排版习惯", { spaces: [PERSONAL_SPACE_PROJECT_ID] });
+  await f.own.invoke(memoryActions.change, { memory_id: old.memory_id, action: "disable" });
+  await f.write("通知按日期排列", { spaces: ["*"] });
+  await f.write("每场放映前留十分钟");
+  const summary = "[data-assistant-memory-summary]", project = f.project.project_id;
+  await f.page.viewport(1280, 920);
+  await f.page.command("Page.navigate", { url: f.env.origin + "/settings/assistant?project=" + encodeURIComponent(project) });
+  for (const words of [zh("workbench.settings-memory.personal-count", { count: 2 }), zh("workbench.settings-memory.project-count", { count: 1 })])
+    await f.until(`${f.at(summary)}?.textContent.includes(${JSON.stringify(words)})`);
+  for (const width of [1280, 390]) {
+    await f.page.viewport(width, 920);
+    const links = await f.page.evaluate(`(() => {
+      const row = ${f.at(summary)}.closest("[data-slot=setting-row]");
+      return Array.from(row.querySelectorAll("a"), link => {
+        const box = link.getBoundingClientRect();
+        return [link.textContent.trim(), link.pathname, box.width > 0 && box.left >= 0 && box.right <= innerWidth + 1 && link.scrollWidth <= link.clientWidth + 1];
+      });
+    })()`);
+    assert.deepEqual(links, [
+      [zh("workbench.settings-assistant.open-personal-memories"), "/settings/memory", true],
+      [zh("workbench.settings-assistant.open-project-memories"), "/projects/" + project + "/settings/memory", true],
+    ]);
+  }
+  await f.page.click('[data-assistant-memory] a[href^="/projects/"]');
+  await f.until(f.at('[data-memory-settings][data-memory-scope="project"] [data-work-surface-link="memory"]'));
+});
+
 test("the settings hold the switches, who may use them, and taking them out or forgetting them all, asked where it is pressed", { timeout: 120_000 }, async t => {
   const f = await opened(t), downloads = await mkdtemp(join(tmpdir(), "memory-export-"));
   t.after(() => rm(downloads, { recursive: true, force: true }));

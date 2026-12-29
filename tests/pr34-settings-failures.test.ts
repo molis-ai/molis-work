@@ -1823,10 +1823,57 @@ test("the Assistant's page says when memory suggestions could not be read", asyn
     await flush();
     return root.querySelector("[data-assistant-memory-summary]")!.textContent;
   };
-  const unread = "workbench.assistant-island.memory-candidates-unavailable"; // This page's reader gives back the key.
+  const unread = "workbench.settings-assistant.personal-candidates-unavailable"; // This page's reader gives back the key.
   assert.ok((await summary()).includes(unread));
   candidates = [];
   assert.equal((await summary()).includes(unread), false);
+});
+
+for (const blocked of ["personal", "project", "suggestions"]) test("the Assistant's memory summary retries only the unfinished scope: " + blocked, async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  root.innerHTML = "<p data-assistant-memory-summary></p>";
+  const summary = root.querySelector("[data-assistant-memory-summary]")!;
+  const personal = "/api/memory/overview?scope=personal&counts=1", project = "/projects/a/api/memory/overview?scope=project&counts=1";
+  const calls: string[] = [], answer = Promise.withResolvers<void>();
+  let failed = true;
+  requestHandler = async (url, init) => {
+    calls.push(init?.body ? "write" : url);
+    if (!failed) await answer.promise;
+    if (failed && blocked === (url === project ? "project" : "personal")) throw makeError("offline");
+    return { counts: { total: url === project ? 57 : 12 }, candidates: failed && blocked === "suggestions" ? null : url === project ? [{}, {}] : [{}], readers: { assistant: false } };
+  };
+  readMemorySummary(root as unknown as HTMLElement, "a");
+  await flush();
+  assert.equal(summary.getAttribute("role"), "alert");
+  assert.deepEqual(summary.textContent.match(/\d+/g), blocked === "personal" ? ["57"] : blocked === "project" ? ["12", "1"] : ["12", "57"]);
+  assert.equal(summary.textContent.includes("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories"), blocked !== "personal");
+  const retry = summary.querySelector("button")!;
+  calls.length = 0; failed = false; retry.click(); retry.click();
+  await flush();
+  assert.deepEqual(calls, [blocked === "project" ? project : personal]);
+  answer.resolve(); await flush();
+  assert.deepEqual(summary.textContent.match(/\d+/g), ["12", "57", "1"]);
+  assert.equal(summary.getAttribute("role"), null);
+  assert.equal(summary.querySelector("button"), null);
+});
+
+test("the Assistant's memory summary ignores a late result for a previous project", async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  root.innerHTML = "<p data-assistant-memory-summary></p>";
+  const summary = root.querySelector("[data-assistant-memory-summary]")!;
+  const older = Promise.withResolvers<void>();
+  requestHandler = async url => {
+    if (url.startsWith("/projects/a/")) { await older.promise; throw makeError("earlier project"); }
+    return { counts: { total: url.startsWith("/projects/b/") ? 34 : 12 }, candidates: [], readers: { assistant: true } };
+  };
+  readMemorySummary(root as unknown as HTMLElement, "a"); await flush();
+  readMemorySummary(root as unknown as HTMLElement, "b"); await flush();
+  older.resolve(); await flush();
+  assert.deepEqual(summary.textContent.match(/\d+/g), ["12", "34"]);
+  assert.equal(summary.getAttribute("role"), null);
+  assert.equal(summary.querySelector("button"), null);
 });
 
 test("settings assistant preferences preserves user draft on save failure and conflict reload", async () => {

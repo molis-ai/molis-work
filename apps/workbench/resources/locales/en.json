@@ -10140,8 +10140,8 @@
     "workbench.settings-assistant.loading": "Loading…",
     "workbench.settings-assistant.manage-capabilities": "Manage capabilities",
     "workbench.settings-assistant.memory": "Memory",
-    "workbench.settings-assistant.memory-in-use": "Memories the Assistant uses",
-    "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly": "Memory service isn’t ready yet. Check back shortly.",
+    "workbench.settings-assistant.memory-in-use": "Memory overview",
+    "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly": "Couldn’t load the memory overview.",
     "workbench.settings-assistant.no-capabilities-open-assistant-here": "No capabilities are available to the Assistant here yet.",
     "workbench.settings-assistant.no-matching-capabilities": "No matching capabilities",
     "workbench.settings-assistant.no-plugin-opens-capabilities-assistant-here": "No plugins provide capabilities to the Assistant here yet.",
@@ -10149,9 +10149,10 @@
     "workbench.settings-assistant.object-context": "Object context",
     "workbench.settings-assistant.objects-cannot-be-read-back": "objects cannot be read back",
     "workbench.settings-assistant.off-limits-apps": "Blocked apps",
-    "workbench.settings-assistant.open-personal-memories": "Open personal memories",
-    "workbench.settings-assistant.open-project-memories": "Open project memories",
+    "workbench.settings-assistant.open-personal-memories": "Personal memory settings",
+    "workbench.settings-assistant.open-project-memories": "Project memory settings",
     "workbench.settings-assistant.personal": "Personal",
+    "workbench.settings-assistant.personal-candidates-unavailable": "Couldn’t load personal memories pending review.",
     "workbench.settings-assistant.plugin-integration-diagnostics": "Plugin integration diagnostics",
     "workbench.settings-assistant.read": "Read",
     "workbench.settings-assistant.readable-objects": "readable objects: {kinds}",
@@ -10175,8 +10176,8 @@
     "workbench.settings-assistant.waiting-count": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} memory pending review",
-        "other": "{count} memories pending review"
+        "one": "{count} personal memory pending review",
+        "other": "{count} personal memories pending review"
       }
     },
     "workbench.settings-assistant.what-assistant-may-use-what-each-plugin-provides": "Manage the Assistant’s preferences, execution limits, computer control, and allowed plugin features. Turning off a plugin feature restricts only the Assistant—not plugin AI, external AI tools, or your own actions.",

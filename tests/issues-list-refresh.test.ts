@@ -10,6 +10,7 @@ type ShowCall = { target: FakeEl; error: unknown; fallback: string; actions?: { 
 
 class FakeEl {
   tagName: string;
+  textContent = "";
   className = "";
   private _innerHTML = "";
   hidden = false;
@@ -22,8 +23,8 @@ class FakeEl {
   removeAttribute(name: string) { this.attrs.delete(name); }
   hasAttribute(name: string) { return this.attrs.has(name); }
   contains() { return false; }
-  querySelector() { return null; }
-  closest() { return null; }
+  querySelector(_selector: string): FakeEl | null { return null; }
+  closest(_selector: string): FakeEl | null { return null; }
   append(...nodes: FakeEl[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: FakeEl[]) { this.children = [...nodes]; this._innerHTML = ""; }
   focus() {}
@@ -54,6 +55,9 @@ function makePage(api: IssuesPage["api"]) {
   const controller = new AbortController();
   const list = new FakeEl("ol");
   list.setAttribute("aria-busy", "true");
+  const count = new FakeEl("span"), root = new FakeEl("div");
+  root.querySelector = selector => selector === "[data-issue-count]" ? count : null;
+  list.closest = selector => selector === "[data-issue-root]" ? root : null;
   const listError = new FakeEl("p");
   listError.hidden = true;
   const more = new FakeEl("button");
@@ -76,7 +80,7 @@ function makePage(api: IssuesPage["api"]) {
     run: (work: () => Promise<unknown>) => { void work(); },
   } as unknown as IssuesPage;
   installList(page);
-  return { page, list, listError, more };
+  return { page, list, listError, more, count };
 }
 
 test("P1-69 workbench declares a hidden list error banner alongside the list", () => {
@@ -99,8 +103,8 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
     id: "draft-1", text: "Unsaved draft words", images: [], page: null,
     state: "attention", kind: "failed", note: { text: { owner: "1af96624-4c5a-46a1-a53e-e5e5c6fdb973", key: "issues.capture.failed" } },
   };
-  const { page, list, listError, more } = makePage(async () => {
-    if (fail) throw Object.assign(new Error("Internal Server Error"), { status: 500 });
+  const { page, list, listError, more, count } = makePage(async () => {
+    if (fail) throw Object.assign(new Error("Internal Server Error"), { status: 500, recovery: "retry" });
     return { items: [saved], next_cursor: null } as never;
   });
 
@@ -113,6 +117,26 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   assert.equal(more.hidden, true);
   assert.equal(shows.at(-1)?.target, list.children[0]);
   assert.equal(shows.at(-1)?.fallback, "[issues.list.read-failed]");
+
+  // The person can start a capture and discard it before the first successful list read.
+  page.state.pending = [draft];
+  page.render();
+  assert.ok(list.innerHTML.includes(draft.text));
+  assert.equal(listError.hidden, false);
+  assert.equal(shows.at(-1)?.target, listError);
+  assert.equal(typeof shows.at(-1)?.actions?.retry, "function");
+  page.state.pending = [];
+  page.render();
+  assert.equal(listError.hidden, true);
+  assert.equal(list.children.length, 1);
+  assert.equal(shows.at(-1)?.target, list.children[0]);
+  assert.equal(typeof shows.at(-1)?.actions?.retry, "function");
+
+  page.state.rows = [saved];
+  page.render();
+  assert.ok(list.innerHTML.includes(saved.title));
+  assert.equal(listError.hidden, false);
+  assert.equal(count.textContent, "", "a local save is not evidence of the total");
 
   // Background refresh failure with an unsaved draft and loaded row keeps both clickable rows and shows the retry banner.
   shows.length = 0;
@@ -138,6 +162,7 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(listError.hidden, true);
   assert.equal(listError.children.length, 0);
+  assert.equal(count.textContent, "1");
   assert.equal(more.hidden, true);
   assert.match(list.innerHTML, /data-issue-id="draft-1"/);
   assert.match(list.innerHTML, /data-issue-id="saved-1"/);

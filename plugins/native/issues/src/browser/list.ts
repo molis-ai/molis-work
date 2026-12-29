@@ -48,6 +48,7 @@ export function installList(page: IssuesPage): void {
   };
 
   page.listSettled = afterPress(target => el.list.contains(target) || page.$("more").contains(target), scope.signal);
+  let unread: { readonly error: unknown } | null = null;
   const drawRows = () => {
     const focused = el.list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.issueId : undefined;
     el.list.removeAttribute("aria-busy");
@@ -69,7 +70,8 @@ export function installList(page: IssuesPage): void {
     page.$("more").hidden = !state.next;
     const count = el.list.closest("[data-issue-root]")?.querySelector<HTMLElement>("[data-issue-count]");
     // How many there are is known once the last of them is read.
-    if (count) count.textContent = state.next || !state.rows.length ? "" : String(state.rows.length);
+    if (count) count.textContent = unread || state.next || !state.rows.length ? "" : String(state.rows.length);
+    drawUnread();
     if (focused) (el.list.querySelector<HTMLElement>(`[data-issue-id="${CSS.escape(focused)}"]`) ?? el.desc).focus({ preventScroll: true });
     // What was just written, or just became a record, lands once where it now is.
     if (state.fresh) window.molisCraft?.land(el.list.querySelector(`[data-issue-id="${CSS.escape(state.fresh)}"]`));
@@ -83,7 +85,6 @@ export function installList(page: IssuesPage): void {
     page.listSettled(drawRows);
   };
   // Why the list could not be read, over the rows there are or in their place. Over them it moves them too, so it waits with them.
-  let unread: { readonly error: unknown } | null = null;
   const drawUnread = () => {
     const listError = page.$("list-error"), listed = state.pending.length + state.rows.length > 0;
     listError.hidden = !unread || !listed;
@@ -115,7 +116,6 @@ export function installList(page: IssuesPage): void {
         state.next = result.next_cursor;
         state.pending = state.pending.filter(item => !item.restored || item.edited?.length || state.current === item || !state.rows.some(saved => saved.id === item.id));
         unread = null;
-        page.listSettled(drawUnread);
         page.render();
         return;
       }
@@ -159,7 +159,6 @@ export function installList(page: IssuesPage): void {
   }).catch((error: unknown) => {
     if (signal.aborted || !scope.alive || isAbort(error)) return;
     unread = { error };
-    if (state.pending.length || state.rows.length) page.render();
-    page.listSettled(drawUnread);
+    page.render();
   });
 }

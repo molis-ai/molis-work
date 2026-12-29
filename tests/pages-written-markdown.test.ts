@@ -80,6 +80,31 @@ test("table cell breaks survive Markdown download, draft sharing and file import
   assert.equal(cell.textBetween(0, cell.content.size, "\n", "\n"), "甲|乙\n丙\n\n丁\n戊\n末行");
 });
 
+for (const code of [false, true]) test(`Markdown tables keep literal breaks and backslashes before pipes in ${code ? "inline code" : "text"}`, () => {
+  const original = ["a\\|b", "c\\\\|d", "<br>", "e<br/>f", "g<BR />h", "i\\<br>j", "k\\"];
+  const text = (value: string) => pagesSchema.text(value, code ? [pagesSchema.mark("code")] : []);
+  const row = (value: string, index: number) => {
+    const cell = index ? "table_cell" : "table_header";
+    return pagesSchema.node("table_row", null, [
+      pagesSchema.node(cell, null, [pagesSchema.node("paragraph", null, [text(value), pagesSchema.node("hard_break"), text("末行")])]),
+      pagesSchema.node(cell, null, [pagesSchema.node("paragraph", null, [pagesSchema.text("相邻列" + index)])]),
+    ]);
+  };
+  const body = pagesNodeJSON(pagesSchema.node("doc", null, [pagesSchema.node("table", null, original.map(row))]));
+  const file = toMarkdown(body);
+  assert.equal(documentMarkdown(body, { draft: true }), file.trimEnd());
+  const imported = convertImportContent({ name: "表格.md", format: "markdown", content: file });
+  const table = pagesSchema.nodeFromJSON(imported.body).child(0);
+  assert.equal(table.childCount, original.length);
+  table.forEach((tr, _, index) => {
+    assert.equal(tr.childCount, 2);
+    const cell = tr.child(0);
+    assert.equal(tr.child(1).textContent, "相邻列" + index);
+    assert.equal(cell.textBetween(0, cell.content.size, "\n", "\n"), original[index] + "\n末行");
+    assert.equal(cell.firstChild!.firstChild!.marks.some(mark => mark.type.name === "code"), code);
+  });
+});
+
 test("toMarkdown strips internal links, comment marks and internal attributes while keeping external links and pictures", () => {
   const src = "data:image/png;base64,iVBORw0KGgo=";
   const body = {

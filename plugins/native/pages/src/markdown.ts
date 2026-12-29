@@ -7,12 +7,23 @@ import { blocksFromMarkdown } from "./written-markdown.js";
 /** `localImages` writes the bytes of a picture kept in the document; `asSeen` leaves out the marks inside a line. */
 interface Writing { readonly localImages?: boolean; readonly asSeen?: boolean; readonly draft?: boolean }
 
-function inlineToMarkdown(node: Node, writing: Writing): string {
+// A table consumes the escape before each pipe, then Markdown reads inline escapes and HTML breaks.
+function cellText(text: string): string {
+  return text.replace(/\\|<(?=br[\s/>])/giu, "\\$&");
+}
+
+function inlineToMarkdown(node: Node, writing: Writing, cell = false): string {
   if (node.isText) {
     let text = node.text ?? "";
     if (writing.asSeen) return text;
     const names = new Set(node.marks.map((mark) => mark.type.name));
-    if (names.has("code")) return `\`${text.replaceAll("`", "\\`")}\``;
+    if (names.has("code")) {
+      const code = (part: string) => part && `\`${part.replaceAll("`", "\\`")}\``;
+      if (!cell) return code(text);
+      // Backticks keep every backslash literally. Keep the pair in its own code run so it cannot end a column.
+      return text.split(/\r\n?|\n/u).map(line => line.split("\\|").map(code).join("<code>&#92;&#124;</code>")).join("<br>");
+    }
+    if (cell) text = cellText(text);
     if (names.has("strike")) text = `~~${text}~~`;
     if (names.has("strong") && names.has("em")) text = `***${text}***`;
     else if (names.has("strong")) text = `**${text}**`;
@@ -24,10 +35,13 @@ function inlineToMarkdown(node: Node, writing: Writing): string {
     return text;
   }
   if (node.type.name === "hard_break") return "\n";
-  if (node.type.name === "page_mention") return "@" + String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
+  if (node.type.name === "page_mention") {
+    const title = String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
+    return "@" + (cell ? cellText(title) : title);
+  }
   let out = "";
   node.forEach((child) => {
-    out += inlineToMarkdown(child, writing);
+    out += inlineToMarkdown(child, writing, cell);
   });
   return out;
 }
@@ -100,7 +114,7 @@ function tableToMarkdown(node: Node, writing: Writing): string {
   node.forEach((row) => {
     const cells: string[] = [];
     row.forEach((cell) => {
-      const text = childrenOf(cell).map(child => inlineToMarkdown(child, writing)).join("<br>");
+      const text = childrenOf(cell).map(child => inlineToMarkdown(child, writing, !writing.asSeen)).join("<br>");
       // Keep a hard break or a pasted newline inside its cell, like the boundary between two paragraphs.
       cells.push(text.replaceAll("|", "\\|").replace(/\r\n?|\n/gu, "<br>"));
     });

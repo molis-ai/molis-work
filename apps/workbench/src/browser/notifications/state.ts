@@ -3,6 +3,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { countsOnBadge, type PersonNotification, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PLACE_HASH, placeHash } from "../../place-hash.js";
 import type { Host, Session } from "../assistant/types.js";
 import { loadNotifications } from "./loader.js";
 import { systemDelivery } from "./system.js";
@@ -45,8 +46,6 @@ export interface NotificationsPage {
 const API = "/api/notifications", PERSONAL_PLUGINS = `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings/plugins`;
 /** Once for each time it arrives. */
 const arrival = (notice: Notice) => `${notice.notification_id} ${notice.arrived_at}`;
-/** A place of another project that no address of its own opens is named after the `#`, and opened there once that page is up. */
-const PLACE_HASH = "#notification-open=";
 
 /** A settings address is opened only when it is one: the Host's word is checked again here, where it is followed. */
 export function settingsPathOf(path: string | undefined, projectId: string | undefined): string {
@@ -132,7 +131,7 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   const openPlace = (to: Open) => {
     const { surface, id, title = "", project_id } = to, stays = isHere(to), project = project_id ?? PERSONAL_SPACE_PROJECT_ID;
     if (surface === "market" || surface === "discussion") {
-      if (!stays) location.assign(`/projects/${encodeURIComponent(project)}/${PLACE_HASH}` + encodeURIComponent(JSON.stringify([surface, id ?? ""])));
+      if (!stays) location.assign(`/projects/${encodeURIComponent(project)}/` + placeHash(surface, id));
       else if (surface === "discussion") openDiscussion(id ?? "");
       else document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));
     } else if (id) {

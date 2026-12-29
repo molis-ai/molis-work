@@ -108,7 +108,7 @@ export const pagesActions = {
   // Apart from the passage's query: reading a file goes through the platform's document reader, which the caller must be allowed.
   fileOffers: defineFragmentOffersAction("pages.file.offers", [FRAGMENT_ANY_OBJECT], "文件可以存为文档", [...read, MATERIALS_READ], []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
-  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note", watchable: true }], "documents", read)),
+  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "Document", title_text: { key: "pages.create.kind-title" }, surface: PAGES_PLUGIN_ID, glyph: "note", watchable: true }], "documents", read)),
   /** The workbench directory: loose documents, then each folder by name. */
   directoryList: defineDirectoryListAction("pages.directory.list", read),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */

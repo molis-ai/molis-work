@@ -37,6 +37,7 @@
     "probe.notes.preview": "ノートをプレビュー",
     "probe.notes.preview.description": "保存された固定版のテスト用ノートをテキストで表示します。",
     "probe.search.entries": "ノートを検索",
+    "probe.search.note-kind": "テスト用ノート",
     "probe.search.entries.description": "プロジェクト検索向けのテスト用ノートを一覧表示します。",
     "probe.files.entries": "ノートのファイルを一覧表示",
     "probe.files.entries.description": "ファイル一覧に表示するテスト用ノートを返します。",

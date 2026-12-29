@@ -205,7 +205,7 @@
     "work-brief.actions.briefs-get.title": "读取简报",
     "work-brief.actions.briefs-get.description": "读取指定版本，默认取首页简报最新版。包含来源状态、逐句引用、待处理事项和下一步，可与指定版本对比。无法读取的引用会标出。",
     "work-brief.actions.briefs-save.title": "保存简报",
-    "work-brief.actions.briefs-save.description": "保存简报或新建专题简报，标出未附或无法读取的依据。保存时只检查下一步操作。草稿与手动修改有冲突时会替换待处理草稿，无冲突时保存新版本并清除待处理草稿。",
+    "work-brief.actions.briefs-save.description": "保存简报或新建专题简报，标出未附或无法读取的依据。保存时会检查下一步操作是否可用，不会执行。草稿与手动修改有冲突时会替换待处理草稿，无冲突时保存新版本并清除待处理草稿。",
     "work-brief.actions.briefs-refresh.title": "刷新简报",
     "work-brief.actions.briefs-refresh.description": "重新读取有权查看的来源和引用，不调用模型。首次刷新或内容有变化时会保存新版本，保留手动修改和已固定的版本。",
     "work-brief.actions.briefs-edit.title": "编辑简报内容",

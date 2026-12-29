@@ -693,7 +693,10 @@ export const SHELF_STYLES = `
       .shelf-tools .shelf-bar:not(.is-arranging) .shelf-act span { display: none; }
     }
     @media (max-height: 330px) and (pointer: fine) {
-      .shelf-tabs button { min-height: 30px; }
+      /* Leave room for two rows of translated tabs without pushing the file actions below the preview. */
+      .shelf-tabs button { min-height: var(--compact-h); }
+      .shelf-row[aria-expanded=true] { padding-block: 3px; }
+      .shelf-tools .shelf-act { height: var(--compact-h); }
       .plugin-stage-list:not(.is-detail) .shelf-preview { max-height: 30vh; }
       .shelf-slide { min-height: 30vh; }
     }

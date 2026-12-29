@@ -388,3 +388,54 @@ test("D0276 pure connection and authorization queries leave absent and empty reg
     assert.equal(readFileSync(path).length, 0);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test("P2-7① connector-connections route forwards responseAbortSignal to bound actions so client disconnect aborts manage/usages", async () => {
+  const { Readable } = await import("node:stream");
+  const { ServerResponse } = await import("node:http");
+  const { CATALOG_ROUTES } = await import("../apps/local-host/dist/web-catalog.js");
+  const route = CATALOG_ROUTES.find(entry => entry.id === "connector-connections");
+  assert.ok(route, "connector-connections route must exist");
+
+  let observedSignal: AbortSignal | undefined;
+  let invoked = 0;
+  const entered = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ action: "remove", only_if_unused: true }))]), {
+    method: "POST",
+    url: "/api/settings/connectors/connections/conn-1/manage",
+    headers: { "content-type": "application/json" },
+  }) as unknown as import("node:http").IncomingMessage;
+  const res = new ServerResponse(req);
+  const localHost = {
+    inspectPreparedActionMetadata: async (ctx: { signal?: AbortSignal }) => {
+      observedSignal = ctx.signal;
+      entered.resolve();
+      await new Promise<void>(resolve => {
+        if (ctx.signal?.aborted) { aborted.resolve(); resolve(); return; }
+        ctx.signal?.addEventListener("abort", () => { aborted.resolve(); resolve(); }, { once: true });
+      });
+      ctx.signal?.throwIfAborted();
+      return [];
+    },
+    homeActionClient: () => ({
+      discover: async () => [],
+      invoke: async () => { invoked += 1; return { usages: [], issues: [] }; },
+    }),
+  };
+  const pending = route.handle({
+    request: req,
+    response: res,
+    url: new URL("http://127.0.0.1/api/settings/connectors/connections/conn-1/manage"),
+    serverOptions: { homeDirectory: tmpdir() },
+    localHost,
+    composition: { projectSettings: {} },
+  } as never);
+  await entered.promise;
+  assert.ok(observedSignal, "route must attach an AbortSignal to bound actions");
+  assert.equal(observedSignal.aborted, false);
+  res.emit("close");
+  await aborted.promise;
+  assert.equal(observedSignal.aborted, true, "closing the HTTP response must abort the bound action signal");
+  await assert.rejects(() => Promise.resolve(pending), { name: "AbortError" });
+  assert.equal(invoked, 0, "aborted request must never reach remove");
+});

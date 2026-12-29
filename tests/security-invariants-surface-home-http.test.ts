@@ -69,8 +69,9 @@ async function removedInbox(f: Fixture) {
   return enable;
 }
 
-async function fixture(t: TestContext, slowEvents?: "declared" | "undeclared") {
+async function fixture(t: TestContext, slowEvents?: "declared" | "undeclared", agentProjectAction = false) {
   const dual = probePlugin("surface-dual", true);
+  if (agentProjectAction) Object.assign(dual.actions.project.action, { audiences: ["user", "agent"] });
   // The overview's start is the project action, so it declares a starting point on its intake (contract-design §2.4); with no form it is called as it is.
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
@@ -261,6 +262,52 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
     assert.deepEqual(readPartitionPrivateValues(partitionRoot(f.home, f.project.project_id), original.install_id, f.home), [{ item_key: "committed-click", item_value: "once" }]);
     const executions = log.list(f.project.project_id).filter(call => call.capability_id === f.dual.actions.project.capability_id);
     assert.equal(executions.reduce((count, call) => count + (call.count ?? 1), 0), 1, "the entry never retries an already committed command");
+  } finally { log.record = record; records.save(original); }
+});
+
+test("C-09 surface-home run intent checks authority at beforeEffect and returns actions.outcome_unknown if authority changes after commit", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, undefined, true);
+  await f.warm();
+  const { records } = await f.host.withProject(f.project.reference, runtime => ({
+    records: pluginInstallRecords(runtime.store.db),
+  }));
+  const original = records.list().find(item => item.plugin_id === f.dual.id)!;
+  assert.ok(original && original.grants.includes(f.dual.read));
+  const reference = { provider_id: f.dual.id, capability_id: f.dual.actions.project.capability_id };
+
+  // 1. Authority withdrawn before effect commits: refused cleanly with 403 and no write.
+  f.dual.inside(async caller => {
+    records.save({ ...original, grants: original.grants.filter(grant => grant !== f.dual.read) });
+    await caller.beforeEffect();
+    f.dual.services.project!.storage!.set("run-revoked", "never");
+  });
+  try {
+    const refused = await json<{ code: string }>(await f.post(route, { run: { reference, input: {} } }), 403);
+    assert.equal(refused.code, "actions.plugin_permission");
+    assert.deepEqual(readPartitionPrivateValues(partitionRoot(f.home, f.project.project_id), original.install_id, f.home), []);
+  } finally { records.save(original); }
+
+  // 2. Authority withdrawn after command commits: returns actions.outcome_unknown without hiding commit.
+  f.dual.inside(async caller => {
+    await caller.beforeEffect();
+    f.dual.services.project!.storage!.set("committed-run", "once");
+  });
+  const log = f.host.callLog!;
+  const record = log.record;
+  let committed = 0;
+  log.record = function (caller, action, outcome) {
+    record.call(this, caller, action, outcome);
+    if (action.capability_id === f.dual.actions.project.capability_id && outcome.ok) {
+      committed++;
+      records.save({ ...original, grants: original.grants.filter(grant => grant !== f.dual.read) });
+    }
+  };
+  try {
+    const response = await json<{ code: string; output?: unknown }>(await f.post(route, { run: { reference, input: {} } }), 500);
+    assert.equal(response.code, "actions.outcome_unknown");
+    assert.equal(response.output, undefined);
+    assert.equal(committed, 1);
+    assert.deepEqual(readPartitionPrivateValues(partitionRoot(f.home, f.project.project_id), original.install_id, f.home), [{ item_key: "committed-run", item_value: "once" }]);
   } finally { log.record = record; records.save(original); }
 });
 

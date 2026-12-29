@@ -93,6 +93,6 @@ export async function dismissAcross(caller: ActionExecutionContext, client: Acti
   if (!one && (failed || missing.length)) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
   if (!one) throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
   await caller.beforeEffect();
-  withMainlineStore(ports, caller, store => writeLink(store.scope, relation_id, { kind: one.kind, code: "read", a: one.a.item_id, b: one.b.item_id, evidence: [] }, null, ports.now?.() ?? new Date().toISOString(), () => store.moved()));
+  withMainlineStore(ports, caller, store => writeLink(store.scope, relation_id, { kind: one.kind, code: "read", a: one.a.item_id, b: one.b.item_id, evidence: [] }, null, ports.now?.() ?? new Date().toISOString(), () => store.moved(), true));
   return { relation_id, state: "dismissed" };
 }

@@ -778,7 +778,7 @@ To add a judgment use:
 4. Ask in your own concurrent action. `askForRecord` from the SDK turns a failed answer into `needs_review` with its code, and throws when the rule was never asked (no model, deleted, cancelled). `ruleStillServes` says whether an earlier answer may still be shown to this caller.
 5. A missing model is not a failure of the object. Keep what is still to be asked in your own database, written with the object itself, and ask again on your next run; Feed does this in `feed_judgments_waiting`.
 
-Which model answers is the person's choice (Settings › External connections), never the plugin's or the rule's. A text model says yes or no, or picks an option; only a service that really computes probabilities returns one. Never derive a percentage from text. Examples: Inbox (`plugins/native/inbox/src/judgments.ts`, one place) and Feed (`plugins/native/feed/src/judgments.ts`, one place per capture rule); [SDK](../../packages/plugin-sdk/README.md#subpath-exports-packagejson).
+Which model answers is the person's choice (Settings › Models), never the plugin's or the rule's. A text model says yes or no, or picks an option; only a service that really computes probabilities returns one. Never derive a percentage from text. Examples: Inbox (`plugins/native/inbox/src/judgments.ts`, one place) and Feed (`plugins/native/feed/src/judgments.ts`, one place per capture rule); [SDK](../../packages/plugin-sdk/README.md#subpath-exports-packagejson).
 
 
 The two place actions are ordinary actions, so an external client needs its own grant for each, and managing rules (`functions:manage`) is not the right to change a page: the owner's own permission is asked. Turning a rule off needs no right to run it.
@@ -1871,7 +1871,7 @@ The platform binds sync collections from the plugin’s Manifest. Home content h
 
 The rules and refusal tests for `services.connections` are in `docs/system/SECURITY-INVARIANTS.md` S-57; installed code packages go through the same checks (S-60). The rules and refusal tests for `services.directory` are in S-83.
 
-How to write work delegation declarations, and the first boundaries for Pages, are in the [work delegation contract](delegation-contract-design.md). Runnable cases are in `tests/action-delegation.test.ts`.
+How to write work delegation declarations, and the first boundaries for Pages, are in the [work delegation contract](../../specs/agent-approval/delegation-contract-design.md). Runnable cases are in `tests/action-delegation.test.ts`.
 
 ### Implementation references
 

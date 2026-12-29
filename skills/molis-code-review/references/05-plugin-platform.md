@@ -52,7 +52,7 @@
 
 平台在全部 22 类跨插件聚合与协作场景中只提供中性协议与基础设施原语——**未在 Manifest 声明对应块，即零参与、零唤醒、零副作用**：
 
-1. **首页聚合与总览（`S01`/`S03`）**：`presentation.overview` + `overview_projection`（插件维护的平台定格式只读总览表，零动态 SQL、同步 `dirty` 懒刷新；进展树与 `Work Brief` 开头均作为中性可选数据段接入，平台首页不认识任何具体插件名）；对象展示与动作按钮、需本人批准卡、AI 当场提议分别复用 `presentation`、`reviews.kinds` 与 `AgentActionOffer`，不另造并行卡片声明体系（决定 125）。
+1. **首页聚合与总览（`S01`/`S03`）**：`presentation.overview` + `overview_projection`（插件维护的平台定格式只读总览表，零动态 SQL、同步 `dirty` 懒刷新；进展树与 `Work Brief` 开头均作为中性可选数据段接入，平台首页不认识任何具体插件名）；对象展示与动作按钮、需本人批准卡、AI 当场提议分别复用 `presentation`、`reviews.kinds` 与 `AgentActionOffer`，不另造并行卡片声明体系（决定 125）。首页数字/图表/图片由插件经 `presentation.blocks` 声明只读无副作用数据、平台选样式绘制（仅平台样式确无法表达时用 `slot: "home"`），缺失值用 `null` 不写 `0`；首页不设「下一步」重复栏，首页内让助理排版先原处预览确认、对话中排版直接生效并给撤销，助理绘块内带改数据按钮每次必经平台真点击确认（决定 132）。
 2. **全局搜索 `⌘K`（`S02`）**：统一走 `search.query`，严格按调用者当前可读范围返回（仅本人按 `⌘K` 可跨全部已打开项目 + 个人空间，并列名提示未打开未搜的项目；助理、工作流、MCP 与插件严禁使用该跨项目全搜特权）；点击命中结果先经原插件核对再打开定位。
 3. **主线/事项线、快捷新建、引用上下文（`S04`/`S05`/`S06`）**：事件登记、快捷新建/拖放吸纳（`intake`/`attach`）、`@` 引用与终端对象上下文（`subject_context` / `composer_source`）均严格按 Manifest 角色发现（保存固定版本统一走 `artifacts.pin`，禁设并行 `promote`）。
 4. **成果、文件处理器与导入导出（`S07`）**：核对 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。材料提取只收文件句柄：平台给的句柄（`fixedVersions.open`、`ownerFiles.open`）应原样交给 `materials.extract`，先整份读进内存再包一层、留到下一次调用再用都算问题；宿主侧读句柄须按实收字节计上限，不信 `info.size`，取消时不等对方应答。
@@ -63,7 +63,6 @@
 
 ## 4. 插件创作台（Plugin Studio）专项核查
 
-- **旧包袱彻底清零**：确认旧 14.5K 行刚性 JSON-DSL 审讯机、11 组件树与 4.14 MB `studio-replay` 锁死回放夹具已无任何残留代码、配置或死词条。
 - **新三大支柱边界（决定 70 / 71）**：
   1. **创作小队（[`team.ts`](../../../horizontal/plugin-studio/src/team.ts)）**：创作助理带五个成员，用平台公共派活，不另造派发、等待或续跑。核对三件事：成员提示词只写「是谁、负责什么」，写法靠装配的开发技能；做没做完只看 QA 在最新构建上的记录，不从回复文字判断，也不拦安装；没人发话时草稿不自己跑，删草稿先收权限再停人。复用 Prologue 循环直接编写标准 `PluginDefinition`（TS/HTML/CSS），**作为平台独立能力运行，绝不依赖项目安装 `Coding` 插件**；草稿与产出插件产权归个人层。
   2. **透明可编辑的 `PluginStudioAdvancedSettings`**。核对[小队提示词](../../../horizontal/plugin-studio/prompts/plugin-studio-base.md)和本轮实际采用的[开发标准](../../../horizontal/plugin-studio/src/settings.ts)。平台集成、分页流式和界面规范必须是可开关、可改写的软指引，不能在运行期据此拒绝自绘插件。成员按 `team.ts` 装配的开发技能干活，作者技能改名或拆分时同步改那里，别把技能正文再抄进提示词。

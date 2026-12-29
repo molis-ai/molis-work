@@ -75,7 +75,7 @@ export async function selectionAction(rt: KitRuntime, name: string, value?: stri
   if (draft && (name === "scene-save" || name === "inherit"))
     return saveScene(rt, kit, { scene: draft.initial.scene, expected_revision: draft.initial.revision, skills: name === "inherit" ? "inherit" : draft.refs }, draft.initial);
   if (name === "scene-undo" && rt.undo) return saveScene(rt, kit, rt.undo);
-  if (name === "batch") { view.batch = view.batch ? undefined : new Set(); rt.draw(); return; }
+  if (name === "batch" && view.kind === "skill") { view.batch = view.batch ? undefined : new Set(); rt.draw(); return; }
   if (name === "batch-state" && view.batch && (value === "auto" || value === "off" || value === "manual")) return applyBatch(rt, kit, value);
   if (name === "batch-export" && view.batch) {
     const references = Array.from(view.batch).flatMap(key => {
@@ -97,7 +97,7 @@ export async function selectionAction(rt: KitRuntime, name: string, value?: stri
       const ref = skillRefOf(row.skill);
       const index = draft.refs.findIndex(item => skillKey(item) === skillKey(ref));
       if (index >= 0) draft.refs.splice(index, 1); else draft.refs.push(ref);
-    } else if (view.batch && !view.batch.delete(value)) view.batch.add(value);
+    } else if (row?.kind === "skill" && view.batch && !view.batch.delete(value)) view.batch.add(value);
     rt.draw(); focusChoice(body, value);
   }
 }

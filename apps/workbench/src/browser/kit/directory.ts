@@ -17,7 +17,6 @@ export interface View {
   kind: KitKind | "all" | "action";
   scene?: string;
   group: PackGroup | "all" | "auto" | "manual";
-  detail: boolean;
   page?: number;
   batch?: Set<string>;
   assignment?: { initial: SkillSceneBinding; refs: SkillRef[] };

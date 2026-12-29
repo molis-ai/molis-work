@@ -500,10 +500,56 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await resize(390);
   await go("/projects/personal/settings/kit", "[data-work-surface=project-settings] .kit-row");
   assert.equal(await page.evaluate("!!document.querySelector('.settings-location')"), false);
+  // SDIR-04 Project settings share the toolbar across categories. Only skills have batch operations.
+  const projectKit = "[data-work-surface=project-settings] [data-kit-settings]";
+  const batch = projectKit + " .kit-tools [data-kit-act=batch]";
+  const switchKind = (kind: string) => page.evaluate(`(() => {
+    const select = document.querySelector('${projectKit} [data-kit-kind]');
+    select.value = ${JSON.stringify(kind)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return select.value;
+  })()`);
+  await page.click(batch);
+  await page.click(projectKit + " [data-kit-act=pick]");
+  await page.wait(`!!document.querySelector('${projectKit} [data-kit-act=batch-export]:enabled')`);
+  for (const kind of ["prompt", "role", "tool", "mcp"]) {
+    assert.equal(await switchKind(kind), kind);
+    assert.equal(await page.evaluate(`document.querySelector('${batch}').checkVisibility()`), false);
+    assert.equal(await page.evaluate(`document.querySelector('${projectKit} .kit-loadout, ${projectKit} [data-kit-act=pick]')`), null);
+  }
+  await switchKind("skill");
+  await page.click(batch);
+  await page.wait(`!!document.querySelector('${projectKit} [data-kit-act=batch-export]:disabled')`);
+  await page.click(projectKit + " .kit-loadout [data-kit-act=batch]");
   await page.click("[data-directory-toggle]");
   await page.wait("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=kit][aria-current=page]')?.checkVisibility()");
   await capture("nav-project");
   await page.click("[data-plugin-section=project-settings] [data-directory-open=settings]");
   await page.wait("document.querySelector('[data-work-surface=settings] [data-settings-panel=kit] .kit-row')?.checkVisibility()");
   await capture("nav-global");
+  // SDIR-07 Return to the very same skill after an edit in another panel, without reloading the workbench.
+  await resize(1440);
+  const globalKit = "[data-work-surface=settings] [data-settings-panel=kit] ";
+  const scenes = "[data-work-surface=settings] [data-settings-panel=scenes] ";
+  const openSection = async (section: string) => {
+    const row = `[data-directory-panel=settings] [data-settings-section=${section}]`;
+    if (!await page.evaluate(`document.querySelector('${row}')?.checkVisibility()`)) await page.click("[data-directory-toggle]");
+    await page.wait(`document.querySelector('${row}')?.checkVisibility()`);
+    await page.click(row);
+  };
+  await page.fill(globalKit + search, "Iris review outline");
+  await page.click(globalKit + card);
+  await page.wait(`document.querySelector('${globalKit}.kit-detail .mw-prose h2')?.textContent === 'Outline'`);
+  assert.equal(await page.evaluate(`!!document.querySelector('${globalKit}.kit-associated strong')`), false);
+  await openSection("scenes");
+  await page.wait(`document.querySelector('${scenes}${scene}')?.checkVisibility()`);
+  await page.click(scenes + scene);
+  await page.fill(scenes + search, "Iris review outline");
+  await page.click(scenes + card);
+  await page.click(scenes + "[data-kit-act=scene-save]");
+  await page.wait(`document.querySelector('${scenes}${scene}')?.innerText.includes('Iris review outline')`);
+  await openSection("kit");
+  await page.wait(`document.querySelector('${globalKit}.kit-associated strong')?.checkVisibility()`);
+  await page.wait(`document.querySelector('${globalKit}.kit-detail .mw-prose h2')?.textContent === 'Outline'`);
+  assert.equal(await page.evaluate(`document.querySelector('${globalKit}${search}').value`), "Iris review outline");
 });

@@ -1,10 +1,10 @@
 import { CAPABILITY_PACK_STYLES } from "@molis-ai/molis-work-design-system/capability-pack";
 import { addReadingStyles } from "./reading.js";
 import { mountKit } from "./page.js";
-import type { KitSettingsPage } from "./writing.js";
+import type { RetainedSettingsPage } from "../settings/elements.js";
 
 declare global {
-  var molisWorkBindKit: (scope: ParentNode, page?: KitSettingsPage) => void;
+  var molisWorkBindKit: (scope: ParentNode, page?: RetainedSettingsPage) => void;
 }
 
 // Directories share the settings column and the Skill editor. Only pages using this client load its styles.
@@ -204,7 +204,7 @@ export function addKitStyles(): void {
 // The directory loader binds the page now and each one the settings cover
 // places later (its root may be the page itself).
 const mounted = new WeakSet<HTMLElement>();
-const bind = (scope: ParentNode, page?: KitSettingsPage) => {
+const bind = (scope: ParentNode, page?: RetainedSettingsPage) => {
   const roots = scope instanceof HTMLElement && scope.matches("[data-kit-settings]") ? [scope] : [...scope.querySelectorAll<HTMLElement>("[data-kit-settings]")];
   for (const root of roots) {
     if (!mounted.has(root) && (page || !root.closest("[data-settings-panel]"))) { addKitStyles(); mounted.add(root); mountKit(root, page); }

@@ -50,13 +50,6 @@ export type WritingFocus = "au" | "au-error" | "au-failure" | "au-applies" | "au
 export type SkillEntry = Extract<KitEntry, { kind: "skill" }>;
 export type FieldName = Exclude<keyof Fields, "applies_to">;
 
-/** The settings shell owns the loaded page's address and the lifetime of its cached page. */
-export interface KitSettingsPage {
-  address(): URL;
-  replace(next: URL, change?: { history: "replace" }): void;
-  retain(lifetime: { dispose(): void }): void;
-}
-
 export interface WritingPage {
   root: HTMLElement;
   project: string;
@@ -109,7 +102,7 @@ export function editorTyping(c: WritingContext) {
     if (side) { workshop.side = side; workshop.tab = side; }
     const entry = open.skill_id ? c.ownSkills(open.scope).find(item => item.skill.ref.skill_id === open.skill_id) : undefined;
     if (entry && view.item !== entry.key) c.show(entry);
-    view.asking = undefined; view.workshop = workshop; view.detail = true;
+    view.asking = undefined; view.workshop = workshop;
     c.draw("sk-title");
   }
 
@@ -351,7 +344,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
   }
 
   async function start(name: string, value: string | undefined, origin: HTMLElement): Promise<boolean> {
-    if (name === "skill-new") { view.asking = { scope: c.pageScope, intent: "" }; view.workshop = undefined; view.detail = true; draw("au"); return true; }
+    if (name === "skill-new") { view.asking = { scope: c.pageScope, intent: "" }; view.workshop = undefined; draw("au"); return true; }
     if (name === "au-undelete") {
       const button = origin as HTMLButtonElement;
       button.disabled = true;

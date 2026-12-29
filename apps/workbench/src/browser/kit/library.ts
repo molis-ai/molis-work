@@ -2,7 +2,7 @@ import { renderDetailTrail } from "@molis-ai/molis-work-design-system/capability
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cardFace } from "../skill-cards.js";
 import { act, esc, readText } from "./common.js";
-import type { KitSettingsPage } from "./writing.js";
+import type { RetainedSettingsPage } from "../settings/elements.js";
 
 export interface LibraryAction {
   kind: "action";
@@ -15,7 +15,7 @@ export interface LibraryAction {
 }
 
 /** The host has already resolved names, scope, alternate-language search and availability. Keep its exact links. */
-export function actionLibrary(root: HTMLElement, page?: KitSettingsPage) {
+export function actionLibrary(root: HTMLElement, page?: RetainedSettingsPage) {
   const index = root.querySelector<HTMLElement>(".capability-index")!;
   const actions = new Map<string, LibraryAction>();
   let selected: string | undefined;

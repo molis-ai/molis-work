@@ -1,5 +1,6 @@
 import type { AssistantMaterial, AssistantMethod, AssistantSurfaceContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerChoiceMention, ComposerCommand } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { createChoosers } from "./choosers.js";
 import type { createMaterials } from "./materials.js";
 import { emit, uuid } from "./stage.js";
@@ -110,6 +111,7 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
     materials.paintMats(); input.focus();
   };
   type Skill = Extract<AssistantMethod, { kind: "skill" }>["skill"];
+  const selectable = (skill: Skill) => skill.user_invocable && skill.state !== "off";
   const skillCommand = (skill: Skill) => ({
     slash: readText("workbench.assistant-composer.method"), icon: "list" as const,
     label: skill.name + " · " + skill.pack.title, hint: skill.description || skill.name,
@@ -123,15 +125,20 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
     const sameDraft = () => revision === tray.materialRevision && partition === choices.selectedPartition();
     if (!catalogReady() || unread) await readCatalog();
     if (signal.aborted || !sameDraft() || !catalogReady()) return [];
-    // A click refocuses the editor and starts a refresh before pick. Only a replaced catalog invalidates the displayed rows.
-    const displayed = rows, needle = query.trim().toLocaleLowerCase();
+    const needle = query.trim().toLocaleLowerCase();
     const result: ComposerChoiceMention[] = [];
-    for (const row of displayed) {
-      if (row.kind !== "skill" || !row.skill.user_invocable || row.skill.state === "off") continue;
+    for (const row of rows) {
+      if (row.kind !== "skill" || !selectable(row.skill)) continue;
       const command = skillCommand(row.skill);
       if (needle && ![command.label, command.hint, command.slash].some(text => text.toLocaleLowerCase().includes(needle))) continue;
       result.push({ title: row.skill.name, hint: row.skill.pack.title, group: command.slash, icon: command.icon,
-        pick() { if (displayed === rows && sameDraft()) command.run(); } });
+        pick() {
+          // Refocusing the editor can refresh the catalog between showing and picking a choice.
+          if (!sameDraft() || !catalogReady()) return;
+          const key = skillSelectionKey(row.skill.ref);
+          const current = rows.find(item => item.kind === "skill" && skillSelectionKey(item.skill.ref) === key);
+          if (current?.kind === "skill" && selectable(current.skill)) skillCommand(current.skill).run();
+        } });
     }
     // Keep room for folders and search hits when the person has typed only @.
     if (!needle) result.splice(6);

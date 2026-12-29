@@ -462,12 +462,13 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   const document = { ...listener, querySelectorAll: () => [], documentElement: { dataset: {} } };
   const files: { method: { ref: { install_id: string; skill_id: string } }; explicit: boolean }[] = [];
   const tray = { files, materialRevision: 0 };
+  let firstState = "manual", install = "personal";
   const skill = (id: string, invocable = true, state = "manual") => ({ kind: "skill", skill: { user_invocable: invocable, state, name: "Review " + id,
-    description: "Read a report", pack: { title: "Research" }, ref: { install_id: partition, skill_id: id } } });
+    description: "Read a report", pack: { title: "Research" }, ref: { source: { kind: "plugin", plugin_id: "research" }, install_id: install, skill_id: id } } });
   const menu = assistantModule("catalog", { document, crypto }).createCatalog({
     compose: listener, input: { value: "", focus: noop }, session: {}, readText: t.text,
     choices: { selectedPartition: () => partition, partitionApi: async () => ({
-      methods: [skill("first"), skill("second", true, "auto"), skill("hidden", false), skill("off", true, "off")],
+      methods: [skill("first", true, firstState), skill("second", true, "auto"), skill("hidden", false), skill("off", true, "off")],
     }) },
     starters: { startersFor: () => [] }, materials: { paintMats: () => painted++ }, tray,
   });
@@ -481,6 +482,23 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   assert.ok(files.every(file => file.explicit && file.method.ref.install_id === "personal"));
   await refresh;
   files.shift();
+  // The same focus refresh can also finish after the choices appear but before the click.
+  const pending = menu.readCatalog();
+  const shown = await menu.mentions("first", signal);
+  await pending;
+  shown[0].pick();
+  assert.deepEqual(files.map(file => file.method.ref.skill_id), ["second", "first"]);
+  files.pop();
+  const active = await menu.mentions("first", signal);
+  firstState = "off";
+  await menu.readCatalog();
+  active[0].pick();
+  assert.equal(files.length, 1, "a disabled skill cannot be attached from a stale menu");
+  firstState = "manual";
+  install = "replacement";
+  await menu.readCatalog();
+  active[0].pick();
+  assert.equal(files.length, 1, "a different installation cannot stand in for the original");
   const reopened = await menu.mentions("review", signal);
   tray.materialRevision++;
   reopened[0].pick();
@@ -489,7 +507,7 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   partition = "other";
   previous[0].pick();
   assert.equal(files.length, 1);
-  assert.equal(painted, 3);
+  assert.equal(painted, 4);
   assert.equal((await menu.mentions("second", signal)).length, 1);
   assert.equal((await menu.mentions("", AbortSignal.abort())).length, 0);
 });

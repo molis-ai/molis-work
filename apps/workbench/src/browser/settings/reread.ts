@@ -1,7 +1,7 @@
-import type { SettingsPage, ModelOptions } from "./elements.js";
+import type { RetainedSettingsPage, ModelOptions } from "./elements.js";
 
 interface Binding extends ModelOptions {
-  page?: SettingsPage & { retain(lifetime: { dispose(): void; beforeReplace?(): Promise<boolean> }): void };
+  page?: RetainedSettingsPage;
 }
 declare global {
   var molisWorkBindSettingsPage: (root: HTMLElement, options?: Binding) => void;

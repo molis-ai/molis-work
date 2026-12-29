@@ -9,6 +9,7 @@ import {
   UNLISTED_SETTINGS_ROWS,
   settingsContentOf,
 } from "../../platform-settings-registry.js";
+import type { PanelLifetime } from "../settings/elements.js";
 import type { DirectoryHost } from "./ports.js";
 
 interface PanelOptions {
@@ -16,10 +17,6 @@ interface PanelOptions {
   preset: string;
   sectionPath(section: string): string;
   local?(section: string): HTMLElement | null;
-}
-interface PanelLifetime {
-  dispose(): void;
-  beforeReplace(): Promise<boolean>;
 }
 type PanelChange = { history?: string };
 type SectionLoad = { fresh?: boolean };
@@ -235,6 +232,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
     env.host.noteCover?.(options.kind, place);
     setPanelAddress(cached, sectionPath, fetchPath);
     panel.showNode(cached, dir);
+    env.retained.get(cached)?.onShow?.();
     env.bindEmbed(cached, options);
     panel.active = section;
     panel.markNav(section);
@@ -363,7 +361,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     const current = () => caches.get(section) === root && root.isConnected && !root.hidden &&
       root.dataset.settingsSource === keep.settingsSource;
     const lifetime = retained.get(root);
-    if (lifetime && !(await lifetime.beforeReplace())) return;
+    if (lifetime?.beforeReplace && !(await lifetime.beforeReplace())) return;
     try {
       const embedded = await readEmbeddedSection(section, source, current);
       if (!current() || embedded === undefined) return;

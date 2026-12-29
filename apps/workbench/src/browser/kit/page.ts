@@ -12,7 +12,8 @@ import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderAlert, renderEmpty, renderNote, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { act, button, esc, kitOf, linkedKitEntry, post, readText, setSkillScenes, skillUi, type Kit } from "./common.js";
 import { applyPicked, exportPack, handPackage, importPanel, directoryMarkup, itemMarkup, previewKit, readKitFile, type ExportPart, type View } from "./view.js";
-import { skillWriting, type KitSettingsPage, type WritingFocus } from "./writing.js";
+import type { RetainedSettingsPage } from "../settings/elements.js";
+import { skillWriting, type WritingFocus } from "./writing.js";
 
 /** The sentence under an edit that stays on this device, as the 「提示词」 page says it. */
 const SYNC_NOTE: Record<PromptSyncBlock, string> = {
@@ -223,6 +224,8 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const scenes = root.dataset.kitSection === "scenes";
   const tools = root.querySelector<HTMLElement>(".kit-tools");
   if (tools) tools.hidden = Boolean(action || entry || view.batch || scenes && !view.assignment);
+  const batch = tools?.querySelector<HTMLButtonElement>('[data-kit-act="batch"]');
+  if (batch) batch.hidden = view.kind !== "skill";
   const states = tools?.querySelector<HTMLElement>("[data-kit-group]");
   if (states && !tools?.hidden) states.innerHTML = stateFilters(view);
   const count = root.querySelector<HTMLElement>("[data-kit-count]");
@@ -310,7 +313,7 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
       }
     }
     view.library?.locate();
-    view.from ??= view.item; view.item = view.pack = undefined; view.detail = false; rt.savedPrompt = undefined;
+    view.from ??= view.item; view.item = view.pack = undefined; rt.savedPrompt = undefined;
     changeReading(rt.body, () => { rt.draw("from"); rt.scroll?.(); }, false);
     view.from = undefined; rt.scroll = undefined;
     return;
@@ -321,7 +324,6 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
   if (name === "retry") return rt.reload();
   if (name === "import") return root.querySelector<HTMLInputElement>("[data-kit-file]")!.click();
   if (name === "import-local") return skillUi()?.importPanel(root.querySelector<HTMLElement>("[data-kit-local-import]")!, project, rt.load);
-  if (name === "install") { location.href = `${pluginsHref}#plugin-trust-install-title`; return; }
   if (name === "import-close") { view.importing = undefined; return rt.draw(); }
   if (name === "export") {
     origin.closest<HTMLElement>("[popover]")?.hidePopover();
@@ -350,20 +352,19 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
 }
 
 // One catalog powers the direct category pages and the cross-category index. Inspect an entry in the same surface.
-export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
+export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
   const project = root.dataset.project ?? "";
   const $ = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-kit-${name}]`)!;
   const body = $("body"), notice = $("notice"), search = $<HTMLInputElement>("search"), kindSelect = root.querySelector<HTMLSelectElement>("[data-kit-kind]");
   const section = root.dataset.kitSection;
   const pluginsHref = `/projects/${encodeURIComponent(project || "personal")}/settings/plugins`;
   const view: View = { query: search.value, kind: section === "library" ? "all" : section === "tools" ? "tool" : section === "mcp" ? "mcp" : "skill",
-    group: "all", detail: false };
+    group: "all" };
   const link = (page ?? { address: () => new URL(location.href) }).address().searchParams;
   if (section === "library") {
     view.library = actionLibrary(root, page);
     view.kind = root.querySelector<HTMLElement>("[data-kit-category][aria-pressed=true]")!.dataset.kitCategory as View["kind"];
     view.item = view.library.selected;
-    view.detail = !!view.item;
   }
   let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
   let turn = 0;
@@ -385,7 +386,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     open(pack?: string, item?: string, from?: string) {
       const nextPack = pack ?? view.pack;
       if (nextPack !== view.pack || item !== view.item) rt.savedPrompt = undefined;
-      view.pack = nextPack; view.item = item; view.from = from; view.detail = true;
+      view.pack = nextPack; view.item = item; view.from = from;
     },
     async load() {
       const mine = ++turn;
@@ -421,7 +422,14 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     },
   });
   const release = directoryKeys(root, search, view);
-  page?.retain({ dispose() { rt.disposed = true; release(); setSkillScenes([]); } });
+  page?.retain({
+    onShow() {
+      // Other panels can change skills and bindings. Keep the current view and leave in-progress edits alone.
+      if (view.busy || view.workshop || view.asking || view.importing || view.assignment || view.batch || body.querySelector(".kit-prompt-editor textarea")) return;
+      void rt.reload();
+    },
+    dispose() { rt.disposed = true; release(); setSkillScenes([]); },
+  });
 
   let leaveInFlight = false;
   root.addEventListener("click", event => {
@@ -453,7 +461,6 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   });
   const filter = () => {
     view.item = view.from = view.pack = undefined;
-    view.detail = false;
     view.page = 0;
     rt.draw();
   };
@@ -478,7 +485,12 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
       filter();
     });
   } else search.addEventListener("input", () => { view.query = search.value; filter(); });
-  kindSelect?.addEventListener("change", () => { view.kind = kindSelect.value as View["kind"]; view.group = "all"; filter(); });
+  kindSelect?.addEventListener("change", () => {
+    view.kind = kindSelect.value as View["kind"];
+    view.batch = undefined;
+    view.group = "all";
+    filter();
+  });
   listenForImports(root, project, view, () => !rt.disposed, focus => rt.draw(focus), fail);
   rt.draw();
   void rt.load();

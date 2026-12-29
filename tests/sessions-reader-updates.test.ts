@@ -320,7 +320,7 @@ test("SRB-18: a refused parallel request leaves the original choices available f
 
 for (const outcome of ["existing", "closed", "left"]) {
   test("SRB-18: a quick press waits for the saved handoff before preparing notes — " + outcome, async () => {
-    const { existing, calls, root, press, next, body } = await openHandoff();
+    const { existing, calls, root, press, body } = await openHandoff();
     assert.equal(calls.length, 0);
     if (outcome === "closed") press("close");
     if (outcome === "left") root.clickOn("[data-sessions-back]");

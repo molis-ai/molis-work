@@ -58,6 +58,24 @@ for (const locale of ["zh", "en", "ja"]) {
     assert.ok(page.column.includes('data-home-recent-issue="0"'));
     assert.ok(!page.column.includes(text("workbench.home.recent-empty")));
   }));
+  test(`Home labels earlier events accurately and can fold a short list again (${locale})`, () => withPagePacks(locale, packs, () => {
+    const event = (id: string, occurred_at: string) => ({
+      owner, partition: "test", id, event_id: id, occurred_at, title: id, summary: "", open: null,
+      source: { provider_id: owner, capability_id: "example.events" }, origin: { title: "Example", surface: "example", icon: "calendar" },
+    });
+    const events = [event("newer", "2026-11-08T08:10:00Z"), event("older", "2026-11-08T08:00:00Z")];
+    const recent = { window: { ...clock, to: "2026-11-08T09:00:00Z", now: "2026-11-08T08:30:00Z" }, events, issues: [] };
+    const render = (showAll: boolean) => renderHome({ ...empty, recent }, new Map(), { ...view, since: when, showAll }).column;
+    const folded = render(false);
+    assert.ok(folded.includes(text("workbench.home.since")));
+    assert.ok(folded.includes('data-home-recent="newer"') && !folded.includes('data-home-recent="older"'));
+    assert.ok(folded.includes('data-home-control="more"'));
+    const all = render(true);
+    assert.ok(all.includes('data-home-recent="newer"') && all.includes('data-home-recent="older"'));
+    assert.ok(all.includes('data-home-control="less"'));
+    assert.ok(all.includes(text("workbench.home.recent")) && !all.includes(text("workbench.home.since")));
+    assert.equal(render(false), folded);
+  }));
   test(`Home distinguishes a quiet source from no source and hides raw plugin identifiers (${locale})`, () => withPagePacks(locale, packs, () => {
     const page = renderHome({ ...empty, groups: [{ kind: "plugin", owner_plugin_id: owner, state: "ok", items: [] }] }, new Map(), view);
     assert.ok(!page.margin.includes(text("workbench.home.no-sources")));

@@ -6,7 +6,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import {
-  activeUiLocale, escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin, renderFirstPageNext,
+  activeUiLocale, escapeHtml as e, format, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin, renderFirstPageNext,
   renderFirstPageSection, renderFirstPageSource, renderMenu, renderMenuItem, renderPresentationForm,
   renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -444,19 +444,21 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
   const fresh = recent.events.filter(event => after(event.occurred_at, view.since));
   const since = Boolean(view.since && fresh.length), pool = since ? fresh : recent.events;
   const opening = count ?? (since ? BLOCK_ROWS.since : BLOCK_ROWS.recent);
-  const rows = view.showAll ? recent.events : pool.slice(0, opening), more = recent.events.length - rows.length;
+  const collapsed = pool.slice(0, opening);
+  const rows = view.showAll ? recent.events : collapsed, more = recent.events.length - rows.length;
+  const onlySince = since && (!view.showAll || fresh.length === recent.events.length);
   const list = rows.map(event => {
     const key = "recent:" + event.id;
     if (event.open) controls.set(key, { owner_plugin_id: event.source.provider_id!, target: { kind: "recent_event",
       event: { window: recent.window, source: event.source, event_id: event.event_id, target: event.open } } });
     const title = event.open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(key)}">${e(event.title)}</button>` : e(event.title);
     const summary = event.summary && event.summary !== event.title ? `<small>${e(event.summary)}</small>` : "";
-    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(globalThis.format.date(event.occurred_at, sameDay(event.occurred_at) ? "time" : thisYear(event.occurred_at) ? "month-day" : "date"))}</time><div>${title}${summary}</div></div>`;
+    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(format.date(event.occurred_at, sameDay(event.occurred_at) ? "time" : thisYear(event.occurred_at) ? "month-day" : "date"))}</time><div>${title}${summary}</div></div>`;
   }).join("");
-  const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("workbench.home.show-less") } : null;
+  const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > collapsed.length ? { key: "less", label: home("workbench.home.show-less") } : null;
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
     + recent.issues.map((_, index) => `<p class="mw-first-page__quiet" data-home-recent-issue="${index}">${e(home("workbench.home-event-actions.source-unavailable"))}</p>`).join("");
-  return renderFirstPageSection({ title: home(since ? "workbench.home.since" : "workbench.home.recent"), note: since ? homeAt("workbench.home.since-after", view.since!) : undefined,
+  return renderFirstPageSection({ title: home(onlySince ? "workbench.home.since" : "workbench.home.recent"), note: onlySince ? homeAt("workbench.home.since-after", view.since!) : undefined,
     attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || (recent.issues.length ? "" : `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`)}</div>` + quiet });
 }
 

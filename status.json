@@ -1,6 +1,6 @@
 {
   "revision": "2bbebbeef19cb6332e063ea18620165ca1b69aed",
-  "generatedAt": "2026-12-29T08:30:56Z",
+  "generatedAt": "2026-12-29T08:35:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10159,6 +10159,10 @@
     {
       "number": 4605,
       "title": "统一 macOS 顶栏对齐，切页时保持窗口按钮和图标位置稳定"
+    },
+    {
+      "number": 4606,
+      "title": "Inbox「处理中」的事项撤销后回到「处理中」"
     }
   ]
 }

@@ -376,7 +376,10 @@ async function arrangeHomeLayout(
       put({ layout: change.layout, can_undo: true, pieces: { ...before.pieces, ...added } });
       page.drawn?.();
     }
-    const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal);
+    // A whole-layout save is based on the displayed layout before the optimistic paint, including on retry.
+    // Drawing a replacement already merges just that block into the latest layout on the Host.
+    const layout = change.change === "save" && !change.replacing ? { ...change, reviewed_layout: before.layout?.layout ?? null } : change;
+    const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout }, request.signal);
     if (request.signal.aborted) return;
     // Reading says nothing about a change that did not reach the Host: only another change of the person's settles that.
     if (change.change !== "read" && !page.settled(state.layout)) return;

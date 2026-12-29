@@ -110,16 +110,19 @@ test("newer text waits for a deliberate retry even when an earlier retry was cli
   assert.deepEqual(view.calls, ["save", "read", "read", "save"]);
 });
 
-test("another window changes the second block after the retry read, before the first block is written", async t => {
-  const view = await uncertain(t);
+for (const step of ["first save", "retry"]) test("another window changes the second block during " + step, async t => {
+  const retry = step === "retry";
+  const view = retry ? await uncertain(t) : await homeController(t, "en", layout());
   view.source.save = async () => view.away(layout("first", "other B"));
-  view.click("layout:retry"); await setImmediate();
+  if (retry) view.click("layout:retry");
+  else view.write("A", "local A");
+  await setImmediate();
   assert.deepEqual(view.saved().map(b => b.body), ["first", "other B"]);
   assert.ok(view.html().includes("local A"));
   view.source.save = async () => {};
   view.click("layout:retry"); await setImmediate();
   assert.deepEqual(view.saved().map(b => b.body), ["local A", "other B"]);
-  assert.deepEqual(view.calls, ["save", "read", "save", "read", "save"]);
+  assert.deepEqual(view.calls, retry ? ["save", "read", "save", "read", "save"] : ["save", "read", "save"]);
 });
 
 test("typing the original text again is still an edit after an earlier choice", async t => {

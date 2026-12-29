@@ -43,7 +43,6 @@ interface FindingState {
   query: string;
   found: readonly SearchReferenceCandidate[] | null;
   problem?: unknown;
-  seq: number;
 }
 
 const winBtn = (label: string, act: string, more: Partial<Parameters<typeof renderButton>[0]> = {}) =>
@@ -72,13 +71,16 @@ interface PublishModel {
   problem: unknown;
   unfinished: Unfinished[];
   finding: FindingState | null;
-  naming: boolean;
+  naming: { draft: number; value: string; saving: boolean } | null;
+  ready: boolean;
   drawn: string;
 }
 
 const canPublish = (m: PublishModel, { kind }: PublishSubject) => m.host.kinds().includes(kind) && (m.look?.kinds.includes(kind) ?? true);
 const goingItems = (m: PublishModel) => m.host.toPublish.items().filter((item) => canPublish(m, item));
 const stuckSent = (m: PublishModel) => (m.host.sent() ?? []).flatMap((one) => (one.unfinished && one.subject ? [{ ...one, subject: one.subject }] : []));
+const previewKey = (m: PublishModel) => JSON.stringify([goingItems(m).map(({ kind, id }) => [kind, id]), stuckSent(m).map(({ latest }) => latest.version.asset_uuid)]);
+const canSend = (m: PublishModel) => m.ready && !m.naming?.saving && m.asked === previewKey(m);
 const seenIndex = (m: PublishModel, item: PublishSubject) => m.look?.items.findIndex((one) => sameSubject(one.subject, item)) ?? -1;
 const usesRef = (m: PublishModel, item: PublishSubject, project: PushPreviewProject) => {
   const reference = project.references?.[seenIndex(m, item)] ?? null;
@@ -155,7 +157,7 @@ function renderChoosingView(m: PublishModel): string {
           m.problem ? problemBlock
             : m.naming ? `<form data-publish-name><input class="mw-input" placeholder="${escapeHtml(t.text("workbench.publishing.project-name"))}" aria-label="${escapeHtml(t.text("workbench.publishing.project-name"))}" autocomplete="off"></form>`
             : quietBtn(t.text("workbench.publishing.new-project"), "name", "plus")
-        }<p class="publish-note">${escapeHtml(t.text(m.look?.projects.length && m.look.projects.every((p) => isProjectSettled(m, p)) ? "workbench.publishing.all-have-it" : "workbench.publishing.read-only-there"))}</p><footer>${winBtn(label, "send", { variant: "primary", size: "md", disabled: !targets.length || !going.length })}</footer>`
+        }<p class="publish-note">${escapeHtml(t.text(m.look?.projects.length && m.look.projects.every((p) => isProjectSettled(m, p)) ? "workbench.publishing.all-have-it" : "workbench.publishing.read-only-there"))}</p><footer>${winBtn(label, "send", { variant: "primary", size: "md", disabled: !targets.length || !going.length || !canSend(m) })}</footer>`
       : problemBlock
   }`;
 }
@@ -215,8 +217,8 @@ function bindPublishWindowEvents(root: HTMLElement, m: PublishModel, a: PublishW
       case "open": { const item = host.toPublish.items()[at]!; host.close(); return void host.openObject({ kind: item.kind, id: item.id }); }
       case "take": return host.toPublish.take(host.toPublish.items()[at]!);
       case "put": m.finding = null; return host.toPublish.put(JSON.parse(target.dataset.item!) as ToPublishItem);
-      case "find": m.finding = { query: "", found: null, seq: 0 }; a.draw(); root.querySelector<HTMLInputElement>("[data-publish-find]")?.focus(); return;
-      case "name": m.naming = true; a.draw(); return root.querySelector<HTMLInputElement>("[data-publish-name] input")?.focus();
+      case "find": m.finding = { query: "", found: null }; a.draw(); root.querySelector<HTMLInputElement>("[data-publish-find]")?.focus(); return;
+      case "name": m.naming = { draft: host.toPublish.draft(), value: "", saving: false }; a.draw(); return root.querySelector<HTMLInputElement>("[data-publish-name] input")?.focus();
       case "again": m.problem = null; a.draw(); return void a.read(true);
       case "send": return void a.send();
       case "check": (target as HTMLButtonElement).disabled = true; m.drawn = ""; return void a.check();
@@ -232,18 +234,31 @@ function bindPublishWindowEvents(root: HTMLElement, m: PublishModel, a: PublishW
     if (project) host.toPublish.tick(project, (event.target as HTMLInputElement).checked);
   });
   root.addEventListener("input", (event) => {
-    if ((event.target as HTMLElement).matches("[data-publish-find]")) void a.find((event.target as HTMLInputElement).value);
+    const input = event.target as HTMLInputElement;
+    if (input.matches("[data-publish-find]")) void a.find(input.value);
+    if (input.matches("[data-publish-name] input") && m.naming) m.naming.value = input.value;
   });
   root.addEventListener("submit", (event) => {
     const form = (event.target as HTMLElement).closest<HTMLFormElement>("[data-publish-name]");
     if (!form) return;
     event.preventDefault();
-    const input = form.querySelector("input")!, name = input.value.trim();
-    if (!name || input.disabled) return;
-    input.disabled = true;
+    const naming = m.naming, name = form.querySelector("input")!.value.trim();
+    if (!name || !naming || naming.saving || naming.draft !== host.toPublish.draft()) return;
+    naming.saving = true; m.drawn = ""; a.draw();
     molisWorkRequest<{ project: { project_id: string } }>("/api/settings/projects", { body: { display_name: name } }).then(
-      ({ project }) => { m.naming = false; host.toPublish.tick(project.project_id, true); void a.read(true); },
-      (error) => { input.disabled = false; host.showToast(error, true); },
+      ({ project }) => {
+        if (m.naming !== naming || naming.draft !== host.toPublish.draft()) {
+          const t = globalThis.t;
+          return host.showToast(t.text("workbench.index.made-into-noun-title", { noun: t.text("common.action-field.project"), title: name }));
+        }
+        m.naming = null;
+        if (host.toPublish.ticks()[project.project_id] === undefined) host.toPublish.tick(project.project_id, true);
+        if (host.isOpen()) void a.read(true);
+      },
+      (error) => {
+        if (m.naming === naming) { naming.saving = false; m.drawn = ""; a.draw(); }
+        host.showToast(error, true);
+      },
     );
   });
 }
@@ -251,31 +266,33 @@ function bindPublishWindowEvents(root: HTMLElement, m: PublishModel, a: PublishW
 function drawPublishWindow(root: HTMLElement, m: PublishModel): void {
   const { host } = m, t = globalThis.t;
   if (!host.isOpen()) return;
+  if (m.naming && m.naming.draft !== host.toPublish.draft()) m.naming = null;
   const html = m.step === "choosing" ? renderChoosingView(m)
     : m.step === "unknown" ? `<h2>${escapeHtml(t.text("workbench.publishing.no-answer"))}</h2><p class="publish-note">${escapeHtml(t.text("workbench.publishing.check-first"))}</p><footer>${winBtn(t.text("workbench.publishing.check"), "check", { variant: "primary", size: "md" })}</footer>`
     : renderSendingView(m);
   if (html === m.drawn) return drawFoundCandidates(root, m);
-  const back = focusKeyOf(root, document.activeElement), typed = root.querySelector<HTMLInputElement>("[data-publish-name] input")?.value, scroll = root.scrollTop;
+  const back = focusKeyOf(root, document.activeElement), scroll = root.scrollTop;
   root.innerHTML = m.drawn = html;
   root.scrollTop = scroll;
   const problemNote = root.querySelector<HTMLElement>("[data-publish-problem]");
   if (m.problem && m.step === "choosing" && problemNote) molisWorkRequest.show(problemNote, m.problem, t.text("workbench.publishing.could-not-read"));
   const name = root.querySelector<HTMLInputElement>("[data-publish-name] input");
-  if (name && typed) name.value = typed;
+  if (name && m.naming) { name.value = m.naming.value; name.disabled = m.naming.saving; }
   drawFoundCandidates(root, m);
   if (back) (root.querySelector<HTMLElement>(back) ?? root.querySelector<HTMLElement>("button, input"))?.focus({ preventScroll: true });
 }
 
 async function findPublishCandidates(root: HTMLElement, m: PublishModel, query: string): Promise<void> {
   if (!m.finding) return;
-  const seq = (m.finding = { query, found: query.trim() ? m.finding.found : null, seq: m.finding.seq + 1 }).seq;
-  if (!query.trim()) return drawFoundCandidates(root, m);
+  const request = m.finding = { query, found: null };
+  drawFoundCandidates(root, m);
+  if (!query.trim()) return;
   await new Promise((resolve) => setTimeout(resolve, 160));
-  if (m.finding?.seq !== seq) return;
+  if (m.finding !== request) return;
   const answer = await molisWorkRequest<SearchReferencesResponse>(m.host.route("/api/search/references"), { body: { kinds: m.host.kinds(), query, limit: 20 }, readOnly: true })
     .then(({ candidates }) => ({ found: candidates }), (problem: unknown) => ({ found: null, problem }));
-  if (m.finding?.seq !== seq) return;
-  m.finding = { query, seq, ...answer };
+  if (m.finding !== request) return;
+  m.finding = { query, ...answer };
   drawFoundCandidates(root, m);
 }
 
@@ -297,7 +314,7 @@ async function checkUnknownDeliveries(m: PublishModel, draw: () => void, finish:
 /** The window the circle opens: what goes, which projects get all of it, and what came of it. It goes on when it is closed. */
 export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
   const t = globalThis.t, { ask, toPublish } = host;
-  const m: PublishModel = { host, step: "choosing", deliveries: [], hadAll: [], startedAt: "", look: null, asked: "", problem: null, unfinished: [], finding: null, naming: false, drawn: "" };
+  const m: PublishModel = { host, step: "choosing", deliveries: [], hadAll: [], startedAt: "", look: null, asked: "", problem: null, unfinished: [], finding: null, naming: null, ready: false, drawn: "" };
   const reads = latestRead(), flown = new WeakSet<Delivery>();
   let syncing: Promise<boolean> | null = null;
 
@@ -313,10 +330,11 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
   const settle = () => {
     const sent = m.deliveries.map(({ item }) => item).filter((item) => !m.deliveries.some((one) => one.item === item && one.state === "refused"));
     const done = [...sent, ...m.hadAll];
+    const retry = m.deliveries.some(({ state, item }) => state === "refused" && toPublish.has(item));
     m.deliveries = []; m.hadAll = []; m.asked = "";
     become("choosing");
     toPublish.take(...done);
-    if (toPublish.items().length) toPublish.chosenAgain();
+    if (!retry && toPublish.items().length) toPublish.chosenAgain();
   };
   const settleAfterSync = (round: Delivery[], refreshed: Promise<boolean>) => {
     const missingItems = round.filter((one) => one.state === "missing").map((one) => one.item);
@@ -336,14 +354,14 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     const refreshed = lost ? null : sync();
     if (host.isOpen()) return;
     if (!lost) { if (left) settleAfterSync(m.deliveries, refreshed!); else settle(); }
-    if (lost || left) host.showToast(lost ? t.text("workbench.publishing.no-answer") : t.text("workbench.publishing.missing-n", { n: left }), { action: { label: t.text("workbench.publishing.look"), onClick: () => host.reopen() } });
+    if (lost || left) host.showToast(lost ? t.text("workbench.publishing.no-answer") : t.text("workbench.publishing.missing-n", { n: left }), { action: { label: t.text("common.control.open"), onClick: () => host.reopen() } });
     else host.showToast(t.text("workbench.publishing.sent-all"));
   };
   const read = async (again = false) => {
     const items = goingItems(m), left = stuckSent(m);
-    const key = JSON.stringify([items.map(({ kind, id }) => [kind, id]), left.map(({ latest }) => latest.version.asset_uuid)]);
+    const key = previewKey(m);
     if (!again && key === m.asked) return;
-    m.asked = key;
+    m.asked = key; m.ready = false; draw();
     const { signal, isCurrent } = reads.begin();
     try {
       const next = await ask<PushPreview>("preview", { subjects: items.map(({ kind, id }) => ({ kind, id })) }, { signal, look: true });
@@ -352,13 +370,14 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
         (await ask<{ targets: PushTargetView[] }>("targets", { subject }, { signal, look: true })).targets.filter((target) => !target.settled).map((target) => ({ title: latest.version.snapshot.title, target }))));
       if (!isCurrent()) return;
       m.look = next; m.unfinished = targets.flat(); m.problem = null;
-      if (goingItems(m).length !== items.length) return void read();
+      if (previewKey(m) !== key) return void read();
+      m.ready = true;
     } catch (error) { if (!isCurrent()) return; m.asked = ""; m.problem = error; }
     draw();
   };
   const send = async () => {
     const items = goingItems(m), projects = chosenProjects(m);
-    if (!m.look || !items.length || !projects.length || m.step !== "choosing") return;
+    if (!m.look || !items.length || !projects.length || m.step !== "choosing" || !canSend(m)) return;
     const turnsOn = projects.some((project) => project.turns_on.length);
     m.deliveries = items.flatMap((item) => projects.filter((project) => !hasCurrent(m, item, project)).map((project): Delivery => ({ item, project, state: "running" })));
     m.hadAll = items.filter((item) => !m.deliveries.some((one) => one.item === item));
@@ -388,17 +407,25 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     resume: async (version) => { await ask<{ targets: PushPublishResult["targets"] }>("resume", { version_uuid: version }).then(({ targets }) => sayMissing(targets), (e) => host.showToast(e, true)); await host.changed(); await read(true); },
     withdrawAgain: async (version) => { await ask<PushWithdrawResult>("withdraw", { version_uuid: version }).then(({ unfinished }) => unfinished.length && host.showToast(t.text("workbench.publishing.withdrawn-not-everywhere"), true), (e) => host.showToast(e, true)); await host.changed(); await read(true); },
     deliverOne: (at) => {
-      const round = m.deliveries, one = round[at]!;
-      one.state = "running"; draw();
-      void ask<{ targets: PushPublishResult["targets"] }>("resume", { version_uuid: one.version!.asset_uuid })
+      const one = m.deliveries[at];
+      if (m.step !== "sent" || one?.state !== "missing" || !one.version) return;
+      // The host resumes the whole version. Keep its receipt until the result, also when the panel closes.
+      const version_uuid = one.version.asset_uuid;
+      const retry = m.deliveries.filter(other => other.state === "missing" && other.version?.asset_uuid === version_uuid);
+      for (const target of retry) target.state = "running";
+      become("sending");
+      void ask<{ targets: PushPublishResult["targets"] }>("resume", { version_uuid })
         .then(({ targets }) => {
-          for (const other of round.filter(({ version }) => version?.asset_uuid === one.version!.asset_uuid)) {
-            const answer = targets.find(({ partition_id }) => partition_id === other.project.project_id);
-            if (answer) other.state = answer.error_code ? "missing" : "there";
+          for (const target of retry) {
+            const answer = targets.find(({ partition_id }) => partition_id === target.project.project_id);
+            target.state = answer && !answer.error_code ? "there" : "missing";
           }
-          sayMissing(targets);
-        }, (error) => { one.state = "missing"; host.showToast(error, true); })
-        .then(() => (m.deliveries === round ? become("sent") : undefined)).then(() => void sync());
+          if (host.isOpen()) sayMissing(targets);
+        }, (error) => {
+          for (const target of retry) target.state = "missing";
+          host.showToast(error, true);
+        })
+        .then(finish);
     },
   });
 
@@ -409,13 +436,15 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
       if (m.step === "choosing" && host.isOpen()) void read();
     },
     opened() {
-      m.finding = null; m.naming = false; draw();
+      m.finding = null; draw();
       if (!root.contains(document.activeElement)) root.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
       if (m.step === "choosing") void read(true);
     },
     closed() {
       reads.abort(); m.asked = "";
-      if (m.step === "sent") { if (missingCount(m) && syncing) settleAfterSync(m.deliveries, syncing); else settle(); }
+      if (m.step !== "sent") return;
+      if (m.deliveries.some(({ state }) => state === "missing")) settleAfterSync(m.deliveries, syncing ?? Promise.resolve(true));
+      else settle();
     },
   };
 }

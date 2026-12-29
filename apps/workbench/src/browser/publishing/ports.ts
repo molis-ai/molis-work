@@ -38,8 +38,10 @@ export function createToPublish(changed: () => void) {
       return NOTHING;
     }
   };
-  let kept = read();
+  let kept = read(), draft = 0;
+  const has = (subject: PublishSubject) => kept.items.some((item) => sameSubject(item, subject));
   const write = (next: Kept) => {
+    if (!next.items.length) draft++;
     kept = next.items.length ? next : NOTHING;
     try {
       if (kept.items.length) localStorage.setItem(KEY, JSON.stringify(kept));
@@ -52,11 +54,14 @@ export function createToPublish(changed: () => void) {
   // The same list in another window of the workbench.
   addEventListener("storage", (event) => {
     if (event.key !== KEY && event.key !== null) return;
-    kept = read();
+    const next = read();
+    if (!next.items.some(has)) draft++;
+    kept = next;
     changed();
   });
-  const has = (subject: PublishSubject) => kept.items.some((item) => sameSubject(item, subject));
   return {
+    // A pending project name belongs to this batch, even if the same object is put back after clearing it.
+    draft: () => draft,
     items: () => kept.items,
     ticks: () => kept.ticks,
     has,
@@ -65,7 +70,7 @@ export function createToPublish(changed: () => void) {
       write({ ...kept, items: kept.items.filter((item) => !subjects.some((subject) => sameSubject(item, subject))) }),
     tick: (project: string, on: boolean) => write({ ...kept, ticks: { ...kept.ticks, [project]: on } }),
     /** The choice of projects was for what has just been sent; what is put here next starts afresh. */
-    chosenAgain: () => write({ ...kept, ticks: {} }),
+    chosenAgain: () => { draft++; write({ ...kept, ticks: {} }); },
   };
 }
 export type ToPublish = ReturnType<typeof createToPublish>;

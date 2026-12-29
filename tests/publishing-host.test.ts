@@ -1205,3 +1205,190 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
     assert.doesNotMatch(root.innerHTML, /data-publish-problem/u);
   }
 });
+
+function waitingPanel() {
+  const item = { kind: "pages_document", id: "a", title: "方案" }, next = { kind: "goal", id: "b", title: "另一个目标" };
+  const projects = ["p1", "p2"].map(project_id => ({ project_id, title: project_id, turns_on: [] }));
+  const calls: Array<{ path: string; body: unknown; answer: ReturnType<typeof Promise.withResolvers<unknown>> }> = [];
+  const request = (path: string, body: unknown) => {
+    const answer = Promise.withResolvers<unknown>();
+    calls.push({ path, body, answer });
+    return answer.promise;
+  };
+  const found = { innerHTML: "", replaceChildren() { this.innerHTML = ""; } };
+  const input = () => ({ value: "", disabled: false, focus() {}, matches: (selector: string) => selector === "[data-publish-name] input" });
+  let showing = false, name: ReturnType<typeof input> | null = null, markup = "", state = "";
+  const root = Object.assign(new EventTarget(), {
+    isConnected: false, scrollTop: 0, contains: () => false,
+    querySelector(selector: string) {
+      if (selector === "[data-publish-name] input") return name;
+      if (selector === "[data-publish-found]" && markup.includes("data-publish-found")) return found;
+      return selector === "[data-publish-problem]" && markup.includes("data-publish-problem") ? {} : null;
+    },
+  });
+  Object.defineProperty(root, "innerHTML", { get: () => markup, set(value: string) {
+    markup = value;
+    name = value.includes("data-publish-name") ? input() : null;
+  } });
+  const { realm } = publishingRealm({
+    document: { activeElement: null, querySelector: () => null },
+    HTMLElement: class {}, CSS: { escape: (value: string) => value },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    molisWorkRequest: Object.assign(request, { show() {}, text: String }),
+    setTimeout: (run: () => void) => queueMicrotask(run), clearTimeout() {},
+  });
+  const toPublish = browserModule("publishing/ports", realm).createToPublish(() => { if (showing) win.draw(); });
+  toPublish.put(item);
+  const close = () => { showing = false; win.closed(); };
+  const reopen = () => { showing = true; win.opened(); };
+  const win = browserModule("publishing/window", realm).mountPublishWindow(root, {
+    route: (path: string) => path, kinds: () => [item.kind, next.kind], openObject() {}, showToast() {}, ask: request,
+    toPublish, sent: () => [], flow(flow: { state: string }) { state = flow.state; }, isOpen: () => showing, reopen, close, changed: async () => undefined,
+  });
+  const act = (type: string, target: unknown) => root.dispatchEvent(Object.defineProperty(new Event(type), "target", { value: target }));
+  const preview = async (existing = false) => {
+    const reply = calls.at(-1)!;
+    assert.equal(reply.path, "preview");
+    const items = toPublish.items().map((subject: typeof item) => ({ subject, newest: null, newest_in: [], changed: null }));
+    const ref = { state: "current", version: { asset_uuid: "earlier", snapshot: { ordinal: 1 } } };
+    reply.answer.resolve({ kinds: [item.kind, next.kind], items, projects: projects.map(p => ({ ...p, references: items.map(() => existing ? ref : null) })) });
+    await flushTasks();
+  };
+  reopen();
+  return {
+    item, next, toPublish, calls, close, reopen, preview, found, get name() { return name; },
+    click: (publish: string, at?: string) => act("click", { dataset: { publish, at }, closest() { return this; } }),
+    get state() { return state; }, get showsResume() { return markup.includes('data-publish="deliver"'); },
+    type: (value: string) => act("input", { value, matches: (s: string) => s === "[data-publish-find]" }),
+    enter: (value: string) => { name!.value = value; act("input", name); },
+    submit: () => act("submit", { closest() { return this; }, querySelector: () => name }),
+  };
+}
+
+test("waiting panel keeps the exact project draft across a failed preview, retry and reopen", async () => {
+  const w = waitingPanel(), typed = "  备选  甲　/ 乙  ";
+  w.click("name"); w.enter(typed);
+  w.calls[0]!.answer.reject(new Error("offline")); await flushTasks();
+  w.click("again"); await w.preview();
+  assert.equal(w.name?.value, typed);
+  w.close(); w.reopen(); await w.preview();
+  assert.equal(w.name?.value, typed);
+  w.submit();
+  const create = w.calls.at(-1)!;
+  assert.equal(create.path, "/api/settings/projects");
+  assert.deepEqual(JSON.parse(JSON.stringify(create.body)), { body: { display_name: typed.trim() } });
+  create.answer.reject(new Error("try creating again")); await flushTasks();
+  assert.equal(w.name?.value, typed);
+  assert.equal(w.name?.disabled, false);
+  w.submit(); w.calls.at(-1)!.answer.resolve({ project: { project_id: "p2" } }); await flushTasks();
+  await w.preview();
+  assert.equal(w.name, null);
+  assert.equal(w.toPublish.ticks().p2, true);
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 0);
+});
+
+test("waiting panel does not duplicate a project request when target changes redraw the name field", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.click("name"); w.enter("新项目"); w.submit();
+  w.toPublish.tick("p1", true);
+  w.submit();
+  assert.equal(w.calls.filter(call => call.path === "/api/settings/projects").length, 1);
+  assert.equal(w.name?.disabled, true);
+  w.calls.at(-1)!.answer.reject(new Error("failed")); await flushTasks();
+  assert.equal(w.name?.disabled, false);
+  assert.equal(w.name?.value, "新项目");
+});
+
+test("waiting panel cannot apply a late project receipt to the next draft", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.click("name"); w.enter("先前输入"); w.submit();
+  const create = w.calls.at(-1)!;
+  w.toPublish.take(w.item); w.toPublish.put(w.next); w.reopen(); await w.preview();
+  assert.equal(w.name?.value, undefined);
+  w.click("name"); w.enter("新输入");
+  create.answer.resolve({ project: { project_id: "p2" } }); await flushTasks();
+  assert.equal(w.toPublish.ticks().p2, undefined);
+  assert.equal(w.name?.value, "新输入");
+});
+
+test("waiting panel hides outdated candidates immediately and ignores replies from an earlier search", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  const query = async (value: string) => {
+    w.type(value); await flushTasks();
+    const last = w.calls.at(-1)!;
+    assert.equal(last.path, "/api/search/references");
+    return last.answer;
+  };
+  const result = (label: string) => ({ candidates: [{ ...w.next, label, plugin_title: "任务" }] });
+  w.click("find");
+  const early = await query("停留");
+  w.close(); w.reopen(); await w.preview(); w.click("find");
+  const recent = await query("当前");
+  recent.resolve(result("当前方案")); await flushTasks();
+  early.resolve(result("停留页面")); await flushTasks();
+  assert.ok(w.found.innerHTML.includes("当前方案"));
+  assert.ok(!w.found.innerHTML.includes("停留页面"));
+  const latest = await query("改字");
+  assert.ok(!w.found.innerHTML.includes("当前方案"));
+  latest.resolve(result("改字后")); await flushTasks();
+  assert.ok(w.found.innerHTML.includes("改字后"));
+});
+
+test("waiting panel keeps a manually excluded project when a refused publication is tried again", async () => {
+  const w = waitingPanel();
+  await w.preview(true);
+  w.toPublish.tick("p2", false); w.click("send");
+  w.calls.at(-1)!.answer.reject(new Error("refused")); await flushTasks();
+  w.click("done"); w.reopen(); await w.preview(true); w.click("send");
+  const sent = w.calls.filter(call => call.path === "publish");
+  assert.deepEqual(sent.map(call => Array.from((call.body as { to_partition_ids: string[] }).to_partition_ids)), [["p1"], ["p1"]]);
+});
+
+test("waiting panel waits for the changed selection's own preview and retries only the read", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.toPublish.tick("p1", true);
+  w.toPublish.put(w.next);
+  const preview = w.calls.at(-1)!;
+  w.click("send");
+  preview.answer.reject(new Error("read failed")); await flushTasks();
+  w.click("send");
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 0);
+  w.click("again"); await w.preview();
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 0);
+  w.click("send");
+  const version = { asset_uuid: "a", snapshot: { title: w.item.title, ordinal: 1 } };
+  w.calls.at(-1)!.answer.resolve({ publication: { version }, targets: [{ partition_id: "p1", reference_id: "r", error_code: null }] });
+  await flushTasks();
+  const sent = w.calls.filter(call => call.path === "publish");
+  assert.deepEqual(sent.map(call => (call.body as { subject: { id: string } }).subject.id), [w.item.id, w.next.id]);
+});
+
+test("waiting panel keeps recorded delivery after stale history and retries only the original version", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.toPublish.tick("p1", true); w.click("send");
+  const version = { asset_uuid: "recorded", snapshot: { title: w.item.title, ordinal: 1 } };
+  const target = { partition_id: "p1", reference_id: "r", error_code: "placement.project_missing" };
+  w.calls.at(-1)!.answer.resolve({ publication: { version }, targets: [target] }); await flushTasks();
+  assert.ok(w.showsResume);
+  // The personal space kept its earlier empty history after a failed read. Close after that read has finished.
+  w.click("done"); w.reopen(); await flushTasks();
+  assert.ok(w.showsResume);
+  w.click("deliver", "0"); w.close(); await flushTasks();
+  assert.equal(w.state, "sending");
+  const retry = w.calls.at(-1)!;
+  assert.equal(retry.path, "resume");
+  assert.equal((retry.body as { version_uuid: string }).version_uuid, version.asset_uuid);
+  retry.answer.resolve({ targets: [target] }); await flushTasks();
+  w.reopen(); await flushTasks();
+  assert.ok(w.showsResume);
+  w.click("deliver", "0"); w.calls.at(-1)!.answer.resolve({ targets: [{ ...target, error_code: null }] }); await flushTasks();
+  assert.equal(w.showsResume, false);
+  w.click("done");
+  assert.equal(w.toPublish.items().length, 0);
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 1);
+});

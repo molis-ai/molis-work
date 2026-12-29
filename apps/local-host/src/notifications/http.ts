@@ -31,7 +31,8 @@ import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostPro
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "../web-http.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
-import { earlierNotifications, notificationKinds, OWN_KINDS, PLATFORM, systemNotifications, withPersonNotices } from "./person-notices.js";
+import { earlierNotifications, notificationKinds, systemNotifications, withPersonNotices } from "./person-notices.js";
+import { OWN_KINDS, PLATFORM } from "@molis-ai/molis-work-service-notifications";
 
 // ---- Quiet times & Assistant quiet-time actions ----
 

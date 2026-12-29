@@ -1,9 +1,11 @@
+import { isRecord } from "./json-value.js";
 import { actionFieldChild, actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionFieldWords, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody } from "./errors.js";
+import { isExactAction, actionReferenceOf } from "./actions.js";
+import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody, errorCode } from "./errors.js";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
 import { recurrenceValueText } from "./ui/recurrence-text.js";
@@ -88,7 +90,7 @@ export interface ActionCardPorts<Card extends ActionCard = ActionCard> {
 }
 
 type Schema = { type?: unknown; oneOf?: unknown; anyOf?: unknown; properties?: Record<string, Schema> };
-const plainObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc";
+const plainObject = (value: unknown): value is Record<string, unknown> => isRecord(value) && (value as { type?: unknown }).type !== "doc";
 const allowsNull = (declared: unknown): boolean => {
   if (!declared || typeof declared !== "object") return false;
   const schema = declared as Schema;
@@ -102,14 +104,13 @@ function isTextField(schema?: Schema): boolean {
   const choices = [schema.oneOf, schema.anyOf].find(Array.isArray) as Schema[] | undefined;
   return Boolean(choices?.some(isTextField) && choices.every(option => option.type === "null" || isTextField(option)));
 }
-const sameAction = (view: ActionView, ref: ExactActionReference) => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id;
 
 /**
  * The one object a suggested change is about, when its action names a single kind and its input points at one:
  * `<kind>_id`, `subject_id` or `id` (the convention for change actions on an existing object).
  */
 export function cardSubject(view: Pick<ActionView, "action" | "operation">, input: unknown): { kind: string; id: string } | null {
-  if (view.operation !== "command" || view.action.subject_kinds.length !== 1 || !input || typeof input !== "object" || Array.isArray(input)) return null;
+  if (view.operation !== "command" || view.action.subject_kinds.length !== 1 || !isRecord(input)) return null;
   const kind = view.action.subject_kinds[0]!, record = input as Record<string, unknown>;
   for (const key of [`${kind.replace(/[^a-zA-Z0-9]+/g, "_").toLowerCase()}_id`, "subject_id", "id"]) {
     const value = record[key];
@@ -155,7 +156,7 @@ function checkedChoices(offer: { input: unknown; editable?: readonly string[]; c
  */
 export async function draftActionCard(cardId: string, offer: AgentActionOffer & { readonly choices?: Record<string, AssistantCardChoice[]> }, views: readonly ActionView[],
   ports: Pick<ActionCardPorts, "readSubject" | "now" | "refuse"> & Pick<CardAuthority, "check">): Promise<ActionCard> {
-  const view = views.find(row => sameAction(row, offer.reference));
+  const view = views.find(row => isExactAction(row, offer.reference));
   if (!view || !view.availability.available) throw ports.refuse("revoked", "Suggested action unavailable");
   const missing = (offer.missing ?? []).filter(item => item.field && item.question);
   const choices = offer.choices === undefined ? undefined : checkedChoices(offer, view.action.input_schema as Schema, ports.refuse);
@@ -163,7 +164,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   const input = checked === undefined ? offer.input : checked;
   const at = ports.now().toISOString(), owner = providerTextOwner(view.provider);
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
-    effect: view.action.effect, reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+    effect: view.action.effect, reference: actionReferenceOf(view),
     input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>,
     ...(owner ? { text_owner: owner } : {}), editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };
@@ -274,7 +275,7 @@ const CANCELLED_OR_REVOKED_CODES: ReadonlySet<string> = new Set(["actions.cancel
 function isCancelledOrRevoked(error: unknown): boolean {
   if (isAbortError(error)) return true;
   if (error && typeof error === "object") {
-    const code = (error as { code?: unknown }).code;
+    const code = errorCode(error);
     if (typeof code === "string" && CANCELLED_OR_REVOKED_CODES.has(code)) return true;
   }
   const kind = actionErrorKind(error);
@@ -413,7 +414,9 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
   const readText: ActionFieldTextReader = reader ?? tryUiText;
   const readTitle = (title: TextRef) => { const own = card.text_owner && tryOwnedTextRef(title, card.text_owner); return own ? "literal" in own ? own.literal : tryUiText(own.key) : undefined; };
   const labelOf = (key: string, declared: SchemaProperties[string] | undefined) => actionFieldLabel(key, declared, readText, readTitle);
-  const valueOf = (key: string, value: unknown, declared: unknown) => actionFieldValue(key, value, declared, readText, readTitle);
+  // What would be emptied is said in words: a blank beside a name, or no line at all, would leave the person agreeing to something they were not told.
+  const empties = (value: unknown) => value === null || value === "" || Array.isArray(value) && !value.length;
+  const valueOf = (key: string, value: unknown, declared: unknown) => empties(value) ? readText("common.action-field.left-empty") || "Empty" : actionFieldValue(key, value, declared, readText, readTitle);
   const properties = (card.input_schema.properties ?? {}) as SchemaProperties;
   const input = plainObject(card.input) ? card.input : null;
   const missingField = (key: string) => card.missing.some(item => item.field === key);
@@ -427,9 +430,9 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       if (repeats !== null) { fields.push({ key, label: labelOf(key, properties[key]), value: repeats, editable: false }); continue; }
       if (plainObject(value)) {
         for (const [child, inner] of Object.entries(value)) {
-          if (inner === undefined || inner === null || inner === "") continue;
-          const declared = actionFieldChild(properties[key], child);
-          fields.push({ key: `${key}.${child}`, label: labelOf(child, declared), value: recurrenceValueText(declared, inner) ?? valueOf(child, inner, declared), editable: editable || card.editable.includes(`${key}.${child}`),
+          if (inner === undefined) continue;
+          const declared = actionFieldChild(properties[key], child), open = (editable || card.editable.includes(`${key}.${child}`)) && inner !== null;
+          fields.push({ key: `${key}.${child}`, label: labelOf(child, declared), value: open && inner === "" ? "" : recurrenceValueText(declared, inner) ?? valueOf(child, inner, declared), editable: open,
             ...choices(declared, inner, readText, readTitle) });
         }
         continue;
@@ -444,7 +447,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       }
       // The object it acts on reads by its title, not by its identifier.
       const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
-      fields.push({ key, label: labelOf(key, properties[key]), value: target ?? (value !== undefined ? valueOf(key, value, properties[key]) : ""), editable, ...choices(properties[key], value, readText, readTitle) });
+      fields.push({ key, label: labelOf(key, properties[key]), value: target ?? (value === undefined || editable && empties(value) ? "" : valueOf(key, value, properties[key])), editable, ...choices(properties[key], value, readText, readTitle) });
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || "Content", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,

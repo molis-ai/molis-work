@@ -25,7 +25,7 @@ import {
   type PluginConnectorPort,
   createSourceAccountClient,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, sameActionReference, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
@@ -335,7 +335,7 @@ export function assertProviderEvents(result: ConnectorPullReceipt["result"]): vo
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
   const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
   if (!Array.isArray(result.events) || !result.events.every(event => event && typeof event === "object" && text(event.raw_event_id) && text(event.provider_dedupe_id)
-    && (event.occurred_at === null || when(event.occurred_at)) && when(event.observed_at) && event.payload !== null && typeof event.payload === "object" && !Array.isArray(event.payload))) {
+    && (event.occurred_at === null || when(event.occurred_at)) && when(event.observed_at) && isRecord(event.payload))) {
     throw connectorSourcePullErrors.provider_invalid("Invalid events in source pull result", { key: "workbench.connectors.error.source-failed" });
   }
 }
@@ -704,23 +704,23 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
         const account = check.account, wanted = expected.expected_account;
         if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending(readWorkbenchText("workbench.connectors.ready.account-mismatch"));
       }
-      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending(readWorkbenchText("workbench.connectors.ready.capabilities-missing"));
+      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => sameActionReference(entry, ref) && entry.available))) return pending(readWorkbenchText("workbench.connectors.ready.capabilities-missing"));
       return { status: "satisfied", source, note: readWorkbenchText("workbench.connectors.ready.satisfied") };
     } };
 }
 
 function validParams(input: unknown): input is ReadyParams {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  if (!isRecord(input)) return false;
   const value = input as Record<string, unknown>, text = (entry: unknown): entry is string => typeof entry === "string" && entry.length > 0 && entry.length <= 300;
   if (Object.keys(value).length !== 3 || typeof value.connection_id !== "string" || !/^[a-z0-9-]{1,100}$/.test(value.connection_id)) return false;
   const account = value.expected_account;
   if (account !== null) {
-    if (!account || typeof account !== "object" || Array.isArray(account)) return false;
+    if (!isRecord(account)) return false;
     const fields = account as Record<string, unknown>;
     if (!text(fields.login) || Object.keys(fields).some(key => !["login", "account_id"].includes(key)) || fields.account_id !== undefined && !text(fields.account_id)) return false;
   }
   return Array.isArray(value.required_actions) && value.required_actions.length > 0 && value.required_actions.length <= 32 && value.required_actions.every(entry => {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    if (!isRecord(entry)) return false;
     const ref = entry as Record<string, unknown>;
     return Object.keys(ref).length === 2 && text(ref.capability_id) && text(ref.provider_id);
   });

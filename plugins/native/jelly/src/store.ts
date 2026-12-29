@@ -5,7 +5,7 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isIsoTimestamp, isRecord, localDate, ObjectChanges, overviewRows, type OverviewRowsWriter, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { dateArg, recurrenceText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CATEGORY_COLORS, dateArg, recurrenceText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyNotesRequest } from "./actions.js";
 import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
@@ -22,8 +22,8 @@ export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { version: 1, 
     start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
     completed_at TEXT, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE INDEX jelly_items_dates ON jelly_items (start_date, end_date);
-  -- One-time creation tokens for jelly.item.discard (C-08, Decision 88 / Ruling 28 D1): binds discard to the exact creation call and revision.
-  CREATE TABLE jelly_creations (token TEXT PRIMARY KEY, entry_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
+  -- One-time undo tokens bind to the action that created the row and its revision (C-08, Decision 88 / Ruling 28 D1).
+  CREATE TABLE jelly_creations (token TEXT PRIMARY KEY, entry_id TEXT NOT NULL, purpose TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE jelly_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'event')), category_id TEXT NOT NULL,
     start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
     rule TEXT NOT NULL, exceptions TEXT NOT NULL, completions TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -121,7 +121,7 @@ export function jellyDue(db: OverviewRowsWriter, key: string, dueAt: string): Pl
 }
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */
-export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: "#8E8E93", sort_index: 0, revision: 0, other_name: null };
+export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: CATEGORY_COLORS.grey, sort_index: 0, revision: 0, other_name: null };
 export const JELLY_TABLES = { category: "jelly_categories", item: "jelly_items", series: "jelly_series", note: "jelly_notes" } as const;
 const MISSING_ROW_KEYS = {
   category: "jelly.error.category-missing", item: "jelly.error.item-missing",
@@ -199,10 +199,13 @@ export function updateJellyOverview<K extends JellyRowKind>(db: OverviewRowsWrit
   }
 }
 
-/** What was just made and can be taken back while it is as it was: an event, or a note. */
+/** Stopping a series creates an item that can only be taken back together with the series. */
+type CreationScope = "item.create" | "note.create" | "series.stop";
+const creationScopes = (kind: "item" | "note"): CreationScope[] => kind === "note" ? ["note.create"] : ["item.create", "series.stop"];
 const JELLY_CREATION_TOKENS = createCreationTokenStore({
   table: "jelly_creations",
   idColumn: "entry_id",
+  scopeColumn: "purpose",
   versionColumn: "created_revision",
   errors: {
     missingToken: () => jellyErrors.invalid("jelly.error.undo-token-missing", { key: "jelly.error.undo-token-missing" }),
@@ -220,6 +223,7 @@ export class JellyStore {
   constructor(private readonly db: PluginDatabaseTransaction) {}
   /** What this write did to the entries and notes, for whoever waits for one of them. */
   readonly changes = new ObjectChanges();
+  get requests() { return this.db.requests; }
   private one<K extends JellyRowKind>(kind: K, sql: string, parameters: readonly unknown[] = []): JellyRows[K] | null {
     const row = this.db.get(sql, parameters as never);
     return row ? decodeJellyRow(kind, row) : null;
@@ -353,12 +357,14 @@ export class JellyStore {
     return ids;
   }
   /** Record a one-time creation token so only the call that made this event or note can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
-  keepCreation(entry: Pick<JellyItem | JellyNote, "id" | "revision">): string {
-    return JELLY_CREATION_TOKENS.keep(this.db, entry.id, entry.revision);
+  keepCreation(scope: CreationScope, entry: Pick<JellyItem | JellyNote, "id" | "revision">): string {
+    return JELLY_CREATION_TOKENS.keep(this.db, entry.id, entry.revision, { scope });
   }
   /** Take back a single event or note just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
-  discardCreated(kind: "item" | "note", id: string, creationToken: string): void {
+  discardCreated(scope: CreationScope, id: string, creationToken: string): void {
+    const kind = scope === "note.create" ? "note" : "item";
     const createdRevision = JELLY_CREATION_TOKENS.consume(this.db, id, creationToken, {
+      scope,
       readCurrentVersion: created => {
         const before = this.require(kind, id);
         jellyAssert(before.revision === created, "jelly.error.undo-edited", jellyErrors.conflict, { title: before.title });
@@ -370,7 +376,9 @@ export class JellyStore {
   delete(kind: JellyRowKind, id: string, expected: number): void {
     const changed = this.db.run(`DELETE FROM ${JELLY_TABLES[kind]} WHERE id = ? AND revision = ?`, [id, expected]);
     if (changed.changes !== 1) this.conflict(kind, id);
-    if (kind === "item" || kind === "note") JELLY_CREATION_TOKENS.clear(this.db, id);
+    if (kind === "item" || kind === "note") {
+      for (const scope of creationScopes(kind)) JELLY_CREATION_TOKENS.clear(this.db, id, scope);
+    }
     updateJellyOverview(this.db, kind, id, null);
     this.changes.gone(SUBJECT_KINDS[kind], id);
   }
@@ -422,7 +430,10 @@ export function jellyCollection(projectId: string): PluginSyncCollectionDefiniti
         apply(key, value) {
           const { kind, id } = parseSyncKey(key), table = JELLY_TABLES[kind];
           if (value === null) {
-            if (kind === "item" || kind === "note") db.prepare("DELETE FROM jelly_creations WHERE entry_id = ?").run(id);
+            if (kind === "item" || kind === "note") {
+              const clear = db.prepare("DELETE FROM jelly_creations WHERE entry_id = ? AND purpose = ?");
+              for (const scope of creationScopes(kind)) clear.run(id, scope);
+            }
             db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
             updateJellyOverview(overview, kind, id, null);
             return;

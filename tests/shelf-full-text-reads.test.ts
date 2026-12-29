@@ -86,9 +86,21 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
     assert.equal(last.truncated, false);
 
     const sheet = await admit("plan.xlsx", xlsx([["Task", "Owner"], ["Launch", "Alice"]]));
-    const deck = await admit("plan.pptx", pptx("Quarterly Review"));
+    const deck = await admit("plan.pptx", pptx("Quarterly Review", ["Budget", "Next steps"]));
+    const presentation = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    assert.equal(deck.mime, presentation);
+    const generic = await admit("draft.PPTX", pptx("Opening slide"), "application/octet-stream");
+    const file = await person.invoke(shelfActions.fileContent, { subject: { kind: "shelf_item", id: generic.item_id } });
+    assert.equal(file.media_type, presentation);
+    assert.equal(file.encoding, "base64");
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: sheet.item_id })).content.includes("Alice"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id })).content.includes("Quarterly Review"));
+    const preview = await person.invoke(shelfActions.readDocument, { subject_id: deck.item_id, slide: 2 });
+    assert.equal(preview.content, "Budget");
+    assert.deepEqual(preview.slide, { number: 2, total: 3 });
+    const wholeDeck = await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id, slide: 2 });
+    assert.equal(wholeDeck.slide, undefined);
+    assert.match(wholeDeck.content, /Quarterly Review[\s\S]*Budget[\s\S]*Next steps/);
     const old = await admit("report.doc", office97("report.doc"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: old.item_id })).content.includes("报价改为一万二元"));
 

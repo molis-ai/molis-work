@@ -3,7 +3,7 @@ import { intakeMaterial, isArtifactCompareAction, isArtifactPinAction, isArtifac
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID, PLUGIN_ATTENTION_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { NOTIFICATION_LEVELS, REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -63,7 +63,7 @@ function linkProblems(links: unknown): string[] {
   const problems: string[] = [], seen = new Set<string>();
   for (const value of links) {
     const link = value as Part | null;
-    if (typeof link !== "object" || link === null || Array.isArray(link)) { problems.push("Each entry of artifacts.links must be an object"); continue; }
+    if (!isRecord(link)) { problems.push("Each entry of artifacts.links must be an object"); continue; }
     const kind = link.kind;
     if (typeof kind !== "string" || !/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/u.test(kind)) problems.push(`Link kind ${String(kind)} must be a dot-separated name starting with a lowercase letter (such as "goal.input")`);
     else if (seen.has(kind)) problems.push(`Link kind ${kind} is declared more than once`);
@@ -256,12 +256,6 @@ const SLOT_FIELDS = new Set(["slot_id", "service_id", "service_kind", "reason", 
 
 const BINDINGS: readonly unknown[] = ["installation", "per_record"];
 
-export function parseConnectionSlots(value: unknown, used: readonly string[]): PluginConnectionsDeclaration | undefined {
-  const problems = connectionDeclarationProblems(value, new Set(used.length ? [PLUGIN_CONNECTIONS_PERMISSION] : []), used);
-  if (problems.length) throw new Error("Invalid connection slot declaration", { cause: problems });
-  return value as PluginConnectionsDeclaration | undefined;
-}
-
 /**
  * `connections:use` may stand without slots (统筹 12-05 ruling, decision 70's rule that the platform does not refuse a plugin over a
  * declaration's shape where no safety floor is at stake). Then it is the person's one agreement that what the plugin sets off may reach
@@ -448,7 +442,7 @@ function defaultProblems(defaultLocale: unknown, available: readonly unknown[]):
 }
 
 function localeListProblems(declared: unknown): string[] {
-  if (declared === null || typeof declared !== "object" || Array.isArray(declared)) return ["ui.locales must be an object"];
+  if (!isRecord(declared)) return ["ui.locales must be an object"];
   const { default: defaultLocale, available, text_prefix } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
   const prefixProblem = text_prefix === undefined
     ? "text_prefix is missing: declaring locale files requires the first segment of the keys, such as notes (keys are written as notes.page.title)"

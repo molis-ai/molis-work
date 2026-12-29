@@ -21,6 +21,34 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   const open = (lang: string) => navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent(url) }, sessionId));
   await open("en");
   await stage.waitFor("document.querySelector('[data-jelly-mode=month]')?.ariaPressed === 'true'");
+  const palette = "[data-jelly-palette=uncategorized]";
+  const openColors = async () => {
+    await stage.waitFor(`document.querySelector('${palette} summary') !== null || document.querySelector('[data-jelly-day]') !== null`);
+    await stage.click("[data-jelly-act=categories]");
+    await stage.waitFor(`document.querySelector('${palette} summary')?.checkVisibility()`);
+    await stage.click(palette + " summary");
+    await stage.waitFor(`document.querySelector('${palette} [data-jelly-colour=lilac]')?.checkVisibility()`);
+  };
+  await openColors();
+  const colorRows = `(() => {
+    const points = [...document.querySelectorAll('${palette} [data-jelly-colour]')];
+    const rows = new Map();
+    for (const p of points) {
+      const y = Math.round(p.getBoundingClientRect().top);
+      rows.set(y, (rows.get(y) || 0) + 1);
+    }
+    return [...rows.values()];
+  })()`;
+  assert.deepEqual(await stage.evaluate(colorRows), [8, 8, 8]);
+  await browser.setViewport(600, 900);
+  await stage.waitFor(`(${colorRows}).length === 4`);
+  assert.deepEqual(await stage.evaluate(colorRows), [6, 6, 6, 6]);
+  await browser.setViewport(1440, 900);
+  await stage.waitFor(`(${colorRows}).length === 3`);
+  await stage.click(palette + " [data-jelly-colour=lilac]");
+  const chosen = `document.querySelector('${palette} [data-jelly-colour=lilac]')?.ariaPressed === 'true'`;
+  await stage.waitFor(chosen);
+  await stage.click("[data-jelly-act=close-categories]");
   await stage.click("[data-jelly-mode=week]");
   await stage.waitFor("document.querySelector('[data-jelly-mode=week]')?.ariaPressed === 'true'");
   assert.equal(await stage.evaluate("document.querySelector('[data-jelly-tab=notes]').textContent.trim()"), pageText("en", "jelly")("jelly.tab.notes"));
@@ -47,6 +75,9 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await browser.click("[data-directory-toggle]");
   await open("ja");
   await stage.waitFor("document.querySelector('[data-jelly-tab=notes]')?.checkVisibility()");
+  await openColors();
+  await stage.waitFor(chosen);
+  await stage.click("[data-jelly-act=close-categories]");
   await stage.click("[data-jelly-tab=notes]");
   await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
   await stage.click("[data-jelly-note]");
@@ -148,6 +179,36 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await waitFor("!document.querySelector('[data-jelly-panel]').open");
   assert.deepEqual(await evaluate(`(() => { const grid = document.querySelector('.jelly-month').getBoundingClientRect(), rail = document.querySelector('.jelly-rail').getBoundingClientRect();
     return [grid.height > 240, rail.top >= grid.bottom, document.querySelectorAll('[data-jelly-step]').length, [...document.querySelectorAll('[data-jelly-step]')].every(step => step.checkVisibility()), document.documentElement.scrollWidth <= innerWidth]; })()`), [true, true, 2, true, true]);
+});
+
+test("a fixed-time entry can start repeating on the current computer's clock", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const projectId = browser.projectId!, today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
+  const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const { item } = await client.invoke(caller, jellyActions.createItem, { item: {
+    title: "排班", start_date: today, start_time: 540, end_time: 600, time_zone: "Asia/Tokyo",
+  } });
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}` }, browser.sessionId));
+  await stage.waitFor(`document.querySelector('[data-jelly-open="${item.id}"]')?.checkVisibility()`);
+  await stage.click(`[data-jelly-open="${item.id}"]`);
+  await stage.waitFor("document.querySelector('[data-jelly-act=repeat]')?.checkVisibility()");
+  await stage.click("[data-jelly-act=repeat]");
+  await stage.waitFor("document.querySelector('[data-rec=zone]')");
+  assert.equal(await stage.evaluate("document.querySelector('[data-rec=zone]').value"), "Asia/Tokyo");
+  await stage.evaluate(`(() => {
+    const zone = document.querySelector('[data-rec=zone]');
+    zone.value = "";
+    zone.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await stage.click("[data-jelly-act=repeat-done]");
+  await stage.click("[data-jelly-save]");
+  await stage.waitFor(`document.querySelector('[data-jelly-open="${item.id}@${today}"]')?.checkVisibility()`);
+  const { items } = await client.invoke(caller, jellyActions.calendar, { start: today, end: addLocalDays(today, 7) });
+  assert.deepEqual(items.map(row => [row.series_id, row.start_date, row.time_zone]), [[item.id, today, null], [item.id, addLocalDays(today, 7), null]]);
 });
 
 test("an existing calendar series previews remaining dates and reopens with the same dates after a split", { timeout: 120_000 }, async t => {

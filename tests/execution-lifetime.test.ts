@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test from "node:test";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, createKeyedQueue, readBoundedBody, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 test("execution lifetime fences late work after local cancellation and stops lease renewal", t => {
@@ -192,4 +192,42 @@ test("untilAborted rejects cleanly instead of throwing synchronously or hanging 
   assert.doesNotThrow(() => midFallbackTarget.dispatchEvent(new Event("abort")));
   await assert.rejects(racingFallback, error => error === midFallbackBoom);
   assert.equal(getEventListeners(midFallbackTarget, "abort").length, 0);
+});
+
+test("a keyed queue runs one key in order past a failure, keeps other keys apart and forgets a key that is done", async () => {
+  const queue = createKeyedQueue(), order: string[] = [], failed = new Error("first failed");
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const first = queue.run("a", async () => { await held; order.push("a1"); throw failed; });
+  const second = queue.run("a", () => { order.push("a2"); return "second"; });
+  assert.equal(await queue.run("b", () => { order.push("b1"); return "other"; }), "other");
+  assert.deepEqual(order, ["b1"], "the other key did not wait");
+  assert.ok(queue.busy("a"));
+  const settled = queue.settled();
+  release();
+  await assert.rejects(first, error => error === failed);
+  assert.equal(await second, "second");
+  assert.equal(queue.busy("a"), false, "the key is free by the time the caller has the result");
+  await settled;
+  assert.deepEqual(order, ["b1", "a1", "a2"]);
+});
+
+test("a canonical digest ignores key order and keeps each treatment of an unsupported value apart", () => {
+  assert.equal(sha256CanonicalJson({ a: 1, b: [2, { c: 3, d: 4 }] }), sha256CanonicalJson({ b: [2, { d: 4, c: 3 }], a: 1 }));
+  assert.equal(sha256CanonicalJson({ a: undefined }, "omit"), sha256CanonicalJson({}, "omit"));
+  assert.notEqual(sha256CanonicalJson({ a: undefined }), sha256CanonicalJson({}));
+  assert.throws(() => sha256CanonicalJson(undefined, "omit"), TypeError);
+});
+
+test("a bounded body is read whole up to its limit, and past it the source is told to stop", async () => {
+  const tooLarge = new Error("too large");
+  let cancelled = false;
+  const answer = (parts: readonly string[]) => new Response(new ReadableStream<Uint8Array>({
+    start(controller) { for (const part of parts) controller.enqueue(new TextEncoder().encode(part)); if (parts.length < 3) controller.close(); },
+    cancel() { cancelled = true; },
+  }));
+  assert.equal(Buffer.from(await readBoundedBody(answer(["abc", "de"]), 5, () => tooLarge)).toString(), "abcde");
+  assert.equal((await readBoundedBody(new Response(null, { status: 204 }), 5, () => tooLarge)).byteLength, 0);
+  await assert.rejects(readBoundedBody(answer(["abc", "de", "f"]), 5, () => tooLarge), error => error === tooLarge);
+  assert.ok(cancelled);
 });

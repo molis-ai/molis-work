@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { defineErrorCodes, errorCode } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { StorageSpace, SpaceAssetRef } from '@molis-ai/molis-work-contracts/platform/storage';
 import { openSqliteConnection, type SqliteDatabase } from './sqlite-connection.js';
+import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
 
 export type { StorageSpace, SpaceAssetRef };
 const FILE = 'storage-space.json';
@@ -57,7 +58,7 @@ export function ensureStorageSpace(home: string, expected?: StorageSpace): Stora
     const temp=path.join(home,`.space-${randomUUID()}.tmp`);
     try {
       fs.writeFileSync(temp,contents,{flag:'wx',mode:0o600});
-      try { fs.linkSync(temp,file); } catch(error) { if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error; }
+      try { fs.linkSync(temp,file); } catch(error) { if(errorCode(error)!=='EEXIST')throw error; }
     } finally { if(fs.existsSync(temp))fs.unlinkSync(temp); }
   }
   const stored=readStorageSpace(home);if(!stored)throw new Error('SPACE_METADATA_INVALID');
@@ -79,7 +80,7 @@ export interface SpaceDatabase {
 
 /** Read existing ownership without assigning or changing the database's space. */
 export function readDatabaseSpace(db: SpaceDatabase): StorageSpace | null {
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='molis_storage_space'").get()) return null;
+  if (!sqliteTableExists(db, "molis_storage_space")) return null;
   const row = db.prepare('SELECT space_id,descriptor FROM molis_storage_space WHERE singleton=1').get() as { space_id: string; descriptor: string } | undefined;
   if (!row) return null;
   const space = validate(JSON.parse(row.descriptor));
@@ -91,9 +92,8 @@ export function readDatabaseSpace(db: SpaceDatabase): StorageSpace | null {
  * Never enumerate business tables or relabel a database from another space.
  */
 export function bindDatabaseSpace(db:SpaceDatabase,space:StorageSpace):void {
-  validate(space);
   const descriptor=JSON.stringify(validate(space));
-  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='molis_storage_space'").get()){
+  if(sqliteTableExists(db, "molis_storage_space")){
     const existing=db.prepare('SELECT descriptor FROM molis_storage_space WHERE singleton=1').get() as {descriptor:string}|undefined;
     if(existing){if(existing.descriptor!==descriptor)throw new Error('SPACE_OWNERSHIP_MISMATCH');return;}
   }
@@ -112,7 +112,7 @@ export function spaceAssetRef(space:StorageSpace,owner:string,assetId:string,pro
 interface CatalogReader {prepare(sql:string):{get():unknown}}
 const probeErrors=defineErrorCodes('storage',{catalog_probe_busy:'conflict'});
 export function catalogOwner(db:CatalogReader):string|null {
-  if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'catalog_meta'").get())return null;
+  if(!sqliteTableExists(db, "catalog_meta"))return null;
   const row=db.prepare("SELECT value FROM catalog_meta WHERE key = 'owner'").get() as {value:unknown}|undefined;
   return typeof row?.value==='string'?row.value:null;
 }
@@ -122,7 +122,7 @@ function catalogVersion(db:CatalogReader):number {
 }
 /** The catalog's version, read only. No catalog table, or no version in it, reads as 0: no version at all, which only an open can judge. */
 export function catalogSchemaVersion(db:CatalogReader):number {
-  if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'catalog_meta'").get())return 0;
+  if(!sqliteTableExists(db, "catalog_meta"))return 0;
   const version=catalogVersion(db);
   return Number.isInteger(version)?version:0;
 }
@@ -162,13 +162,5 @@ export class LocalCatalogMetadata {
   }
   version(): number {
     return catalogVersion(this.db);
-  }
-  setVersion(version: number): void {
-    this.db.prepare("UPDATE catalog_meta SET value = ? WHERE key = 'schema_version'").run(String(version));
-  }
-
-  setOwner(owner: string): void {
-    const changed = Number(this.db.prepare("UPDATE catalog_meta SET value = ? WHERE key = 'owner'").run(owner).changes);
-    if (changed === 0) this.db.prepare("INSERT INTO catalog_meta (key, value) VALUES (?, ?)").run("owner", owner);
   }
 }

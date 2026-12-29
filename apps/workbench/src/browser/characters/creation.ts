@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { CharacterRoleContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { Part } from "./common.js";
 import { portrait } from "./portrait.js";
@@ -43,6 +44,7 @@ export class RoleEditor {
     this.observer?.disconnect();
     this.timer = undefined;
     this.step = null;
+    this.q("drawer").hidden = true;
   }
 
   select(source: Source, mode: Mode): void {
@@ -101,12 +103,12 @@ export class RoleEditor {
     heading.focus();
   }
 
-  back(): boolean {
+  back(restoreFocus = true): boolean {
     const step = this.step;
     if (step !== "skills" && step !== "tools") return false;
     this.show(this.returnTo);
     this.size();
-    this.q("compose").querySelector<HTMLButtonElement>('[data-roles-drawer="' + step + '"]')?.focus();
+    if (restoreFocus) this.q("compose").querySelector<HTMLButtonElement>('[data-roles-drawer="' + step + '"]')?.focus();
     return true;
   }
 
@@ -129,16 +131,19 @@ export class RoleEditor {
   /** Only the picture travels between layouts. Focus and saving never wait for motion. */
   private position(): DOMRect | undefined {
     const figure = this.q("portrait");
-    if (this.active && figure.clientWidth && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (this.active && figure.clientWidth && !isCraftStill()) {
       return figure.getBoundingClientRect();
     }
   }
 
-  enterFrom(row: HTMLElement): void {
-    if (!this.position()) return;
-    const study = row.closest(".roles-roster")?.querySelector(".roles-study svg");
-    const origin = study?.clientWidth && row.classList.contains("is-previewed") ? study : row.querySelector(".roles-portrait");
-    if (origin?.clientWidth) this.move(origin.getBoundingClientRect());
+  reveal(row?: HTMLElement | null): void {
+    // The list leaves the layout as soon as the editor becomes visible.
+    const study = row?.closest(".roles-roster")?.querySelector(".roles-study svg");
+    const origin = study?.clientWidth && row?.classList.contains("is-previewed") ? study : row?.querySelector(".roles-portrait");
+    const from = origin?.clientWidth ? origin.getBoundingClientRect() : null;
+    this.q("drawer").hidden = false;
+    this.size();
+    if (from && this.position()) this.move(from);
   }
 
   private move(from: DOMRect): void {

@@ -1,11 +1,12 @@
 import {
   ActionError, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient,
+  type ActionCallContext, type ActionClient, type ActionView, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { automaticActions, MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import { activeLocale, runWithRegisteredText, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
@@ -16,11 +17,12 @@ import {
   completeItem, completeObject, convertItem, createItem, decideBackgroundTask, decideRelation, detachItem, editGroups, findRelations,
   holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
   readAutomatic, readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
-  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, undoRelation, workLineContains,
+  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, suggestRelation, undoRelation, withdrawRelation, workLineContains,
   type ItemDeclaration, type MainlineItemPorts, type RelationPorts, type TaskReviewPorts, type WorkEventSliceReader,
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
+import { elsewhereAvailability, readElsewhere, type ElsewherePorts } from "./elsewhere.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { withPersonNotices } from "./notifications/person-notices.js";
@@ -29,6 +31,7 @@ import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer"
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
+import { relationCheck } from "./relation-check.js";
 import { relationPorts } from "./relation-ports.js";
 import { kitPluginWords, scopeInstallations, scopeInstallationsFor } from "./scope-installations.js";
 
@@ -39,11 +42,17 @@ export interface MainlineHostPorts {
   declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
   /** Without it the Host has no conversations and keeps no records: matters are arranged, and nothing relates them. */
   relations?: RelationPorts;
+  /** What the person keeps from AI, for the check that has a model read their matters. Without it there is none. */
+  keptFromAi?(projectId: string, subject: ActionSubject): boolean;
+  /** What the person refused their Assistant, for the same check. */
+  refusedAssistant?(caller: ActionCallContext, view: Omit<ActionView, "availability">): boolean;
+  /** The lines kept of the person's other projects, for their personal space. */
+  elsewhere?: ElsewherePorts;
 }
 
-export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests">): MainlineHostPorts {
+export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests"> & Required<Pick<MainlineHostPorts, "keptFromAi" | "refusedAssistant">>, elsewhere?: ElsewherePorts): MainlineHostPorts {
   const manifests = async (caller: ActionCallContext) => (await scopeInstallations(plugins, caller)).installations.flatMap(({ record, manifest }) => manifest && !["disabled", "quarantined", "uninstalled"].includes(record.state) ? [manifest] : []);
-  return { homeDirectory, ...(relations ? { relations: relationPorts({ ...relations, manifests }) } : {}), declarations: async caller => {
+  return { homeDirectory, ...(elsewhere ? { elsewhere } : {}), ...(relations ? { relations: relationPorts({ ...relations, manifests }), keptFromAi: relations.keptFromAi, refusedAssistant: relations.refusedAssistant } : {}), declarations: async caller => {
     const { installations } = await scopeInstallations(plugins, caller);
     return installations.filter(({ record }) => !["disabled", "quarantined", "uninstalled"].includes(record.state))
       .flatMap(({ record, manifest }) => !manifest?.presentation ? [] : manifest.presentation.objects.map(object => ({ ...object, owner: record.plugin_id,
@@ -97,11 +106,15 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.holdsCandidates, (input, caller) => holdsCandidates(caller, items, input)),
     bindActionHandler(mainlineItemActions.holdsCreate, (input, caller) => holdsCreate(caller, clientFor(caller), items, input)),
   ] : [];
-  const relations = host?.relations, relationHandlers = items && relations ? [
+  const relations = host?.relations, keptFromAi = host?.keptFromAi, refusedAssistant = host?.refusedAssistant, checks = items && relations && keptFromAi && refusedAssistant ? relationCheck({ home: host.homeDirectory, items, relations, keptFromAi, refusedAssistant }) : undefined, relationHandlers = items && relations && checks ? [
     bindActionHandler(relationActions.find, (input, caller) => findRelations(caller, clientFor(caller), items, relations, input)),
     bindActionHandler(relationActions.decide, (input, caller) => decideRelation(caller, clientFor(caller), items, relations, input, tasks(caller))),
     bindActionHandler(relationActions.undo, (input, caller) => undoRelation(caller, items, input)),
+    bindActionHandler(relationActions.suggest, (input, caller) => suggestRelation(caller, clientFor(caller), items, input)),
+    bindActionHandler(relationActions.withdraw, (input, caller) => withdrawRelation(caller, items, input)),
+    { ...bindActionHandler(relationActions.check, (_input, caller) => checks.run(caller, clientFor(caller))), availability: checks.availability },
   ] : [];
+  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability }] : [];
   const automaticHandlers = host ? [
     bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),
       views => resolveActionLibraryWords(views, { homeDirectory: host.homeDirectory }).providers)),
@@ -116,7 +129,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
   ] : [];
   return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", title_text: { owner: "workbench", key: "workbench.provider.mainline" }, kind: "system" },
     definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, mainlineActions.place, mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
-      ...(items ? Object.values(mainlineItemActions) : []), ...(relationHandlers.length ? Object.values(relationActions) : []), ...(host ? Object.values(automaticActions) : [])],
+      ...(items ? Object.values(mainlineItemActions) : []), ...(relationHandlers.length ? Object.values(relationActions) : []), ...(elsewhere ? Object.values(elsewhereActions) : []), ...(host ? Object.values(automaticActions) : [])],
     handlers: [
       bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews, slicesFor(caller))),
       bindActionHandler(mainlineActions.contains, (input, caller) => workLineContains(caller, clientFor(caller), input)),
@@ -127,7 +140,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
       bindActionHandler(mainlineActions.command, (input, caller) => runBackgroundTaskCommand(caller, clientFor(caller), input)),
       bindActionHandler(mainlineActions.decide, (input, caller) => decideBackgroundTask(caller, clientFor(caller), input, reviews)),
       bindActionHandler(mainlineActions.open, (input, caller) => openObject(caller, clientFor(caller), input)),
-      ...itemHandlers, ...relationHandlers, ...automaticHandlers,
+      ...itemHandlers, ...relationHandlers, ...elsewhereHandlers, ...automaticHandlers,
     ] };
 }
 
@@ -184,8 +197,7 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
       if (!owner || !queue) throw changed();
       const assertCurrent = (request: AgentReviewRequest | null) => {
         assertPerson();
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
+        assertCallerCurrent(caller);
         source.authority.assertCurrent();
         if (!reviewMatches(request, owner, review.sessionId) || request.reference.version !== review.version || picksFolder(request)) throw changed();
       };

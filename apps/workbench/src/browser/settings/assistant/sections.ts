@@ -259,6 +259,16 @@ export async function refreshUsage(root: HTMLElement) {
   const line = root.querySelector<HTMLElement>("[data-assistant-usage-today]")!;
   try {
     const { today } = await molisWorkRequest<AssistantUsage>("/api/assistant/usage", { body: undefined });
+    if (today.rounds === 0) {
+      line.textContent = globalThis.t.text("workbench.settings-assistant.no-usage-today");
+      return;
+    }
+    const rounds = globalThis.t.text("workbench.assistant-usage.rounds", { count: today.rounds });
+    const { input, output, cached_input } = today.coverage;
+    if (input === "unknown" && output === "unknown" && cached_input === "unknown") {
+      line.textContent = [rounds, globalThis.t.text("workbench.settings-assistant.usage-not-reported")].join(" · ");
+      return;
+    }
     line.textContent = [
       subtotal(today),
       globalThis.t.text("workbench.settings-assistant.token-breakdown", {
@@ -268,7 +278,7 @@ export async function refreshUsage(root: HTMLElement) {
       globalThis.t.text("workbench.settings-assistant.cached-count", {
         count: marked(today.cached_input, today.coverage.cached_input),
       }),
-      globalThis.t.text("workbench.assistant-usage.rounds", { count: today.rounds }),
+      rounds,
       today.unreported_rounds && globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: today.unreported_rounds }),
     ]
       .filter(Boolean)

@@ -96,9 +96,9 @@ export function renderFoundationSection(explicitSay?: CatalogSay): string {
 }
 
 /** The specimen boxes are narrower than the strips, so the strips overflow the way a narrow pane makes them. */
-export const FOUNDATION_SPECIMEN_STYLES = `.mw-catalog-fit{width:min(100%,280px)}.mw-catalog-stream{width:min(100%,280px);min-height:120px;font-size:13px;line-height:20px}.mw-catalog-stream p{margin:0 0 8px}.mw-catalog-stream[data-slow]{--dur-reveal:360ms}`
-  // The comparison's upper bound only; the product's one blurred keyframes is the design system's 2 px reveal.
-  + `.mw-catalog-stream[data-catalog-stream="6"] .mw-fresh{animation-name:mw-catalog-fresh-6}@keyframes mw-catalog-fresh-6{from{opacity:0;filter:blur(6px)}}`
+export const FOUNDATION_SPECIMEN_STYLES = `.mw-catalog-fit{width:min(100%,280px)}.mw-catalog-stream{width:min(100%,280px);min-height:120px;font-size:13px;line-height:20px}.mw-catalog-stream p{margin:0 0 8px}`
+  // Compare just the initial blur. Both samples run the shared reply renderer.
+  + `.mw-catalog-stream[data-catalog-stream="6"]{--mw-ink-blur:6px}`
   + `.mw-catalog-media{width:min(100%,280px);height:180px;border-radius:8px;background:var(--wash)}.mw-catalog-fade-box{width:min(100%,280px)}.mw-catalog-fade-box [data-catalog-fade]{max-width:100%;overflow-x:auto;flex-wrap:nowrap}.mw-catalog-fade-box .mw-toggle{flex:none;white-space:nowrap}.mw-catalog-row{display:flex;align-items:center;gap:8px}`
   // The middle specimen opens scrolled to its fifth view, as a person scrolling would leave it; no script.
   + `[data-catalog-scroll=middle]>:nth-child(5){scroll-initial-target:nearest;scroll-snap-align:center}`;
@@ -389,7 +389,7 @@ export function renderEnvironmentSpecimen(locale: WebLocale): string {
   return `<h2>${t("workbench.env.title")}</h2>
     <p class="mw-board-env__lead">${t("workbench.env.lead")}</p>
     <dl class="mw-board-env__facts">
-      <dt>${t("workbench.env.skin")}</dt><dd>${t("workbench.skin.pure-studio")}</dd>
+      <dt>${t("workbench.env.skin")}</dt><dd>${t("workbench.skin.garden-pottery")}</dd>
       <dt>${t("workbench.env.font")}</dt><dd>${t("workbench.font.system-sans")}</dd>
       <dt>${t("workbench.env.owners")}</dt><dd>${t("workbench.env.owner")} · ${sampleText({ owner: SAMPLE_OWNER, key: "workbench.env.owner" })}</dd>
       <dt>${t("workbench.env.when")}</dt><dd><time datetime="${SAMPLE_AT}">${format.date(SAMPLE_AT, "datetime")}</time></dd>

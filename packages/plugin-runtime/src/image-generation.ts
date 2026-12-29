@@ -1,7 +1,9 @@
 import { platformRefusal } from "./lifecycle.js";
 import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginImageModelSelection, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginAction, inPluginInstance, type PluginActionScope, type PluginInstance } from "./action-scope.js";
+import { type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginImageModelSelection, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { currentPluginAction, inPluginInstance, type PluginActionScope, type PluginInstance, effectWithin, joinedSignal } from "./action-scope.js";
+import { requireModelRead } from "./model-service.js";
+import { declaredPermissions } from "./install-rules.js";
 
 const errors = defineErrorCodes("plugin", {
   image_action_required: "forbidden", image_permission_undeclared: "forbidden", image_concurrent_required: "forbidden", image_input_invalid: "invalid", image_model_changed: "conflict",
@@ -28,19 +30,14 @@ export interface PluginImageGenerationGate extends PluginInstance {
  */
 export function createPluginImageGenerationClient(manifest: Pick<PluginManifest, "permissions">, port: PluginImageGenerationPort,
   gate: PluginImageGenerationGate, declaration: PluginImageGenerationDeclaration): PluginImageGenerationClient {
-  const declared = new Set(manifest.permissions.map(entry => entry.permission)), required = [declaration.generate_permission, "model:invoke"];
+  const declared = new Set(declaredPermissions(manifest)), required = [declaration.generate_permission, "model:invoke"];
   const permit = (permission: string) => {
     if (!declared.has(permission)) throw errors.image_permission_undeclared("Plugin does not declare the required image permission", { key: "common.error.forbidden" });
     gate.requireGrant(permission);
   };
   const read = () => {
     gate.assertActive();
-    let refusal: unknown;
-    for (const permission of ["model:read", "model:invoke"]) {
-      if (!declared.has(permission)) continue;
-      try { gate.requireGrant(permission); return; } catch (error) { refusal = error; }
-    }
-    throw refusal ?? platformRefusal(pluginErrors.grant_denied("Plugin lacks both model:read and model:invoke grants", { key: "workbench.plugin-runtime.error.permission-required" }));
+    requireModelRead(gate, permission => declared.has(permission));
   };
   const generating = (): PluginActionScope => {
     const scope = currentPluginAction();
@@ -66,9 +63,9 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     inspect(model: PluginImageModelSelection) { const copied = copySelection(model); read(); return port.inspect(copied); },
     async generate(request: PluginImageGenerationRequest, options: { readonly signal?: AbortSignal } = {}) {
       const copied = copyRequest(request), scope = generating(), { caller } = scope;
-      const signal = AbortSignal.any([scope.signal, options.signal].filter(value => value !== undefined));
+      const signal = joinedSignal(scope.signal, options.signal);
       const assertCurrent = () => { options.signal?.throwIfAborted(); current(scope); };
-      const beforeEffect = async () => { assertCurrent(); await caller.beforeEffect(); assertCurrent(); };
+      const beforeEffect = effectWithin(scope, assertCurrent);
       await beforeEffect();
       const { authorization_id } = port.inspect(copied.model);
       let result: Awaited<ReturnType<PluginImageGenerationClient["generate"]>>;

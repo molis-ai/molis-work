@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { Fragment, type Node } from "prosemirror-model";
 import { pagesSchema } from "./schema.js";
@@ -58,7 +59,7 @@ function parseBlock(value: JsonValue, id: string) {
 }
 
 export function readSeed(value: JsonValue): Node | null {
-  if (!value || typeof value !== "object" || Array.isArray(value) || !value.seed) return null;
+  if (!isRecord(value) || !value.seed) return null;
   try {
     const seed = pagesSchema.nodeFromJSON(value.seed);
     seed.check();
@@ -68,11 +69,11 @@ export function readSeed(value: JsonValue): Node | null {
 
 /** The same ordered room log produces the same document, including the identity of each conflict copy. */
 export function applyPageEdits(doc: Node, value: JsonValue, opId: string): Node {
-  if (!value || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.edits)) return doc;
+  if (!isRecord(value) || !Array.isArray(value.edits)) return doc;
   const blocks = children(doc);
   try {
     for (const [entry, edit] of value.edits.entries()) {
-      if (!edit || typeof edit !== "object" || Array.isArray(edit) || typeof edit.id !== "string") return doc;
+      if (!isRecord(edit) || typeof edit.id !== "string") return doc;
       const { id, after, move } = edit;
       const before = parseBlock(edit.before, id), incoming = parseBlock(edit.next, id);
       const index = blocks.findIndex(node => node.attrs.id === id);

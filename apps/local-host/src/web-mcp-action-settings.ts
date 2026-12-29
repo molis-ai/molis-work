@@ -1,3 +1,4 @@
+import { isExactAction, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { undoReader } from "./plugin-changes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderMcpAccessRows, type CapabilitiesView, type CapabilitySection, type McpAccessEntry, type McpAccessModel, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
@@ -116,7 +117,7 @@ export async function capabilitiesView(options: {
     const candidates = actions.filter(item => item.capability_id === selectedId && (provider === null || item.provider.provider_id === provider));
     const selected = candidates.length === 1 ? candidates[0] : undefined;
     const client = reference ? host.actionClient(reference) : host.homeActionClient();
-    const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: { capability_id: selected.capability_id, provider_id: selected.provider.provider_id } })
+    const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: actionReferenceOf(selected) })
       .catch((error: unknown) => ({ usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable")] })) as ActionUsagesResult : undefined;
     const projectReaders = await projectActionLocaleReaders(host, reference);
     const locale = activeLocale() ?? currentLocale();
@@ -127,7 +128,7 @@ export async function capabilitiesView(options: {
       ...model, actions, selected, library_names: otherNames, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
       ...(selectedId && !selected ? { selection_error: readWorkbenchText("workbench.capabilities.capability-selection-unavailable") } : {}),
       ...(selected ? { offered_in: offeredIn(actions, selected, words.providers), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
-      ...(selected?.action.kind === "judgment" ? { places: await host.judgments(reference).places(caller, host.judgmentUses(reference), { capability_id: selected.capability_id, provider_id: selected.provider.provider_id }) } : {}),
+      ...(selected?.action.kind === "judgment" ? { places: await host.judgments(reference).places(caller, host.judgmentUses(reference), actionReferenceOf(selected)) } : {}),
     };
   }
   if (section === "history") {
@@ -279,7 +280,7 @@ export async function changeMcpActionAccess(host: HostPersonEntry, caller: Actio
   const reference = await project();
   const projectCurrent = reference && host.holdAuthorizationProject(reference);
   const all = await host.inspectActions(caller, reference);
-  const view = all.find(row => row.capability_id === input.capability_id && row.provider.provider_id === input.provider_id
+  const view = all.find(row => isExactAction(row, input)
     && shownIn(caller, row));
   if (!view) throw new ActionError("actions.missing", "Grant target or provider no longer available", { text_key: "workbench.mcp-access.error.action-gone" });
   if (openByDefault(view)) throw mcpErrors.grant_invalid("Permission-free reversible action has no client switch", { key: "workbench.mcp-access.error.always-available" });
@@ -341,7 +342,7 @@ export async function handleMcpActionSettingsHttp(request: IncomingMessage, resp
     let scopeMissing = false;
     const project = () => projectId ? withCatalog({ homeDirectory }, catalog => {
       try { const record = catalog.getProject(projectId); return molisWorkHostProjectReference({ projectId, databasePath: record.database_path }); }
-      catch (error) { if (request.method === "GET" && (error as { code?: string }).code === "catalog.project_not_found") { scopeMissing = true; return undefined; } throw error; }
+      catch (error) { if (request.method === "GET" && errorCode(error) === "catalog.project_not_found") { scopeMissing = true; return undefined; } throw error; }
     }) : Promise.resolve(undefined);
     if (request.method === "GET") {
       const reference = await project();

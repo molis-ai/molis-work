@@ -1,4 +1,4 @@
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { createStarters } from "./catalog.js";
 import { problemAction } from "./render.js";
 import { el } from "./stage.js";
@@ -67,7 +67,7 @@ export function createTalk({ island, panel, workspace, session, signal, starters
     hello.toggleAttribute("data-tight", start && hello.getBoundingClientRect().top < panel.getBoundingClientRect().top);
     // The bar's own keys step back where the input needs their place. They return with the space or the floating sheet.
     const box = slot.getBoundingClientRect();
-    for (const side of sides) side.toggleAttribute("data-talk-crowded", !start && [...side.querySelectorAll("button, a")].some(key => {
+    for (const side of sides) side.toggleAttribute("data-talk-crowded", [...side.querySelectorAll("button, a")].some(key => {
       const at = key.getBoundingClientRect();
       return at.width > 0 && at.right + 8 > box.left && at.left - 8 < box.right && at.bottom > box.top && at.top < box.bottom;
     }));
@@ -81,7 +81,7 @@ export function createTalk({ island, panel, workspace, session, signal, starters
     moving = []; changing = true;
     try { change(); } finally { changing = false; }
     fit();
-    if (!on || !slot.animate || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!on || !slot.animate || isCraftStill()) return;
     const next = slot.getBoundingClientRect(), timing = { duration: motionDuration(), easing: motionCurve() };
     if (Math.abs(seen.left - next.left) < 1 && Math.abs(seen.width - next.width) < 1 && Math.abs(seen.bottom - next.bottom) < 1) return;
     // A transform would take the fixed panel inside with it, so the input moves by its own offsets.

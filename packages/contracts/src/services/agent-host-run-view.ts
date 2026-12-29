@@ -294,7 +294,7 @@ export interface AgentTurnView {
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
-/** What happened to a round's working snapshot during a `compaction` step, so each page words it from `common.agent.compaction.*` (decision 97). */
+/** What came of a `compaction` step, which writes summaries of a round's earlier work, so each page words it from `common.agent.compaction.*` (decision 97). */
 export type AgentCompactionOutcome = "started" | "updated" | "skipped" | "cancelled" | "failed";
 
 export interface AgentCompactionActivity {
@@ -320,6 +320,12 @@ export type AgentActivityKind = typeof AGENT_ACTIVITY_KINDS[number];
  */
 export interface AgentCapabilityWords extends Pick<ActionMetadata, "title" | "title_text"> {
   readonly provider: Pick<ActionProvider, "provider_id" | "kind" | "title" | "title_text" | "title_args" | "text_prefix" | "plugin_id">;
+}
+
+/** A run's capability steps as one person reads them, and the same two titles for a change that is taken back. */
+export interface CapabilityStepReader {
+  (activity: readonly AgentToolActivity[]): readonly AgentToolActivity[];
+  titles(id: string, capability: AgentCapabilityWords): AgentCapabilityWords;
 }
 
 /** A capability read, changed or offered as a button: such a step is named by its capability, never by an id. */
@@ -410,7 +416,7 @@ export interface AgentToolActivity {
    */
   ended_by?: AgentToolActivityEnd;
   /**
-   * With `name: "compaction"`: structured facts of the working snapshot update so pages word it in the viewer's language
+   * With `name: "compaction"`: structured facts of that compaction so pages word it in the viewer's language
    * from `common.agent.compaction.*` (decision 97), never pre-localized into `target`, `summary` or `output`.
    */
   compaction?: AgentCompactionActivity;

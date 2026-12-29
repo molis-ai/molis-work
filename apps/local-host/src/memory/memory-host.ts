@@ -16,7 +16,7 @@ import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work
 import {
   MEMORY_GATE_POLICY, MEMORY_GATE_VERSION,
   MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
-  type MemoryCaller, type MemoryServicePorts,
+  type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type AssistantMemorySourceWork,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -30,13 +30,9 @@ import {
   memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
 } from "./memory-effect.js";
 import { dispatchMemoryHttp, memoryConversationSetAction, type MemoryHttpPorts } from "./memory-http.js";
-import {
-  learnFromQueuedWork, pluginMemoryLearning, sessionGone,
-  type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type AssistantMemorySourceWork,
-} from "./memory-learning.js";
-import {
-  lastSaid, memoryInputSnapshots, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
-} from "./memory-plugin-scene.js";
+import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
+import { sessionGone } from "@molis-ai/molis-work-service-agent-host";
+import { memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader } from "./memory-session-binding.js";
@@ -307,7 +303,7 @@ async function datedCaller(
   if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
   const adapter = ports.agentHost.adapter(RUNTIME);
   const heard: { text: string; occurred_at_ms: number }[] = [];
-  // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: a handover or another AI may repeat there what was said in 无痕.
+  // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: another AI may repeat there what was said in 无痕.
   for (const session_id of new Set([who.session_id, ...(answersTo(who.session_id) ?? []).flat()])) {
     const runs = await adapter.readSession({ runtime_id: RUNTIME, session_id }).then(one => one.runs, error => { if (sessionGone(error)) return []; throw error; });
     const typed = memoryInputSnapshots(who.actor_id, await Promise.all(runs.map(run => adapter.read(run))));

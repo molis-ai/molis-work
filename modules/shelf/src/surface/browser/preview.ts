@@ -1,10 +1,12 @@
 import { contentHtml, isAbort, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { clipLabel, editableFile } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
+import { showSlide, type DocumentView } from "./slides.js";
 import { usePane } from "./material-use.js";
-import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, syncShelfLayout, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -127,20 +129,10 @@ export const reading: Reading = {
   },
 };
 
-const welcome = (): string =>
-  '<div class="shelf-welcome"><h2>' + uiText.text("shelf.panes.put-materials-in-take-results") + "</h2><p>" + uiText.text("shelf.panes.set-it-down-first-then") + '</p><div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-sample>' + uiText.text("shelf.panes.try-the-sample-pdf") + '</button><button type="button" class="shelf-paper" data-shelf-pick>' + uiText.text("shelf.panes.choose-my-file") + "</button></div></div>";
-
-const idle = (): string =>
-  '<div class="shelf-idle"><p style="font-size:17px;font-weight: 400;color:var(--da-text)">' + uiText.text("shelf.panes.choose-a-material") + "</p><p>" + uiText.text("shelf.panes.preview-here-then-use-the") + "</p></div>";
-
-const docHtml = (kicker: string, title: string, body: string): string =>
-  '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(kicker) + '</p><h1 class="shelf-title">' + escText(title) + "</h1>"
-  + String(body || "").split(/\n+/).map((line) => "<p>" + escText(line) + "</p>").join("") + "</div>";
-
 /** Shows why something could not be read, in the preview. */
 export const showProblem = (page: ShelfPage, title: string, error: unknown): void => {
   if (isAbort(error)) return;
-  page.preview.innerHTML = docHtml(uiText.text("shelf.directory.name"), title, "");
+  page.preview.innerHTML = '<div class="shelf-preview-inner shelf-doc"><h1 class="shelf-title">' + escText(title) + '</h1><p></p></div>';
   showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
@@ -189,7 +181,10 @@ function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: st
     return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><iframe class="shelf-pdf-frame" title="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></iframe>' + text + "</div>";
   }
   if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
-  if (isOpaque(item)) return '<div class="shelf-preview-inner shelf-doc" data-shelf-document="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.documents.get(item.item_id) ?? muted(uiText.text("shelf.panes.reading-this-file"))) + "</div></div>";
+  if (isOpaque(item)) {
+    const heading = page.compare ? '<p class="shelf-kicker">' + escText(label) + "</p>" : "";
+    return '<div class="shelf-preview-inner shelf-doc" data-shelf-document="' + escapeAttr(item.item_id) + '">' + heading + usePane(item) + '<div class="shelf-reading">' + contentHtml(muted(uiText.text("shelf.panes.reading-this-file"))) + "</div></div>";
+  }
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
   return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + nextStep(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
 }
@@ -234,17 +229,38 @@ async function readFullText(page: ShelfPage, item: Item, beginEdit = false): Pro
   return text;
 }
 
-/** What a Word, Excel or other document says, read as it is opened. */
-async function fillDocument(page: ShelfPage, node: HTMLElement): Promise<void> {
-  const id = node.dataset.shelfDocument!, body = node.querySelector<HTMLElement>(".shelf-reading")!, fallback = uiText.text("shelf.preview.could-not-read-this-copy");
-  if (page.documents.has(id)) return;
+/** Only the current document owns the shared pager. A comparison reads the whole source. */
+async function fillDocument(page: ShelfPage, node: HTMLElement, number?: number): Promise<void> {
+  const id = node.dataset.shelfDocument!, body = node.querySelector<HTMLElement>(".shelf-reading")!;
+  if (node.ariaBusy === "true") return;
+  const deck = !page.compare && itemById(page, id)?.name.toLowerCase().endsWith(".pptx");
+  const at = number ?? page.slideNumbers.get(id) ?? 1;
+  const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
+  const signal = page.documentReads.signal;
+  node.ariaBusy = "true";
   try {
-    const { text, truncated } = await molisWorkRequest<{ text: string; truncated: boolean }>(page.api + "/items/" + encodeURIComponent(id) + "/text", { scope: page.lifetime, signal: page.documentReads.signal, fallback });
-    page.documents.set(id, text ? page.reading.markdown(text) + (truncated ? muted(uiText.text("shelf.panes.document-start")) : "") : noPreview());
-    if (node.isConnected) setContentHtml(body, page.documents.get(id)!);
+    const saved = page.documents.get(id);
+    const view = saved && (deck ? saved.slide?.number === at : !saved.slide) ? saved
+      : await molisWorkRequest<DocumentView>(page.api + "/items/" + encodeURIComponent(id) + "/text" + (deck ? "?slide=" + at : ""), { scope: page.lifetime, signal, fallback });
+    if (!node.isConnected || signal.aborted) return;
+    page.documents.set(id, view);
+    if (view.slide) {
+      page.slideNumbers.set(id, view.slide.number);
+      showSlide(page, body, view.slide, view.text);
+    } else setContentHtml(body, view.text ? page.reading.markdown(view.text) : noPreview());
+    if (view.truncated) body.insertAdjacentHTML("beforeend", muted(uiText.text("shelf.panes.document-start")));
+    page.preview.scrollTop = 0;
+    if (!number) revealShelfPreview(page);
   } catch (error) {
-    if (!isAbort(error) && node.isConnected) molisWorkRequest.show(body, error, fallback, { retry: () => { void fillDocument(page, node); } });
-  }
+    if (!isAbort(error) && node.isConnected && !signal.aborted) molisWorkRequest.show(body, error, fallback, { retry: () => { void fillDocument(page, node, number); } });
+  } finally { node.ariaBusy = "false"; }
+}
+
+export function turnSlide(page: ShelfPage, step: number): void {
+  const node = page.preview.querySelector<HTMLElement>("[data-shelf-document]");
+  const slide = node && page.documents.get(node.dataset.shelfDocument!)?.slide;
+  if (node && slide && !page.compare && slide.number + step >= 1 && slide.number + step <= slide.total)
+    void fillDocument(page, node, slide.number + step);
 }
 
 function fillReading(page: ShelfPage): void {
@@ -309,9 +325,34 @@ function fillChildDoc(page: ShelfPage): void {
     });
 }
 
+/** Keep the file and tools visible together when they fit, otherwise align the file at the top. */
+function revealShelfPreview(page: ShelfPage): void {
+  const row = page.directory.querySelector<HTMLElement>(".shelf-row[aria-expanded=true]");
+  if (!row || !page.stageWorkspace || page.stageWorkspace.hidden || page.directory.classList.contains("is-detail")) return;
+  const list = page.directory.querySelector<HTMLElement>(".shelf-side-scroll")!;
+  const frame = list.getBoundingClientRect(), top = row.getBoundingClientRect().top;
+  const bottom = page.stageWorkspace.getBoundingClientRect().bottom;
+  const delta = Math.min(top - frame.top, Math.max(0, bottom - frame.bottom));
+  if (delta) list.scrollTop += delta;
+}
+
+export function syncOpenRow(page: ShelfPage): void {
+  const { directory, selected, selClip, selectedChild } = page;
+  directory.querySelector(".shelf-row[aria-expanded]")?.removeAttribute("aria-expanded");
+  if (page.bench.dataset.expanded !== "true") return;
+  const row = [...directory.querySelectorAll<HTMLElement>(".shelf-row.is-on")].find(entry => selClip
+    ? entry.dataset.shelfClip === selClip.clip_id
+    : entry.dataset.shelfItem === selected?.item_id && entry.dataset.shelfChild === selectedChild?.relative);
+  row?.setAttribute("aria-expanded", "true");
+}
+
 export function expandShelfStage(page: ShelfPage, expanded: boolean): void {
   page.bench.dataset.expanded = expanded ? "true" : "false";
   if (page.stageWorkspace) page.stageWorkspace.hidden = !expanded;
+  if (!expanded) page.bench.classList.remove("is-reading");
+  syncOpenRow(page);
+  syncShelfLayout(page);
+  if (expanded) revealShelfPreview(page);
   const chrome = page.bench.querySelector<HTMLElement>("[data-shelf-chrome]");
   if (chrome && expanded) chrome.hidden = false;
 }
@@ -320,10 +361,10 @@ export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, 
 function syncChrome(page: ShelfPage): void {
   const { bench, selected, selClip } = page;
   const chrome = bench.querySelector<HTMLElement>("[data-shelf-chrome]");
-  const title = bench.querySelector("[data-shelf-chrome-title]");
+  const title = bench.querySelector<HTMLElement>("[data-shelf-chrome-title]");
   const tag = bench.querySelector("[data-shelf-chrome-tag]");
   if (chrome) chrome.hidden = !(selected || selClip) && bench.dataset.expanded !== "true";
-  if (title) title.textContent = selClip ? clipLabel(selClip) : (selected ? selected.name : "");
+  if (title) title.textContent = title.title = selClip ? clipLabel(selClip) : (selected ? selected.name : "");
   if (!tag) return;
   const group = selected?.group === "result" ? uiText.text("shelf.preview.result") : uiText.text("shelf.preview.material");
   tag.textContent = selClip ? uiText.text("shelf.preview.clipboard") : (selected ? group + " · " + cap(selected.kind) : "");
@@ -333,17 +374,22 @@ function syncButtons(page: ShelfPage): void {
   const { bench, host, selected, selClip, projectPrefix, editing } = page;
   const busy = stageBusy(page);
   const on = (selector: string) => bench.querySelector<HTMLElement>(selector);
-  // In the side panel a single click replaces the list with the preview, so the row may never receive a double click.
+  // Keep file actions within reach on both mouse and touch.
   const open = on("[data-shelf-open-file]");
   if (open) open.hidden = !host.nativeFiles || !hasFile(selected) || selected.group === "result" ||
     selected.kind === "folder" || Boolean(selClip || editing || page.selectedChild);
   const copyBtn = on("[data-shelf-copy-file]");
   if (copyBtn) {
-    copyBtn.hidden = !hasFile(selected) || Boolean(selClip);
-    copyBtn.textContent = host.nativeFiles ? uiText.text("shelf.preview.copy-file") : uiText.text("shelf.preview.download-file");
+    copyBtn.hidden = !hasFile(selected) || Boolean(selClip || editing);
+    copyBtn.title = host.nativeFiles ? uiText.text("shelf.preview.copy-file") : uiText.text("shelf.preview.download-file");
+    copyBtn.setAttribute("aria-label", copyBtn.title);
   }
-  const useBtn = on("[data-shelf-use-material]");
-  if (useBtn) useBtn.hidden = !(selected?.group === "result" && hasFile(selected)) || Boolean(selClip);
+  const deletion = on("[data-shelf-file-action=delete]")!;
+  deletion.hidden = Boolean(editing || page.selectedChild || !(selected || selClip));
+  deletion.textContent = selClip ? uiText.text("shelf.rows.delete-entry") : uiText.text("shelf.rows.delete-copy");
+  on("[data-shelf-file-action=copy]")!.hidden = !selClip;
+  on("[data-shelf-file-action=hide]")!.hidden = deletion.hidden || !selected;
+  on("[data-shelf-arrange]")!.hidden = selected?.group !== "material";
   const putBtn = on("[data-shelf-put='']");
   if (putBtn) putBtn.hidden = !selected || Boolean(selClip);
   const materialBtn = on("[data-shelf-project-material]");
@@ -363,7 +409,9 @@ function syncButtons(page: ShelfPage): void {
   const editBtn = on("[data-shelf-edit]");
   if (editBtn) {
     editBtn.hidden = !(selected && !selClip && hasFile(selected) && isEditable(selected) && !busy);
-    editBtn.textContent = editing ? uiText.text("shelf.preview.done-editing") : uiText.text("shelf.preview.edit-copy");
+    editBtn.title = editing ? uiText.text("shelf.preview.done-editing") : uiText.text("shelf.preview.edit-copy");
+    editBtn.setAttribute("aria-label", editBtn.title);
+    editBtn.innerHTML = editing ? escText(editBtn.title) : icon("edit");
     editBtn.classList.toggle("is-on", editing);
     editBtn.setAttribute("aria-pressed", editing ? "true" : "false");
   }
@@ -407,8 +455,11 @@ function paintComparison(page: ShelfPage, selected: Item): void {
 export function paintPreview(page: ShelfPage): void {
   const { stage, bench, preview, snapshot, selected, selClip } = page;
   if (!page.lifetime.alive) return;
+  bench.querySelector<HTMLElement>("[data-shelf-more-menu]:popover-open")?.hidePopover();
   page.zooms.splice(0).forEach(zoom => zoom.dispose());
   page.documentReads.abort();
+  bench.querySelector<HTMLElement>("[data-shelf-pager]")!.hidden = true;
+  preview.scrollTop = 0;
   page.documentReads = new AbortController();
   stage.classList.remove("is-confirm", "is-run", "is-fail");
   const line = bench.querySelector<HTMLElement>("[data-shelf-run-line]");
@@ -416,13 +467,13 @@ export function paintPreview(page: ShelfPage): void {
   syncStage(page);
   if (page.compare && selected?.group === "result") { paintComparison(page, selected); return; }
   if (selClip) {
-    preview.innerHTML = docHtml(uiText.text("shelf.preview.selecting-only-previews"), clipLabel(selClip), selClip.body) + '<p class="shelf-clip-foot">' + escText(uiText.text("shelf.preview.previewing-a-saved-clip-add")) + "</p>";
+    preview.innerHTML = '<div class="shelf-preview-inner shelf-doc"><div class="shelf-plain" aria-label="' + escapeAttr(uiText.text("shelf.preview.selecting-only-previews")) + '">' + escText(selClip.body) + '</div></div><p class="shelf-clip-foot">' + escText(uiText.text("shelf.preview.previewing-a-saved-clip-add")) + "</p>";
     renderBar(page, "clipboard");
     return;
   }
   if (!selected) {
     const shelved = (snapshot.materials || []).length > 0;
-    preview.innerHTML = shelved ? idle() : welcome();
+    preview.replaceChildren();
     renderBar(page, shelved ? "none" : "empty");
     return;
   }

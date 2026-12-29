@@ -1,4 +1,4 @@
-import { modelSettingActions, modelSettingOwner, localManagedSettingsView, managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
+import { modelSettingActions, modelSettingOwner, localManagedSettingsView, readManagedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -133,7 +133,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => ({
     can_create_project: !!homeDirectory && (await readCatalogAccess(homeDirectory)).allows("createProject"),
   }),
-  connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory }, url }, contextProject }) => ({
+  connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory, localWorkbench }, url }, contextProject }) => ({
+    local_connections: localWorkbench === true,
     plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
@@ -160,7 +161,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         }
         return { refs, revisions, pluginKeys };
       }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>(), pluginKeys: [] };
-      return { showingProvider: Boolean(shown), preferences: managedPreferences(catalog.models), model_settings: {
+      return { showingProvider: Boolean(shown), preferences: homeDirectory ? readManagedPreferences(homeDirectory, catalog.models) : undefined, model_settings: {
         providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
         provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
         selected_connection_ids: Object.fromEntries(providers.map(provider => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
@@ -241,6 +242,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(renderMolisWorkSettings({
     section, capabilities,
+    panel_only: embedded && (section === "models" || section === "subscription"),
     ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(toDynamicSettingsNavItem) } : {}),
     context_project: contextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
     projects, diagnostics: composition.installationDiagnostics(personProjects.length), ...page,

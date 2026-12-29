@@ -315,3 +315,12 @@ test("a card of several things takes objects, actions and figures by what each n
   assert.equal(offerCard({ ...card, items: Array(9).fill(object) }, key => key).items.length, 9, "how many it holds is the person's to say");
   assert.throws(() => offerCard({ ...card, ...action, items: [object, object] }, key => key), { code: "actions.input_invalid" }, "one suggestion and a card at once says neither");
 });
+
+test("a card says what an action would empty, by name, and what may be edited stays as it is", () => {
+  const schema = { type: "object", properties: { id: { type: "string" }, tags: { type: "array", items: { type: "string" } }, patch: { type: "object", properties: { title: { type: "string" }, notes: { type: "string" }, reminder_minutes: { type: ["number", "null"] } } } } };
+  const card = (input: unknown, editable: string[] = []) => ({ card_id: "c", revision: 1, title: "改日程", summary: "", provider: "日程", capability_title: "改日程", effect: "local_write", reference, input, input_schema: schema, editable, missing: [], status: "ready", created_at: "", updated_at: "" }) as unknown as ActionCard;
+  const rows = (...args: Parameters<typeof card>) => actionCardView(card(...args), key => key === "common.action-field.left-empty" ? "留空" : key).fields.map(field => [field.key, field.value, field.editable]);
+  assert.deepEqual(rows({ id: "j1", tags: [], patch: { title: "复诊", notes: "", reminder_minutes: null, gone: undefined } }),
+    [["id", "j1", false], ["tags", "留空", false], ["patch.title", "复诊", false], ["patch.notes", "留空", false], ["patch.reminder_minutes", "留空", false]]);
+  assert.deepEqual(rows({ patch: { notes: "", reminder_minutes: null } }, ["patch"]), [["patch.notes", "", true], ["patch.reminder_minutes", "留空", false]], "words are never put into a field that runs");
+});

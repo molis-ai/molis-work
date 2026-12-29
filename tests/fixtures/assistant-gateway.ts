@@ -48,7 +48,7 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const title = titleReply(JSON.stringify(body));
     if (title) return reply(undefined, title);
-    // A working snapshot is a side call of the round, not one of the scripted turns.
+    // Writing up earlier work is a side call of the round, not one of the scripted turns.
     const snapshot = compactionAnswer(body);
     if (snapshot !== undefined) return reply(undefined, snapshot);
     requests.push(body);

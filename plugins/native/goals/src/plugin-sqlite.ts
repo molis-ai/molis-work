@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginJournalReader, PluginJournalWriter, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -138,6 +139,3 @@ function bind(parameters: readonly unknown[]): PluginSqlValue[] {
   });
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function";
-}

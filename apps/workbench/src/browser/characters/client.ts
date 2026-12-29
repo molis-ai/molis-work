@@ -5,6 +5,7 @@ import type {
   CharacterTemplateAdoptionResult,
 } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
+import type { AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   escapeHtml as esc,
   icon,
@@ -173,7 +174,6 @@ export function ladder(catalog: CharacterRoleCatalog): string {
   const stopped = effective.kind === "assistant" && effective.source === "assistant" && effective.stopped_project_default;
   const projectValue = project === null ? null : project.kind === "assistant" ? say("workbench.roles.assistant") : projectRoleTitle(catalog, characterRefKey(project));
   const layers: MwSourceLayer[] = [
-    { name: say("workbench.roles.layer-task"), value: say("workbench.roles.layer-task-only"), state: "empty" },
     { name: say("workbench.roles.layer-project"), value: stopped ? projectValue ? say("workbench.roles.off-named", { name: projectValue }) : say("workbench.roles.not-set") : projectValue ?? say("workbench.roles.not-set"),
       state: stopped ? "off" : effective.source === "project" ? "on" : project ? "under" : "empty" },
     { name: say("workbench.roles.layer-mine"), value: mine ?? say("workbench.roles.not-set"), state: effective.source === "personal" ? "on" : mine ? "under" : "empty" },
@@ -412,6 +412,7 @@ class RolesPage {
   private busy = false;
   private pendingNotice = false;
   private importing: CharacterRecord | null = null;
+  private importedAs: AssistantNamed & { personal?: true } = { id: "", title: "" };
   private disposed = false;
   private releaseTransition?: () => void;
 
@@ -425,11 +426,11 @@ class RolesPage {
     this.roster = new RoleRoster(this.body);
     this.actions = characterActionClient({ q: find, request: this.request, changed: () => this.drawer.changed() });
     this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
-    this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
+    this.drawer = new RoleDrawer({ q, scope: this.scope, api: this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
       reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => { this.ui.add = false; this.flash(key); },
-      imported: (record, runnable) => { this.importing = record; this.imports.render(record); q("use-section").hidden = !runnable; } });
+      imported: (record, runnable, name) => { this.importing = record; if (name) this.importedAs = name; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
-      current: () => this.importing ?? undefined, load: () => this.load(),
+      current: () => this.importing ?? undefined, named: () => this.importedAs, load: () => this.load(),
       select: id => { if (id) void this.drawer.open({ kind: "original", id }, null); }, act: action => this.act(action),
       save: async () => (await this.drawer.saveNow()) ? this.importing : null, dirty: () => this.drawer.isDirty(), note: text => this.note(text), failure: error => this.failure(error) });
   }
@@ -479,8 +480,7 @@ class RolesPage {
       fallback: say("workbench.characters.request-failed") });
 
   private noticeTarget(): { box: HTMLElement; inDrawer: boolean } {
-    const drawer = this.root.querySelector<HTMLDialogElement>("[data-character-drawer]");
-    const inner = drawer?.open ? drawer.querySelector<HTMLElement>("[data-character-drawer-notice]") : null;
+    const inner = this.root.querySelector<HTMLElement>("[data-character-drawer]:not([hidden]) [data-character-drawer-notice]");
     return inner ? { box: inner, inDrawer: true } : { box: this.q("notice"), inDrawer: false };
   }
 

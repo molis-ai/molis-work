@@ -274,7 +274,7 @@ function createPlaceCoverUi(workspace: PlacesWorkspace) {
   return { coverLabel, coverGlyph, coverKindOf, markCoverOpeners, leaveCoverDirectory };
 }
 
-function announceWorkspacePlace(workspace: PlacesWorkspace, historyId: (pane: Pane) => string | null) {
+function announceWorkspacePlace(workspace: PlacesWorkspace, historyId: (pane: Pane) => string | null, restoringItem: boolean) {
   const pane = workspace.ops.focused(workspace.state);
   const next = {
     paneId: pane?.id || "",
@@ -289,7 +289,7 @@ function announceWorkspacePlace(workspace: PlacesWorkspace, historyId: (pane: Pa
     return;
   const previous = workspace.announcedPlace;
   workspace.announcedPlace = next;
-  document.dispatchEvent(new CustomEvent("molis-work:place-changed", { detail: { ...next, previous } }));
+  document.dispatchEvent(new CustomEvent("molis-work:place-changed", { detail: { ...next, previous, restoringItem } }));
 }
 
 function stepWorkspaceHistory(
@@ -357,7 +357,8 @@ export function createPlaces(workspace: PlacesWorkspace) {
   const goHistory = (delta: number) =>
     stepWorkspaceHistory(workspace, openCover, closeCover, leaveCoverDirectory, delta);
   const leavePlugin = (plugin: string) => leaveWorkspacePlugin(workspace, plugin, openCover, leaveCoverDirectory);
-  const announcePlace = () => announceWorkspacePlace(workspace, historyId);
+  let restoringItem = false;
+  const announcePlace = () => announceWorkspacePlace(workspace, historyId, restoringItem);
   const returnTab = (id: string, surface: string) => {
     const matches = (tab: Tab) => tab.id === id && tab.plugin === surface;
     const side = workspace.state.side.blocks.find((tab) => tab.kind === "pane" && matches(tab));
@@ -384,6 +385,16 @@ export function createPlaces(workspace: PlacesWorkspace) {
     closeTabBack: (paneId: string, tabId?: string) => closeTabBackInWorkspace(workspace, paneId, tabId),
     rememberTab,
     announcePlace,
+    // Only applying the saved place is a restore. A press while its source is loading is still a new visit.
+    restoreItem(apply: () => void) {
+      const previous = restoringItem;
+      restoringItem = true;
+      try {
+        apply();
+      } finally {
+        restoringItem = previous;
+      }
+    },
     syncHistoryButtons,
     markCoverOpeners,
     coverGlyph,

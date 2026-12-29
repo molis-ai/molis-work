@@ -244,6 +244,9 @@ function referenceProblems(key: string, a: ActionBody): string[] {
       if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`Action ${key} fragment offer ${field} must be a single-line text reference without args`);
     }
   }
+  if (isRecord(a.search_source) && Array.isArray(a.search_source.kinds)) for (const entry of a.search_source.kinds) {
+    if (isRecord(entry) && entry.title_text !== undefined && !validActionTextRef(entry.title_text)) problems.push(`Action ${key} search source kind ${String(entry.kind)} title_text must be a single-line text reference without args`);
+  }
   if (a.result_use !== undefined && (!isRecord(a.result_use) || !isId(a.result_use.use_id) || !isText(a.result_use.owner))) {
     problems.push(`Action ${key} result_use reference is invalid`);
   }
@@ -461,7 +464,9 @@ function judgmentUseProblems(u: unknown, seen: Set<string>, ruleKeys: Set<string
   if (!isText(u.title) || !isText(u.description) || !isText(u.trigger) || !isStrings(u.subject_kinds)) {
     problems.push(`Judgment use ${u.use_id} lacks a title, trigger, description or subject kinds`);
   }
-  if (u.title_text !== undefined && !validActionTextRef(u.title_text)) problems.push(`Judgment use ${u.use_id} title_text must be a single-line text reference without args`);
+  for (const field of ["title_text", "trigger_text", "description_text"]) {
+    if (u[field] !== undefined && !validActionTextRef(u[field])) problems.push(`Judgment use ${u.use_id} ${field} must be a single-line text reference without args`);
+  }
   const optionKeys = judgmentOptionKeys(u);
   if (!optionKeys) problems.push(`Judgment use ${u.use_id} requires two or more worded options, or the subject-offers source`);
   return [...problems, ...defaultRuleProblems(u, optionKeys, ruleKeys)];

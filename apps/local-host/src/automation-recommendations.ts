@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -9,7 +9,7 @@ import {
   type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult, type AutomationSuggestion,
 } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { HostCardInput } from "./assistant/assistant-offers.js";
+import type { HostCardInput } from "@molis-ai/molis-work-service-assistant";
 import {
   changeOfferRecord, offersQuiet, readOfferRecord, setOffersQuiet,
   type AutomationRecommender, type AutomationScanPorts, type OfferedItem,
@@ -196,7 +196,7 @@ async function createReport(entry: RecommendationEntry, original: ActionExecutio
     { text_key: "common.error.document-plugin-unavailable" });
   const definition = taker.take;
   const keeper = bindLocalWebAction(entry.host, entry.project, definition, { signal: original.signal, assertCurrent: guard.assertCurrent });
-  const request_hash = createHash("sha256").update(JSON.stringify({ title: input.title, markdown: input.markdown })).digest("hex");
+  const request_hash = sha256Json({ title: input.title, markdown: input.markdown });
   await guard.beforeEffect();
   const output = await keeper.invoke(definition, { request_id: input.request_id, request_hash, title: input.title, markdown: input.markdown },
     { beforeEffect: async () => { await guard.beforeEffect(); }, assert_authority_current: guard.assertCurrent });

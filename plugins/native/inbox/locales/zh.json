@@ -135,6 +135,8 @@
     "inbox.permission.actions-delegate.reason": "按你的权限读取订阅消息、请「文档」生成文稿并读取判断规则",
     "inbox.permission.connections-use.reason": "整理成文稿时，读取你已连接来源账号中的原文",
     "inbox.next.title": "收件箱下一步建议",
+    "inbox.next.trigger": "事项进入收件箱，或你要求重新判断时",
+    "inbox.next.description": "根据事项内容推荐下一步并保存建议，由你选择；不会自动执行。",
     "inbox.next.rule.title": "建议收件箱事项的下一步",
     "inbox.next.rule.description": "根据收件箱事项的原文推荐可用操作，由你决定是否执行。",
     "inbox.actions.stage-read.title": "读取收件箱页面",
@@ -217,7 +219,10 @@
     "inbox.note.failed-count": "有 {count} 条更新失败：{reason}",
     "inbox.batch.label": "已选的事项",
     "inbox.batch.count": "已选 {count} 条",
-    "inbox.batch.clear": "取消选择",
+    "inbox.batch.select": "多选",
+    "inbox.batch.cancel": "取消多选",
+    "inbox.batch.all": "全选",
+    "inbox.batch.clear": "清空",
     "inbox.pager.previous": "上一条",
     "inbox.pager.next": "下一条",
     "inbox.pager.position": "第 {index} 条，共 {total} 条",
@@ -228,7 +233,10 @@
     "inbox.ui.ai-actions": "AI 处理",
     "inbox.ui.message-summary": "消息摘要",
     "inbox.ui.no-preview": "没有正文预览",
-    "inbox.ui.original-actions": "原消息操作",
+    "inbox.ui.inbox-list": "收件箱列表",
+    "inbox.ui.original-actions": "展开原消息",
+    "inbox.ui.collapse-original": "收起原消息",
+    "inbox.ui.open-in-plugin": "在{plugin}中打开",
     "inbox.ui.open-todo": "查看已建待办"
   }
 }

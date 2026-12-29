@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   SOURCE_CONTENT_REPLICA_ID,
   sourceDeletedAt,
@@ -232,7 +232,7 @@ function invalidSourceReplica(): never {
   throw replicaErrors.source_replica_invalid("Invalid replicated source, ownership or history", { key: "common.error.invalid" });
 }
 function replicaObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalidSourceReplica();
+  if (!isRecord(value)) invalidSourceReplica();
   return value as Record<string, unknown>;
 }
 function lifecycle(row: ProjectReplicaRow): Record<string, string> {

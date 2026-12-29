@@ -80,8 +80,8 @@ test("each name says how long ago it was opened", () => {
 });
 
 test("every name brings its line with it: what was kept, what is being read, and what to do where nothing was", () => {
-  const line = { read_at: hoursAgo(1), waiting: 2, past: null, now: { title: "确认入场指引", reason: { code: "asked" as const, who: "编辑", since: hoursAgo(3) }, open: null },
-    rows: [{ title: "跑用例", way: { code: "running" as const, who: "开发者" }, open: null }] };
+  const line = { read_at: hoursAgo(1), waiting: 2, yours: 2, past: null, now: { title: "确认入场指引", subjects: [], reason: { code: "asked" as const, who: "编辑", since: hoursAgo(3) }, open: null },
+    rows: [{ title: "跑用例", subjects: [], way: { code: "running" as const, who: "开发者" }, open: null }] };
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ last_project_id: "local-1", live: new Set(["demo-1", "local-2"]),
     lines: { "local-1": { line, description: null }, "demo-1": { line: { ...line, waiting: 0, now: null }, description: null } } }));
   const lineOf = (id: string) => html.split(`<template data-line-of="${id}">`)[1]!.split("</template>")[0]!;
@@ -93,7 +93,7 @@ test("every name brings its line with it: what was kept, what is being read, and
   assert.match(html.slice(html.indexOf('id="row-demo-1"')), /^[\s\S]*?data-waiting hidden><\/span><i class="credit-running" data-running aria-hidden/);
   assert.match(lineOf("local-2"), /aria-busy="true"/, "open and never read: it is on its way");
   const never = renderMolisWorkProjectIndex(projects, "", arrival());
-  assert.match(never.split('<template data-line-of="demo-1">')[1]!, /^<p class="credits-say"><span>它的事项还没存过，打开一次就有。/);
+  assert.ok(never.split('<template data-line-of="demo-1">')[1]!.startsWith(`<p class="credits-say"><span>${pageText("zh")("workbench.project-line.not-kept")}</span>`));
   assert.match(never.split('<template data-line-of="personal">')[1]!, /^<p class="credits-say"><span>存放不属于任何项目的资料/);
 });
 

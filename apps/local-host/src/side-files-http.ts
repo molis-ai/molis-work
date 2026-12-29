@@ -4,7 +4,7 @@ import { ARTIFACT_SUBJECT_KIND, isImportedDocumentVersion, parseArtifactSubjectI
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
   ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource,
-  isFileEntriesSource, isSubjectReader, type ActionDefinition, type ActionSubject, type ActionSubjectContext,
+  isFileEntriesSource, isSubjectReader, type ActionDefinition, type ActionProgressEvent, type ActionSubject, type ActionSubjectContext,
   type ActionView, type BoundActionClient, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -17,7 +17,7 @@ import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, parseComposerDraftKey } from "@molis-ai/molis-work-design-system";
 import { localizeActionErrorResponse, localizeWebErrorMessage, logPreviewFailure, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions, type SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
-import { subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextAction, subjectContextInput, subjectContextText, isExactAction, actionReferenceOf, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, safeExternalHref, say, t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { promptOverrideActions } from "./agent-definitions/kit-report.js";
@@ -53,7 +53,6 @@ interface SideFilesPorts {
   readonly shownPlugins?: () => Promise<ReadonlySet<string>>;
 }
 
-const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}`;
 const isReader = ({ action }: Pick<ActionView, "action">) => action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_CONTEXT_TYPE;
 const RAW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
@@ -61,9 +60,9 @@ const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|type
 
 /** Whitelist only the FileContent contract fields; never forward untrusted plugin-supplied fields like `url` or `raw` (C-05/C-10). */
 function safeFileContent(raw: unknown): FileContent | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!isRecord(raw)) return null;
   const record = raw as Partial<FileContent>;
-  if (!record.subject || typeof record.subject !== "object" || Array.isArray(record.subject)) return null;
+  if (!isRecord(record.subject)) return null;
   const subject = record.subject as Partial<FileContent["subject"]>;
   if (typeof subject.kind !== "string" || !subject.kind || typeof subject.id !== "string" || !subject.id) return null;
   if (typeof record.revision !== "string" || typeof record.title !== "string" || typeof record.media_type !== "string") return null;
@@ -128,7 +127,7 @@ async function firstPages(ports: SideFilesPorts, listed: readonly ActionView[], 
       return { ...described(view), state: "unavailable" as const, reason };
     }
     try { return { ...described(view), state: "ready" as const, page: await read(view) as FileEntriesPage }; } catch (error) {
-      return { ...described(view), state: "failed" as const, error: localizeWebErrorMessage(error, "common.error.unavailable"), code: (error as { code?: string })?.code ?? "" };
+      return { ...described(view), state: "failed" as const, error: localizeWebErrorMessage(error, "common.error.unavailable"), code: errorCode(error) ?? "" };
     }
   }));
 }
@@ -162,7 +161,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     const listed = views.filter(view => isFileEntriesSource(view.action) && view.action.file_source?.kinds.length);
     const sources = listed.filter(view => view.availability.available);
     if (route === "sources") {
-      if (url.searchParams.get("first_pages") === "1") { json(200, { sources: await firstPages(ports, listed, view => hostClient.invoke(caller, referenceOf(view), FIRST_PAGE)) }); return true; }
+      if (url.searchParams.get("first_pages") === "1") { json(200, { sources: await firstPages(ports, listed, view => hostClient.invoke(caller, actionReferenceOf(view), FIRST_PAGE)) }); return true; }
       json(200, { sources: sources.map(described) });
       return true;
     }
@@ -170,7 +169,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     if (!source) throw unknownSource();
     if (route === "entries") {
       const cursor = url.searchParams.get("cursor");
-      const page = await hostClient.invoke(caller, referenceOf(source), { cursor: cursor || null, limit: 500 }) as FileEntriesPage;
+      const page = await hostClient.invoke(caller, actionReferenceOf(source), { cursor: cursor || null, limit: 500 }) as FileEntriesPage;
       json(200, { page });
       return true;
     }
@@ -191,7 +190,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     if (!source.action.file_source!.kinds.some(entry => entry.kind === kind)) throw missingPreview();
     const provider = source.provider.provider_id;
     // A 成果 version previews through its type's owner (artifact-positioning A4b), the same as in the 成果库.
-    const owned = kind === ARTIFACT_SUBJECT_KIND ? await ownerPreview(id, views, (view, input) => hostClient.invoke(caller, referenceOf(view), input),
+    const owned = kind === ARTIFACT_SUBJECT_KIND ? await ownerPreview(id, views, (view, input) => hostClient.invoke(caller, actionReferenceOf(view), input),
       async reference => (await hostClient.invoke(caller, artifactsRead, { reference }) as { selected: ArtifactVersionRecord | null }).selected, ports) : null;
     if (owned && route !== "raw") { json(200, { content: owned, via: "owner" }); return true; }
     // The owner's preview of a 成果 also gives the frame its bytes (an imported PDF in the side panel), under the same rule as below.
@@ -199,7 +198,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     const content = views.find(view => isFileContentSource(view.action) && view.availability.available && view.provider.provider_id === provider
       && view.action.file_source?.kinds.some(entry => entry.kind === kind));
     if (content) {
-      const file = safeFileContent(await hostClient.invoke(caller, referenceOf(content), { subject: { kind, id } }));
+      const file = safeFileContent(await hostClient.invoke(caller, actionReferenceOf(content), { subject: { kind, id } }));
       if (!file) {
         if (route === "raw") throw noRaw();
         json(200, { content: null, via: "none" });
@@ -213,7 +212,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     // No preview action: the plugin's own subject reader gives the text the Assistant and search read too.
     const reader = views.find(view => isReader(view) && view.availability.available && view.provider.provider_id === provider && view.action.subject_kinds.includes(kind));
     if (!reader) { json(200, { content: null, via: "none" }); return true; }
-    const context = await hostClient.invoke(caller, referenceOf(reader), { subject_id: id }) as ActionSubjectContext;
+    const context = await hostClient.invoke(caller, actionReferenceOf(reader), { subject_id: id }) as ActionSubjectContext;
     const mediaType = url.searchParams.get("media_type") ?? "";
     const file: FileContent = {
       subject: context.subject,
@@ -298,11 +297,12 @@ export function invokePersonPageAction<Input, Output>(
   input: Input,
   signal?: AbortSignal,
   readsMaterial = false,
+  on_progress?: (event: ActionProgressEvent) => void,
 ): Promise<Output> {
   const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: `web:${randomUUID()}` });
   const permissions = readsMaterial ? [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS] : LOCAL_OWNER_PERMISSIONS;
   const client = bindLocalWebActions(host, project, permissions, { signal, user_action: () => action });
-  return withProtectedHostAction(action, () => client.invoke(definition, input));
+  return withProtectedHostAction(action, () => client.invoke(definition, input, undefined, on_progress ? { on_progress } : undefined));
 }
 
 /**
@@ -419,7 +419,7 @@ export async function handleComposerSourcesHttp(
       sendJson(response, 200, { sources });
       return true;
     }
-    const view = listed.find(one => one.capability_id === body.capability_id && one.provider.provider_id === body.provider_id);
+    const view = listed.find(one => isExactAction(one, body));
     if (!view) throw composerErrors.source_unavailable("Composer source unavailable", { key: "workbench.composer.error.source-unavailable" });
     const near = composerSourceNear(view, body.near, directory);
     const input: ComposerPickInput = { query: typeof body.query === "string" ? body.query : "", limit: typeof body.limit === "number" ? body.limit : 20, ...(near ? { near } : {}) };
@@ -591,7 +591,7 @@ function documentData(version: ArtifactVersionRecord) {
   // The payload is the version's body, read from the 成果库's store for the version (batch 111-3b); a version without it shows none.
   if (!isImportedDocumentVersion(version) || version.availability !== "available") return;
   const payload = version.payload;
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return;
+  if (!isRecord(payload) || typeof payload.content !== "string") return;
   const source = safeExternalHref(payload.source_url);
   return {
     content: payload.content,

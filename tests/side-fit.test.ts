@@ -1,8 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { foldForRoom, sideMax, sideMin, sideWidth, SIDE_BLOCK_MIN, SIDE_GAP, SIDE_HEAD } from "../apps/workbench/src/browser/shell/pane-messages.js";
+import { duplicateFileBlock, foldForRoom, sideMax, sideMin, sideWidth, SIDE_BLOCK_MIN, SIDE_GAP, SIDE_HEAD } from "../apps/workbench/src/browser/shell/pane-messages.js";
 
 const block = (id: string, folded = false) => ({ id, folded });
+
+test("two views share a detail only after the right owner selects the same record", () => {
+  const files = { ...block("a"), itemId: "files", plugin: "" };
+  const owner = { ...block("b"), itemId: "source-view", plugin: "source" };
+  const other = { ...block("c"), itemId: "second-view", plugin: "second" };
+  const blocks = [files, owner, other], target = { surface: "source", id: "deck" };
+  const recent = ["c", "a", "b"];
+  const find = (value?: string) => duplicateFileBlock(blocks, recent, target, key => key === other.itemId ? "deck" : value);
+  assert.equal(find(), undefined);
+  assert.equal(find("another"), undefined);
+  assert.equal(find("deck"), files.id);
+  const room = SIDE_HEAD + SIDE_BLOCK_MIN * 2 + SIDE_GAP * 2;
+  assert.deepEqual([...foldForRoom(blocks, recent, room, find("deck"))], [files.id], "the unrelated tool still fits");
+  recent.reverse();
+  assert.equal(find("deck"), owner.id, "switching back swaps the detail");
+  owner.folded = true;
+  assert.equal(find("deck"), undefined);
+});
 
 test("the block untouched longest folds first, and only as many as the column lacks room for", () => {
   const blocks = [block("shelf"), block("browser"), block("talk")], recent = ["talk", "shelf", "browser"];

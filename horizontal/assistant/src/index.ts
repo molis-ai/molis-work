@@ -1,0 +1,63 @@
+// What the Host uses of the Assistant. Its tests read single files through dist/.
+export { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID, ASSISTANT_ROUND_PROMPTS } from "./assistant-agent.js";
+export {
+  ASSISTANT_ATTACHMENT_OWNER, assertPinnedMaterialNotCredential, assistantAttachmentImage, assistantAttachments, c03WorkspaceMaterialForbidden,
+} from "./assistant-attachments.js";
+export { reportTurn } from "./assistant-dispatch.js";
+export {
+  assistantErrors, assistantFailure, assistantFailureWords, assistantWords, originalDecisionRequired, unavailableWords, whenThere,
+} from "./assistant-errors.js";
+export { assertPersonDecisionProject, type AssistantPersonDecision, type ExecutorHanded, type PersonActions } from "./assistant-executor.js";
+export { SESSIONS_SURFACE_ID, type HandedSession, type ReadMaterial } from "./assistant-external-sessions.js";
+export { ASSISTANT_DUE_OWNER, AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant-followups.js";
+export { HOSTED_STATE, asHanded, hostedPlace, hostedPlaceOf, pressedByPerson, type HoldFolder, type HostedPlace } from "./assistant-hosted.js";
+export { checkDelivery } from "./assistant-inputs.js";
+export {
+  ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULES_PROVIDER, ASSISTANT_TASK_TABLE_ACTION,
+  acceptanceSubjectOf, assistantBackgroundTasks, assistantLineRegistration, assistantLineSource, assistantRelatedAction,
+  assistantRelatedRegistration, assistantThreadActions, assistantThreadRegistration, personTaskTable, registerAssistantRuleActions,
+  type AssistantLineAcceptance, type AssistantLineSource, type RelatedWorksSource,
+} from "./assistant-line-actions.js";
+export { assistantCandidate, assistantMemorySourcePort } from "./assistant-memory-bridge.js";
+export { newsWaits } from "./assistant-notices.js";
+export type { HostCardInput } from "./assistant-offers.js";
+export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } from "./assistant-present.js";
+export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purge.js";
+export { AssistantRelations, identity, type OpenRelationsLedger } from "./assistant-relations.js";
+export {
+  assistantActionContext, assistantActionOwners, assistantActionRows, assistantActionScope, assistantContributions,
+  assistantRefused, assistantRoundActions, mayBeGiven,
+} from "./assistant-round-actions.js";
+export { assistantSetupMaterial } from "./assistant-round-materials.js";
+export { assistantRunningActions, assistantRunningRegistration } from "./assistant-running.js";
+export { assistantScheduledRegistration } from "./assistant-scheduled.js";
+export { assistantSearchAction, assistantSearchRegistration } from "./assistant-search.js";
+export type { AssistantWorkTitler } from "./assistant-send.js";
+export {
+  ASSISTANT_WORK_KIND, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
+  sessionRef, workPartition, workReference, type AssistantHostParts,
+} from "./assistant-service-shared.js";
+export { AssistantService, renameWork, titleWork, type AssistantServicePorts, type DraftedWorkTitle } from "./assistant-service.js";
+export { assistantSettingActions, assistantSettingOwner, assistantSettingsProvider } from "./assistant-setting-records.js";
+export {
+  ASSISTANT_STORE_NAME, AssistantStore, assistantWorkForSession, createQuestionDrafts, databaseFile, recoverAssistantDrafts, type QuestionDraftStore, type StoredWork,
+} from "./assistant-store.js";
+export { ASSISTANT_HOME_TABLES, ASSISTANT_TABLES_SCHEMA } from "./assistant-tables.js";
+export { AssistantReportRounds, AssistantTaskReports, REPORT_SURFACE, reportOnlyAuthority, type TaskReport } from "./assistant-task-reports.js";
+export { AssistantTerminals, type LoginTerminals } from "./assistant-terminal.js";
+export { AssistantThreads } from "./assistant-threads.js";
+export { assistantTurnContext } from "./assistant-turn-context.js";
+export { startOfToday } from "./assistant-usage-ledger.js";
+export {
+  assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, type WorkAccounts,
+} from "./assistant-work-connections.js";
+export { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantWorkLineRegistration, matterEvidence, onlyOpenHolder, readPersonPath } from "./assistant-work-line.js";
+export { assistantPermissionCaller, assistantWorkPermission, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
+export { readChildList, type AssistantRunSource } from "./assistant-work-reads.js";
+export { checkAssistantOwner } from "./assistant-work-subtasks.js";
+export {
+  CHANGE_UNDOS_HOME_TABLES, TakingBack, UNDONE_TITLE, actionKey, directEligible, readUndos, spentUndos, undoOf, undoView, undoesHere,
+  undoneSince, undoneText, undosToTell, undosTold, writeUndo, type ChangeUndo,
+} from "./change-undos.js";
+export { cameThere, endRounds, wroteInParts, type RoundsKeeper } from "./handed-conversation.js";
+export { TO_CONTROL, WorkExecutor, blockedRole, executorProviders, executorRefusal, type ExecutorProvider } from "./work-executor.js";

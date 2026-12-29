@@ -2,7 +2,7 @@ import { subtaskOver } from "./prologue-round-over.js";
 import { observeChildSlot } from "./prologue-round-children.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
 import { modelReceipts, roundChecks } from "./prologue-round-setup.js";
-import { createPrologueCompactor } from "./prologue-round-lifecycle.js";
+import { aroundSummaries, createPrologueCompactor } from "./prologue-round-lifecycle.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -261,10 +261,10 @@ async function continueSubagentAttempt(
   }
   // It goes on as it was handed out: the runtime keeps its window settings, and what only the Host can give is given again.
   const summarize = words === undefined ? undefined : createPrologueCompactor({ runtime, prompt: words,
-    connection: { current: { protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef } },
+    connection: { current: { protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef } }, ...(params.thinking === "disabled" && { thinking: params.thinking }),
     ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }), ...(deps.trackTextRun ? { trackTextRun: deps.trackTextRun } : {}),
     selectPrompt: clause => { dispatch!.select(clause, compaction!.prompt_id); } });
-  const compactor: typeof summarize = summarize && (request => deps.dispatchGuards.run({ ...control, bindModelDispatch: () => () => dispatch!.sent(compaction!.prompt_id) }, () => summarize(request)));
+  const compactor: typeof summarize = summarize && aroundSummaries(summarize, (request, write) => deps.dispatchGuards.run({ ...control, bindModelDispatch: () => () => dispatch!.sent(compaction!.prompt_id) }, () => write(request)));
   const parentFolder = parentAttempt.frozen.directory?.canonical_path;
   const resolveCheck = directory && parentFolder ? await roundChecks(deps, { session_id: parentRun.session_id, root_path: parentFolder,
     beforeDispatch: authority.prepare, selectPrompt: dispatch?.select }, parentIndex).catch(error => { work?.release(); throw error; }) : undefined;
@@ -468,7 +468,7 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
         && item.session.id === attempt.session_id && item.run.id === attempt.run_id);
       if (!child || deps.state.unconfirmedQueues.has(child)) return;
       deps.state.unconfirmedQueues.add(child);
-      for (const notify of deps.state.queueChanges) notify(parent.session_id);
+      for (const notify of deps.state.viewChanges) notify(parent.session_id);
       for (const notify of deps.state.subagentListeners) notify(parent.run_id);
     },
     async resumeQueued(parentRun, id, expected, { execution, actor_id }) {

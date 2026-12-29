@@ -6,7 +6,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { PluginFileChangesReviewDocument, PluginReviewRecord } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { bindOwnerPluginAction, titleDirectory } from "@molis-ai/molis-work-plugin-sdk";
+import { bindOwnerPluginAction, titleDirectory, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type CommitHandover, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
 import { LOCAL_PRESS, handoverId } from "./changes.js";
@@ -195,7 +195,7 @@ async function reconcileIndex(platform: GitPlatform, input: { review_id: string;
     // The staging area is locked, or holds one of these files as something that cannot be compared any more: how the folder stands is still
     // said, so the person can go on. What moved while it was read is only read again.
     const { locked } = await client.indexState({ directory: { workspace_id: record.workspace_id } });
-    if (!locked && (!ownFailure(error) || (error as { code?: unknown }).code === "git.changed")) throw error;
+    if (!locked && (!ownFailure(error) || errorCode(error) === "git.changed")) throw error;
     return { ...await inspectOperation(context, record.workspace_id, undefined), observed_at: new Date().toISOString(), files: [] };
   }
 }

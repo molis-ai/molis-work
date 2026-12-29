@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { CallToolResultSchema, ReadResourceResultSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -116,7 +116,7 @@ async function openPooledMcp(env: McpHostEnv, home: string, config: StoredMcpCon
 function fingerprintOf(home: string, config: StoredMcpConfiguration, identity: string, revision: string, stdio: boolean): string {
   const secrets = connectorProtocolSecrets(home, config.transport === "stdio" ? config.connectionId : config.sessionId);
   const credentials = config.transport === "stdio" ? [secrets.get("environment")] : stdio ? [secrets.get("client"), secrets.get("access")] : config.mode === "bearer" ? [secrets.get("access")] : [];
-  return createHash("sha256").update(JSON.stringify([identity, revision, credentials])).digest("hex");
+  return sha256Json([identity, revision, credentials]);
 }
 
 interface McpOperation {
@@ -212,7 +212,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   const getMcpConnectionDescriptor = async (home: string, id: string, reqOptions: { signal?: AbortSignal } = {}) => {
     const { config: before, authority } = await env.active(home, id);
     const row = withConnectorConnections(home, store => store.require(id), "required");
-    const revision = createHash("sha256").update(JSON.stringify([row.updated_at, before.transport === "stdio" ? before.launch : before.endpoint, before.mode])).digest("hex");
+    const revision = sha256Json([row.updated_at, before.transport === "stdio" ? before.launch : before.endpoint, before.mode]);
     const capabilities = await inspectMcpConnection(home, id, reqOptions);
     authority.check();
     if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw connectorErrors["connector.mcp.configuration"]("MCP connection changed", { key: "workbench.connectors.error.changed" });

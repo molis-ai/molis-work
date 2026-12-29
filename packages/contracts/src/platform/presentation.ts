@@ -184,7 +184,8 @@ interface PresentationBlockAnswerBase {
 
 /** `null` is a figure the owner does not have. It is never written as 0. */
 export interface PresentationBlockValue extends PresentationBlockAnswerBase {
-  readonly value: number | null;
+  /** A plain decimal preserves every digit in a standalone figure. Only numeric values can have a max or a previous value. */
+  readonly value: number | { readonly decimal: string } | null;
   readonly unit?: TextRef;
   /** What the figure is out of: with it the figure can be drawn as progress. */
   readonly max?: number;
@@ -239,6 +240,8 @@ export const PRESENTATION_BLOCK_OUTPUT_TYPES = {
 } as const satisfies Record<PresentationBlockGives, string>;
 
 const NAMED_FIGURE = { type: "object", required: ["value", "label"], properties: { value: { type: "number" }, label: TEXT_REF_SCHEMA } } as const;
+export const PRESENTATION_DECIMAL = /^-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/u;
+const STANDALONE_FIGURE = { type: ["number", "null", "object"], required: ["decimal"], additionalProperties: false, properties: { decimal: { type: "string", pattern: PRESENTATION_DECIMAL.source } } } as const;
 const FIGURE_OR_NONE = { type: ["number", "null"] } as const;
 const REST = { type: "integer", minimum: 1 } as const;
 const BLOCK_BASE = {
@@ -247,7 +250,7 @@ const BLOCK_BASE = {
 } as const;
 /** Fixed by the platform: a block's action carries exactly these schemas, by what it gives. */
 export const PRESENTATION_BLOCK_OUTPUT_SCHEMAS = {
-  value: { type: "object", required: ["as_of", "value"], properties: { ...BLOCK_BASE, value: FIGURE_OR_NONE, unit: TEXT_REF_SCHEMA, max: { type: "number", exclusiveMinimum: 0 },
+  value: { type: "object", required: ["as_of", "value"], properties: { ...BLOCK_BASE, value: STANDALONE_FIGURE, unit: TEXT_REF_SCHEMA, max: { type: "number", exclusiveMinimum: 0 },
     previous: { ...NAMED_FIGURE, properties: { ...NAMED_FIGURE.properties, better: { enum: ["up", "down"] } } } } },
   series: { type: "object", required: ["as_of", "points"], properties: { ...BLOCK_BASE, unit: TEXT_REF_SCHEMA, total: { type: "number", minimum: 0 }, reference: NAMED_FIGURE, rest: REST,
     points: { type: "array", items: { type: "object", required: ["name", "value"], properties: { name: TEXT_REF_SCHEMA, value: FIGURE_OR_NONE, at: { type: "string", format: "date" }, subject: ACTION_SUBJECT_SCHEMA } } } } },
@@ -263,8 +266,8 @@ const blockInput = (about: boolean): ActionDefinition<PresentationBlockInput>["a
 
 /** The read behind one block: free, local and without a model, because a page asks for it each time it opens. */
 export function definePresentationBlockAction<const G extends PresentationBlockGives>(capabilityId: string, gives: G, title: string, permissions: readonly string[],
-  options: { readonly of?: string; readonly scope?: "project" | "home" } = {}): ActionDefinition<PresentationBlockInput, PresentationBlockAnswers[G]> {
-  return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope: options.scope ?? "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin", "agent"],
+  options: { readonly of?: string } = {}): ActionDefinition<PresentationBlockInput, PresentationBlockAnswers[G]> {
+  return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin", "agent"],
     description: "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.", permissions: [...permissions],
     subject_kinds: options.of ? [options.of] : [], execution: { cost: "none" }, input_type: PRESENTATION_BLOCK_INPUT_TYPE, output_type: PRESENTATION_BLOCK_OUTPUT_TYPES[gives],
     input_schema: blockInput(options.of !== undefined), output_schema: PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives] } };

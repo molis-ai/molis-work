@@ -8,7 +8,7 @@ import { TEXT_MATERIAL_READER } from "../run-prompts.js";
 import { textPageForModel, roundTextReader, thinkingOffParams } from "./prologue-common.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { isAbsolute } from "node:path";
 import { rolePromptReader } from "./prologue-model-switch.js";
@@ -121,7 +121,7 @@ export function withRequestWords(failure: PrologueInferenceError, original?: Pic
 
 export function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
-  const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";
+  const code = errorCode(error) ?? "agent.inference.failed";
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
   const said = typeof error === "object" && error !== null && "providerReason" in error && typeof error.providerReason === "string" ? error.providerReason : undefined;
   // Only the provider's own label says the context did not fit: a bare 413 may be a proxy's body limit, and only this one is

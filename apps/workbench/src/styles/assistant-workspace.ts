@@ -18,7 +18,8 @@ html body.immersive-workbench[data-assistant-max] {
   & [data-assistant-directory=open] { --talk-left:var(--conversation-width) }
   &[data-assistant-start] [data-assistant-directory] {
     /* In the middle, unless a tall draft needs the height below it. */
-    --talk-top:max(var(--conversation-top) + 8px,min(var(--conversation-top) + (100dvh - var(--conversation-top) - clamp(20px,9dvh,132px)) / 2 - 2px,100dvh - var(--talk-h,0px) - var(--talk-rise,0px) - var(--talk-note,0px) - var(--talk-rest)));
+    --talk-start:calc(var(--conversation-top) + 8px);
+    --talk-top:max(var(--talk-start),min(var(--conversation-top) + (100dvh - var(--conversation-top) - clamp(20px,9dvh,132px)) / 2 - 2px,100dvh - var(--talk-h,0px) - var(--talk-rise,0px) - var(--talk-note,0px) - var(--talk-rest)));
     --talk-foot:calc(100dvh - var(--talk-top) + 10px);
   }
   & .workbench-bar :is(.work-line-slot,.bar-center:not(.work-line-slot *)) { position:fixed; left:calc(var(--talk-left) + var(--talk-l)); right:auto; top:auto; bottom:var(--talk-bottom); width:var(--talk-w); box-sizing:border-box }
@@ -124,6 +125,8 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head .assistant-glyph-icon svg { height:15px; width:15px }
     & .info-context h4, & .assistant-side> .assistant-board>.assistant-block-head[aria-expanded=false]~*, & .info-context>.assistant-block-head[aria-expanded=false]~* { display:none }
     & .info-context { flex-direction:column; align-items:stretch }
+    & .info-done-when { padding:0 }
+    & .info-done-when > label { margin-bottom:8px; color:var(--ink); font-size:13px; line-height:20px }
     & .info-context dl { margin-block:4px 0 }
     & .info-context-row { min-height:28px }
     /* What this message carries is on the input already, and the title says how this conversation stands. */
@@ -135,7 +138,7 @@ html body.immersive-workbench[data-assistant-max] {
     & [data-assistant-block=references] .assistant-tile { display:grid; align-items:center; grid-template-columns:18px minmax(0,1fr); gap:0 8px; padding:5px 0; box-shadow:none }
     & [data-assistant-block=references] .assistant-glyph { grid-row:span 2 }
     & [data-assistant-block=references] .assistant-item-sub { grid-column:2 }
-    & [data-assistant-block=references] .assistant-glyph { color:var(--accent); background:none; width:18px }
+    & [data-assistant-block=references] .assistant-glyph { color:var(--accent-strong); background:none; width:18px }
     & [data-assistant-block=references] .assistant-item-title { font-weight:500; font-size:13px }
     & [data-assistant-block=references] .assistant-item-sub { font-size:11px }
     &[data-layout=drawer][data-side=open] .assistant-side { position:absolute; inset:0 0 calc(-1 * var(--talk-foot)) auto; width:min(330px,94%); margin:0; padding:12px 21px 24px; border-radius:18px 0 0 18px; background:var(--paper); box-shadow:var(--lift-3) }
@@ -172,7 +175,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island][data-receiver=page] > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
-  & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent); background:none; box-shadow:none; font-size:13px; font-weight:500 }
+  & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent-strong); background:none; box-shadow:none; font-size:13px; font-weight:500 }
   & .talk-unsent .mw-btn:hover { background:var(--nav-hover) }
   & .talk-unsent [data-molis-call-id] { display:flex; margin:4px auto 0; color:var(--muted); font-weight:400 }
   & .talk-unsent:not([data-diagnostics]) [data-molis-call-id] { display:none }
@@ -200,6 +203,18 @@ html body.immersive-workbench[data-assistant-max] {
   }
   &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
     --capsule-pad:11px; --capsule-corner:24px;
+    /* Keep the editor and Send in reach. The files scroll in the space the other rows leave. */
+    &:has(> .assistant-composer .mw-composer__files:not(:empty)) {
+      display:flex; flex-direction:column; max-height:calc(100dvh - var(--talk-start) - var(--talk-bottom) - var(--talk-rise,0px));
+      & > :is(.assistant-context-strip,.assistant-next-row) { flex-shrink:0 }
+      & > .assistant-composer { display:grid; min-height:0 }
+      & > .assistant-composer > .mw-composer { min-height:0 }
+      & .mw-composer__files { align-self:stretch; overflow-y:auto }
+      /* Share the row with Send so a file still has a full touch target. */
+      @media (max-height:455px) {
+        & > .assistant-composer .mw-composer__text { grid-area:7/5/8/6; padding:0 var(--capsule-gap) }
+      }
+    }
     & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text { grid-area:5/1/6/-1; padding:7px 8px 11px }
     & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { max-height:min(154px,21dvh); font-size:16px; line-height:25px }
     & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height:27px; max-height:27px }
@@ -261,7 +276,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}[data-personal-thread] .assistant-side:not([data-details], [data-task-list], [data-terminal-front]) .info-pane { display:flex }
   ${PANEL}[data-personal-thread] .assistant-head { box-shadow:none }
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-body { grid-template-columns:minmax(0,1fr) }
-  ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:flex }
+  ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:block }
   ${PANEL}[data-personal-thread][data-layout=drawer][data-side=closed] .assistant-side { display:none }
   ${PANEL}:is([data-with-board],[data-with-terminal]):not([data-max]) {
     top:auto; min-height:min(var(--assistant-card-room,0px),var(--assistant-room-y)); height:var(--reading-height,min(62dvh,400px,var(--assistant-room-y))); max-height:var(--assistant-room-y);

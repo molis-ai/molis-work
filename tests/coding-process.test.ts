@@ -80,6 +80,19 @@ test("28 steps are one line: what is happening now beside what already did not p
   assert.deepEqual(rows(over).results, ["pnpm lint · 未通过 · 退出码 2", "pnpm publish-docs · 未通过 · 收到信号后终止", "pnpm test · 通过"]);
 });
 
+test("a checked helper write reads like the same failed round, while an unchecked Host failure still needs attention", () => {
+  const words = codingTimelineWords(pageTextForPacks("zh", packs));
+  const failed = { stop_category: "outcome-unknown" as const, error_code: "EFFECT_RECONCILE_REQUIRED" };
+  const explain = (state: string, error_code?: string) => words.explainFailure({ ...failed, state, error_code });
+  const checked = words.explainFailure({ ...failed, phase: "failed" });
+  const pending = words.explainFailure({ ...failed, phase: "reconcile-required" });
+  assert.ok(checked && pending && checked.title !== pending.title);
+  assert.deepEqual(explain("reconcile-required", failed.error_code), pending);
+  assert.deepEqual(explain("failed", failed.error_code), checked);
+  assert.deepEqual(explain("failed"), pending);
+  assert.deepEqual(explain("cancelled"), pending);
+});
+
 test("a finished reply can still have a queued or live child, but only its original attempt can settle the step", () => {
   const child_run = { session_id: "worker", run_id: "original" };
   const open = { ...step("s", "subagent", "Review", "started"), child_run };

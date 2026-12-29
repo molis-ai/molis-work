@@ -1,3 +1,4 @@
+import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -9,11 +10,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import {
-  KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION,
-  knowledgeActions, knowledgeManageActions,
-  type KnowledgeCardState, type KnowledgeCardsResponse,
-} from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions, knowledgeManageActions, type KnowledgeCardState, type KnowledgeCardsResponse, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
@@ -35,12 +32,9 @@ import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 
-import {
-  prepareKnowledgeDispatch,
-  type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog,
-} from "./knowledge-dispatch.js";
+import { prepareKnowledgeDispatch, type KnowledgeCatalogAccess } from "./knowledge-dispatch.js";
 
-export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog };
+export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess };
 
 // ---- Knowledge host & model writers ----
 
@@ -99,7 +93,7 @@ export function knowledgeModelWriter(homeDirectory: string, projectId: string | 
 function keptCard(result: { structured?: unknown; value: string }): KnowledgeDraft {
   const value = result.structured as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
   const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
-  if (value && typeof value === "object" && !Array.isArray(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
+  if (isRecord(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
   return { title: "", brief: result.value.trim(), unstructured_reply: true };
 }
 
@@ -151,15 +145,14 @@ async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject
       return undefined;
     }
     if (!owner.source) return "unknown";
-    const ref = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-    for (const view of [owner.source, owner.reader]) await caller.validate_authority?.(ref(view));
+    for (const view of [owner.source, owner.reader]) await caller.validate_authority?.(actionReferenceOf(view));
     const capture = (access as KnowledgeCatalogAccess).captureSubjectState;
     let captured = false;
     const control = capture && source ? capture(subject, source, owner.reader, owner.state, owner.source) : undefined;
     const result = await access.client.invoke(control ? { ...caller, subject_state_capture: { ...control, accept: held => { control.accept(held); captured = true; } } } : caller,
-      ref(owner.state), { subject_id: subject.id }) as ActionSubjectState;
+      actionReferenceOf(owner.state), { subject_id: subject.id }) as ActionSubjectState;
     if (capture && !captured) return "unknown";
-    for (const view of [owner.source, owner.reader, owner.state]) caller.assert_authority_current?.(ref(view), view.action.permissions);
+    for (const view of [owner.source, owner.reader, owner.state]) caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions);
     if (!result || result.subject?.kind !== subject.kind || result.subject.id !== subject.id || !["active", "archived", "deleted"].includes(result.state)) return "unknown";
     return result.state;
   } catch { return "unknown"; }

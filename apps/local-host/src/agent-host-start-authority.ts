@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError,
   actionErrorFromAvailability,
@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_SIDE_PANEL_PERMISSION, WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -44,8 +44,9 @@ import { shippedOwnerManifest } from "./host-surfaces.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertMemories, memoryForAgentRun, openedMemories } from "./memory/memory-host.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
-import { declaredAndHeld, servicePermission } from "./permission-host.js";
-import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect, WORKSPACE_READ_PERMISSION } from "./plugin-callers.js";
+import { servicePermission } from "./permission-host.js";
+import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
+import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { RoundChanges, undoneFor } from "./plugin-changes.js";
 import { connectedAccountServices, spacePlugins } from "./plugin-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -107,7 +108,7 @@ export function isLocalReport(view: Pick<ActionView, "operation" | "action">): b
 /** The report has its own one-action catalog. The round's ordinary gateway and child rounds cannot use it. */
 async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project: LocalHostProjectReference, actor: ActionCallContext, report: PluginRoundReport) {
   const ref = report.reference;
-  const source = scopedRoundHost(host, view => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id
+  const source = scopedRoundHost(host, view => isExactAction(view, ref)
     && view.provider.kind === "plugin" && view.provider.plugin_id === owner.plugin_id && view.provider.plugin_install_id === owner.install_id
     && view.provider.project_id === project.project_id && isLocalReport(view));
   const authorize = (signal?: AbortSignal) => authorizeMcpAction(source, { ...actor, signal }, ref, project, report.beforeEffect, report.assertCurrent);
@@ -172,8 +173,8 @@ export async function startAuthority(
   const given = [...new Set([...(outer?.caller.answers_plugins ?? []), ...(enclosingPluginsOf(outer?.caller, pluginId).enclosing_plugins ?? [])])];
   const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
   const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
-  const starter = startedBy(invocation, !!handed?.scheduled);
-  const instruction = handed?.scheduled ?? handed?.pageInstruction;
+  const starter = startedBy(invocation);
+  const instruction = handed?.pageInstruction;
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The round's tools read the project's files, and what they read comes back to the plugin: without that permission it is given no folder (decision 127).
   const permissions = localHost.permissions?.service;
@@ -191,7 +192,6 @@ export async function startAuthority(
     call_id: callId,
     ...(instruction ? { round_instructions: [instruction] } : {}),
     ...(handed?.task ? { executor_task: handed.task } : {}),
-    ...(handed?.opened ? { conversationOpened: handed.opened } : {}),
     ...(handed?.tells ? { caller_tells: handed.tells } : {}),
     undone: session_ids => undoneFor(homeDirectory ?? resolveConfiguredHome(), session_ids),
     assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
@@ -207,12 +207,12 @@ export async function startAuthority(
     // Read again before each look and act, so the person taking it back holds for a round under way.
     ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
       ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
-    ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation, !!handed?.scheduled) ? { nobody_there: true as const } : {}), ...behind,
+    ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation) ? { nobody_there: true as const } : {}), ...behind,
     ...(caller && record ? { sessionInstallation: {
       generation: record.installation_generation,
       ...(localHost.assistantStore ? {
         async childSlot(session, subject, grant) {
-          const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+          const reservation = sha256Json([subject, session, grant.version]);
           return localHost.assistantStore!().dispatchSlots(LOCAL_PERSON_ACTOR_ID).slot(session, reservation, () => {
             caller.assertActive();
             grant.assertCurrent();

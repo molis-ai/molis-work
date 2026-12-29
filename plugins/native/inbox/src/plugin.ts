@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject, actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, actionErrorFromAvailability, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -37,7 +37,7 @@ async function documentListReference(discover: () => Promise<readonly ActionView
   catch (error) {
     const list = views.find(view => documentGenerationRoleOf(view.action) === "generations.list" && view.availability.available);
     if (!list) throw error;
-    return { capability_id: list.capability_id, provider_id: list.provider.provider_id };
+    return actionReferenceOf(list);
   }
 }
 
@@ -298,7 +298,7 @@ export function createInboxPlugin(): PluginDefinition {
     const routes = (inboxManifest.routes ?? []).map(({ route_id }) => ({ route_id, async handle(request: PluginRouteRequest) {
       const handlers = createInboxRouteHandlers({ actions: { discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => own.invoke(definition, input, request.execution) } });
       return handlers[route_id]!({ params: request.params, request: { method: request.method as "GET" | "POST", pathname: request.pathname,
-        query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
+        query: new URLSearchParams(request.query), body: isRecord(request.body) ? request.body : {} } });
     } }));
     return { views: [inboxUiContribution], actions, routes };
   } };

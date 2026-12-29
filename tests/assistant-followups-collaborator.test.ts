@@ -1,5 +1,5 @@
 import { toldNow } from "./fixtures/told-now.js";
-import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-errors.js";
+import { scheduledMessage } from "../horizontal/assistant/dist/assistant-errors.js";
 import { tellReminder } from "../apps/local-host/dist/notifications/person-notices.js";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -43,7 +43,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     work: id => { const work = works.get(id); if (!work) throw new Error("gone"); return work; },
     tell: (work, text, dedupe) => { if (store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, { work_id: work.work_id, text }, dedupe)) notices.push({ text, dedupe }); },
     setting: key => settings.get(key) ?? null, setSetting: (key, value) => { settings.set(key, value); },
-    host: async () => ({}) as never, state: async () => workState, executorGone: async () => false,
+    host: async () => ({}) as never, state: async () => workState,
     send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new ActionError("actions.unavailable", "Attachment unavailable", { text_key: "workbench.assistant.error.file-unreadable", text_args: { title: options.failSend } }); }, // as AssistantService.send refuses: coded
     due: clock.port,
   };

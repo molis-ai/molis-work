@@ -3,7 +3,7 @@ import { pushUniqueReceipt, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice, childGrant, verifySubagentStart } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
 import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle } from "@prologue/sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
@@ -13,7 +13,7 @@ import { watchSourceLinks } from "./prologue-source-links.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps, ChildMaterials, ChildDispatches } from "./prologue-node-port.js";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { GATEWAY_TOOLS, MEMORY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { feedbackFor, GATEWAY_TOOLS, MEMORY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -22,6 +22,7 @@ import { AGENT_TOOLS, assertChildRoleTools, resultReaders, worksInFolder } from 
 import { childGatewayTools } from "./prologue-action-gateway.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextReader } from "./prologue-common.js";
+import { earlierStepReader } from "./prologue-earlier-steps.js";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
@@ -309,7 +310,7 @@ async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, t
       return existing;
     }
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
+    if (errorCode(error) !== "CHARACTER_NOT_FOUND") throw error;
   }
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
@@ -328,7 +329,7 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
       if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("Child role registration does not match the original", { key: "common.error.invalid" });
       if (one.input.instructionsRef && runtime.resources.inspect(one.input.instructionsRef)) return;
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
+      if (errorCode(error) !== "CHARACTER_NOT_FOUND") throw error;
     }
     const tools = [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools), ...(gateway ? childGatewayTools(child.tools ?? [], role.execution) : [])];
     const one = await ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets);
@@ -453,16 +454,24 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
   const allowed = [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools), ...childGatewayTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
   if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("Subtask requested unauthorized action tools", { key: "workbench.agent-host.error.subtask-tools" });
-  // Never bind the parent's original-text reader. Each child can only read the results of its own grants.
+  // Never bind the parent's original-text reader. Each child reads the results of its own grants, and its own earlier rounds and steps.
   const readers = promptReader ? [promptReader] : [];
-  if (requested.includes(ROUND_TEXT_READER)) readers.push(roundTextReader(async (id, offset, length) => {
+  const ownReader = requested.includes(ROUND_TEXT_READER) ? roundTextReader(async (id, offset, length, runId) => {
     authority.assertCurrent();
     const page = await parts.results.read(id, offset, length);
     authority.assertCurrent();
-    return page;
-  }, ref.id, authority.selectPrompt));
+    if (page) return page;
+    const earlier = await earlierStepReader(deps, session!, gateway.client, feedbackFor(authority.selectPrompt), parts.actionController.signal)(id, runId);
+    authority.assertCurrent();
+    return parts.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
+  }, ref.id, authority.selectPrompt) : undefined;
+  if (ownReader) readers.push(ownReader);
   const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches, deps.network.attempt), ...readers] });
   if (!session) throw agentErrors.session_unknown("Child session not found", { key: "workbench.agent-host.error.session-missing" });
+  if (ownReader) {
+    deps.state.childReaders.set(ref.id, ownReader);
+    parts.actionController.signal.addEventListener("abort", () => { if (deps.state.childReaders.get(ref.id) === ownReader) deps.state.childReaders.delete(ref.id); }, { once: true });
+  }
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);
   deps.state.childActionControllers.get(ref.id)?.abort();

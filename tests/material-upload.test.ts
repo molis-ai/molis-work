@@ -2,7 +2,7 @@ import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { blobFromBytes, decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
-import { contextFileSkip, contextSkipRuleName, materialFormats, materialFileRules, isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { contextFileSkip, contextSkipRuleName, materialFormats, isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { readsWholeByKind } from "@molis-ai/molis-work-service-materials";
 import { createMaterialExtractor } from "@molis-ai/molis-work-service-materials/testing";
 
@@ -35,17 +35,12 @@ test("P7 a kind the material extractor reads is taken by every reader that asks,
   }
 });
 
-test("P7 a folder never walked for material is skipped by onboarding, its page copy and its rule name alike", () => {
-  // The onboarding page runs these functions as their source text; this is how it declares them.
-  const page = new Function(`const materialFileRules = ${JSON.stringify(materialFileRules)}; const isSkippedFolder = ${isSkippedFolder.toString()}, contextFileSkip = ${contextFileSkip.toString()}, contextSkipRuleName = ${contextSkipRuleName.toString()};
-    return { contextFileSkip, contextSkipRuleName };`)() as { contextFileSkip: typeof contextFileSkip; contextSkipRuleName: typeof contextSkipRuleName };
+test("P7 a folder never walked for material is skipped by onboarding and its rule name alike", () => {
   for (const folder of ["node_modules", "NODE_MODULES", ".git", ".venv", "Pods", "src", "docs", "notes"]) {
     const skipped = isSkippedFolder(folder), path = `${folder}/plan.md`, nested = `project/${folder}/deep/plan.md`;
-    for (const rule of [contextFileSkip, page.contextFileSkip]) {
-      assert.equal(rule(path), skipped ? "ignored" : null, path);
-      assert.equal(rule(nested), skipped ? "ignored" : null, nested);
-    }
-    for (const name of [contextSkipRuleName, page.contextSkipRuleName]) assert.equal(name(nested) !== "", skipped, nested);
+    assert.equal(contextFileSkip(path), skipped ? "ignored" : null, path);
+    assert.equal(contextFileSkip(nested), skipped ? "ignored" : null, nested);
+    assert.equal(contextSkipRuleName(nested) !== "", skipped, nested);
     // A file of a skipped folder's name is still read.
     assert.equal(contextFileSkip(`project/${folder.replace(/^\./u, "")}`), null, folder);
   }

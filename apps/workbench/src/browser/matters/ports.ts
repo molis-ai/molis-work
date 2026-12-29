@@ -5,7 +5,7 @@ import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline
 
 /** What waits on the person and what is under way, as this window last read it: the bar at the bottom, its cards and this page show the one state. */
 export interface MattersLine {
-  read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly ready: boolean };
+  read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly state: "loading" | "ready" | "error" };
   /** The tasks that ask the person something they put off: they do not count as waiting for them now. */
   quiet(): readonly BackgroundTaskRow[];
   /** What stopped for the person with no task behind it, but for what they put off. */
@@ -27,6 +27,8 @@ export interface MattersHost {
   readonly line: MattersLine;
   readonly view: { read(): MainlineViewResponse; readonly state: () => "idle" | "loading" | "error" | "ready"; refresh(): Promise<MainlineViewResponse | null>; changed(run: () => void): () => void };
   call<T = unknown>(path: string, body: Record<string, unknown>): Promise<T>;
+  /** One that says on its way how far it is. Stopped, it ends there. */
+  stream<T = unknown>(path: string, signal: AbortSignal, progress: (event: { stage: string; progress: number }) => void): Promise<T>;
   toast(message: unknown, error?: boolean): void;
   undoable(message: string, undo: () => void): void;
   openPlace(place: { readonly kind?: string; readonly surface: string; readonly id: string | null; readonly title: string }): void;

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -19,7 +20,7 @@ import {
   type DispatchTakers,
   type PrologueNodeAdapterOptions,
   type SuppliedWords,
-  type TurnContextStarter,
+  type TurnContextStarter, PROLOGUE_APP_ID,
 } from "@molis-ai/molis-work-service-agent-host";
 import {
   hostTextGeneration,
@@ -42,7 +43,7 @@ import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
 import { conversationsChanged, endPartsOfTurnedOff } from "./plugin-subagent-recovery.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
-import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
+import { PRODUCT_VERSION } from "./product-version.js";
 import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 
 /** Single-shot text call answering an aside about the current conversation. */
@@ -194,7 +195,7 @@ export async function holdCommandWorkspace(host: HostAuthorizationAccess & HostP
     assertCurrent();
   };
   await beforeEffect();
-  const identity = createHash("sha256").update(JSON.stringify([original.created, id, worktree, directory])).digest("hex");
+  const identity = sha256Json([original.created, id, worktree, directory]);
   return { assertCurrent, beforeEffect, identity };
 }
 
@@ -296,21 +297,21 @@ export function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<Ho
 /**
  * Who starts a round of a plugin's conversation, which says whether it may use the side panel: the person's own action, who is then there to
  * watch; or a job of the plugin's, whatever its name, which gets the panel only as the platform has that session go on (`roundPanel`). Nobody
- * for a request handed over on a schedule (`unwatched`), an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
+ * for an Agent's call, or a start outside every action and job. The Assistant's own rounds are asked about by
  * `roundGetsSidePanel`.
  */
-export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined, unwatched: boolean): "person" | "job" | undefined {
+export function startedBy(invocation: { readonly job: string } | { readonly definition: unknown; readonly caller: ActionCallContext } | undefined): "person" | "job" | undefined {
   if (!invocation) return undefined;
   if ("job" in invocation) return "job";
-  return isDirectHuman(invocation.caller) && !unwatched ? "person" : undefined;
+  return isDirectHuman(invocation.caller) ? "person" : undefined;
 }
 
 /**
  * Whether nobody is there where a plugin has a round start: on a schedule, in its own job, outside every call, or in a call that neither the person nor an AI
  * makes. What an AI starts is as the round behind it was, which comes with the work (`setOffByItself`).
  */
-export function nobodyThere(invocation: Parameters<typeof startedBy>[0], unwatched: boolean): boolean {
-  if (unwatched || !invocation || "job" in invocation) return true;
+export function nobodyThere(invocation: Parameters<typeof startedBy>[0]): boolean {
+  if (!invocation || "job" in invocation) return true;
   const { caller } = invocation;
   return caller.principal.kind !== "human" && caller.audience !== "agent" && setOffByPluginPage(caller) === undefined;
 }

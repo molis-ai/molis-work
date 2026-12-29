@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { createMolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PartitionPrivateStorage } from "./partition-private-storage.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { partitionInstanceInstallRecords } from "./plugin-platform.js";
@@ -61,7 +61,7 @@ export async function runLocalPluginDevelopment(input: {
   // marker is refused without opening the plugin's code or manifest. A missing state directory is still created only after the language check,
   // so a wrong `--locale` leaves nothing behind.
   const existingNames = await readdir(directory).catch(error => {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   });
   if (existingNames !== null) {

@@ -1,5 +1,5 @@
 import { syncErrorTextKey as syncErrorKey } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
@@ -346,7 +346,7 @@ function bodyWords(record: Record<string, unknown>, status: number, locale: stri
 
 /** A `{ error, code?, ... }` HTTP error body in the reader's words; `reader` is the dictionary of the plugin whose route answered, when one did. */
 export function localizeWebErrorBody(status: number, value: unknown, localeOverride?: string | null, reader?: PluginTextReader | null): unknown {
-  if (status < 400 || typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  if (status < 400 || !isRecord(value)) return value;
   // A Host refusal's ref (`platform_ref`) is the Host's own; it never leaves (`restoredPlatformRefusal` reads it first).
   const { platform_ref: _ref, ...record } = value as Record<string, unknown>;
   if (typeof record.error !== "string") return record;
@@ -508,7 +508,7 @@ export function localizeWebErrorMessage(
   localeOverride?: string | null,
 ): string {
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
-  if (typeof error !== "object" || error === null || typeof (error as { code?: unknown }).code !== "string") return readErrorWord(fallbackKey, locale);
+  if (errorCode(error) === undefined) return readErrorWord(fallbackKey, locale);
   const response = actionErrorResponse(error);
   const words = webRefusalWords(error, response, locale);
   if (words !== null) return words;

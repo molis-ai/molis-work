@@ -1,3 +1,4 @@
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { formationInput, formationView, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
@@ -280,14 +281,7 @@ export type RunMemoryBinding = {
 
 async function waitWithAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
-  if (!signal) return work;
-  let cancel: (() => void) | undefined;
-  try {
-    return await Promise.race([work, new Promise<never>((_resolve, reject) => {
-      cancel = () => reject(signal.reason); signal.addEventListener("abort", cancel, { once: true });
-      if (signal.aborted) cancel();
-    })]);
-  } finally { if (cancel) signal.removeEventListener("abort", cancel); }
+  return signal ? untilAborted(work, signal) : work;
 }
 
 export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, beforeDispatch?: AgentStartExecution["beforeDispatch"]): RunMemoryBinding {

@@ -271,8 +271,10 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ]),
   ...(manifest.memory?.reads ?? []).flatMap(({ provider_id, category_id, reason_text }) =>
     reason_text === undefined ? [] : [[`要读的记忆分类 ${provider_id}/${category_id} 的 reason_text`, reason_text] as const]),
-  ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, options, default_rule }) => [
+  ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, trigger_text, description_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`judgment use ${use_id} title_text`, title_text] as const]),
+    ...(trigger_text === undefined ? [] : [[`judgment use ${use_id} trigger_text`, trigger_text] as const]),
+    ...(description_text === undefined ? [] : [[`judgment use ${use_id} description_text`, description_text] as const]),
     ...(options ?? []).flatMap(option => option.title_text === undefined ? [] : [[`judgment use ${use_id} ${option.key}.title_text`, option.title_text] as const]),
     ...(default_rule?.name_text === undefined ? [] : [[`judgment use ${use_id} default_rule.name_text`, default_rule.name_text] as const]),
     ...(default_rule?.description_text === undefined ? [] : [[`judgment use ${use_id} default_rule.description_text`, default_rule.description_text] as const]),
@@ -281,6 +283,7 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
     ...(action.title_text === undefined ? [] : [[`action ${capability_id} title_text`, action.title_text] as const]),
     ...(action.description_text === undefined ? [] : [[`action ${capability_id} description_text`, action.description_text] as const]),
     ...(action.press_text === undefined ? [] : [[`action ${capability_id} press_text`, action.press_text] as const]),
+    ...(action.search_source?.kinds ?? []).flatMap(({ kind, title_text }) => title_text === undefined ? [] : [[`action ${capability_id} search_source ${kind}.title_text`, title_text] as const]),
     ...(action.fragment_offer_choices ?? []).flatMap(choice => [
       [`action ${capability_id} ${choice.offer_id}.title_text`, choice.title_text] as const,
       [`action ${capability_id} ${choice.offer_id}.hint_text`, choice.hint_text] as const,

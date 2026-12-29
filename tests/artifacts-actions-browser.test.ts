@@ -95,6 +95,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await waitFor("document.documentElement.lang === 'en'");
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(artifactEntry)}).textContent.includes('Artifacts')`), true);
     await click("[data-bar-menu=projects]");
+    await click("[data-project-more]");
     await waitFor(`document.querySelector(${JSON.stringify(artifactEntry)})?.checkVisibility()`);
     await click(artifactEntry);
     await waitFor("document.body.dataset.desktopSurface === 'artifacts' && Boolean(document.querySelector('[data-artifact-directory] [data-frame-asset=artifact]'))");

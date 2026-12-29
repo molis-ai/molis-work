@@ -246,16 +246,18 @@ export function repeatableRead(concurrentRead: DynamicTool["registration"]["conc
 
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
 export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
-  sessionId: string, selectPrompt?: SelectPrompt, from?: (id: string) => ReadFrom): DynamicTool {
+  sessionId: string, selectPrompt?: SelectPrompt, from?: (id: string) => ReadFrom, childReaders?: ReadonlyMap<string, DynamicTool>): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
-      parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
+      parameters: { type: "object", additionalProperties: false, required: ["id"], properties: {
         id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
       } }, ...repeatableRead(), timeoutMs: 10_000 },
-    run: async ({ args, signal, origin }) => {
+    run: async (call) => {
+      const { args, signal, origin } = call, own = origin?.session === undefined ? undefined : childReaders?.get(origin.session);
+      if (own) return own.run(call);
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
       signal?.throwIfAborted();
-      const { id, offset, length } = args;
+      const { id, offset = 0, length } = args;
       if (typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
       let result: TextRange | undefined;
       try {
@@ -278,11 +280,6 @@ export function modelIdleMsOf(idleMinutes: number | undefined): number | undefin
   if (idleMinutes === undefined) return undefined;
   if (!isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   return idleMinutes * MILLISECONDS_PER_MINUTE;
-}
-
-/** Extracts the provider/capability identity tuple from an action view. */
-export function actionRefOf(view: { readonly capability_id: string; readonly provider: { readonly provider_id: string } }) {
-  return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
 }
 
 /** Appends a receipt event unless an entry with the same `receiptRef` is already recorded. */

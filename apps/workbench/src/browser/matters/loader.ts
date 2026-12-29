@@ -28,7 +28,8 @@ export function installMatters(host: MattersHost) {
   const marker = document.createElement("span");
   marker.hidden = true; marker.dataset.systemViewOwner = MATTERS_OWNER; marker.dataset.systemViewIcon = "flag"; document.body.append(marker);
   let loading: Promise<Matters> | undefined;
-  const program = () => loading ??= (import(settingsPath("matters")) as Promise<typeof import("./entry.js")>).then(entry => entry.createMatters(host), error => { loading = undefined; throw error; });
+  let loaded: Matters | undefined;
+  const program = () => loading ??= (import(settingsPath("matters")) as Promise<typeof import("./entry.js")>).then(entry => loaded = entry.createMatters(host), error => { loading = undefined; throw error; });
   const failed = (error: unknown) => host.toast(error, true);
   let seen: HTMLElement | undefined;
   document.addEventListener("molis-work:system-view-changed", event => {
@@ -59,12 +60,16 @@ export function installMatters(host: MattersHost) {
   return {
     menu(root: HTMLElement | null) {
       menu = root;
-      // Opening and closing during the import must not leave a hidden line reading the whole project.
-      if (root) void program().then(matters => { if (menu === root) matters.menu(root); }).catch(failed);
-      else void loading?.then(matters => { if (!menu) matters.menu(null); }, () => {});
+      if (loaded) { loaded.menu(root); return; }
+      // The item can be restored while the menu's program is still loading. Keep the project read from the first press.
+      host.line.whole(Boolean(root));
+      if (root) void program().then(matters => { if (menu === root) matters.menu(root); }).catch(error => {
+        if (menu === root) host.line.whole(false);
+        failed(error);
+      });
     },
     /** The line of matters is before the person now, on its page or in the project's panel. */
     showing: () => menu !== null || Boolean(!document.hidden && seen?.isConnected && seen.checkVisibility()),
-    expand() { void program().then(matters => matters.wide()).catch(failed); },
+    expand(face: "line" | "all") { void program().then(matters => matters.wide(face)).catch(failed); },
   };
 }

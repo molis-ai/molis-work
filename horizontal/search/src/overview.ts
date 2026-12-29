@@ -9,7 +9,7 @@ import {
   type OverviewReadResult, type OverviewSummaryField,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStage, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
-import { checkOverviewRow } from "@molis-ai/molis-work-plugin-sdk";
+import { checkOverviewRow, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile, openSearchStoreDatabase, readSqliteKeysetPage, homeTransaction } from "@molis-ai/molis-work-storage";
 
 // The Home's overview index (specs/unified-partition-plugins §6.1, batch 106): two rebuildable tables beside the search index in
@@ -271,7 +271,7 @@ function readOverviewLibrary(options: { readonly homeDirectory: string; readonly
       if (wal) source.exec("BEGIN");
       const revision = source.prepare("PRAGMA data_version");
       const initial = wal ? undefined : revision.get()?.data_version;
-      if (!source.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(OVERVIEW_TABLE)) return true;
+      if (!sqliteTableExists(source, OVERVIEW_TABLE)) return true;
       let cursor: string | null = null;
       do {
         const page = readSqliteKeysetPage(source, { cursor }, `SELECT * FROM ${OVERVIEW_TABLE} WHERE kind IN (SELECT value FROM json_each(?))`,

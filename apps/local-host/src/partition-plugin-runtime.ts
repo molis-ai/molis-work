@@ -1,3 +1,4 @@
+import { type KeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { setImmediate } from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueReminder, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -15,7 +16,7 @@ import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-sto
 import { hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { storedPluginFailureText } from "./installed-stage-identity.js";
-import { declaredChannel } from "./notifications/plugins.js";
+import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   type OverviewInstallation, partitionIdsOnDisk, PartitionPlatformServices, partitionOverviewLibraries,
@@ -146,7 +147,7 @@ export interface PartitionHostState {
   originalsSweptAt: number;
   stopAttentionMarks: (() => void) | undefined;
   stopZoneWatch: (() => void) | undefined;
-  readonly rounds: Map<string, Promise<void>>;
+  readonly rounds: KeyedQueue;
   readonly releasing: Map<string, number>;
   readonly peers: Map<string, PartitionPeers>;
   /** Installs and enables under way: how many hold the instance, and who is told when the last lets go. */
@@ -707,11 +708,7 @@ export async function releasePartition(state: PartitionHostState, partitionId: s
     state.open.delete(partitionId);
     for (const lease of opened?.leases.values() ?? []) lease.release();
     for (const withdraw of opened?.off.values() ?? []) withdraw();
-    let waited: Promise<void> | undefined;
-    for (let pending = state.rounds.get(partitionId); pending && pending !== waited && !state.open.has(partitionId); pending = state.rounds.get(partitionId)) {
-      waited = pending;
-      await pending.catch(() => {});
-    }
+    while (state.rounds.busy(partitionId) && !state.open.has(partitionId)) await state.rounds.settled(partitionId);
     for (const key of [...state.failures.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) state.failures.delete(key);
     for (const key of [...state.incompleteStarts.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) state.incompleteStarts.delete(key);
     await state.host.assembly.stopPartition(partitionId);

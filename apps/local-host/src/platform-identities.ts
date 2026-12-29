@@ -4,18 +4,7 @@ import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_ACTIONS } from "@molis-ai/molis-work-module-characters";
 import { memorySettingOwner } from "@molis-ai/molis-work-service-memory";
 import { observationSettingOwner } from "@molis-ai/molis-work-service-observation";
-import {
-  ASSISTANT_FOLLOW_UP_ACTIONS,
-  ASSISTANT_LINE_ACTIONS,
-  ASSISTANT_METHOD_ACTIONS,
-  ASSISTANT_TASK_TABLE_ACTION,
-  assistantRelatedAction,
-  assistantThreadActions,
-} from "./assistant/assistant-line-actions.js";
-import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS } from "./assistant/assistant-work-line.js";
-import { assistantRunningActions } from "./assistant/assistant-running.js";
-import { assistantSearchAction } from "./assistant/assistant-search.js";
-import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, assistantRelatedAction, assistantThreadActions, ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantRunningActions, assistantSearchAction, assistantSettingOwner } from "@molis-ai/molis-work-service-assistant";
 import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_JUDGMENT_USES } from "./home-actions.js";
 import { modelSettingOwner } from "@molis-ai/molis-work-service-models";

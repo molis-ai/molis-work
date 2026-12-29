@@ -9,7 +9,7 @@ import {
   type ActionProviderRegistration,
   type ActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
+import { assertDirectLocalPerson, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
@@ -189,7 +189,7 @@ async function commitWithHold<T>(
 export class EvaluationService {
   private readonly store: EvaluationStore;
   private readonly collectingRuns = new Set<EvaluationSampleView>();
-  private readonly sampleWrites = new Map<string, Promise<void>>();
+  private readonly sampleWrites = createKeyedQueue();
   private readonly scenarios = new Map<string, EvaluationReplayScenario>();
   private readonly rounds: EvaluationRounds;
 
@@ -215,13 +215,7 @@ export class EvaluationService {
   private nowIso(): string { return (this.options.now ? this.options.now() : new Date()).toISOString(); }
 
   /** A sample can be deleted while a replay is collecting evidence. Serialize only its final writes. */
-  private async writeSample<T>(id: string, operation: () => Promise<T>): Promise<T> {
-    const next = (this.sampleWrites.get(id) ?? Promise.resolve()).then(operation);
-    const settled = next.then(() => {}, () => {});
-    this.sampleWrites.set(id, settled);
-    try { return await next; }
-    finally { if (this.sampleWrites.get(id) === settled) this.sampleWrites.delete(id); }
-  }
+  private writeSample<T>(id: string, operation: () => Promise<T>): Promise<T> { return this.sampleWrites.run(id, operation); }
 
   async putSample(caller: ActionExecutionContext, input: EvaluationSampleInput): Promise<EvaluationSamplePutOutput> {
     assertPersonCaller(caller);

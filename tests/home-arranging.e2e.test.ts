@@ -59,6 +59,16 @@ test("a press right after typing does what it says and keeps the words; the keyb
   await b.evaluate(`(() => { const back = document.querySelector('[data-home-control="cell:show:second"]'); back.focus(); back.click(); })()`);
   await b.waitFor(`document.querySelector('[data-home-cell="second"]') && document.activeElement.dataset.homeGrip === "second"`, 5_000);
 
+  // Carried to the foot of a small window, a cell brings on the ones that were out of sight below.
+  await b.setViewport(780, 420);
+  const scroll = "document.querySelector('[data-home-scroll]')", mouse = (type: string, x: number, y: number, buttons: number) => b.command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }, b.sessionId);
+  const grip = await b.evaluate(`(async () => { ${scroll}.scrollTop = 0; for (let left = 5; left; left--) await new Promise(requestAnimationFrame); const { left, top } = document.querySelector('[data-home-grip]').getBoundingClientRect(); return { x: left + 8, y: top + 8 }; })()`) as { x: number; y: number };
+  await mouse("mousePressed", grip.x, grip.y, 1); await mouse("mouseMoved", grip.x + 6, 400, 1);
+  await b.waitFor(`${scroll}.scrollTop > 40 && document.querySelector(".home-landing")?.hidden === false`, 5_000);
+  await key("Escape", 27); await mouse("mouseReleased", grip.x + 6, 400, 0);
+  await b.waitFor(`!document.querySelector(".is-carried")`);
+  await b.setViewport(1440, 900);
+
   // One step back; from there the way is forward.
   const step = `document.querySelector('.home-edit [data-home-control="layout:undo"]')`;
   await b.waitFor(`${step}?.textContent.trim() === "撤销"`, 5_000);
@@ -74,8 +84,24 @@ test("a press right after typing does what it says and keeps the words; the keyb
   await b.waitFor(`document.querySelector('[data-home-control="layout:save-again"]') && !document.querySelector('[data-home-cell="second"]')`, 10_000);
   await b.click('.home-edit [data-home-control="layout:undo"]');
   await b.waitFor(`document.querySelector('[data-home-cell="second"]') && !document.querySelector('[data-home-control="layout:save-again"]')`, 10_000);
+  // Done with customizing, the page still says that something was not saved, and saves it on a press.
+  await b.click('[data-home-control="cell:hide:second"]');
+  await b.waitFor(`document.querySelector('.home-edit [data-home-control="layout:save-again"]')`, 10_000);
+  await b.click('[data-home-control="layout:done"]');
+  await b.waitFor(`document.querySelector('[data-home-status] [data-home-unsaved]')?.textContent.trim() && document.querySelector('[data-home-status] [data-home-control="layout:save-again"]')`, 5_000);
   await b.evaluate("globalThis.restoreFetch()");
   assert.equal(JSON.stringify(await saved()), before, "nothing that was saved was taken back");
+  await b.click('[data-home-status] [data-home-control="layout:save-again"]');
+  await b.waitFor(`!document.querySelector('[data-home-unsaved]')`, 10_000);
+  assert.equal((await saved()).find(block => block.id === "second")?.hidden, true);
+  await b.click('[data-home-control="adjust"]');
+  // What the plugins offer could not be read: said where it is missing, with a way to read it again.
+  await b.evaluate(`(() => { const send = globalThis.fetch; globalThis.restoreFetch = () => { globalThis.fetch = send; }; globalThis.fetch = async (address, init) => typeof init?.body === "string" && init.body.includes('"available":true') ? new Response(JSON.stringify({ error: "x", code: "actions.unavailable" }), { status: 503, headers: { "content-type": "application/json" } }) : send(address, init); })()`);
+  await b.click('[data-home-control="layout:done"]'); await b.click('[data-home-control="adjust"]');
+  await b.waitFor(`document.querySelector('.home-add [role="alert"] [data-home-control="add:read-again"]')`, 10_000);
+  await b.evaluate("globalThis.restoreFetch()");
+  await b.click('[data-home-control="add:read-again"]');
+  await b.waitFor(`document.querySelector('.home-add [data-home-control^="add:figure:"]') && !document.querySelector('[data-home-control="add:read-again"]')`, 15_000);
 
   // Where the page was read from is one line at its foot, and stays open while the page is drawn again.
   const sources = "document.querySelector('[data-home-sources] details')";
@@ -89,16 +115,27 @@ test("a plugin's pictures are shown on the home from its own routes, and a press
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", backend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (backend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = backend; resetSecretStoreCache(); });
-  const provider = await httpsImageProvider(t, async (request, response) => { for await (const _ of request) {} response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
+  const reply = Promise.withResolvers<void>();
+  const provider = await httpsImageProvider(t, async (request, response) => {
+    for await (const _ of request) {}
+    await reply.promise;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
+  });
+  t.after(() => reply.resolve());
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "images"] }); if (!b) return;
   const project = b.projectId!, images = builtinPluginUuid("images"), jobs = `/projects/${project}/api/plugins/${images}/jobs`;
   await saveImageService(b.homeDirectory, { name: "生图", base_url: `${provider.origin}/v1`, key: "fixture-only-image-key" });
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
-  await b.evaluate(`molisWorkRequest(${JSON.stringify(jobs)}, { method: "POST", body: { request_id: crypto.randomUUID(), prompt: "雨后树叶上的水珠" } })`);
-  await b.waitFor(`(async () => (await molisWorkRequest(${JSON.stringify(jobs)})).items[0]?.status === "succeeded")()`, 30_000);
+  const { job } = await b.evaluate<{ job: { id: string } }>(`molisWorkRequest(${JSON.stringify(jobs)}, { method: "POST", body: { request_id: crypto.randomUUID(), prompt: "雨后树叶上的水珠" } })`);
+  const status = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify(jobs + "/" + job.id)}).then(result => result.job.status)`);
   await b.evaluate(`molisWorkRequest("/projects/${project}/api/host/surface-home", { method: "POST", body: { layout: { change: "save", layout: { blocks: [{ id: "wall", kind: "figure", plugin_id: "${images}", block_id: "recent", look: "wall" }] } } } })`);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project}` }, b.sessionId));
+  await b.waitFor(`document.querySelector('[data-home-cell="wall"] .mw-block__empty')?.checkVisibility()`);
+  assert.equal(await status(), "running");
+  reply.resolve();
+  await t.waitFor(async () => assert.equal(await status(), "succeeded"), { timeout: 30_000 });
   await b.waitFor(`document.querySelector('[data-home-cell="wall"] button[data-presentation-open] img')?.naturalWidth > 0`, 25_000);
   await b.click('[data-home-cell="wall"] button[data-presentation-open]');
   await b.waitFor(`[...document.querySelectorAll('[role="tab"]')].some(tab => tab.textContent.includes("雨后树叶上的水珠"))`, 15_000);

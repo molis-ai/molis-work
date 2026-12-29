@@ -3,10 +3,9 @@ import { goalEventTrustedAuthoritySources, type GoalAcceptanceReading, type Goal
 import { bindPreparedGoalAction, isDirectGoalHuman } from "./action-schema.js";
 import { goalEntryActions, type treeDecideInputSchema } from "./contract/goal-actions.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
-import { createHash } from "node:crypto";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 
@@ -47,7 +46,7 @@ type Owner = ReviewTarget["owner"];
 type Choice = TrustedReviewOffer["request"]["choices"][number];
 const missing = () => new ActionError("actions.missing", "Original goal or pending proposal not found in this project", { text_key: "goals.error.review-missing" });
 const stale = () => new ActionError("actions.conflict", "The goal or proposal changed since review", { text_key: "goals.error.review-stale" });
-const version = (facts: unknown) => createHash("sha256").update(canonicalJsonText(facts, "null")).digest("hex");
+const version = (facts: unknown) => sha256CanonicalJson(facts);
 
 export function eventDecisionVersion(state: GoalEventStateView): string {
   return version([state.goal_id, state.goal_event_cursor, state.intent.title, state.config.version,

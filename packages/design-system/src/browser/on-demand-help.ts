@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FOLLOW_NEAR_PX, followDistance } from "../micro-rules.js";
 
 /**
@@ -463,7 +464,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     card.focus({ preventScroll: true });
     if (focusId) {
       const targetSec = body.querySelector(`[data-help-section="${CSS.escape(focusId)}"]`);
-      targetSec?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      targetSec?.scrollIntoView({ block: "nearest", behavior: isCraftStill() ? "auto" : "smooth" });
     }
   };
 

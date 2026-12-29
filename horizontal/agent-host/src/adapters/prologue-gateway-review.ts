@@ -1,3 +1,4 @@
+import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { feedbackFor, GATEWAY_FEEDBACK, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
@@ -6,7 +7,6 @@ import { listArg, providerTextOwner, recurrenceValueText, textArgs, tryOwnedText
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentGranularity, isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChild, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDigest, reviewField, reviewText } from "../review-decisions.js";
-import { actionRefOf } from "./prologue-common.js";
 import type { AgentActionOffer, AgentOfferCard, AgentOfferItem, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { asksEachTime, toolFeedback } from "./prologue-action-invocation.js";
 import { parseCapability, gatewayInput } from "./prologue-action-invocation.js";
@@ -52,7 +52,7 @@ const OFFER_RECORD_BYTES = 32 * 1024;
  */
 export function roundOfferRecord(view: ActionView, words: ReturnType<typeof offerWords>, input: unknown, feedback: GatewayFeedback): string {
   if (asksEachTime(view)) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("offerAsks"), { text_key: "common.error.invalid" }));
-  const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...words, reference: actionRefOf(view), input, action_digest: actionDigest(view) };
+  const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...words, reference: actionReferenceOf(view), input, action_digest: actionDigest(view) };
   const record = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
   if (Buffer.byteLength(record) > OFFER_RECORD_BYTES) throw toolFeedback(new ActionError("actions.input_too_large", feedback("offerLimit", { limit: OFFER_RECORD_BYTES / 1024 }), { text_key: "common.error.too-large" }));
   feedback("offered");
@@ -159,7 +159,7 @@ const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
 
 /** The input as a person reads it: each field by its declared title, text as text; the exact JSON stays a field of its own. */
 export function inputFields(schema: Record<string, unknown>, input: unknown, owner: TextOwner | null = null): AgentToolReviewField[] {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
+  if (!isRecord(input)) {
     const presented = valueWords(input, schema, owner);
     if (presented?.structuredChoice) return [reviewField("content", { value_text: presented.words })];
     return [reviewField("content", { value: reviewValue("", input, schema), ...(presented ? { value_text: presented.words } : {}) })];
@@ -169,7 +169,7 @@ export function inputFields(schema: Record<string, unknown>, input: unknown, own
   return Object.entries(input as Record<string, unknown>).flatMap(([key, value]) => {
     if (value === undefined || BOOKKEEPING_FIELDS.has(key)) return [];
     // One level of nesting reads field by field, as the person would name them.
-    if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc" && recurrenceValueText(properties[key], value) === null) {
+    if (isRecord(value) && (value as { type?: unknown }).type !== "doc" && recurrenceValueText(properties[key], value) === null) {
       const children = Object.entries(value);
       const fragment = key === "fragment" && isDeepStrictEqual(properties[key], FRAGMENT_OFFERS_INPUT_SCHEMA.properties.fragment);
       if (children.length) return children.flatMap(([child, inner]) => {
@@ -193,7 +193,7 @@ export function gatewayReview(input: string, view: ActionView, tool: string = GA
 export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountSelection?: ServiceSelection) {
   const effect = view.action.effect;
   const review = view.action.agent_scenario?.review;
-  const proposal = sent && typeof sent === "object" && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
+  const proposal = isRecord(sent) ? sent : {};
   const delivery = accountSelection?.delivery;
   const { provider } = view, owner = provider.kind === "system" ? WORKBENCH_TEXT_OWNER : providerTextOwner(provider);
   // Bind signed labels to the provider once. A string shown under the owner's label stays in the exact inputs,

@@ -1,4 +1,4 @@
-import { COMPACTION, modelPersona, TASKBOARD_PROMPT } from "./run-prompts.js";
+import { COMPACTION_PAGE, modelPersona, TASKBOARD_PROMPT } from "./run-prompts.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE, promptKey } from "@molis-ai/molis-work-service-prompts";
@@ -28,8 +28,13 @@ export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermis
 export { callerTells, helpersAtWork } from "./dispatch/news.js";
 export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
-export { catalogueRoles, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
+export { catalogueRoles, nameableRoles, namesRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
 export { DispatchSlots } from "./dispatch/slots.js";
+export { pluginReferenceKinds, projectReferenceKinds, type DeclaredReference } from "./plugin-reference-kinds.js";
+export { drawReviewDocument, drawReviewWords } from "./review-plugin-words.js";
+export { waitForSubagent } from "./subagent-queue.js";
+export { PROLOGUE_APP_ID } from "./app-identity.js";
+export { sessionGone } from "./errors.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
@@ -100,7 +105,7 @@ export { goOn, HOST_MATERIALS, mayGoOnAlone, roundMemory, withDefaults, type Age
 export type { SuppliedWords } from "./agent-actions.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
-export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
+export { ASSIGNMENT, PERSON_SAID, PERSON_SINCE, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
 export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
@@ -177,8 +182,6 @@ export interface AgentStartAuthority {
   pieces_of_work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["pieces_of_work"];
   /** The person gave the round's folder to it alone: what it hands out has none (S-assistant-round-folder). */
   folder_for_round_only?: true;
-  /** Told the conversation of a start that was checked, before the round is given anything: what the Host holds of it is so by then. Failing ends the start. */
-  conversationOpened?(sessionId: string): void;
   /** Throws once the person took one of these memories back from this round, which looked them up (`roundLookups`). */
   assertMemories?(round: { session_id: string; spaces: readonly string[]; for_plugin?: string; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
   /** Told which memories a round of this conversation was handed when it looked them up: its next rounds are given them too. */
@@ -391,7 +394,7 @@ export class AgentHost implements AgentHostApi {
         dispatch.add({ key: promptKey(owner_id ?? pluginId, prompt_id), hash, user_revision: user_revision ?? null });
       }
       return Object.assign(dispatch, { summary(promptId: string) {
-        if (promptId === COMPACTION.prompt_id) return "";
+        if (promptId === COMPACTION_PAGE.prompt_id) return "";
         try {
           const { body, use } = register.inForce(pluginId, promptId);
           dispatch.add(use, promptId);

@@ -1,6 +1,7 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { mountProjectStrip } from "./project-strip.js";
 import { mountSwitcherCreate } from "./mainline-create.js";
 import { installMatters, openMatters } from "./matters/loader.js";
 import type { MattersHost } from "./matters/ports.js";
@@ -136,12 +137,15 @@ function renderMainlineSwitcherBody(state: SwitcherRenderState): string {
 
 function renderMainlineSwitcherShell(): string {
   const placeholder = e(uiText.text("workbench.mainline.search-placeholder"));
-  const all = e(uiText.text("workbench.matters.all-matters"));
+  const all = e(uiText.text("workbench.matters.all-matters")), more = e(uiText.text("workbench.project-menu.more"));
+  const expand = e(uiText.text("workbench.project-menu.expand"));
   return `<div class="ml-path" data-ml-path></div>`
     + `<div class="ml-index" data-ml-index hidden><button class="mw-menu__item" type="button" data-ml-back aria-label="${e(uiText.text("common.control.back"))}">${icon("chevron-left")}<span>${all}</span></button>`
     + `<label class="ml-search-wrap" data-ml-search hidden>${icon("search")}<input class="mw-input ml-search-input" type="search" data-mainline-search placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off"></label>`
     + `<div class="ml-scroll" data-ml-scroll></div></div>`
-    + `<div class="ml-foot"><div data-ml-create-box></div><button class="mw-menu__item" type="button" data-ml-index-open><span>${all}</span>${icon("chevron-right")}</button></div>`;
+    + `<div class="ml-foot"><button class="mw-menu__item" type="button" data-ml-index-open aria-label="${all}" title="${all}">${icon("rows")}<span>${all}</span></button>`
+    + `<div data-ml-create-box></div><button class="mw-menu__item" type="button" data-mainline-all title="${e(uiText.text("workbench.matters.whole-line"))}">${icon("maximize")}<span>${expand}</span></button>`
+    + `<button class="mw-menu__item" type="button" data-project-more aria-expanded="false" aria-label="${more}" title="${more}">${icon("more")}</button></div>`;
 }
 
 function readStoredSet(key: string): Set<string> {
@@ -342,7 +346,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     paint();
     if (elsewhere !== otherItemsWaitingCount(view, view.mainline.current)) announceWorkItemChange(view, view.mainline.current, false);
   });
-  let readGeneration = 0, switchGeneration = 0, restoringLayout = false;
+  let readGeneration = 0, switchGeneration = 0;
   let reading: Promise<MainlineViewResponse | null> | undefined;
   const refresh = (emit = true): Promise<MainlineViewResponse | null> => {
     // Another read may begin meanwhile and be shown in its place: whoever asked is answered once that one is there, never with what stood before.
@@ -364,10 +368,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
       if (emit || changed) {
-        // Restoring the saved panes can synchronously change the active tab after the menu opened.
-        restoringLayout = firstRead;
-        try { announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then)); }
-        finally { restoringLayout = false; }
+        announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then));
       }
       // Their page says it where they stand; anywhere else in the window the person is told.
       if (!matters?.showing()) for (const { first, then } of turned) host.showToast(uiText.text("workbench.matters.turned", { first: nameIn(first), then: nameIn(then) }));
@@ -417,7 +418,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const viewListeners = new Set<() => void>();
   const leaveMenu = () => { if (host.menus.isOpen("projects")) close(); };
   const actions = host.matters;
-  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, toast: (message, isErr) => host.showToast(message, isErr),
+  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, stream: (path, signal, onProgress) => request.stream(host.route(path), { body: {}, signal, onProgress }), toast: (message, isErr) => host.showToast(message, isErr),
     undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast),
     openObject: host.openObject, openPage: () => { const opened = openMatters(); leaveMenu(); return opened; },
     openPlace: place => { actions.openPlace(place); leaveMenu(); },
@@ -435,11 +436,12 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (on) (index.querySelector<HTMLElement>("[data-ml-search]:not([hidden]) input") ?? index.querySelector<HTMLElement>("[data-ml-back]"))?.focus();
     else slot.querySelector<HTMLElement>("[data-ml-index-open]")?.focus();
   };
+  const strip = mountProjectStrip(panel, slot);
   host.menus.on("projects", {
     opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(false); },
-    keepOpenOnPlaceChange: () => restoringLayout,
+    keepOpenOnItemRestore: true,
     closed() {
-      matters?.menu(null); line.hidden = false; index.hidden = true;
+      strip?.reset(); matters?.menu(null); line.hidden = false; index.hidden = true;
       resetQuery();
     },
   });
@@ -468,7 +470,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
 
   panel.addEventListener("click", (event) => handleSwitcherClick(event, view, GROUPS_KEY, collapsedGroups,
     () => { completedExpanded = !completedExpanded; paint(); },
-    switchTo, matters?.expand ?? openAll, complete, remove, runMutation, paint));
+    switchTo, matters ? () => matters.expand(index.hidden ? "line" : "all") : openAll, complete, remove, runMutation, paint));
   slot.addEventListener("input", (event) => {
     const input = (event.target as Element)?.closest<HTMLInputElement>("[data-mainline-search]");
     if (!input) return;
@@ -480,7 +482,13 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     showToast: (message, error) => host.showToast(message, error),
   });
   bindSwitcherGlobalEvents(host, openAll, () => view, () => hydrated, () => reading, refresh, switchTo);
-  // Mount the stable frame synchronously (zero network requests) so opening never shifts 「项目主页」, 「项目设置」, or 「全部项目」.
   paint();
+  // A deliberate project switch enters its own workbench. Only the new owner binds its line, decisions and editor.
+  if (strip && new URL(location.href).searchParams.get("projectMenu") === "1") {
+    const url = new URL(location.href);
+    url.searchParams.delete("projectMenu");
+    history.replaceState(history.state, "", url);
+    requestAnimationFrame(() => host.menus.open("projects"));
+  }
   return { refresh, switchTo, openAll, current: () => view.mainline.current };
 }

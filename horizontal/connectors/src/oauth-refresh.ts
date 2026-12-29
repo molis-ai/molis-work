@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionErrorText, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { OAuthGrant, OAuthTokenRequestDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, controlledConnectorFetch, sha256Json, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { assertSecretStoreWritable, homeKey } from "@molis-ai/molis-work-storage";
@@ -149,7 +148,7 @@ export type OAuthOwners = (serviceId: string, grant?: OAuthGrant) => Promise<OAu
 export const registryOwners = (home: string): OAuthOwners => async (serviceId, grant) => (await connectorHost().integrations.running(home)).oauthOwner(serviceId, grant);
 
 export function methodFingerprint(owner: OAuthServiceOwner): string {
-  return createHash("sha256").update(JSON.stringify([owner.method, owner.requestService, owner.accountOrigins])).digest("hex");
+  return sha256Json([owner.method, owner.requestService, owner.accountOrigins]);
 }
 
 export function declaredMethod(owner: OAuthServiceOwner | undefined, serviceId: string): PluginOAuthMethodDeclaration {
@@ -235,7 +234,7 @@ export class ApiOAuthError extends ActionError {
 }
 
 export type ApiOAuthJson = Record<string, unknown>;
-export function object(value: unknown): ApiOAuthJson { return value && typeof value === "object" && !Array.isArray(value) ? value as ApiOAuthJson : {}; }
+export function object(value: unknown): ApiOAuthJson { return isRecord(value) ? value as ApiOAuthJson : {}; }
 export function text(value: unknown): string { return typeof value === "string" ? value : ""; }
 
 export function localOrigin(raw: string): string {

@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
   type WorkItemBelongingResult, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,7 +14,8 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { untilCancelled } from "./sources.js";
-import { LINKS_SCHEMA, pluginBehind, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
+import { putSuggestionsBack, type SuggestionRow, SUGGESTIONS_SCHEMA, takeSuggestionsOf } from "./suggestions.js";
+import { LINKS_SCHEMA, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
@@ -34,12 +35,12 @@ CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project
   PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
 CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
 CREATE INDEX IF NOT EXISTS mainline_holds_order ON mainline_holds (owner_actor_id, project_id, item_id, added_at, subject_kind, subject_id);
-${LINKS_SCHEMA}`,
+${LINKS_SCHEMA}${SUGGESTIONS_SCHEMA}`,
   // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
   forgetProject: { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, forget: (db, projectId) => purgeMainlineProject(db, projectId) } };
 
 function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
-  for (const table of ["mainline_links", "mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
+  for (const table of ["mainline_suggestions", "mainline_links", "mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
 }
 
 interface Arrangement {
@@ -54,7 +55,7 @@ interface Arrangement {
   /** Items taken out in the last `REMOVED_KEPT_MS`, whole, so a removal can be taken back. */
   removed?: RemovedItem[];
 }
-interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; links: LinkRow[]; at: string }
+interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; links: LinkRow[]; suggestions: SuggestionRow[]; at: string }
 const REMOVED_KEPT_MS = 30 * 24 * 3_600_000;
 interface StoreScope { db: DatabaseSync; actorId: string; projectId: string; now: () => string; changed?: (projectId: string) => void }
 interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
@@ -160,7 +161,7 @@ export class MainlineStore {
   }
   /** `requestKey` names the request that asks: sent again, it gives the item it made the first time. */
   createLight(name: string, groupId?: string, requestKey?: string): WorkItem {
-    const item_id = requestKey === undefined ? randomUUID() : uuidFromDigest(createHash("sha256").update(JSON.stringify([this.actorId, this.projectId, requestKey])).digest("hex"));
+    const item_id = requestKey === undefined ? randomUUID() : uuidFromDigest(sha256Json([this.actorId, this.projectId, requestKey]));
     const item: WorkItem = { item_id, name: nonblankName(name), created_at: this.now() };
     return writeArrangement(this.scope, arrangement => { const made = this.item(item_id); if (made) return made; placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item); return item; });
   }
@@ -292,7 +293,7 @@ export class MainlineStore {
       const index = group ? group.items.findIndex(entry => entry.item_id === itemId) : Math.max(0, done), at = this.now();
       arrangement.removed = [...(arrangement.removed ?? []).filter(entry => Date.parse(at) - Date.parse(entry.at) < REMOVED_KEPT_MS), { row: { ...row },
         group_id: group?.group_id ?? arrangement.completed[done]?.from ?? arrangement.groups[0]!.group_id, index, pinned: group?.items[index]?.pinned ?? false, completed: !group && done >= 0, at,
-        held: this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(held => ({ ...heldSubject(held), added_at: String(held.added_at) })), links: takeLinksOf(this.scope, itemId) }];
+        held: this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(held => ({ ...heldSubject(held), added_at: String(held.added_at) })), links: takeLinksOf(this.scope, itemId), suggestions: takeSuggestionsOf(this.scope, itemId) }];
       for (const group of arrangement.groups) group.items = group.items.filter(entry => entry.item_id !== itemId);
       arrangement.completed = arrangement.completed.filter(entry => entry.item_id !== itemId);
       delete arrangement.detached?.[itemId];
@@ -316,7 +317,7 @@ export class MainlineStore {
         .run(this.actorId, this.projectId, itemId, row.name, row.source_kind, row.source_id, row.pending_conversions, row.created_at, row.revision + 1);
       const hold = this.db.prepare("INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)");
       for (const subject of kept.held) hold.run(this.actorId, this.projectId, itemId, subject.kind, subject.id, subject.added_at);
-      putLinksBack(this.scope, kept.links);
+      putLinksBack(this.scope, kept.links); putSuggestionsBack(this.scope, kept.suggestions);
       const group = arrangement.groups.find(candidate => candidate.group_id === kept.group_id) ?? arrangement.groups[0]!;
       if (kept.completed) arrangement.completed.splice(Math.min(kept.index, arrangement.completed.length), 0, { item_id: itemId, from: group.group_id });
       else {
@@ -588,7 +589,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
 async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
   const owners = itemIds.length ? directory.filter(view => view.availability.available && isItemBelongingAction(view)) : [], issues: MainlineIssue[] = [], asked = new Set(itemIds);
   const groups = await Promise.all(owners.map(async view => {
-    const source = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const source = actionReferenceOf(view);
     try { return (await client.invoke({ ...caller, query_only: true }, source, { item_ids: itemIds }) as WorkItemBelongingResult).items.map(one => ({ source, ...one })); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source, title: view.action.title, code: codeOf(error) }); return []; }
   }));

@@ -68,9 +68,6 @@ export {
   MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY,
   MOLIS_WORK_THEME_STORAGE_KEY,
   THEME_BOOTSTRAP_SCRIPT,
-  type MolisWorkDensity,
-  type MolisWorkTerminalTheme,
-  type MolisWorkTheme,
 } from "./preferences.js";
 
 export { DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
@@ -133,6 +130,8 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
   layout?: HomeLayoutState;
   /** The home only, on a whole read: the person's own contents that blocks of their layout show, by piece id. */
   pieces?: Readonly<Record<string, HomePiece>>;
+  /** The pieces that go to none of the person's other devices: something in them looks like a credential or a place on this computer (C-02). */
+  stays_here?: readonly string[];
   /** The home only, on a whole read: what the plugins running here draw themselves and offer for it. */
   views?: readonly HomeViewOffer[];
   display: {
@@ -144,7 +143,7 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
 }
 
 /** The arrangement after a change, with what its shown blocks point at. */
-export type HomeLayoutAnswer = HomeLayoutState & Pick<SurfaceHomeDisplay, "pieces">;
+export type HomeLayoutAnswer = HomeLayoutState & Pick<SurfaceHomeDisplay, "pieces" | "stays_here">;
 /** One thing the page can show, as a model is told of it; `ref` is this one question's own. */
 /** `about`: the object whose name is in this place's own, so one the person keeps from AI is not named to a model. */
 export interface HomePlace { ref: string; name: string; kind: string; stands: boolean; width: number; looks?: string[]; look?: string; count?: number; holds?: string; about?: { kind: string; id: string } }

@@ -5,7 +5,6 @@ import test from "node:test";
 import ts from "typescript";
 import { openBoardBrowser as openGoalBrowser } from "./board-browser.js";
 import { layoutFindings } from "./layout-audit.js";
-import { pageText } from "./page-text.js";
 import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
 import { browserBundle } from "./workbench-browser-module.js";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
@@ -143,7 +142,9 @@ const POPOVER_CONTENTS: Array<[string, string, string, string[]]> = [
   ["the strip", "[data-assistant-composer] .mw-composer__input", "[data-assistant-context-strip]", [".assistant-strip-act[aria-label^='加入：']", ".assistant-strip-act[aria-label^='移除：']"]],
   ["the notices", "[data-bar-notices]", "[data-notifications]", ["[data-notice-open]", "[data-notice-more]", "[data-notice-mute]", "[data-notice-settings]"]],
   ["the plugin switcher", "[data-bar-menu=plugins]", "[data-plugin-panel]", ["[data-plugin-toggle]", "[data-plugin-find]"]],
-  ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-home]", "[data-directory-open=project-settings]"]],
+  ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-choose]", "[data-ml-create-open]", "[data-mainline-all]", "[data-project-more]"]],
+  ["project actions", "[data-bar-menu=projects]", "[data-project-actions]", ["[data-project-home]", "[data-directory-open=project-settings]", "[data-work-surface-open=artifacts]"]],
+  ["project picker", "[data-bar-menu=projects]", "[data-project-picker]", ["[data-project-find]", "[data-project-choice]"]],
   ["the account menu", "[data-bar-you]", "#mw-account-menu", ["[data-personal-action]", "[data-unified-account-link]", "[data-bar-notices]"]],
   ["work overview", "[data-work-state]", "[data-work-pop]", []],
   ["a suggestion", "", "[data-assistant-next-row]", ["[data-step-offer]"]],
@@ -192,6 +193,8 @@ const popoversScript = (floor: number) => `(async () => {
     // Its program is fetched the first time.
     if (name === "the notices") for (let tries = 0; tries < 50 && !document.querySelector(popover)?.checkVisibility(); tries++) await wait(100);
     if (name === "the plugin switcher") ${findOwnedPlugin};
+    if (name === "project actions") document.querySelector("[data-project-more]").click();
+    if (name === "project picker") document.querySelector("[data-project-choose]").click();
     const pop = document.querySelector(popover);
     const shown = !!pop && !pop.hidden && pop.checkVisibility();
     const controls = shown ? [...pop.querySelectorAll("button, summary, a[href], input, select, textarea, [role=menuitem], [role=option]")].filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) : [];
@@ -568,20 +571,9 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     assert.ok(after.sendRight <= after.pillRight + 1, `${name}: send ends inside the box (${after.sendRight} of ${after.pillRight})`);
   };
 
-  const carriedByCoding = async () => {
+  const newWork = async () => {
     await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true } }))`);
     await waitFor("document.querySelector('[data-assistant-panel-close]')?.checkVisibility()");
-    await browser.click("[data-assistant-more]");
-    await browser.click("[data-info-details-open]");
-    // The default executor renders first. Wait for the actual plugin offer before choosing it.
-    const who = pageText("zh")("workbench.assistant-island.who-does");
-    const coding = `[...document.querySelectorAll('[data-assistant-panel] .assistant-segmented[role=group]')]
-      .find(group => group.getAttribute("aria-label") === ${JSON.stringify(who)})?.querySelectorAll(".assistant-segment:enabled")`;
-    const offer = `[...(${coding} ?? [])].find(one => one.textContent.includes("Coding"))`;
-    await waitFor(`${offer}?.checkVisibility()`, 15_000);
-    await evaluate(`${offer}.click()`);
-    await waitFor(`${offer}?.getAttribute("aria-pressed") === "true"`);
-    await waitFor("document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent.includes('Coding')");
     await browser.click("[data-assistant-panel-close]");
     await waitFor("document.querySelector('[data-assistant-panel]').hidden");
   };
@@ -683,12 +675,12 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     })`);
   };
 
-  return { start, open, short, settle, shellFindings, rowFit, popovers, expiredLogin, switcherOps, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, moreLabels, makeCurrentWork, carriedByCoding, evaluate, waitFor };
+  return { start, open, short, settle, shellFindings, rowFit, popovers, expiredLogin, switcherOps, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, moreLabels, makeCurrentWork, newWork, evaluate, waitFor };
 }
 
-/** A new work a plugin carries: who does it and its mode are the composer's controls (K3, UIV-12). */
-const NEW_WORK_KINDS = ["executor", "mode"];
-const CURRENT_WORK_KINDS = ["new", "character"];
+/** What ＋ offers beside what every message can take: a conversation that is there can be left for a new one. */
+const NEW_WORK_KINDS: string[] = [];
+const CURRENT_WORK_KINDS = ["new"];
 /** The windows where a phone's Assistant composer is tight: 320 and 360 are the narrow phones, 390 the common one, and 640, 667 and
  * 740 are phones held sideways (the Dock and residents trays leave the composer 214, 241 and 314px), 852 the one that has room. */
 const LINE_WINDOWS = [[320, 568], [360, 740], [390, 844], [640, 360], [667, 375], [740, 360], [852, 393]] as const;
@@ -800,11 +792,11 @@ export function testTouchTargets(scheme: "light" | "dark") {
       assert.deepEqual(describedRows.filter(row => !row.descriptionFits), [], `descriptions fit their touch targets at ${width}`);
     }
 
-    // A new work carried by Coding and an existing conversation have different actions under ＋.
+    // A new work and an existing conversation have different actions under ＋.
     for (const [width, height] of [[390, 844], [852, 393]] as const) {
       await w.open(width, height, "", "true");
-      await w.carriedByCoding();
-      await w.line(`a new work Coding carries · ${width}`, NEW_WORK_KINDS, 44);
+      await w.newWork();
+      await w.line(`a new work · ${width}`, NEW_WORK_KINDS, 44);
       assert.deepEqual(await w.shellFindings(), [], `a new work · ${width}: the bar lays out cleanly with 44px controls`);
     }
     await w.makeCurrentWork();
@@ -932,8 +924,8 @@ export function testFinePointerTargets(scheme: "light" | "dark") {
 
     // The Assistant's composer in the states the seeded project does not start in, on the desktop bar's 28px floor.
     await w.open(1280, 800, "", "true");
-    await w.carriedByCoding();
-    await w.line("a new work Coding carries · 1280", NEW_WORK_KINDS, floors.bar);
+    await w.newWork();
+    await w.line("a new work · 1280", NEW_WORK_KINDS, floors.bar);
     await w.makeCurrentWork();
     await w.open(1280, 800, "", "true");
     await w.line("a current work · 1280", CURRENT_WORK_KINDS, floors.bar);

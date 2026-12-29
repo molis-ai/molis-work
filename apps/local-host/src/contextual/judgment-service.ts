@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
@@ -73,7 +73,7 @@ function callerIdentity(caller: unknown): string {
 /** Cache entries are isolated by caller directory (Home, project scope, actor) and all judgment-relevant context fields. */
 function judgmentCacheKey(request: ContextualJudgeRequest, caller: unknown, personal: boolean, privateLanding: boolean): string {
   const { focus, landing, recent } = request;
-  return createHash("sha256").update(JSON.stringify({
+  return sha256Json({
     caller: callerIdentity(caller),
     personal, privateLanding,
     focus: {
@@ -103,7 +103,7 @@ function judgmentCacheKey(request: ContextualJudgeRequest, caller: unknown, pers
         }
       : null,
     recent: recent ?? null,
-  })).digest("hex");
+  });
 }
 
 function judgmentResponse(

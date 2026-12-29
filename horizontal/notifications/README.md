@@ -16,14 +16,15 @@ Saying the same occurrence again in the same words changes nothing, whatever the
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | The tables, `Notifications`, and how long things stay |
+| [src/notifications.ts](src/notifications.ts) | The tables, `Notifications`, and how long things stay |
+| [src/person-notices.ts](src/person-notices.ts) | `PersonNotices`: the kinds the platform has of its own, the words of a conversation's news, and how what the platform and the plugins say is kept |
 | [src/quiet.ts](src/quiet.ts) | What a quiet time may say, and whether one holds now |
 
-The Host's side is [apps/local-host/src/notifications](../../apps/local-host/src/notifications): which kinds the platform has, who says what, and the page's list.
+The Host's side is [apps/local-host/src/notifications](../../apps/local-host/src/notifications): who says what and when, and the page's list.
 
 ## Integration and boundaries
 
-It knows no owner by name. Which kinds there are and the level each starts at come from the caller, and so does whether something still waits for the person.
+`Notifications` knows no owner by name. Which kinds there are and the level each starts at come from its caller, and so does whether something still waits for the person. `PersonNotices` is that caller for what the platform says itself; a plugin's kinds come from its own Manifest (`declaredChannel`).
 
 Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.
 
@@ -38,8 +39,8 @@ pnpm --filter @molis-ai/molis-work-service-notifications build
 
 ## Development requirements
 
-- Owns: the `notifications` and `notification_settings` tables in the Home block `home`, telling an occurrence once, the person's levels and quiet times, putting things off, giving out banners, the lower of two levels, the 48 hours something is news, dropping old words after 30 days, and forgetting a deleted project or installation.
-- Does not own: when something is worth telling, the words, permission to tell, what waits for an approval, and every page.
+- Owns: the `notifications` and `notification_settings` tables in the Home block `home`, telling an occurrence once, the person's levels and quiet times, putting things off, giving out banners, the lower of two levels, the 48 hours something is news, dropping old words after 30 days, and forgetting a deleted project or installation. For what the platform says itself: its kinds and the level each starts at (`OWN_KINDS`), how a conversation's news reads (`NEWS`), and which kind of its own Manifest a plugin says something under (`declaredChannel`).
+- Does not own: when something is worth telling, the words of anyone else, permission to tell, what waits for an approval, and every page.
 - Public entry: `@molis-ai/molis-work-service-notifications` (`src/index.ts`, exported through `dist`; do not import into `src/`); contracts `@molis-ai/molis-work-contracts/services/notifications` and `@molis-ai/molis-work-contracts/platform/notifications`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.
 - Invariants:
@@ -47,7 +48,7 @@ pnpm --filter @molis-ai/molis-work-service-notifications build
   - Turning a kind down hides what is there at once; turning it up shows only what arrives from then on.
   - What waits for the person does not grow old, counts until it is over though they have seen it, and keeps its words until then.
   - A quiet time holds back the banner alone.
-- Run after a change: `node scripts/run-tests.mjs tests/notifications.test.ts tests/assistant-reminders.test.ts tests/assistant-attention.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/notifications.test.ts tests/assistant-reminders.test.ts tests/assistant-attention.test.ts tests/security-invariants-notification-source.test.ts tests/security-invariants-plugin-notifications.test.ts`
 - Related handbooks: [docs/horizontal/notifications.md](../../docs/horizontal/notifications.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Further reading

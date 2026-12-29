@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import { pluginsOn, toastFailure } from "../browser-utils.js";
@@ -362,7 +363,7 @@ function bindMarketEvents(m: MarketCtx, loadMarket: () => Promise<void> | null, 
       card?.focus({ preventScroll: true });
       card?.scrollIntoView({
         block: "nearest",
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        behavior: isCraftStill() ? "auto" : "smooth",
       });
       return;
     }
@@ -692,7 +693,7 @@ function createArtifactController(host: MarketHost) {
   };
   bindAttachTarget(route, refreshArtifactAfterWrite);
   const loadArtifactWorks = createWorks(detail, route);
-  const showHandoff = createHandoff(detail, host);
+  const showHandoff = createHandoff(detail, route);
   bindPortInput(route, refreshArtifactAfterWrite);
   bindArtifactEvents(host, shell, detail, artifactBase, inArtifactStage, loadArtifacts);
   return {
@@ -715,9 +716,6 @@ export const createPluginWorkbench = (host: MarketHost) => {
     open: (surface: string) => {
       if (surface === "market") void market.loadMarket();
       if (surface === "artifacts") artifacts.openArtifacts();
-    },
-    syncExecutors: (partitionId: string, offers: ReturnType<typeof host.executors>) => {
-      if (partitionId === host.projectId) artifacts.showHandoff(offers);
     },
   };
 };

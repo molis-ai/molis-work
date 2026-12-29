@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { lstatSync } from "node:fs";
 import { basename, isAbsolute, relative } from "node:path";
 import { backup as backupDatabase, DatabaseSync, type SQLInputValue, type SQLOutputValue, type StatementSync } from "node:sqlite";
@@ -231,7 +232,7 @@ export function readSqliteKeysetPage(db: DatabaseSync, request: PageRequest, sel
   const cursor = pageCursor(columns.map(() => "text" as const), reader, ["sqlite", columns, ...resource], key);
   const after = cursor.decode(request.cursor) ?? [];
   const order = columns.join(", ");
-  const seek = after.length ? ` AND (${order}) > (${columns.map(() => "?").join(", ")})` : "";
+  const seek = after.length ? ` AND (${order}) > (${sqlPlaceholders(columns.length)})` : "";
   const items = db.prepare(`${selectWhere}${seek} ORDER BY ${order} LIMIT ?`).all(...parameters, ...after, BigInt(size) + 1n);
   if (items.length <= size) return { items, next_cursor: null };
   items.pop();
@@ -565,7 +566,7 @@ class ProjectConnection implements SqliteDatabase {
       try {
         const result = run(...args);
         // A `transaction(async …)` would commit at its first `await` and write the rest outside the transaction.
-        if (result && typeof (result as { then?: unknown }).then === "function") throw new TypeError("Transaction function cannot return a promise");
+        if (isThenable(result)) throw new TypeError("Transaction function cannot return a promise");
         this.database.exec(nested ? `RELEASE ${name}` : "COMMIT");
         if (!nested && !this.inTransaction) this.flushAfterCommit();
         return result;
@@ -660,7 +661,7 @@ export function runImmediateTransaction<T>(
   immediateSavepointDepth.set(db, depth + 1);
   try {
     const result = work();
-    if (result && typeof (result as { then?: unknown }).then === "function") {
+    if (isThenable(result)) {
       throw new TypeError("Transaction function cannot return a promise");
     }
     db.exec(useSavepoint ? `RELEASE ${name}` : "COMMIT");

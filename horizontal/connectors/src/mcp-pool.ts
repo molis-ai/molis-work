@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpUrl, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { MCP_DEFAULT_WAITS, type McpWaits } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -129,8 +130,8 @@ export async function captureMcpOperationSource(home: string, id: string) {
 
 /** D-22. The durable source pin identifies the service. Its running generation is still fenced by assertMcpSource. */
 export function mcpConnectionIdentity(config: StoredMcpConfiguration) {
-  return createHash("sha256").update(JSON.stringify([config.connectionId, mcpOperationTarget(config),
-    config.transport === "stdio" ? null : config.source ?? null])).digest("hex");
+  return sha256Json([config.connectionId, mcpOperationTarget(config),
+    config.transport === "stdio" ? null : config.source ?? null]);
 }
 
 function mcpOperationTarget(config: StoredMcpConfiguration) {
@@ -158,7 +159,7 @@ export function mcpDeclarationFingerprint(method: PluginMcpMethodDeclaration): s
     method.endpoint_pattern?.source ?? null, method.endpoint_pattern?.flags ?? null, method.token_scheme ?? "Bearer", ...(method.oauth_origins ? [method.oauth_origins] : [])]
     : "stdio" in method ? [method.kind, method.endpoint, method.stdio.package, method.stdio.entry, method.stdio.args, Object.entries(method.stdio.environment).sort()]
     : [method.kind, method.loopback];
-  return createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+  return sha256Json(fields);
 }
 
 export function mcpSourcePin(owner: McpServiceOwner, endpoint: string, mode: McpConfiguration["mode"]): McpSourcePin {
@@ -454,7 +455,7 @@ async function readMcpFetchBody(input: Parameters<typeof fetch>[0], init?: Reque
 }
 
 function publicMcpTarget(url: URL): void {
-  const host = url.hostname.replace(/^\[|\]$/gu, "");
+  const host = bareHostname(url.hostname);
   if (url.username || url.password || url.protocol !== "https:" || (isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.configuration"]("Unsafe MCP authorization URL", { key: "workbench.connectors.error.authorization-address" });
 }
 

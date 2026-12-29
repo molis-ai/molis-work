@@ -9,7 +9,7 @@ import type { ClosedPluginPermission } from "@molis-ai/molis-work-contracts/plat
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { mcpServerEnabled } from "@molis-ai/molis-work-service-connectors";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp, declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { homeKey, resolveHomeDirectory, homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "./catalog-lookup.js";
@@ -24,7 +24,7 @@ import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
 import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
 import { recordGrantChanges } from "./observation-grants.js";
-import { invalidateExecutorOffers } from "./work-executor.js";
+import { invalidateExecutorOffers } from "./executor-offers.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 
@@ -424,14 +424,6 @@ type ActionPermissionService = Pick<UnifiedPermissionService, "check"> & Partial
 /** The permission service's one answer for a platform service (`UnifiedPermissionService.holdsService`), under the effect the Host's service table gives it. */
 const holdsService = (permissions: ActionPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>, use?: "read") =>
   permissions.holdsService?.({ plugin_uuid: pluginUuid, space, permission, effect: serviceEffectClass(effect), ...(use ? { use } : {}) }) === true;
-
-/** Whether the plugin declares each of `declared` and still holds it, in the space it is asked in, where a Home-level one is served as well (decision 127). */
-export function declaredAndHeld(permissions: Pick<UnifiedPermissionService, "check">, pluginUuid: string, space: string | null, declared: readonly string[],
-  asked: string = capability.service(declared[0]!), callId?: string): boolean {
-  const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-  return permissions.check({ scope: space ? { kind: "partition", partitionId: space } : { kind: "home" }, subject: permissionSubjectOf(principal), caller: { principal, project_id: space, ...(callId ? { call_id: callId } : {}) },
-    capability: asked, effect: "read", requiredPermissions: declared }).verdict === "allow";
-}
 
 const isExplicitDeny = (decision: ReturnType<UnifiedPermissionService["check"]>): boolean =>
   decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";

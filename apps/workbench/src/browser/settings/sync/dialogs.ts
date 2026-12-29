@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   SpaceSyncPolicy,
   SpaceSyncProgress,
@@ -61,6 +62,8 @@ export interface Available extends Indicator {
 export interface Unavailable {
   available: false;
   reason: string;
+  localAction?: "switch-space" | "sign-in";
+  expired?: true;
   copyAvailable?: boolean;
   policy?: never;
 }
@@ -240,7 +243,6 @@ export function bindProjects({ root, space, request, error }: SyncPage, { sheet,
 }
 
 type ImageValue = { id: string; mime_type: string; data_base64?: string };
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const FIELD_LABELS: Record<string, string> = {
   title: "workbench.settings-sync-comparison.title",
   name: "workbench.settings-sync-comparison.name",

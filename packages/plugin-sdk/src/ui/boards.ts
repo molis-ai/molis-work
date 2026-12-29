@@ -22,6 +22,8 @@ export type TaskLine = {
   /** The state in words, for a screen reader: “在办”, “等你”. */
   stateLabel: string;
   worker?: TaskWorker;
+  /** The name of whoever it was given to, before that fact. None: whoever has the board does it. A running one then says the name alone, not how long. */
+  by?: string;
   /** One short fact at the line's end: how long it has run, “11/18”, “等你”. A task at rest needs none. */
   note?: string;
   /** A stage of a long job: its name heads its tasks while one of them is under way. */
@@ -92,10 +94,11 @@ export function renderTaskMark(options: { state: TaskLineState; label: string; w
 function renderLine(line: TaskLine, depth: number): string {
   const children = line.children ?? [], inner = children.some(taskIsLive), headed = Boolean(line.phase && inner);
   const mark = headed ? "" : renderTaskMark({ state: line.state, label: line.stateLabel, ...(line.worker ? { worker: line.worker } : {}), still: inner });
-  const note = line.note && !(inner && !line.phase && line.state === "running") ? `<span class="mw-task-line__note mw-num">${escapeHtml(line.note)}</span>` : "";
+  const by = line.by ? `<span class="mw-task-line__by">${escapeHtml(line.by)}</span>` : "";
+  const note = line.note && !((by || inner && !line.phase) && line.state === "running") ? `<span class="mw-task-line__note mw-num">${escapeHtml(line.note)}</span>` : "";
   const attrs = renderAttrs({ "data-task": line.id, "data-state": line.state, "data-stage": line.phase, "data-phase": headed, style: depth ? `--depth:${depth}` : undefined, title: line.name, ...line.attrs });
   const more = line.attrs && "data-step-change" in line.attrs ? `<span class="mw-task-line__more">${icon("more")}</span>` : "";
-  const body = `${mark}<span class="mw-task-line__name">${escapeHtml(line.name)}</span>${more}${note}`;
+  const body = `${mark}<span class="mw-task-line__name">${escapeHtml(line.name)}</span>${more}${by}${note}`;
   const row = line.opens ? `<button type="button" class="mw-task-line"${line.current ? ' aria-current="true"' : ""}${attrs}>${body}</button>` : `<div class="mw-task-line"${attrs}>${body}</div>`;
   // A stage that heads its own tasks keeps them on its axis; any other parent indents what it holds.
   return row + (line.below?.(depth) ?? "") + children.map(child => renderLine(child, headed ? depth : depth + 1)).join("");

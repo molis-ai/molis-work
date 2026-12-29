@@ -1,9 +1,11 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, actionErrorFromAvailability, actionReachesAudience, actionReachesSession, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 import { freezeActionDeclaration, snapshotActionDeclaration } from "./action-schema.js";
-import { callerSees } from "./action-execution-context.js";
+import { callerSees, reachesCaller } from "./action-execution-context.js";
 
 export type CapabilityHandler<Context, Input, Output> = (
   context: Context,
@@ -48,7 +50,6 @@ type RegistryReference = Pick<HostCapabilityDescriptor, "capability_id" | "actio
 function capabilityKey(descriptor: RegistryReference): string {
   return JSON.stringify([descriptor.action_provider?.provider_id ?? null, descriptor.capability_id, descriptor.action_provider?.project_id ?? null]);
 }
-const identityKey = (reference: { readonly capability_id: string }) => reference.capability_id;
 function compareOptionalCodeUnits(left: string | null | undefined, right: string | null | undefined): number {
   if (left == null && right == null) return 0;
   if (left == null) return -1;
@@ -81,7 +82,7 @@ export class CapabilityRegistry<Context> {
    * call to it is `actions.missing`, answered by nobody. The Host reserves them before any provider registers.
    */
   reserve(identities: Iterable<{ readonly capability_id: string }>): void {
-    for (const identity of identities) this.systemIdentities.add(identityKey({ capability_id: identity.capability_id.trim() }));
+    for (const identity of identities) this.systemIdentities.add(identity.capability_id.trim());
   }
 
   /** Monotonic counter bumped whenever any capability is registered or withdrawn. */
@@ -104,7 +105,7 @@ export class CapabilityRegistry<Context> {
     const key = capabilityKey(descriptor);
     // Plugins may share a name and version with one another, each under its own provider; an unscoped registration overlaps every
     // project, while a Home-only registration overlaps only callers outside projects and other unscoped registrations. A system provider's identity is the platform's alone, whichever registered first.
-    const identity = identityKey(descriptor), system = descriptor.action_provider?.kind === "system";
+    const identity = descriptor.capability_id, system = descriptor.action_provider?.kind === "system";
     const providerId = descriptor.action_provider?.provider_id;
     let siblings = this.byIdentity.get(identity) ?? [];
     if (options.homeOnly) this.homeOnly.add(descriptor);
@@ -145,7 +146,7 @@ export class CapabilityRegistry<Context> {
   }
 
   private remove(key: string, descriptor: HostCapabilityDescriptor): void {
-    const identity = identityKey(descriptor);
+    const identity = descriptor.capability_id;
     this.entries.delete(key);
     const rest = (this.byIdentity.get(identity) ?? []).filter(registered => registered !== descriptor);
     if (rest.length) this.byIdentity.set(identity, rest); else this.byIdentity.delete(identity);
@@ -156,13 +157,13 @@ export class CapabilityRegistry<Context> {
   /** A plugin's registration of an identity a system provider now holds: removed, and kept to tell a caller that names it why. */
   private withdraw(descriptor: HostCapabilityDescriptor): void {
     this.remove(capabilityKey(descriptor), descriptor);
-    const identity = identityKey(descriptor);
+    const identity = descriptor.capability_id;
     this.withdrawals.set(identity, [...(this.withdrawals.get(identity) ?? []), descriptor]);
   }
 
   /** Registrations of this identity withdrawn because a system provider holds it (`resolveAction`'s refusal reads it). */
   withdrawn(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[] {
-    return this.withdrawals.get(identityKey(reference)) ?? [];
+    return this.withdrawals.get(reference.capability_id) ?? [];
   }
 
   /**
@@ -174,7 +175,7 @@ export class CapabilityRegistry<Context> {
     // Capability first, then provider and scope, so one capability's providers sit together in the directory.
     this.ordered ??= [...this.entries.entries()]
       .sort(([, left], [, right]) =>
-        compareCodeUnits(identityKey(left.descriptor), identityKey(right.descriptor))
+        compareCodeUnits(left.descriptor.capability_id, right.descriptor.capability_id)
         || compareOptionalCodeUnits(left.descriptor.action_provider?.provider_id, right.descriptor.action_provider?.provider_id)
         || compareOptionalCodeUnits(left.descriptor.action_provider?.project_id, right.descriptor.action_provider?.project_id))
       .map(([, entry]) => entry.descriptor);
@@ -183,7 +184,7 @@ export class CapabilityRegistry<Context> {
 
   /** Every registration of this identity and version, of any provider and scope (`resolveAction` reads it). */
   candidates(reference: { readonly capability_id: string }, projectId?: string | null): readonly HostCapabilityDescriptor[] {
-    const registered = this.byIdentity.get(identityKey(reference)) ?? [];
+    const registered = this.byIdentity.get(reference.capability_id) ?? [];
     return projectId && registered.some(item => this.homeOnly.has(item)) ? registered.filter(item => !this.homeOnly.has(item)) : registered;
   }
 
@@ -227,14 +228,9 @@ export class CapabilityRegistry<Context> {
     input: Input,
     afterAvailability?: () => void,
   ): Promise<Output> {
-    const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
-    const registered = this.entries.get(key);
-    if (!registered || registered.descriptor.operation !== definition.operation) {
-      throw kernelErrors.capability_missing(`Capability not registered: ${key}`, { key: "common.error.invalid" });
-    }
+    const { key, registered } = this.registered(definition);
     if (!registered.availabilityAsync) {
-      const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)), "Action availability must be synchronous");
-      if (availability && !availability.available) throw actionErrorFromAvailability(availability);
+      this.assertAvailable(registered, context);
       return await registered.handler(context, input) as Output;
     }
     const availability = await inCheckPassAsync(() => Promise.resolve(registered.availabilityAsync!(context)));
@@ -252,12 +248,13 @@ export class CapabilityRegistry<Context> {
   }
 
   invokeSync<Input, Output>(context: Context, definition: HostCapabilityDescriptor, input: Input): Output {
-    const registered = this.requireCapability(context, definition);
+    const { registered } = this.registered(definition);
+    this.assertAvailable(registered, context);
     if (!registered.synchronous) throw new ActionError("actions.async_required", "Action does not support synchronous execution", { text_key: "common.error.internal" });
     return requireSynchronous(registered.handler(context, input), "Synchronous handler returned a promise") as Output;
   }
 
-  private requireCapability(context: Context, definition: HostCapabilityDescriptor): RegisteredCapability<Context> {
+  private registered(definition: HostCapabilityDescriptor): { readonly key: string; readonly registered: RegisteredCapability<Context> } {
     // Only the key is needed: copying the whole definition (its schemas run to hundreds of KB) on every call is what the frozen
     // registration snapshot exists to avoid. The id is trimmed as at registration, so a caller's own definition still finds its entry.
     const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
@@ -265,9 +262,12 @@ export class CapabilityRegistry<Context> {
     if (!registered || registered.descriptor.operation !== definition.operation) {
       throw kernelErrors.capability_missing(`Capability not registered: ${key}`, { key: "common.error.invalid" });
     }
+    return { key, registered };
+  }
+
+  private assertAvailable(registered: RegisteredCapability<Context>, context: Context): void {
     const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)), "Action availability must be synchronous");
     if (availability && !availability.available) throw actionErrorFromAvailability(availability);
-    return registered;
   }
 }
 
@@ -292,8 +292,7 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
   also?: (definition: ActionDefinition, provider: ActionProvider) => boolean, registrations: "offered" | "refused" = "offered"): RegisteredActionMetadata[] {
   const listed = (d: Readonly<HostCapabilityDescriptor>) => {
     const provider = d.action_provider;
-    return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
-      && actionReachesSession(d.action, context) && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
+    return !!d.action && !!provider && reachesCaller(d.action, provider, context) && (!also || also(d as ActionDefinition, provider));
   };
   return registry.descriptors(listed, registrations, context.project_id).map(definition => ({ capability_id: definition.capability_id,
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
@@ -307,9 +306,7 @@ export function registeredOneActionMetadata(
   also?: (definition: ActionDefinition, provider: ActionProvider) => boolean,
 ): RegisteredActionMetadata | undefined {
   const descriptor = registry.descriptor(reference, context.project_id, callerSees(context), "offered"), provider = descriptor?.action_provider;
-  if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
-    || !actionReachesSession(descriptor.action, context) || !actionReachesAudience(descriptor.action, context.audience)
-    || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
+  if (!descriptor?.action || !provider || !reachesCaller(descriptor.action, provider, context) || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
   return { capability_id: descriptor.capability_id,
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };
 }
@@ -346,7 +343,7 @@ export async function discoveredActionViewsAsync(
         return view;
       };
       pending.push(
-        typeof (availability as PromiseLike<ActionAvailability>).then === "function"
+        isThenable(availability)
           ? (availability as Promise<ActionAvailability>).then(finalize)
           : finalize(availability as ActionAvailability),
       );
@@ -374,7 +371,7 @@ export async function sampleRetainedActionDirectoryAsync(
   const active = new Set<Check>();
   const views = await discover((view, assertRegistration) => {
     if (!view.availability.available) return;
-    const exact = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const exact = actionReferenceOf(view);
     try {
       assertRegistration();
       const authority = retain([exact]);

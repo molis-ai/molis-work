@@ -1,3 +1,4 @@
+import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { bindActionHandler, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -123,7 +124,7 @@ async function readState(context: PluginStartContext, input: DiffStateInput): Pr
     return readGuarded(() => diffErrors.invalid("Cannot read the pinned diff", { key: "diff.error.choose-change" }), async () => {
       const record = context.services?.artifacts?.read(reference);
       if (!record || ![DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE].includes(record.artifact_type_id) || record.schema_version !== (record.artifact_type_id === DIFF_CHANGESET_TYPE ? DIFF_CHANGESET_SCHEMA_VERSION : 1)
-        || record.availability !== "available" || record.lifecycle_state !== "active") throw diffErrors.invalid("Pinned diff is unavailable or incompatible", { key: "diff.error.choose-change" });
+        || !isUsableVersion(record)) throw diffErrors.invalid("Pinned diff is unavailable or incompatible", { key: "diff.error.choose-change" });
       return compareRecord(context, record, record.artifact_type_id === CODING_CHANGESET_TYPE, input.change_index);
     });
   }

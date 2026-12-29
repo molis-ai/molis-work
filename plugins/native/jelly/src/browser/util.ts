@@ -27,6 +27,7 @@ export interface Draft {
   rule: RecurrenceRule | null; zone: string | null;
   /** The repeat editor stands in for the form while it is open. */
   editingRepeat: boolean;
+  repeatSave?: { written: string; request_id: string };
   category_id: string; notes: string;
   /** Set when the save met a newer version of this entry: the page says so and offers the latest. */
   conflict: boolean; error: unknown; busy: boolean;
@@ -86,6 +87,9 @@ const JELLY_ACTIONS = [
   "jelly.item.create",
   "jelly.item.update",
   "jelly.item.delete",
+  "jelly.item.repeat",
+  "jelly.series.stop",
+  "jelly.series.resume",
   "jelly.series.create",
   "jelly.series.update",
   "jelly.series.delete",
@@ -161,21 +165,6 @@ export const clockLabel = (minutes: number | null): string =>
 export const parseClock = (value: string): number | null =>
   /^\d{2}:\d{2}$/.test(value) ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : null;
 export const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-export const TONES = ["blue", "green", "amber", "red", "purple", "teal", "gray"] as const;
-export type Tone = (typeof TONES)[number];
-// Stored category colours: these hex values identify a saved choice and must match existing data; the swatches draw from tokens.
-export const TONE_COLORS: Record<Tone, string> = {
-  blue: "#5E6AD2",
-  green: "#2D7A5A",
-  amber: "#8A5C18",
-  red: "#B03D45",
-  purple: "#8B5CF6",
-  teal: "#3D6F78",
-  gray: "#8E8E93",
-};
-export const toneOf = (color: unknown): Tone =>
-  TONES.find((tone) => TONE_COLORS[tone].toLowerCase() === String(color).toLowerCase()) ?? "blue";
 
 /** A note editor with nothing open: for the chosen day's note, or the notes tab. */
 export const blankNote = (day: string | null = null): NoteEditor => ({

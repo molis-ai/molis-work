@@ -4,12 +4,11 @@ import { ActionError, actionReasonForModel, actionSchemaForModel, actionViewFor,
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentActionClient, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { feedbackFor, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
 import { accountPostQuery, actionClientFailure, actionReads, capabilityInput, gatewayInput, identityKey, mayRunDirect, modelActionFailure, offeredKey, parseCapability, runActionTool, takesSkillHandle, toolFeedback, UnknownSkillHandle, type ActionToolExecution, type CapabilityArgs, type RoundReadResults } from "./prologue-action-invocation.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { actionRefOf } from "./prologue-common.js";
 import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
@@ -78,7 +77,7 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
     capabilities: Array<{ capability_id: string; available: boolean }>;
   }>();
   for (const found of items) {
-    const view = gateway.client.skillHandles && takesSkillHandle(actionRefOf(found))
+    const view = gateway.client.skillHandles && takesSkillHandle(actionReferenceOf(found))
       ? { ...found, action: { ...found.action, input_schema: handleInput(found.action.input_schema, feedback("handleField")) } } : found;
     const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
     capabilities.push(item);
@@ -171,7 +170,7 @@ function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[
 export function fitsContract(client: AgentActionClient, view: ActionView, input: () => unknown): () => Promise<boolean> {
   return async () => {
     if (!client.check) return false;
-    try { await client.check(actionRefOf(view), input()); return true; }
+    try { await client.check(actionReferenceOf(view), input()); return true; }
     catch { return false; }
   };
 }
@@ -183,7 +182,7 @@ export function fitsContract(client: AgentActionClient, view: ActionView, input:
  * only send the round back to reshaping an input that already fits it.
  */
 export async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: ActionView, fits: () => Promise<boolean>): Promise<unknown> {
-  const code = (error as { code?: string })?.code;
+  const code = errorCode(error);
   if (code !== "actions.input_invalid") return error;
   if (error instanceof UnknownSkillHandle) return toolFeedback(new ActionError(error.code, feedback("skillHandle"), { text_key: "common.error.invalid" }));
   if (error instanceof ActionError && await fits()) return error;
@@ -280,7 +279,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   const sent = capabilityInput(view, parsed.input);
   try {
     if (isGatewayChange(toolName) && review) await review.calls.prepare(review.origin, toolName, input, view, gatewayInput(view, parsed), gateway.client, toolName === GATEWAY_TOOLS.direct);
-    else await gateway.client.check?.(actionRefOf(view), gatewayInput(view, parsed));
+    else await gateway.client.check?.(actionReferenceOf(view), gatewayInput(view, parsed));
   }
   catch (cause) {
     if (cause instanceof ActionError && cause.code === "actions.gateway_mismatch" && accountPostQuery(view))

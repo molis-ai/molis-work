@@ -14,20 +14,23 @@ import {
   type MainlineContentsResult, type MainlineItemSource, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { actionReferenceOf, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, readPages, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { matterEvidence, onlyOpenHolder } from "./assistant/assistant-work-line.js";
+import { matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
 import { convertTargets } from "./placement-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import { answerPluginRouteStream } from "./plugin-route-operations.js";
+import { responseAbortSignal } from "./web-entry-actions.js";
 import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { handlePersonActionRoutes, invokePersonPageAction } from "./side-files-http.js";
 import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-home-http.js";
@@ -312,10 +315,22 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/release", mainlineItemActions.holdsRelease as ActionDefinition],
   ["holds/candidates", mainlineItemActions.holdsCandidates as ActionDefinition],
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
+  ["elsewhere/read", elsewhereActions.read as ActionDefinition],
   ["relations/find", relationActions.find as ActionDefinition],
   ["relations/decide", relationActions.decide as ActionDefinition],
   ["relations/undo", relationActions.undo as ActionDefinition],
 ]);
+
+/** 「检查事项关联」: the page is told which matter is being read, line by line, and leaving it or pressing 「停止」 stops the reading. */
+async function handleRelationsCheck(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
+  if (url.pathname !== "/api/mainline/relations/check" || request.method !== "POST") return false;
+  const signal = responseAbortSignal(response);
+  await readLocalWebBody(request, 1_000);
+  return answerPluginRouteStream(response, async emit => {
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot have the person's work items read", { text_key: "common.error.forbidden" });
+    return { status: 200, body: await invokePersonPageAction(host, project, relationActions.check, {}, signal, false, emit) as unknown as Record<string, unknown> };
+  });
+}
 
 
 /** Enough for a page to know whether what it shows of the matters is still so. */
@@ -360,9 +375,9 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
   const { source, event_id, address } = (event ?? {}) as { source?: Partial<ActionReference>; event_id?: unknown; address?: unknown };
   if (!source || typeof event_id !== "string") return undefined;
   const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
-  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
+  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && isExactAction(one, source));
   if (!view) return undefined;
-  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
+  const { events } = await actions.invoke(actionReferenceOf(view) as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
   const found = events.find(one => one.event_id === event_id);
   return found && [title, found.content, typeof address === "string" ? address : ""].filter(Boolean).join("\n");
 }
@@ -422,6 +437,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
 export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (await handleMainlineViewHttp(request, response, url, host, project)) return true;
   if (await handleReceiveRoutes(request, response, url, host, project)) return true;
+  if (await handleRelationsCheck(request, response, url, host, project)) return true;
   return handlePersonActionRoutes(request, response, url, host, project, {
     prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person",
     readsMaterial: (definition, body) => definition === mainlineItemActions.holdsBind && projectMaterial((body as { subject?: ActionSubject } | null)?.subject?.kind),

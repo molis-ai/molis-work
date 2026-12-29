@@ -10,9 +10,10 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeArrangeAsk, HomeDrawAsk, HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import type { AssetBlobRecord } from "@molis-ai/molis-work-storage";
+import { portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-actions.js";
 import { hasPackage } from "./installed-release.js";
@@ -26,7 +27,7 @@ import type { pluginRouteControl } from "./plugin-actions-client.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import {
-  assertHomeDisplayReader, grantSurfaceFigureText, grantSurfaceHomeText, grantSurfaceRowText, homeObjectClick, homeReference as reference,
+  assertHomeDisplayReader, grantSurfaceFigureText, grantSurfaceHomeText, grantSurfaceRowText, homeObjectClick,
   openHomeObject, openProvedHomeObject, ownerReader, projectHomeDisplay, projectHomePeek, stageNavigation,
   type HomeReadSample, type SurfaceTextScope,
 } from "./surface-home-display.js";
@@ -35,7 +36,7 @@ import {
   attentionPositionGuard, correctSurfacePosition, isPlacementKind, positionCorrection,
   positionOfferIntent, positionRecovery, takePositionOffer, withPositionOfferWindow, type OfferWindow,
 } from "./surface-position-offers.js";
-import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation } from "./surface-project-read.js";
+import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation, type SurfaceProjectContext } from "./surface-project-read.js";
 import { createHomeAssist, draftHomeAction, homePageActions } from "./surface-home-assist.js";
 import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, sendHomePicture } from "./surface-home-pictures.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
@@ -78,7 +79,7 @@ export async function readSurfaceRecent(client: ActionClient, caller: ActionCall
         const source = JSON.stringify([caller.actor_id, caller.project_id, caller.locale, view.provider.provider_id, view.capability_id, reader]);
         const check = () => {
           signal.throwIfAborted();
-          requireSynchronous(caller.assert_authority_current?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, view.action.permissions));
+          requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions));
         };
         const result = pages.events.slices.read(live?.owner ?? systemOwner, "home", session, source, JSON.stringify(input), check,
           () => read(AbortSignal.any(live ? [signal, session, live.owner.lifetime.signal] : [signal, session])), () => !budget.active,
@@ -432,9 +433,9 @@ function originalTarget(card: SurfacePluginCard | undefined, target: Record<stri
 }
 
 function exactClickClient(client: ActionClient, caller: ActionCallContext, view: ActionView) {
-  const target = reference(view);
+  const target = actionReferenceOf(view);
   if (!view.action.permissions.every(permission => caller.permissions.includes(permission)) || !caller.allowed_actions?.some(action =>
-    action.capability_id === target.capability_id && action.provider_id === target.provider_id))
+    sameActionReference(action, target)))
     throw new ActionError("actions.forbidden", "Home action lacks owner authority", { text_key: "common.error.forbidden" });
   return bindActionClient(client, () => ({ ...caller, permissions: view.action.permissions, allowed_actions: [target],
     user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: `web:request:${randomUUID()}` } }));
@@ -449,7 +450,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
     const now = records.get(target.installation.install_id);
     if (!now || !hasPackage(now) || now.plugin_id !== entry.plugin.plugin_id || !sameInstalledRelease(target.installation, now)) throw homeCardChanged();
   };
-  const result = await exactClickClient(client, caller, view).invoke({ ...pluginControlActions.enable, ...reference(view) },
+  const result = await exactClickClient(client, caller, view).invoke({ ...pluginControlActions.enable, ...actionReferenceOf(view) },
     { plugin_id: entry.plugin.plugin_id, expected_installation: target.installation }, {
       ...transport, assert_authority_current: assertCurrent, async beforeEffect() { await transport.beforeEffect(); assertCurrent(); },
     });
@@ -526,7 +527,7 @@ async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sam
   assertStageInstallation(entry.installation.scope, entry.record, target.installation);
   if (view.provider.plugin_id !== intent.owner || view.provider.plugin_install_id !== entry.installation.install_id || view.action.scope !== entry.installation.scope) throw homeCardChanged();
   if (target.kind === "form") return deliver(stageNavigation(entry, target, prefix));
-  const result = await exactClickClient(client, caller, view).invoke({ ...view, ...reference(view) }, {}, {
+  const result = await exactClickClient(client, caller, view).invoke({ ...view, ...actionReferenceOf(view) }, {}, {
     ...transport, assert_authority_current: assertCurrent, async beforeEffect() { await transport.beforeEffect(); assertCurrent(); },
   });
   try { assertCurrent(); }
@@ -548,11 +549,36 @@ async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sam
   } catch {
     try {
       requireSynchronous(transport.assert_authority_current?.());
-      requireSynchronous(caller.assert_authority_current?.(reference(view), view.action.permissions));
+      requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions));
       sample.catalog.assertCurrent();
     } catch (error) { throw homeOutcomeUnknown(error); }
   }
   deliver({ kind: "invoked", result, ...(stage ? { stage } : {}), retry_open });
+}
+
+/** The final row fields share the first paint's budget with overview and placement. A title
+ * still in flight needs the same session-bound pickup as a slow overview, even after that
+ * overview was already delivered. Keep its fields separate from the placement projection. */
+function homeDisplayReader(sample: HomeReadSample, context: SurfaceProjectContext): ReturnType<typeof displayValues> {
+  const { caller, client, transport, runtime, homeDirectory } = context;
+  const read = displayValues(sample, client, caller, transport), deadline = sample.deadline, session = webSurfaceSession();
+  if (!session || !deadline?.progressive) return read;
+  const pages = pluginPagesFor(homeDirectory);
+  return (view, input, signal) => {
+    const id = view.provider.plugin_id;
+    const live = id && pages.refreshOwner(id, view.provider.project_id ?? null);
+    if (!live) return read(view, input, signal);
+    const check = () => {
+      signal.throwIfAborted();
+      requireSynchronous(transport.assert_authority_current?.());
+      requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions));
+      sample.assertCurrent();
+    };
+    const source = JSON.stringify(["display", runtime.project_id, caller.actor_id, caller.locale, view.provider.provider_id, view.capability_id]);
+    return pages.events.slices.read(live.owner, "home", session, source, JSON.stringify(input), check,
+      () => read(view, input, AbortSignal.any([signal, session, live.owner.lifetime.signal])), () => !deadline.active,
+      () => pages.events.late(live.owner, "home", session, runtime.project_id));
+  };
 }
 
 /** Use the inner client only while the project is already open; even metadata must not prepare its plugins. */
@@ -584,17 +610,20 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         });
       };
       /** What the blocks of an arrangement point at, sent with it, a hidden block's too: its name on the page is what is in it. */
-      const shownPieces = (state: HomeLayoutState): Pick<HomeLayoutAnswer, "pieces"> => {
+      const shownPieces = (state: HomeLayoutState, contents = true): Pick<HomeLayoutAnswer, "pieces" | "stays_here"> => {
         const shown = state.layout?.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []) ?? [];
         if (!shown.length) return {};
         const own = createHomeLayouts(runtime.store.db, caller);
-        return { pieces: Object.fromEntries(shown.flatMap(id => { const piece = own.piece(id); return piece ? [[id, piece]] : []; })) };
+        const pieces = Object.fromEntries(shown.flatMap(id => { const piece = own.piece(id); return piece ? [[id, piece]] : []; }));
+        // The same question the sync asks before it sends one (`homePiecesOwner`).
+        const stays_here = Object.values(pieces).filter(({ content }) => portableConfigProblem(content, undefined, "authored") !== null).map(({ piece_id }) => piece_id);
+        return { ...(contents ? { pieces } : {}), stays_here };
       };
       if (intent.kind === "layout") {
         const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}) }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.
-        deliver({ ...state, ...(intent.change === "save" ? {} : shownPieces(state)) } satisfies HomeLayoutAnswer);
+        deliver({ ...state, ...shownPieces(state, intent.change !== "save") } satisfies HomeLayoutAnswer);
         return true;
       }
       const ownPiece = (id: string) => createHomeLayouts(runtime.store.db, caller).piece(id);
@@ -669,7 +698,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {
-          const display = await projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport));
+          const display = await projectHomeDisplay(sample, signal, homeDisplayReader(sample, context));
           if (recent) {
             display.recent = recent.recent;
             const partitions = { ...display.slice_partitions };

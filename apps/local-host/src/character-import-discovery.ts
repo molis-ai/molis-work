@@ -9,9 +9,10 @@ import {
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { readSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { readSkillFrontmatter, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostSearchPathNow } from "@molis-ai/molis-work-service-runtime-host";
+import { isPathWithin } from "@molis-ai/molis-work-storage";
 import { readWorkbenchText, resolveActionErrorText, externalToolPath } from "@molis-ai/molis-work-host-base";
 
 // ---- Skill portability check ----
@@ -29,7 +30,6 @@ export function nativeSkill(body: string, resources: readonly { path: string; sc
 
 export interface CharacterDiscoveryInput { runtime_id?: CharacterImportRuntimeId; config_root?: string; project_root?: string }
 
-export const inside = (root: string, value: string) => { const part = relative(root, value); return !part || (!isAbsolute(part) && part !== ".." && !part.startsWith(`..${sep}`)); };
 export const sensitive = (name: string) => isCredentialPath(name)
   || /^(?:\.git|node_modules|outputs?|\.cache|__pycache__|\.pytest_cache|\.DS_Store|\.gnupg|auth(?:\.(?!md$).*)?|credentials?(?:\.(?!md$).*)?|secrets?(?:\.(?!md$).*)?|tokens?(?:\.(?!md$).*)?|sessions?|history|logs?)$/i.test(name)
   || /\.(?:key|sqlite|sqlite3|db|log)$/i.test(name);
@@ -91,12 +91,12 @@ export class CharacterScan {
 
   private safeReal(path: string) {
     const target = realpathSync(path);
-    if (![...this.allowed].some(root => inside(root, target))) { this.outsideSelectedRoots = true; throw characterErrors.invalid("Import link leaves the selected source", { key: "workbench.characters.error.outside" }); }
+    if (![...this.allowed].some(root => isPathWithin(root, target))) { this.outsideSelectedRoots = true; throw characterErrors.invalid("Import link leaves the selected source", { key: "workbench.characters.error.outside" }); }
     return target;
   }
 
   private leadsToCredentials(target: string): boolean {
-    return isCredentialPath(target) && ![...this.allowed].some(root => isCredentialPath(root) && inside(root, target));
+    return isCredentialPath(target) && ![...this.allowed].some(root => isCredentialPath(root) && isPathWithin(root, target));
   }
 
   private read(path: string): Buffer | null {
@@ -120,7 +120,7 @@ export class CharacterScan {
       if (length !== stat.size) throw characterErrors.invalid("File changed during import", { key: "workbench.characters.error.file-changed" });
       this.totalBytes += length;
       return bytes.subarray(0, length);
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warnRead(path, error); return null; }
+    } catch (error) { if (errorCode(error) !== "ENOENT") this.warnRead(path, error); return null; }
     finally { if (fd !== undefined) closeSync(fd); }
   }
 
@@ -132,7 +132,7 @@ export class CharacterScan {
 
   readonly entries = (path: string): string[] => {
     try { return readdirSync(this.safeReal(path)).sort(); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warnRead(path, error, true); return []; }
+    catch (error) { if (errorCode(error) !== "ENOENT") this.warnRead(path, error, true); return []; }
   };
 
   addRule(path: string, scope: "global" | "project") {
@@ -171,14 +171,14 @@ export class CharacterScan {
     const walk = (dir: string, depth = 0) => {
       let actual: string;
       try { actual = this.safeReal(dir); } catch (error) { this.warnRead(dir, error); return; }
-      if (!inside(target, actual) || seen.has(actual) || depth > 12) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-resource-depth", undefined, textArgs({ path: dir }))); return; }
+      if (!isPathWithin(target, actual) || seen.has(actual) || depth > 12) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-resource-depth", undefined, textArgs({ path: dir }))); return; }
       seen.add(actual);
       for (const name of this.entries(dir)) {
         const child = join(dir, name);
         if (sensitiveEntry(dir, name)) continue;
         let actualFile: string;
         try { actualFile = this.safeReal(child); } catch (error) { this.warnRead(child, error); continue; }
-        if (!inside(target, actualFile)) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-symlink-outside", undefined, textArgs({ path: child }))); continue; }
+        if (!isPathWithin(target, actualFile)) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-symlink-outside", undefined, textArgs({ path: child }))); continue; }
         if (sensitiveTarget(target, actualFile)) continue;
         if (directory(child)) { walk(child, depth + 1); continue; }
         const bytes = this.read(child); if (bytes === null) continue;
@@ -247,21 +247,21 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
   const json = (path: string): Record<string, unknown> | null => {
     if (!existsSync(path)) return null;
     try { const body = text(path); if (body === null) return null; const value: unknown = JSON.parse(body);
-      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid object");
+      if (!isRecord(value)) throw new Error("invalid object");
       return value as Record<string, unknown>;
     } catch { warn(readWorkbenchText("workbench.characters.import.plugin.index-invalid", undefined, textArgs({ path }))); return null; }
   };
   const add = (pluginRoot: string) => {
     if (!directory(pluginRoot)) { warn(readWorkbenchText("workbench.characters.import.plugin.dir-missing", undefined, textArgs({ path: pluginRoot }))); return; }
     const cacheRoot = join(root, "plugins/cache");
-    if (!directory(cacheRoot) || !inside(realpathSync(cacheRoot), realpathSync(pluginRoot))) { warn(readWorkbenchText("workbench.characters.import.plugin.outside-cache", undefined, textArgs({ path: pluginRoot }))); return; }
+    if (!directory(cacheRoot) || !isPathWithin(realpathSync(cacheRoot), realpathSync(pluginRoot))) { warn(readWorkbenchText("workbench.characters.import.plugin.outside-cache", undefined, textArgs({ path: pluginRoot }))); return; }
     const manifest = json(join(pluginRoot, layout.manifest));
     if (!manifest) { warn(readWorkbenchText("workbench.characters.import.plugin.manifest-missing", undefined, textArgs({ path: pluginRoot }))); return; }
     const values = manifest.skills === undefined ? ["./skills"] : [...(layout.include_default_skills ? ["./skills"] : []), ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills])];
     for (const value of values) {
       if (typeof value !== "string" || isAbsolute(value) || value.includes("\0") || value.includes("\\")) { warn(readWorkbenchText("workbench.characters.import.plugin.skill-path-unsupported", undefined, textArgs({ path: pluginRoot }))); continue; }
       const path = resolve(pluginRoot, value);
-      if (!inside(pluginRoot, path) || (existsSync(path) && !inside(realpathSync(pluginRoot), realpathSync(path)))) { warn(readWorkbenchText("workbench.characters.import.plugin.skill-path-outside", undefined, textArgs({ path: pluginRoot }))); continue; }
+      if (!isPathWithin(pluginRoot, path) || (existsSync(path) && !isPathWithin(realpathSync(pluginRoot), realpathSync(path)))) { warn(readWorkbenchText("workbench.characters.import.plugin.skill-path-outside", undefined, textArgs({ path: pluginRoot }))); continue; }
       if (directory(path)) result.add(path);
     }
   };
@@ -280,13 +280,13 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
         const install = matching[0];
         if (install && typeof install.installPath === "string" && isAbsolute(install.installPath)) {
           const cache = join(root, "plugins/cache");
-          if (!directory(install.installPath) || !directory(cache) || !inside(realpathSync(cache), realpathSync(install.installPath))) { warn(readWorkbenchText("workbench.characters.import.plugin.path-outside-or-missing", undefined, textArgs({ id }))); continue; }
+          if (!directory(install.installPath) || !directory(cache) || !isPathWithin(realpathSync(cache), realpathSync(install.installPath))) { warn(readWorkbenchText("workbench.characters.import.plugin.path-outside-or-missing", undefined, textArgs({ id }))); continue; }
           const manifest = json(join(install.installPath, layout.manifest));
           const split = id.lastIndexOf("@"), name = id.slice(0, split), market = id.slice(split + 1);
           const location = (marketplaces?.[market] as Record<string, unknown> | undefined)?.installLocation;
           let marketDefault: unknown;
           if (typeof location === "string" && isAbsolute(location) && directory(location)
-            && inside(realpathSync(root), realpathSync(location))) {
+            && isPathWithin(realpathSync(root), realpathSync(location))) {
             const registry = json(join(location, ".claude-plugin/marketplace.json"));
             if (Array.isArray(registry?.plugins)) marketDefault = registry.plugins.find(entry => entry && entry.name === name)?.defaultEnabled;
           }

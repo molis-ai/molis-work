@@ -139,6 +139,8 @@ export interface FeedQuery {
   materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
   hasVersion(sourceId: string, externalId: string, hash: string): boolean;
   /** Messages per source and label, `ignored` of them ignored. */
+  /** When each item's source says it was published, for those of the given items that keep such a date. */
+  publishedDates(itemIds: readonly string[]): ReadonlyMap<string, string>;
   facets(): { source_id: string; label: string; count: number; ignored: number }[];
   exists(itemId: string): boolean;
   countBySource(sourceId: string): number;

@@ -89,7 +89,7 @@ function assistantTalk(f: Home) {
 }
 
 /** A Host whose model does what `script` says, one request after the other, and then answers. */
-async function scripted(t: TestContext) {
+async function scripted(t: TestContext, window?: number) {
   const script: Parameters<typeof cogniaScriptedResponse>[0][] = [], sent: CodingProviderRequest[] = [], during: { at?: (request: number) => Promise<unknown> } = {};
   const f = await codingProductHost(t, async request => {
     const snapshot = compactionAnswer(request);
@@ -99,6 +99,11 @@ async function scripted(t: TestContext) {
     const next = script.shift();
     return next ? cogniaScriptedResponse(next) : cogniaModelResponse("好了。");
   }, { memoryExtractAside: true });
+  if (window) {
+    await f.close();
+    await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: window })) }); });
+    await f.restart();
+  }
   const manager = () => bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   const keep = async (text: string, card = CARDS[0]!) => (await f.web.post<MemoryWriteResult>("/api/memory/items", { text, kind: "convention", spaces: [f.project.project_id], card_id: card })).memory!.memory_id;
   const round = async (talk: { say(text: string): Promise<AgentRunRef> }, calls: typeof script, text = "eins zwei") => { script.push(...calls); sent.length = 0; return f.ended(await talk.say(text)); };
@@ -121,17 +126,16 @@ test("what the runtime does not bring the look-up answers with: one kept in anot
 });
 
 test("a card larger than a small window has room for stops neither the round that opens it nor the ones after it", { timeout: 180_000 }, async t => {
-  const { f, sent, keep, round } = await scripted(t), WINDOW = 32_768;
-  await f.close();
-  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: WINDOW })) }); });
-  await f.restart();
-  const texts = Array.from({ length: 40 }, (_, n) => `K${String(n).padStart(2, "0")} ` + "说".repeat(250));
+  // Small, with room beside what every round opens with for some of the card and not for all of it.
+  const { f, sent, keep, round } = await scripted(t, 40_960);
+  const texts = Array.from({ length: 40 }, (_, n) => `K${String(n).padStart(2, "0")} ` + "说".repeat(380));
   for (const text of texts) await keep(text);
   const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!)]);
   assert.equal(first.phase, "completed", first.stop_reason ?? undefined);
   const brought = words(sent.at(-1)!), answered = answers(sent.at(-1)!);
   assert.ok(brought.length > 0 && brought.length < texts.length, "a tenth of the window is the runtime's to carry");
   assert.ok(texts.some(text => answered.includes(text)), "the rest is in the look-up's answer, shortened as any answer is");
+  assert.ok(texts.some(text => !brought.includes(text) && !answered.includes(text)), "and not all of it fits");
   assert.ok(!brought.some(text => answered.includes(text)), "nothing twice");
   // The words the runtime brought are nowhere else once the round is over: they are the ones the next is given, not those the answer above still has.
   assert.equal((await round(talk, [], "zwoelf")).phase, "completed");
@@ -149,12 +153,24 @@ test("a card larger than a small window has room for stops neither the round tha
   }
 });
 
+test("the directory and what a round opened share one tenth of the window: with many cards a small one still sends every round", { timeout: 180_000 }, async t => {
+  // What the Assistant opens with nearly fills this window by itself. Neither the directory nor a memory brought is ever taken out to make room.
+  const { f, sent, keep, round } = await scripted(t, 32_768);
+  for (let at = 1; at < 13; at++) {
+    const { id } = await f.web.post<{ id: string }>("/api/memory/cards", { action: "add-card", category_id: "system.assistant/conversation", name: `第 ${at} 类内容`, keeps: "这类内容的做法和约定。", open_when: "写或改这类内容之前，尤其是要给外面的人看的时候。" });
+    await keep(`第 ${at} 张卡里的约定`, id);
+  }
+  for (let at = 0; at < 40; at++) await keep(`K${at} ` + "说".repeat(250));
+  const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!)]);
+  assert.equal(first.phase, "completed", first.stop_reason ?? undefined);
+  assert.ok(JSON.stringify(sent[0]).includes("第 12 类内容"), "the round was told of every card by name");
+  assert.ok(words(sent.at(-1)!).some(text => text.startsWith("K")), "what is left of the tenth still brings some of the card");
+  for (const text of ["zwoelf", "sieben"]) { const next = await round(talk, [], text); assert.equal(next.phase, "completed", next.stop_reason ?? undefined); }
+});
+
 test("MR-26 two cards opened in one round, with room for one: the next round is given the one whose words are in no answer", { timeout: 180_000 }, async t => {
-  const { f, sent, keep, round } = await scripted(t);
-  await f.close();
-  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: 64_000 })) }); });
-  await f.restart();
-  const [here, there] = ["A", "B"].map(card => Array.from({ length: 19 }, (_, n) => `${card}${String(n).padStart(2, "0")} ` + "说".repeat(250))) as [string[], string[]];
+  const { sent, keep, round, f } = await scripted(t, 64_000);
+  const [here, there] = ["A", "B"].map(card => Array.from({ length: 15 }, (_, n) => `${card}${String(n).padStart(2, "0")} ` + "说".repeat(250))) as [string[], string[]];
   for (const text of here) await keep(text);
   for (const text of there) await keep(text, CARDS[1]!);
   const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!), open(CARDS[1]!)]);

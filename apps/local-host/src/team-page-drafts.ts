@@ -1,64 +1,11 @@
-import { diff } from "node:util";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeDraftSpan } from "@molis-ai/molis-work-contracts/platform/realtime";
+import { insertedText } from "@molis-ai/molis-work-host-base";
 import { homeTransaction, openExistingHomeBlockDatabase, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 export interface TeamDraft { owner: string; projectId: string | null; key: string; revision: number; text: string }
-
-const words = new Intl.Segmenter(undefined, { granularity: "word" });
-const tokens = (text: string) => Array.from(words.segment(text), part => part.segment);
-
-/** Keep unchanged words between edits as anchors. A character diff across the whole sentence
- * can match "work" to "workshop" on the other side of an unchanged shared word. */
-function additions(next: string, previous: string): Uint8Array {
-  const added = new Uint8Array(next.length);
-  const at = next.indexOf(previous);
-  if (at >= 0 && at === next.lastIndexOf(previous)) {
-    return added.fill(1, 0, at).fill(1, at + previous.length);
-  }
-  let start = 0, end = 0, removed = "";
-  function markRun() {
-    if (!removed) added.fill(1, start, end);
-    else if (end > start) {
-      // Punctuation may simply split a shared word. Only mark genuinely added code points.
-      let offset = start;
-      for (const [operation, point] of diff(Array.from(next.slice(start, end)), Array.from(removed))) {
-        if (operation === -1) continue;
-        if (operation === 1) added.fill(1, offset, offset + point.length);
-        offset += point.length;
-      }
-    }
-    removed = "";
-  }
-  for (const [operation, token] of diff(tokens(next), tokens(previous))) {
-    if (operation === -1) removed += token;
-    else if (operation === 1) end += token.length;
-    else {
-      markRun();
-      end += token.length;
-      start = end;
-    }
-  }
-  markRun();
-  return added;
-}
-
-/** Use complete word boundaries even for one inserted letter. Separators keep only the new characters. */
-export function insertedText(next: string, previous: string): string {
-  if (!previous) return next;
-  if (previous.includes(next)) return "";
-  const added = additions(next, previous);
-  let kept = "";
-  for (const { segment, index, isWordLike } of words.segment(next)) {
-    if (isWordLike) {
-      if (added.subarray(index, index + segment.length).includes(1)) kept += segment;
-    } else {
-      for (let i = 0; i < segment.length; i++) if (added[index + i]) kept += segment[i];
-    }
-  }
-  return kept;
-}
 
 const invalidRoomDraft = () => new ActionError("actions.input_invalid", "Invalid collaborative draft", { text_key: "common.error.invalid" });
 const roomScopeSql = " WHERE actor=? AND plugin=? AND install=? AND project=? AND room=?";
@@ -267,7 +214,7 @@ export function heldDraftTexts(raw: unknown): string[] {
 }
 
 export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_page_drafts'").get()) return [];
+  if (!sqliteTableExists(db, "team_page_drafts")) return [];
   const result = recoverRoomDrafts(db);
   for (const row of db.prepare("SELECT * FROM team_page_drafts WHERE actor=? ORDER BY plugin,install,project,key").iterate(LOCAL_PERSON_ACTOR_ID)) {
     const add = (field: string | null, next: string, base: string) => {
@@ -320,7 +267,7 @@ export function pendingPublications(home: string, team: string, publisher: strin
   const db = openExistingHomeBlockDatabase(home, TEAM_PUBLICATION_TABLES);
   if (!db) return [];
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_publications_pending'").get()) return [];
+    if (!sqliteTableExists(db, "team_publications_pending")) return [];
     return db.prepare("SELECT client, text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid").all(team, publisher)
       .map(row => ({ owner: "team-memory", projectId: null, key: String(row.client), revision: 1, text: String(row.text) }));
   } finally { db.close(); }

@@ -59,7 +59,7 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-chip > button:hover { background: var(--nav-press); color: var(--ink); }
   .ob-chip > button svg { width: 11px; height: 11px; }
   .ob-chip.is-gone { opacity: .5; text-decoration: line-through; }
-  .ob-chip.is-new { background: var(--accent-soft); color: var(--accent); }
+  .ob-chip.is-new { background: var(--accent-soft); color: var(--accent-strong); }
   .ob-token { display: inline; min-width: 0; padding: 0 1px; border: 0; border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 2px; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
   .ob-token:hover { border-color: var(--accent); background: var(--accent-soft); }
   .ob-token.is-editable { cursor: text; } [inert] .ob-token { border-color: transparent; }
@@ -74,7 +74,7 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-pack { display: grid; grid-template-columns: 38px minmax(0, 1fr) 16px; align-items: center; gap: 14px; min-height: 68px; padding: 12px 16px; border: 0; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--lift-1); font: inherit; text-align: start; cursor: pointer; }
   .ob-pack:hover { background: var(--surface-soft); }
   .ob-pack > svg { width: 16px; height: 16px; color: var(--faint); }
-  .ob-pack__mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); }
+  .ob-pack__mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent-strong); }
   .ob-pack__mark svg { width: 18px; height: 18px; }
   .ob-pack strong { display: block; font-size: 15px; font-weight: var(--weight-title, 600); line-height: 20px; }
   .ob-pack small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
@@ -232,9 +232,7 @@ export const ARRIVAL_STYLES = String.raw`
   .credit-tail { white-space: nowrap; }
   .credit-count { margin-left: 10px; vertical-align: .7em; font-size: 12px; font-weight: var(--weight-title, 600); line-height: 1; font-variant-numeric: tabular-nums; color: var(--amber); }
   .credit-count[hidden], .credit-running[hidden] { display: none; }
-  .credit-running { display: inline-block; width: 12px; height: 12px; margin-left: 11px; border: 1.6px solid color-mix(in srgb, var(--accent) 26%, transparent); border-top-color: var(--accent); border-radius: 50%; }
-  @media (prefers-reduced-motion: no-preference) { .credit-running { animation: credit-spin calc(2 * var(--dur-moment)) var(--ease-quint) infinite; } }
-  @keyframes credit-spin { to { transform: rotate(1turn); } }
+  .credit-running { margin-inline-start: 11px; }
   .credit-tail > .mw-kbd { min-height: 0; margin-left: 12px; padding: 2px 5px; border-radius: 5px; background: none; color: inherit; font-size: 12px; font-weight: 400; line-height: 1.2; vertical-align: .28em; opacity: 0; transition: opacity var(--dur-arrive) var(--ease-quint); }
   /* The same line as the matters page, looked at from here. Its place is fixed: what was done last stands first and the one before the person
      right under it, whichever name is shown. In a low window it moves within its own place. */
@@ -593,7 +591,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-form p { overflow-wrap: anywhere; }
 .login-sheet .account-form input[name="code"] { font-variant-numeric: tabular-nums; letter-spacing: .34em; }
 .login-sheet .account-form input[type="checkbox"] { accent-color: var(--action); margin: 0 8px 0 0; vertical-align: middle; }
-.login-sheet .account-form a { color: var(--accent); white-space: nowrap; }
+.login-sheet .account-form a { color: var(--accent-strong); white-space: nowrap; }
 @media (max-width: 760px) {
   .arrival.login-page { padding-bottom: 0; }
   .login-page .login-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(112px, 23dvh, 185px) minmax(max-content, 1fr); }

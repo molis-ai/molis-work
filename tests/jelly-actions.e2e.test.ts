@@ -21,6 +21,34 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   const open = (lang: string) => navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent(url) }, sessionId));
   await open("en");
   await stage.waitFor("document.querySelector('[data-jelly-mode=month]')?.ariaPressed === 'true'");
+  const palette = "[data-jelly-palette=uncategorized]";
+  const openColors = async () => {
+    await stage.waitFor(`document.querySelector('${palette} summary') !== null || document.querySelector('[data-jelly-day]') !== null`);
+    await stage.click("[data-jelly-act=categories]");
+    await stage.waitFor(`document.querySelector('${palette} summary')?.checkVisibility()`);
+    await stage.click(palette + " summary");
+    await stage.waitFor(`document.querySelector('${palette} [data-jelly-colour=lilac]')?.checkVisibility()`);
+  };
+  await openColors();
+  const colorRows = `(() => {
+    const points = [...document.querySelectorAll('${palette} [data-jelly-colour]')];
+    const rows = new Map();
+    for (const p of points) {
+      const y = Math.round(p.getBoundingClientRect().top);
+      rows.set(y, (rows.get(y) || 0) + 1);
+    }
+    return [...rows.values()];
+  })()`;
+  assert.deepEqual(await stage.evaluate(colorRows), [8, 8, 8]);
+  await browser.setViewport(600, 900);
+  await stage.waitFor(`(${colorRows}).length === 4`);
+  assert.deepEqual(await stage.evaluate(colorRows), [6, 6, 6, 6]);
+  await browser.setViewport(1440, 900);
+  await stage.waitFor(`(${colorRows}).length === 3`);
+  await stage.click(palette + " [data-jelly-colour=lilac]");
+  const chosen = `document.querySelector('${palette} [data-jelly-colour=lilac]')?.ariaPressed === 'true'`;
+  await stage.waitFor(chosen);
+  await stage.click("[data-jelly-act=close-categories]");
   await stage.click("[data-jelly-mode=week]");
   await stage.waitFor("document.querySelector('[data-jelly-mode=week]')?.ariaPressed === 'true'");
   assert.equal(await stage.evaluate("document.querySelector('[data-jelly-tab=notes]').textContent.trim()"), pageText("en", "jelly")("jelly.tab.notes"));
@@ -47,6 +75,9 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await browser.click("[data-directory-toggle]");
   await open("ja");
   await stage.waitFor("document.querySelector('[data-jelly-tab=notes]')?.checkVisibility()");
+  await openColors();
+  await stage.waitFor(chosen);
+  await stage.click("[data-jelly-act=close-categories]");
   await stage.click("[data-jelly-tab=notes]");
   await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
   await stage.click("[data-jelly-note]");

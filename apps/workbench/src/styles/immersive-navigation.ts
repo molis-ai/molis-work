@@ -179,7 +179,9 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench :is(.immersive-titlebar button):focus-visible { outline-offset: var(--focus-stroke-inset); }
   body.immersive-workbench ::selection { color: var(--ink); background: var(--blue-soft); }
   body.immersive-workbench :is(input, textarea) { caret-color: var(--blue); }
-  body.immersive-workbench button:disabled { cursor: default; opacity: .45; }
+  body.immersive-workbench button:disabled { cursor: default; }
+  /* Shared buttons already mute their ink and replace the active fill. */
+  body.immersive-workbench button:disabled:not(.mw-btn) { opacity: .8; }
   @media (max-width: 600px) {
     body.immersive-workbench .global-search-field input { font-size: 16px; }
     body.immersive-workbench .global-search-field kbd,

@@ -40,9 +40,9 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-node[data-mark="done"] { background: none; color: var(--green); }
   ${W} .wf-node[data-mark="you"] { background: none; }
   ${W} .wf-node[data-mark="you"]::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--tone-attention, var(--amber)); }
-  ${W} .wf-node[data-mark="running"] { position: relative; background: none; color: var(--accent); }
+  ${W} .wf-node[data-mark="running"] { position: relative; background: none; color: var(--accent-strong); }
   ${W} .wf-node[data-mark="running"]::after { content: ""; position: absolute; inset: 0; border: 1.6px solid color-mix(in srgb, var(--accent) 20%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: wf-turning 0.9s linear infinite; }
-  ${W} .wf-step[data-lit] > .wf-node { background: var(--accent-soft); color: var(--accent); }
+  ${W} .wf-step[data-lit] > .wf-node { background: var(--accent-soft); color: var(--accent-strong); }
   ${W} .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 0.7; }
   ${W} .wf-body { min-width: 0; }
   ${W} .wf-say { color: var(--ink); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }

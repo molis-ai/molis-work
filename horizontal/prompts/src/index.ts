@@ -125,6 +125,8 @@ export interface PreparedPrompt extends ResolvedPrompt {
   readonly goes_by?: { readonly cards: readonly MemoryCardRead[]; readonly names: PromptNamed };
   /** Put what those cards hold into this call: how to use it as a fixed clause, the words as fenced data (S-13). `system` and `user` are read again after it. */
   withHabits(lines: readonly string[]): void;
+  /** False while `goes_by` names cards and nobody has asked for them: such a call is not sent. */
+  readonly settled: boolean;
   /** Buffer the revisions actually sent. Only the confirmed recipient may commit them. */
   holdForRecipient(): () => void;
   recordUse(call_id?: string): void;
@@ -416,7 +418,9 @@ export class PromptRegister {
       return systemText();
     };
     const goes_by = own.prompt.memory_cards?.length && request.names ? { cards: own.prompt.memory_cards, names: request.names } : undefined;
+    let settled = !goes_by;
     const withHabits = (lines: readonly string[]) => {
+      settled = true;
       if (!lines.length) return;
       withInternal(MEMORY_HABITS);
       notice ??= selectInternal(MATERIALS_NOTICE);
@@ -435,7 +439,7 @@ export class PromptRegister {
       firstDispatch ??= call_id ?? randomUUID();
       uses.sent(use => { if (held) held.push(use); else record(use); });
     };
-    return { get system() { return systemText(); }, get user() { return data; }, withInternal, selectInternal, instructionParts, deferPages, ...(goes_by ? { goes_by } : {}), withHabits, use: own.text.use, holdForRecipient, recordUse };
+    return { get system() { return systemText(); }, get user() { return data; }, withInternal, selectInternal, instructionParts, deferPages, ...(goes_by ? { goes_by } : {}), withHabits, get settled() { return settled; }, use: own.text.use, holdForRecipient, recordUse };
   }
 
   recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {

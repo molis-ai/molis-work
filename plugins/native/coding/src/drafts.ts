@@ -25,12 +25,12 @@ export function codingDraft(context: PluginStartContext, input: CodingDraftReque
 }
 
 export function codingDrafts({ context, route }: CodingActivation): void {
-  route.action(codingWriteDraft, async ({ prompt, material, model_selection }) => {
+  route.action(codingWriteDraft, async ({ prompt, material, session_id, model_selection }) => {
     const model = context.services?.model;
     if (!model) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
     const output = OUTPUTS[prompt];
     const { materials, text_materials } = planPromptMaterials({ source: "draft", material }, "Draft material", AGENT_TEXT_MATERIAL_CHARS);
-    const answer = await model.complete({ prompt_id: prompt, data: "", materials },
+    const answer = await model.complete({ prompt_id: prompt, data: "", materials, ...(session_id ? { names: { kind: "coding_session", id: session_id } } : {}) },
       { ...(text_materials ? { text_materials } : {}), ...(model_selection ? { selection: model_selection } : {}), ...(output ? { output } : {}) });
     return { text: answer.text, truncated: answer.truncated === true, ...(answer.json_invalid ? { json_invalid: true as const } : output ? { value: answer.value } : {}),
       usage: answer.usage ? { input: answer.usage.input_tokens, output: answer.usage.output_tokens } : null };

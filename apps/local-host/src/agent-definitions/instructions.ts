@@ -1,4 +1,4 @@
-import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OwnedPrompt, PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentSkillRegistration, SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -113,8 +113,8 @@ function followedSkills(
 }
 
 /** The Host hands the notice and original data to the model in the user channel. The record identifies the notice, never the data. */
-export function materialPrompt(homeDirectory: string, prompt: OwnedPrompt, data: string, caller = prompt.prompt_id, locale?: WebLocale): PreparedPrompt {
-  return preparePrompt(homeDirectory, { ...prompt, data, caller, material_notice_offsets: [0], ...(locale ? { locale } : {}) });
+export function materialPrompt(homeDirectory: string, prompt: OwnedPrompt, data: string, caller = prompt.prompt_id, locale?: WebLocale, names?: PromptNamed): PreparedPrompt {
+  return preparePrompt(homeDirectory, { ...prompt, data, caller, material_notice_offsets: [0], ...(locale ? { locale } : {}), ...(names ? { names } : {}) });
 }
 
 /** Resolve platform text without a materials envelope, for example when choosing the rules of a judgment. */
@@ -124,6 +124,7 @@ export function platformPrompt(homeDirectory: string, prompt: OwnedPrompt, data:
 
 /** The instruction travels with its use. A retry checks authority again, but the prepared prompt counts only once. */
 export function promptRequest(prompt: PreparedPrompt, options: HostTextRequestOptions = {}) {
+  if (!prompt.settled) throw new TypeError("This prompt goes by a memory card: ask for it first (askHabits).");
   return { ...options, system: prompt.system, prepared: prompt, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
     options.signal?.throwIfAborted();
     prompt.recordUse();

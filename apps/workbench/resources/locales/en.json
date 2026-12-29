@@ -4702,6 +4702,7 @@
     "workbench.agent-assistant-prompt.assistant-arrange.title": "Arranging a space",
     "workbench.agent-assistant-prompt.assistant-delegated.title": "Delegated sub-task",
     "workbench.agent-assistant-prompt.assistant-thread.title": "Comment replies",
+    "workbench.agent-assistant-prompt.assistant-work-title.naming-reason": "Names conversations the way you like",
     "workbench.agent-assistant-prompt.assistant-work-title.used-by-1": "Assistant work list",
     "workbench.agent-assistant-prompt.assistant-work.title": "Personal work assistant",
     "workbench.agent-assistant-role.assistant-delegated.name": "Delegated sub-task",

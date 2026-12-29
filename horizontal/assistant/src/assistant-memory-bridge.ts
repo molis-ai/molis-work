@@ -450,11 +450,10 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
 }
 
 /** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
-export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: { no_earlier: boolean }; session_id?: string } | undefined {
+export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: { no_earlier: boolean }; session_id?: string } {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkIn(db, actorId, workId);
-    if (!work) return undefined;
     const session_id = work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id;
     return { ...(work.remembering ? { remembering: { no_earlier: work.remembering.no_earlier } } : {}), ...(session_id ? { session_id } : {}) };
   } finally { db.close(); }

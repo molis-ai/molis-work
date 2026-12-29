@@ -1,8 +1,9 @@
-import { LOCAL_PERSON_ACTOR_ID, actionReferenceOf, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { MemoryCardRead } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isMemorySessionBindingAction } from "@molis-ai/molis-work-contracts/services/memory";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { AssistantMemorySourcePort, MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
@@ -38,6 +39,7 @@ interface HabitsPorts {
 /** The conversation that is being named, by the runtime's id for it. `false`: it is one the person wants nothing from before in, or nobody can tell which it is. */
 async function conversationNamed({ localHost, assistantSources }: HabitsPorts, { names, plugin_id, project_id }: Asked): Promise<{ session_id?: string } | false> {
   if (!plugin_id) {
+    // The platform's own prompts name works of the Assistant's and nothing else.
     const choice = names.kind === "assistant_work" ? assistantSources?.choiceOf(LOCAL_PERSON_ACTOR_ID, names.id) : undefined;
     return !!choice && !choice.remembering?.no_earlier && (choice.session_id ? { session_id: choice.session_id } : {});
   }

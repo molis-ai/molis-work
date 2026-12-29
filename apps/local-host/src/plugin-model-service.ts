@@ -1,3 +1,4 @@
+import { askHabits } from "./memory/memory-habits.js";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,6 +123,8 @@ function completePluginModelCall(
     const team = teamPluginModelHome(home.directory);
     const injected = team ? undefined : home.completeText();
     if (injected === null) throw platformRefusal(textModelRequired());
+    await askHabits(home.directory, sent, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null });
+    dispatch.signal.throwIfAborted();
     const text = sent.user;
     // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
     const structured = dispatch.structured && pluginModelStructure(dispatch.structured);
@@ -287,6 +290,7 @@ function resolved(
       owner_id: owner,
       prompt_id: prompt.prompt_id,
       data: prompt.data,
+      ...(prompt.names ? { names: prompt.names } : {}),
       caller: owner,
       declared,
       ...(declared_methods !== undefined ? { declared_methods } : {}),

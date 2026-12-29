@@ -4347,6 +4347,7 @@
     "workbench.agent-assistant-prompt.assistant-arrange.title": "スペースの整理",
     "workbench.agent-assistant-prompt.assistant-delegated.title": "委任されたサブタスク",
     "workbench.agent-assistant-prompt.assistant-thread.title": "コメントへの返信",
+    "workbench.agent-assistant-prompt.assistant-work-title.naming-reason": "会話の名前を、あなたの好みに合わせて付けます",
     "workbench.agent-assistant-prompt.assistant-work-title.used-by-1": "アシスタントの作業一覧",
     "workbench.agent-assistant-prompt.assistant-work.title": "パーソナルワークアシスタント",
     "workbench.agent-assistant-role.assistant-delegated.name": "委任されたサブタスク",

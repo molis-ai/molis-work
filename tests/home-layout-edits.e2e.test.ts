@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import test, { type TestContext } from "node:test";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
+const chrome = sharedGoalChrome();
+const layoutBrowser = (t: TestContext) => openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+const title = "[data-home-cell-name]", body = "[data-home-cell-body]";
 const ctl = (key: string) => '[data-home-control="' + key + '"]';
 const displayed = "Array.from(document.querySelectorAll('.home-text-block'), block => [block.closest('.home-cell').querySelector('h2')?.textContent, block.querySelector('p').textContent])";
-const settled = `!document.querySelector('[data-home-status] button') && document.querySelector('[data-home-status] p')?.textContent === ${JSON.stringify(pageText("zh")("workbench.home.layout.saved"))}`;
+const saved = `document.querySelector('[data-home-status] p')?.textContent === ${JSON.stringify(pageText("zh")("workbench.home.layout.saved"))}`;
+const settled = `!document.querySelector('[data-home-status] button') && ${saved}`;
 
 // A starter page offers customization after its first layout. Exercise the actual Add text control.
-async function addText(b: Browser, navigate: () => Promise<unknown>) {
+async function addText(b: Browser) {
+  const url = b.origin + "/projects/" + b.projectId + "/";
+  const navigate = () => b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  const enter = (text: string) => b.command("Input.insertText", { text }, b.sessionId);
   await navigate();
   await b.evaluate(`molisWorkRequest("/projects/${b.projectId}/api/host/surface-home", { method: "POST", body: {layout:{change:"save",layout:{blocks:[]}}} })`);
   await navigate();
@@ -17,7 +24,13 @@ async function addText(b: Browser, navigate: () => Promise<unknown>) {
   await b.click(ctl("adjust"));
   await b.click(ctl("add:text"));
   await b.waitFor(`document.querySelector('[data-home-cell-body]') && ${settled}`);
-  return b.evaluate<string>("document.querySelector('[data-home-cell-body]').dataset.homeCellBody");
+  const id = await b.evaluate<string>("document.querySelector('[data-home-cell-body]').dataset.homeCellBody");
+  async function replace(field: string, value: string) {
+    await b.click(field);
+    await b.evaluate("document.activeElement.select()");
+    await enter(value);
+  }
+  return { id, navigate, enter, replace };
 }
 
 async function openText(b: Browser, id: string) {
@@ -27,7 +40,7 @@ async function openText(b: Browser, id: string) {
 }
 
 test("Home keeps later text while a previous field is still saving", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null);
+  const b = await layoutBrowser(t);
   if (!b) return;
   const text = pageText("zh");
   // Delay delivery of a real response. All reads, edits, invalidations and persistence still go through the project route.
@@ -52,12 +65,7 @@ test("Home keeps later text while a previous field is still saving", { timeout: 
       return response;
     };
   })()` }, b.sessionId);
-  const home = b.origin + "/projects/" + b.projectId + "/";
-  const navigate = () => b.navigate(() => b.command("Page.navigate", { url: home }, b.sessionId));
-  const enter = (value: string) => b.command("Input.insertText", { text: value }, b.sessionId);
-  const title = "[data-home-cell-name]", body = "[data-home-cell-body]";
-  const saved = `document.querySelector('[data-home-status] p')?.textContent === ${JSON.stringify(text("workbench.home.layout.saved"))}`;
-  const id = await addText(b, navigate);
+  const { id, navigate, enter, replace } = await addText(b);
   await b.evaluate("window.edits = []");
   await b.click(title);
   await enter("本週の予定");
@@ -78,9 +86,7 @@ test("Home keeps later text while a previous field is still saving", { timeout: 
   // The first response can also arrive while the next field is still focused.
   await b.setViewport(390, 900, true);
   await openText(b, id);
-  await b.click(title);
-  await b.evaluate("document.activeElement.select()");
-  await enter("下周计划");
+  await replace(title, "下周计划");
   await b.evaluate("window.slow = true");
   await b.click(body);
   await b.waitFor("typeof window.releaseEdit === 'function'");
@@ -116,9 +122,7 @@ test("Home keeps later text while a previous field is still saving", { timeout: 
 
   const lines = "\n\n  第一项   说明\n\n\n次の項目\n<draft>\n";
   await openText(b, id);
-  await b.click(body);
-  await b.evaluate("document.activeElement.select()");
-  await enter(lines);
+  await replace(body, lines);
   // The change waits for the press. The control must stay under the pointer until release.
   const point = await b.evaluate<{ x: number; y: number }>(`(async () => {
     const button = document.querySelector('${ctl("layout:done")}');
@@ -144,13 +148,9 @@ test("Home keeps later text while a previous field is still saving", { timeout: 
 });
 
 test("retrying a failed layout read keeps subsequent edits without repeating an undo or reset", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null);
+  const b = await layoutBrowser(t);
   if (!b) return;
-  const body = "[data-home-cell-body]";
-  const home = b.origin + "/projects/" + b.projectId + "/";
-  const navigate = () => b.navigate(() => b.command("Page.navigate", { url: home }, b.sessionId));
-  const id = await addText(b, navigate);
-  await b.waitFor(`document.querySelector('${body}')`);
+  const { id, navigate, enter, replace } = await addText(b);
   const intercept = () => b.evaluate(`(()=>{
     const send = window.fetch;
     window.changes = [];
@@ -180,9 +180,7 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
       })()`);
     } else await b.click(".home-edit[role=toolbar] " + ctl("layout:" + action));
     await b.waitFor("typeof window.failChange === 'function'");
-    await b.click(body);
-    await b.evaluate("document.activeElement.select()");
-    await b.command("Input.insertText", { text: draft }, b.sessionId);
+    await replace(body, draft);
     await b.click(ctl("layout:done"));
     await b.evaluate("window.failChange()");
     await b.waitFor(`document.querySelector('${ctl("layout:retry")}')`);
@@ -208,12 +206,8 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
     await b.evaluate("window.changes = []; window.blocked = 'reset'; window.failChange = null; window.applyFirst = true");
     await b.click(".home-edit[role=toolbar] " + ctl("layout:reset"));
     await b.waitFor("typeof window.failChange === 'function'");
-    await b.click("[data-home-cell-name]");
-    await b.evaluate("document.activeElement.select()");
-    await b.command("Input.insertText", { text: "待确认" }, b.sessionId);
-    await b.click(body);
-    await b.evaluate("document.activeElement.select()");
-    await b.command("Input.insertText", { text: "保留这段文字" }, b.sessionId);
+    await replace(title, "待确认");
+    await replace(body, "保留这段文字");
     await b.click(ctl("layout:done"));
     await b.evaluate("window.failChange()");
     await b.waitFor(`document.querySelector('${ctl("layout:retry")}')`);
@@ -224,7 +218,7 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
     assert.deepEqual(await b.evaluate("changes.filter(c => c !== 'read')"), ["reset"]);
     await b.click(body);
     await b.evaluate("document.activeElement.selectionStart = document.activeElement.selectionEnd = document.activeElement.value.length");
-    await b.command("Input.insertText", { text: "！" }, b.sessionId);
+    await enter("！");
     await b.click(ctl("layout:" + choice));
     await b.waitFor(choice === "save-new" ? settled : "!document.querySelector('[data-home-status] button') && !document.querySelector('.home-text-block')");
     await b.click(ctl("layout:done"));
@@ -241,44 +235,46 @@ test("retrying a failed layout read keeps subsequent edits without repeating an 
   assert.equal(await b.evaluate("document.querySelectorAll('.home-text-block').length"), 0);
 });
 
+// A second window changes the same layout before the first learns the result of its save.
+async function saveElsewhere(b: Browser, mode: "not-sent" | "applied" | "conflict" | "title") {
+  await b.evaluate(`(() => {
+    const send = window.fetch, previous = document.activeElement.value;
+    const mode = "${mode}";
+    window.requests = [];
+    let first = true;
+    window.fetch = async (url, init) => {
+      if (!String(url).endsWith("/api/host/surface-home") || typeof init?.body !== "string") return send(url, init);
+      const data = JSON.parse(init.body);
+      if (data.layout) requests.push(data.layout.change);
+      if (!first || data.layout?.change !== "save") return send(url, init);
+      first = false;
+      if (mode !== "not-sent" && !(await send(url, init)).ok) throw new Error("First edit failed");
+      const blocks = data.layout.layout.blocks, block = blocks.find(row => row.kind === "text");
+      if (mode === "title") block.body = "别处的正文";
+      else {
+        if (mode === "not-sent") block.body = previous;
+        if (mode === "conflict") block.body = "另一处编辑的正文";
+        block.name = "另一处改的标题 " + mode;
+        blocks.push({ kind: "text", id: crypto.randomUUID(), name: "新文本块", body: mode });
+      }
+      const headers = new Headers(init.headers);
+      headers.set("x-molis-work-idempotency-key", crypto.randomUUID());
+      window.otherSaved = (await send(url, { ...init, headers, body: JSON.stringify(data) })).ok;
+      throw new TypeError("Lost reply");
+    };
+  })()`);
+}
+
 test("retrying a save preserves concurrent changes and never repeats an acknowledged field", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null);
+  const b = await layoutBrowser(t);
   if (!b) return;
-  const home = b.origin + "/projects/" + b.projectId + "/";
-  const navigate = () => b.navigate(() => b.command("Page.navigate", { url: home }, b.sessionId));
-  const id = await addText(b, navigate);
-  await b.waitFor("document.querySelector('[data-home-cell-body]')");
-  for (const mode of ["not-sent", "applied", "conflict"]) {
+  const { id, navigate, enter } = await addText(b);
+  for (const mode of ["not-sent", "applied", "conflict"] as const) {
     if (mode !== "not-sent") await openText(b, id);
-    const body = "[data-home-cell-body]";
     await b.click(body);
-    await b.evaluate(`(() => {
-      const send = window.fetch, field = document.activeElement;
-      const previous = field.value;
-      field.select();
-      window.requests = [];
-      let intercepted = false;
-      window.fetch = async (url, init) => {
-        if (!String(url).endsWith("/api/host/surface-home") || typeof init?.body !== "string") return send(url, init);
-        const data = JSON.parse(init.body);
-        if (data.layout) requests.push(data.layout.change);
-        if (data.layout?.change !== "save" || intercepted) return send(url, init);
-        intercepted = true;
-        if ("${mode}" !== "not-sent" && !(await send(url, init)).ok) throw new Error("First edit failed");
-        // A second client saves a new title and adds a block before the first client learns its outcome.
-        const blocks = data.layout.layout.blocks, block = blocks.find(row => row.kind === "text");
-        if ("${mode}" === "not-sent") block.body = previous;
-        if ("${mode}" === "conflict") block.body = "另一处编辑的正文";
-        block.name = "另一处改的标题 ${mode}";
-        blocks.push({ kind: "text", id: crypto.randomUUID(), name: "新文本块", body: "${mode}" });
-        // Independent saves have distinct submission IDs, including when the first response is lost.
-        const headers = new Headers(init.headers);
-        headers.set("x-molis-work-idempotency-key", crypto.randomUUID());
-        window.otherSaved = (await send(url, { ...init, headers, body: JSON.stringify(data) })).ok;
-        throw new TypeError("Offline");
-      };
-    })()`);
-    await b.command("Input.insertText", { text: "本人修改 " + mode }, b.sessionId);
+    await b.evaluate("document.activeElement.select()");
+    await saveElsewhere(b, mode);
+    await enter("本人修改 " + mode);
     await b.click(ctl("layout:done"));
     await b.waitFor(`document.querySelector('${ctl("layout:retry")}')`);
     assert.equal(await b.evaluate("window.otherSaved"), true);
@@ -302,37 +298,18 @@ test("retrying a save preserves concurrent changes and never repeats an acknowle
 });
 
 test("a layout retry also protects a later edit to a field changed in another window", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null);
+  const b = await layoutBrowser(t);
   if (!b) return;
-  const home = b.origin + "/projects/" + b.projectId + "/";
-  const navigate = () => b.navigate(() => b.command("Page.navigate", { url: home }, b.sessionId));
-  const id = await addText(b, navigate);
+  const { id, navigate, enter } = await addText(b);
   const position = await b.evaluate<number>(`molisWorkRequest("/projects/${b.projectId}/api/host/surface-home", {method:"POST",body:{layout:{change:"read"}}}).then(answer => 1 + answer.layout.blocks.findIndex(block => block.id === "${id}"))`);
-  const title = "[data-home-cell-name]", body = "[data-home-cell-body]";
   await b.waitFor(`document.querySelector('${title}')`);
-  await b.evaluate(`(() => {
-    const send = window.fetch;
-    let first = true;
-    window.fetch = async (url, init) => {
-      if (!first || !String(url).endsWith("/api/host/surface-home") || typeof init?.body !== "string") return send(url, init);
-      const data = JSON.parse(init.body);
-      if (data.layout?.change !== "save") return send(url, init);
-      first = false;
-      await send(url, init);
-      data.layout.layout.blocks.find(row => row.kind === "text").body = "别处的正文";
-      // Independent saves have distinct submission IDs, including when the first response is lost.
-      const headers = new Headers(init.headers);
-      headers.set("x-molis-work-idempotency-key", crypto.randomUUID());
-      window.updatedElsewhere = (await send(url, { ...init, headers, body: JSON.stringify(data) })).ok;
-      throw new TypeError("Lost reply");
-    };
-  })()`);
+  await saveElsewhere(b, "title");
   await b.click(title);
-  await b.command("Input.insertText", { text: "第一行\n第二行" }, b.sessionId);
+  await enter("第一行\n第二行");
   await b.click(body);
-  await b.waitFor(`window.updatedElsewhere !== undefined && document.querySelector('${ctl("layout:retry")}')`);
-  assert.equal(await b.evaluate("window.updatedElsewhere"), true);
-  await b.command("Input.insertText", { text: "本窗口的新正文" }, b.sessionId);
+  await b.waitFor(`window.otherSaved !== undefined && document.querySelector('${ctl("layout:retry")}')`);
+  assert.equal(await b.evaluate("window.otherSaved"), true);
+  await enter("本窗口的新正文");
   await b.click(ctl("layout:done"));
   await b.click(ctl("layout:retry"));
   await b.waitFor(`document.querySelector('${ctl("layout:save-new")}')`);
@@ -347,13 +324,9 @@ test("a layout retry also protects a later edit to a field changed in another wi
 });
 
 test("Home retries a rejected oversized field with the corrected text, keeping other changes", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null);
+  const b = await layoutBrowser(t);
   if (!b) return;
-  const home = b.origin + "/projects/" + b.projectId + "/";
-  const navigate = () => b.navigate(() => b.command("Page.navigate", { url: home }, b.sessionId));
-  const body = "[data-home-cell-body]", title = "[data-home-cell-name]";
-  const enter = (text: string) => b.command("Input.insertText", { text }, b.sessionId);
-  await addText(b, navigate);
+  const { navigate, enter, replace } = await addText(b);
   await b.evaluate(`(() => {
     const send = window.fetch;
     window.saves = [];
@@ -380,9 +353,7 @@ test("Home retries a rejected oversized field with the corrected text, keeping o
   assert.equal(await b.evaluate("document.querySelector('[data-home-cell-body]').value === '字'.repeat(2_800_000)"), true);
   const hint = await b.evaluate("document.querySelector('[data-home-status] p')?.textContent");
   await enter("周三");
-  await b.click(body);
-  await b.evaluate("document.activeElement.select()");
-  await enter("逐项核对");
+  await replace(body, "逐项核对");
   await b.click(ctl("layout:done"));
   await b.click(retry);
   await b.waitFor(`saves.length === 2 && ${settled} && !document.querySelector('.home-edit[role=toolbar]')`);

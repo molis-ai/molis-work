@@ -20,7 +20,7 @@ export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMem
 export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-parts.js";
 
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
-export { MEMORY_UNFILED, memoryBoardRow } from "./memory-cards.js";
+export { MEMORY_UNFILED } from "./memory-cards.js";
 export type {
   MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";

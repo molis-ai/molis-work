@@ -1,4 +1,4 @@
-import { memoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory-cards";
 import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 
 /** The 「记忆」 page and the block beside it look at the same memories, so they share one reading of them (116-3). */

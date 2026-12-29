@@ -6,10 +6,11 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import {
-  isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions, memoryBoardRow,
+  isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions,
   type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse,
   type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory-cards";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import {
   decodePreferenceSetting, MEMORY_SETTING_KEYS, memoryErrors, memorySettingActions,

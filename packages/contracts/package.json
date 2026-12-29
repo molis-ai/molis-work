@@ -378,6 +378,10 @@
       "types": "./dist/services/memory.d.ts",
       "import": "./dist/services/memory.js"
     },
+    "./services/memory-cards": {
+      "types": "./dist/services/memory-cards.d.ts",
+      "import": "./dist/services/memory-cards.js"
+    },
     "./services/memory-erase": {
       "types": "./dist/services/memory-erase.d.ts",
       "import": "./dist/services/memory-erase.js"

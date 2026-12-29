@@ -4080,26 +4080,24 @@ async function sceneDraftPage(t: import("node:test").TestContext, locale = "en",
     preview: initial, record: { title: { literal: "Adopted" }, target: { kind: "project", project_id: "p" }, request, adoption_id: "already" },
     status: { apply_steps: [{ part_id: "a", state: "not_started" }, { part_id: "b", state: "skipped", reason: "not_selected" }] },
   }), "snapshot");
-  return { field, type, click, applies, previews, resolve, choose, choices, snapshot, applied, accepted, events,
+  return { words, field, type, click, applies, previews, resolve, choose, choices, snapshot, applied, accepted, events,
     error: () => doc.querySelector("[data-scene-error]")! };
 }
 
-for (const [locale, next, apply, message] of [
-  ["zh", "下一项", "应用选中的 2 项", "这项修改还没进入预览。请点击「重新预览」，或取消勾选这一项。"],
-  ["en", "Next", "Apply 2 selected", "This edit isn’t in the preview yet. Select “Update preview” or uncheck this setting."],
-  ["ja", "次へ", "選択した 2 件を適用", "この変更はまだプレビューに反映されていません。「プレビューを更新」を押すか、この項目のチェックを外してください。"],
-] as const) test("Scene review returns to a selected edit before applying, " + locale, async t => {
+for (const locale of ["zh", "en", "ja"]) test("Scene review returns to a selected edit before applying, " + locale, async t => {
   const ui = await sceneDraftPage(t, locale);
   ui.type("Keep  this\nline");
   ui.choose(1, false);
   assert.equal(ui.field().value, "Keep  this\nline");
   ui.choose(1, true);
-  await ui.click(next);
+  await ui.click(ui.words("workbench.scene.next"));
   assert.equal(ui.field().value, "Before b");
-  await ui.click(apply);
+  await ui.click(ui.words("workbench.scene.apply", { n: 2 }));
   assert.equal(ui.applies.length, 0);
   assert.equal(ui.previews.length, 0);
-  assert.equal(ui.error().textContent, message);
+  assert.equal(ui.error().textContent, ui.words("workbench.scene.preview-edit-first"));
+  const refresh = doc.querySelectorAll("details button").find(button => button.textContent === ui.words("workbench.scene.refresh"));
+  assert.ok(refresh && !refresh.disabled && ui.error().textContent.includes(refresh.textContent));
   assert.equal(ui.field().value, "Keep  this\nline");
   assert.equal(ui.field().closest("details")!.open, true);
   assert.ok(doc.activeElement === ui.field());
@@ -4203,7 +4201,7 @@ test("Scene review leaves a malformed value in the editor until it can be previe
   ui.type('{"count":');
   await ui.click("Update preview");
   assert.equal(ui.field().value, '{"count":');
-  assert.equal(ui.error().textContent, "The proposed value has the wrong format. Edit it or skip this setting.");
+  assert.equal(ui.error().textContent, ui.words("workbench.scene.invalid_proposal"));
   assert.equal(ui.previews.length, 0);
   ui.type('{"count":2}');
   await ui.click("Update preview");
@@ -4212,7 +4210,7 @@ test("Scene review leaves a malformed value in the editor until it can be previe
   assert.equal(ui.applies[0]!.preview_id, "preview2");
 });
 
-async function startSceneTarget(t: import("node:test").TestContext, locale: string, review: string) {
+async function startSceneTarget(t: import("node:test").TestContext, locale: string) {
   const ui = await sceneDraftPage(t, locale, "Before a", true);
   const radios = doc.querySelectorAll("[data-scene-main] fieldset input");
   const choose = (kind: string) => {
@@ -4223,37 +4221,34 @@ async function startSceneTarget(t: import("node:test").TestContext, locale: stri
   const type = (text: string) => { title.value = text; title.dispatchEvent(new FakeEvent("input")); };
   choose("new_project");
   type("A");
-  await ui.click(review);
+  await ui.click(ui.words("workbench.scene.preview"));
   return { ...ui, title, type, choose };
 }
 
-for (const [locale, review, apply, changed, kind] of [
-  ["zh", "逐项查看", "应用选中的 2 项", "应用范围或项目名已更改。请再点一次「逐项查看」。", "new_project"],
-  ["en", "Review settings", "Apply 2 selected", "The destination or project name changed. Select “Review settings” again.", "current_project"],
-  ["ja", "項目ごとに確認", "選択した 2 件を適用", "適用先またはプロジェクト名が変わりました。もう一度「項目ごとに確認」を押してください。", "personal"],
-] as const) test("Scene target uses the latest destination after a late reply, " + locale, async t => {
-  const ui = await startSceneTarget(t, locale, review);
+for (const [locale, kind] of [["zh", "new_project"], ["en", "current_project"], ["ja", "personal"]] as const) test("Scene target uses the latest destination after a late reply, " + locale, async t => {
+  const ui = await startSceneTarget(t, locale);
   if (kind === "new_project") ui.type(" B  Team ");
   else ui.choose(kind);
   await ui.resolve("Before a");
   assert.equal(ui.title.isConnected, true);
   assert.equal(ui.title.value, kind === "new_project" ? " B  Team " : "A");
   assert.equal(ui.title.hidden, kind !== "new_project");
-  assert.equal(ui.error().textContent, changed);
+  assert.equal(ui.error().textContent, ui.words("workbench.scene.target-changed"));
+  assert.ok(ui.error().textContent.includes(ui.words("workbench.scene.preview")));
   assert.equal(ui.events.length, 0);
   assert.equal(ui.applies.length, 0);
-  await ui.click(review);
+  await ui.click(ui.words("workbench.scene.preview"));
   await ui.resolve("Before a");
   assert.deepEqual(ui.previews.map(p => (p.body as { target: unknown }).target), [
     { kind: "new_project", display_name: "A" }, kind === "new_project" ? { kind, display_name: "B  Team" } : { kind },
   ]);
   assert.deepEqual(ui.events, ["/projects/p/api/blueprints/events?id=preview3"]);
-  await ui.click(apply);
+  await ui.click(ui.words("workbench.scene.apply", { n: 2 }));
   assert.deepEqual(ui.applies.map(a => a.preview_id), ["preview3"]);
 });
 
 test("Scene target can retry a failed preview and return to the submitted choice", async t => {
-  const ui = await startSceneTarget(t, "en", "Review settings");
+  const ui = await startSceneTarget(t, "en");
   ui.type("B");
   ui.previews[0]!.pending.reject(new Error("offline"));
   await flush();

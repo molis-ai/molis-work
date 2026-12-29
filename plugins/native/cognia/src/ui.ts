@@ -136,7 +136,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   .plugin-stage-back { display: flex; gap: 2px; font-size: 13px; font-family: inherit; width: auto; height: var(--control-h); padding-inline: 4px; }
   .cognia-sources[aria-expanded=true] { color: var(--accent-strong); font-weight: 600; }
   .cognia-sources small { font-size: 12px; }
-  [data-cognia-more], [data-cognia-bar=editor] details { margin-right: -5px; }
+  [data-cognia-bar] > details { margin-right: -5px; }
 }
 .cognia-steps {
   display: flex; align-items: center; font-variant-numeric: tabular-nums;

@@ -20,8 +20,8 @@ function mountCogniaWorkbench(root: HTMLElement): void {
     `<button type="button" class="mw-btn mw-btn--ghost${cls}" data-cognia-action="${action}"${extra ? " " + extra : ""}>${icon(glyph)}<span>${label}</span></button>`;
   mountPluginStage(root, { label: "Cognia", dataset: "cognia", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree cognia-list" data-cognia="directory">
-      ${renderPageHead({ title: uiText.text("cognia.directory.name"), actions: renderButton({ label: uiText.text("cognia.action.import"), icon: "upload", variant: "primary", attrs: { "data-cognia-action": "import" } }),
-        more: { id: "cognia-page-more", help: true, items: renderMenuItem({ label: uiText.text("cognia.action.add"), iconName: "plus", attrs: { "data-cognia-action": "add" } }) } })}
+      ${renderPageHead({ title: uiText.text("cognia.directory.name"), actions: renderButton({ label: uiText.text("cognia.action.add"), icon: "plus", variant: "secondary", attrs: { "data-cognia-action": "add" } }),
+        more: { id: "cognia-page-more", help: true, items: renderMenuItem({ label: uiText.text("cognia.action.import"), iconName: "upload", attrs: { "data-cognia-action": "import" } }) } })}
       <div class="cognia-find" data-cognia-find hidden>
         <div class="cognia-query"><label class="cognia-search">${icon("search")}<textarea class="mw-input" rows="1" data-fit data-draft-kept data-cognia-search spellcheck="false" aria-label="${uiText("cognia.search.label")}" placeholder="${uiText("cognia.search.placeholder")}"></textarea></label><div data-cognia-ask-slot></div></div>
         <div class="cognia-filters"><select class="mw-select" data-cognia-domain aria-label="${uiText("cognia.field.domain")}"><option value="">${uiText("cognia.filter.all-domains")}</option></select><select class="mw-select" data-cognia-source aria-label="${uiText("cognia.field.source")}"><option value="">${uiText("cognia.filter.all-sources")}</option></select><span data-cognia-count></span>${
@@ -58,8 +58,10 @@ function mountCogniaWorkbench(root: HTMLElement): void {
           </details>
         </div>
         <div class="cognia-bar-set" data-cognia-bar="draft" hidden>
-          <button type="button" class="mw-btn mw-btn--ghost" data-cognia-action="delete-draft">${uiText("cognia.draft.remove")}</button>
           <button type="button" class="mw-btn mw-btn--primary" data-cognia-action="save-draft">${uiText("cognia.draft.save")}</button>
+          <details class="plugin-stage-more"><summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("cognia.action.more")}">${icon("more")}</summary>
+            <div class="plugin-stage-more-actions">${stageButton(uiText("cognia.draft.remove"), "delete-draft", "trash", "", "data-stage-danger")}</div>
+          </details>
         </div>
         <div class="cognia-bar-set" data-cognia-bar="editor" hidden>
           <button type="submit" class="mw-btn mw-btn--primary" form="cognia-editor" data-cognia-save disabled></button>

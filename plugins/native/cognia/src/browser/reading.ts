@@ -139,7 +139,14 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: numb
   { refresh, quiet, from, trail }: { refresh?: AbortSignal; quiet?: boolean; from?: Place; trail?: Place[] } = {}): Promise<void> {
   const result = await withOpening(page, signal => readMaterial(page, id, revision, signal), { refresh, quiet });
   // What the page reads by itself never takes a sheet that was being written on since.
-  if (!result || page.editing && (refresh || quiet || from && (page.editing.saving || unsaved(page) && page.drafts.state !== "ready"))) return;
+  if (!result || page.editing && (refresh || quiet)) return;
+  if (from && page.editing) {
+    if (page.editing.saving) return;
+    if (unsaved(page) && page.drafts.state !== "ready") {
+      notice(page, uiText.text("cognia.edit.not-kept"));
+      return;
+    }
+  }
   if (refresh) { showMaterial(page, result.value, revision, true); return; }
   page.trail = trail ?? (from ? [...page.trail, from] : []);
   showMaterial(page, result.value, revision);
@@ -377,10 +384,11 @@ function putAway(page: CogniaPage): void {
   editorForm(page).replaceChildren();
 }
 
-/** Cancel and Back: words not saved yet are given up only on the person's say. */
+/** Back keeps a stored draft. Explicit discard or a draft that could not be kept requires confirmation. */
 export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<void> {
   const editing = page.editing;
   if (!editing || editing.saving) return;
+  page.opening?.abort();
   const top = editorForm(page).scrollTop;
   if (unsaved(page) && (discard || page.drafts.state !== "ready")) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
@@ -389,6 +397,7 @@ export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<v
     if (editing.id) markRead(page, editing.id);
   } else if (unsaved(page)) page.host.showToast(uiText.text("cognia.edit.kept"));
   putAway(page);
+  notice(page, "");
   const reading = page.cur;
   if (reading && editing.id) { showMaterial(page, reading, page.fixedRevision); restore(page, { top }); }
   else fold(page);

@@ -282,6 +282,7 @@
     "cognia.edit.keeps-yours": "Your edits will be kept when you import this material again.",
     "cognia.edit.merged": "The text was also edited elsewhere. Both sets of changes have been merged.",
     "cognia.edit.title-kept": "The title was changed to “{title}” elsewhere. Your title was kept.",
+    "cognia.edit.not-kept": "Your edits haven’t been backed up yet. Save a new version before opening the source.",
     "cognia.edit.kept": "Your unsaved edits are preserved and will restore next time you edit",
     "cognia.edit.discard": "Discard unsaved changes?",
     "cognia.edit.discard-note": "Any unsaved edits will be lost.",

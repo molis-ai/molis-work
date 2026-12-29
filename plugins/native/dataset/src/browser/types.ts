@@ -1,5 +1,5 @@
 import type { DatasetTaken } from "../actions.js";
-import type { DatasetColumn, DatasetEditedCell, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
+import type { DatasetColumn, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { UiClientScope as Scope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -76,10 +76,10 @@ export interface Removal {
   /** The column as the page showed it, or the row with its cells. */
   readonly column?: Column;
   readonly row?: Row;
-  /** What the cells on the page said in the column removed, by row. */
+  /** Values at removal, keyed by row for a column and by column for a row. */
   readonly cells: Readonly<Record<string, string>>;
-  /** The cells typed in and not stored when it went; they go back over what the Host kept. */
-  readonly typed: readonly DatasetEditedCell[];
+  /** Only what a preceding save did not store goes back over what the Host kept. */
+  typed: Readonly<Record<string, string>>;
   /** What the Host took out, and the version it left. */
   kept?: { readonly taken: DatasetTaken; readonly version: number };
   /** The save that took it out got no answer, so what it held is not here. */

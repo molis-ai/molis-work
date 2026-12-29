@@ -2,7 +2,6 @@ import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DatasetTaken } from "../actions.js";
 import type { DatasetTable } from "../contract.js";
-import { editedCells } from "./editor.js";
 import { datasetUrl, showRefreshFailure, toastText, uiText } from "./page.js";
 import type { Dataset, DatasetPage, Removal } from "./types.js";
 
@@ -24,6 +23,13 @@ export async function catchUp(page: DatasetPage, written: Pick<DatasetTable, "id
   return s.selected?.id === written.id;
 }
 
+/** Compare only the removed cells, including rows the page is adding in the same write. */
+export function pendingCells({ id, column, cells }: Pick<Removal, "id" | "column" | "cells">, before: Pick<Dataset, "rows">) {
+  const stored = column ? Object.fromEntries(before.rows.map(item => [item.id, item.cells[id] ?? ""]))
+    : before.rows.find(item => item.id === id)?.cells ?? {};
+  return Object.fromEntries(Object.entries(cells).filter(([key, value]) => value !== (Object.hasOwn(stored, key) ? stored[key] : "")));
+}
+
 /** Says a column or row was removed, with one press to have the same one back. Called while it is still on the page. */
 export function offerPutBack(page: DatasetPage, open: Dataset, kind: "column" | "row", id: string): void {
   const { s } = page, draft = page.readDraft();
@@ -31,11 +37,9 @@ export function offerPutBack(page: DatasetPage, open: Dataset, kind: "column" | 
   const row = kind === "row" ? draft.rows.find(item => item.id === id) : undefined;
   if (!row && !column) return;
   const list = column ? draft.columns : draft.rows, at = list.findIndex(item => item.id === id);
-  const removal: Removal = s.removal = {
-    table: open.id, id, before: list.slice(0, at).map(item => item.id), column, row,
-    cells: column ? Object.fromEntries(draft.rows.map(item => [item.id, item.cells?.[id] ?? ""])) : {},
-    typed: s.read ? editedCells(s.read, draft).filter(cell => column ? cell.column_id === id : cell.row_id === id) : [],
-  };
+  const cells = column ? Object.fromEntries(draft.rows.map(item => [item.id, item.cells[id] ?? ""])) : row!.cells;
+  const removal: Removal = s.removal = { table: open.id, id, before: list.slice(0, at).map(item => item.id), column, row,
+    cells, typed: pendingCells({ id, column, cells }, s.read ?? open) };
   const message = column
     ? toastText(uiText.text("dataset.column.removed", { name: column.name }), () => uiText.text("dataset.column.removed-at", { n: numberArg(at + 1, "decimal") }))
     : uiText.text("dataset.row.removed", { row: numberArg(open.at.start + at + 1, "decimal") });
@@ -45,11 +49,10 @@ export function offerPutBack(page: DatasetPage, open: Dataset, kind: "column" | 
 }
 
 /** What the Host took out, with what the person had typed there and not stored yet. */
-function whole({ taken }: NonNullable<Removal["kept"]>, { id, column, row, cells, typed }: Removal): DatasetTaken {
+function whole({ taken }: NonNullable<Removal["kept"]>, { id, column, typed }: Removal): DatasetTaken {
   return column
-    ? { columns: taken.columns.filter(item => item.id === id).map(item => ({ ...item, name: column.name, type: column.type,
-      cells: { ...item.cells, ...Object.fromEntries(typed.map(({ row_id }) => [row_id, cells[row_id] ?? ""])) } })), rows: [] }
-    : { columns: [], rows: taken.rows.filter(item => item.id === id).map(item => ({ ...item, cells: { ...item.cells, ...Object.fromEntries(typed.map(({ column_id }) => [column_id, row?.cells?.[column_id] ?? ""])) } })) };
+    ? { columns: taken.columns.filter(item => item.id === id).map(item => ({ ...item, name: column.name, type: column.type, cells: { ...item.cells, ...typed } })), rows: [] }
+    : { columns: [], rows: taken.rows.filter(item => item.id === id).map(item => ({ ...item, cells: { ...item.cells, ...typed } })) };
 }
 
 async function putBack(page: DatasetPage, removal: Removal): Promise<void> {

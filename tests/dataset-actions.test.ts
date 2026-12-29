@@ -1983,6 +1983,80 @@ test("DPRV-05 the pager follows the rows for the filter in the field", async t =
   assert.equal(cells()[0], "North");
 });
 
+const typeCell = (cell: DatasetDomNode, value: string) => {
+  cell.value = value;
+  cell.dispatchEvent({ type: "input" });
+};
+
+for (const [count, index] of [[2, 1], [2, 0], [1, 0]] as const) {
+  test(`DPRV-06 undo column ${index + 1} of ${count} keeps the row typed just before deletion`, async t => {
+    const f = await mountDatasetClient(t);
+    const db = openDatasetStore(f.testHome.home, f.project.project_id);
+    t.after(() => db.close());
+    const original = db.importCsv(f.a.id, count === 2 ? "Name,Note\nFirst,Remember" : "Name\nFirst");
+    const column = original.columns[index]!.id;
+    const rows = () => f.bench.querySelectorAll("[data-dataset-row]");
+    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+    await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && rows().length === 1, "open table");
+    db.edit(f.a.id, { read_version: original.version, rows: [{ id: original.rows[0]!.id, cells: { [column]: "别处填入" } }] });
+    f.bench.querySelector("[data-dataset-add-row]")!.click();
+    const row = rows()[1]!, values = ["Second", "New note\n第二行"].slice(0, count);
+    row.querySelectorAll("[data-cell]").forEach((cell, i) => typeCell(cell, values[i]!));
+    f.bench.querySelectorAll("[data-column-remove]")[index]!.click();
+    await f.wait(() => f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved" && db.get(f.a.id).columns.length === count - 1, "row and deletion saved together");
+    const removed = db.get(f.a.id);
+    assert.deepEqual(removed.rows.map(item => item.id), [original.rows[0]!.id, row.dataset.rowId]);
+    f.toasts.at(-1)!.undo!();
+    await f.wait(() => f.bench.querySelectorAll("[data-column-name]").length === count, "undo shown");
+    const restored = db.get(f.a.id);
+    assert.deepEqual(restored.columns.map(item => item.id), original.columns.map(item => item.id));
+    assert.equal(restored.rows[0]!.cells[column], "别处填入");
+    assert.deepEqual(restored.columns.map(item => restored.rows[1]!.cells[item.id]), values);
+    assert.deepEqual(rows()[1]!.querySelectorAll("[data-cell]").map(cell => cell.value), values);
+  });
+}
+
+for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], ["column", "lost"]] as const) {
+  test(`DPRV-06 undo a ${remove} after reverting or clearing cells during a save with a ${receipt} receipt`, async t => {
+    const release = Promise.withResolvers<void>();
+    t.after(() => release.resolve());
+    let waiting = false, restores = 0;
+    const f = await mountDatasetClient(t, { intercept: async (_url, init, next) => {
+      const answer = await next();
+      if (init.method === "POST") {
+        if ((init.body as { restore?: unknown }).restore) restores++;
+        if (!waiting) {
+          waiting = true;
+          await release.promise;
+          if (receipt === "lost") throw Object.assign(new Error("no answer"), { recovery: "check_result" });
+        }
+      }
+      return answer;
+    } });
+    const db = openDatasetStore(f.testHome.home, f.project.project_id);
+    t.after(() => db.close());
+    db.importCsv(f.a.id, "Name,Note\nFirst,Remember");
+    const rows = () => f.bench.querySelectorAll("[data-dataset-row]");
+    const note = (index: number) => rows()[index]!.querySelectorAll("[data-cell]")[1]!;
+    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+    await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && rows().length === 1, "open table");
+    f.bench.querySelector("[data-dataset-add-row]")!.click();
+    typeCell(rows()[1]!.querySelector("[data-cell]")!, "Second");
+    typeCell(note(0), "Changed");
+    typeCell(note(1), "To clear");
+    await f.wait(() => waiting, "first receipt held");
+    assert.equal(toCsv(db.get(f.a.id)), "Name,Note\nFirst,Changed\nSecond,To clear");
+    typeCell(note(0), "Remember");
+    typeCell(note(1), "");
+    f.bench.querySelectorAll(`[data-${remove}-remove]`)[1]!.click();
+    f.toasts.at(-1)!.undo!();
+    release.resolve();
+    await f.wait(() => restores === 1 && f.bench.querySelectorAll("[data-cell]").length === 4, "undo after save");
+    assert.equal(toCsv(db.get(f.a.id)), "Name,Note\nFirst,Remember\nSecond,");
+    assert.deepEqual([note(0).value, note(1).value], ["Remember", ""]);
+  });
+}
+
 async function openWithSharedRowAndColumnId(t: test.TestContext) {
   const f = await mountDatasetClient(t);
   const elsewhere = <T,>(write: (store: ReturnType<typeof openDatasetStore>) => T) => {

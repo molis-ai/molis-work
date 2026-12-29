@@ -6,6 +6,7 @@ import type { DatasetEditedCell, DatasetTable } from "../contract.js";
 import type { DatasetTaken } from "../actions.js";
 import { appendMoreButton, datasetUrl, required, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
+import { pendingCells } from "./undo.js";
 
 const sameColumn = (a: Column, b: Column) => a.name === b.name && a.type === b.type;
 type Table = { readonly columns: readonly Column[]; readonly rows: readonly Row[] };
@@ -28,7 +29,7 @@ const addedRows = (before: readonly Row[], after: readonly Row[]) => {
 };
 
 /** The cells of rows already in `before` whose value the person changed since then. */
-export const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
+const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
   const rows = new Map(before.rows.map(row => [row.id, row]));
   return after.rows.flatMap(row => {
     const was = rows.get(row.id);
@@ -130,6 +131,14 @@ function createSaver(page: DatasetPage) {
         const touched = new Set([...addedRows(read.rows, draft.rows), ...cells.map(cell => cell.row_id)]);
         const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
         const { removal } = s, taking = removal !== null && removal.table === savingId && !removal.kept && !(removal.column ? draft.columns : draft.rows).some(item => item.id === removal.id);
+        // A removal made during this save can include a cell cleared or changed back since sending.
+        // Without an answer the Host may hold either version, so keep edits against both.
+        const followRemoval = (answered: boolean) => {
+          const later = s.removal;
+          if (!later || later === removal || later.table !== savingId || seq !== s.editorSeq) return;
+          const typed = pendingCells(later, draft);
+          later.typed = answered ? typed : { ...later.typed, ...typed };
+        };
         const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[]; removed?: DatasetTaken }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
           columns, removed_columns: kept && read.columns.filter(column => !kept.has(column.id)).map(column => column.id),
@@ -137,7 +146,10 @@ function createSaver(page: DatasetPage) {
           removed_rows: removed,
           ...(taking ? { keep_removed: true } : {}),
         }).catch((error: unknown) => {
-          if (taking && unanswered(error)) removal.lost = true;
+          if (unanswered(error)) {
+            if (taking) removal.lost = true;
+            followRemoval(false);
+          }
           throw error;
         });
         scope.assertCurrent();
@@ -155,6 +167,7 @@ function createSaver(page: DatasetPage) {
           : await page.readAgain().catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
+        followRemoval(true);
         page.bringIn(saved, read, draft);
         void page.loadTotals();
         if (s.saveNote) page.showNote("");

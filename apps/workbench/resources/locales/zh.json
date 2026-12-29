@@ -9005,7 +9005,7 @@
     "workbench.project-settings-folds.these-files-can-t-be-deleted-cleanly-right": "暂时无法删除项目文件",
     "workbench.project-settings-folds.user-data-created-molis-work": "用户数据 · 在 Molis Work 中创建",
     "workbench.project-settings-folds.view-project-id-database-location": "查看项目标识与数据库位置。",
-    "workbench.project-settings-folds.which-runtime-project-s-new-sessions-run-default": "此项目新建的终端任务将使用所选工具。选择“默认 AI 工具”时，沿用全局设置。",
+    "workbench.project-settings-folds.which-runtime-project-s-new-sessions-run-default": "此项目新建的终端任务将使用所选工具。选择「默认 AI 工具」时，沿用全局设置。",
     "workbench.project-settings-folds.work-rules": "工作规则",
     "workbench.project-settings-pages.back-workbench": "返回工作台",
     "workbench.project-settings-pages.project-settings": "空间配置",

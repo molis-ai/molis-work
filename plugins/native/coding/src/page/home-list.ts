@@ -1,4 +1,4 @@
-import { escapeHtml, formatDirectoryDate, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, formatDirectoryDate, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { underWay, waitsOnPerson, type CodingSessionState } from "../projection.js";
 import { CODING_SESSION_MARKS, sessionLabel, sessionTitleFor } from "../words.js";
 
@@ -84,9 +84,9 @@ export const savedListHtml = (results: readonly SavedResult[]): string => result
 
 /** Ways in for someone who has nothing to pick up here: each fills the box, and nothing starts by itself. */
 const STARTERS = [
-  { label: () => uiText("coding.starter.fix-tests"), prompt: () => uiText("coding.starter.fix-tests-prompt"), way: "execute" },
-  { label: () => uiText("coding.starter.add-tests"), prompt: () => uiText("coding.starter.add-tests-prompt"), way: "execute" },
-  { label: () => uiText("coding.starter.map-project"), prompt: () => uiText("coding.starter.map-project-prompt"), way: "discuss" },
+  { icon: "check", label: () => uiText("coding.starter.fix-tests"), prompt: () => uiText("coding.starter.fix-tests-prompt"), way: "execute" },
+  { icon: "list", label: () => uiText("coding.starter.add-tests"), prompt: () => uiText("coding.starter.add-tests-prompt"), way: "execute" },
+  { icon: "code", label: () => uiText("coding.starter.map-project"), prompt: () => uiText("coding.starter.map-project-prompt"), way: "discuss" },
 ] as const;
 
 /** Where a conversation nobody has begun would work, as the project's folders say. */
@@ -96,5 +96,5 @@ export interface WelcomePlace { readonly name: string; readonly writes: boolean 
 export function welcomeHtml(place: WelcomePlace | null): string {
   const lede = !place ? uiText.text("coding.welcome.no-folder") : place.writes ? uiText.text("coding.welcome.lede", { folder: place.name, read: uiText.text("coding.intent.discuss"), edit: uiText.text("coding.intent.execute") }) : uiText.text("coding.welcome.lede-reading", { folder: place.name });
   return `<div class="coding-welcome" data-coding-welcome><h2>${uiText("coding.welcome.title")}</h2><p>${escapeHtml(lede)}</p><p>${uiText("coding.welcome.examples")}</p><ul>${STARTERS.map(one =>
-    `<li><button type="button" class="mw-btn mw-btn--ghost" data-coding-prompt="${one.prompt()}" data-coding-prompt-way="${one.way}">${one.label()}</button></li>`).join("")}</ul></div>`;
+    `<li><button type="button" class="mw-btn mw-btn--ghost" data-coding-prompt="${one.prompt()}" data-coding-prompt-way="${one.way}">${icon(one.icon)}<span>${one.label()}</span>${icon("chevron-right")}</button></li>`).join("")}</ul></div>`;
 }

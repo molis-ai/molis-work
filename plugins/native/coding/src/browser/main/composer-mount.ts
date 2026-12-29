@@ -312,14 +312,16 @@ export function mountCodingComposer(page: Page, id: string) {
   }
   refs.images = images;
   refs.nextRound = () => drawNextRound(page);
+  const side = document.documentElement.hasAttribute("data-page-side");
   refs.composer = window.molisComposer(q("[data-coding-input]"), {
     kind: "ai", entry: "session", labels: refs.composerLabels, sources: true,
+    ...(side ? { placement: "local" } : {}),
     ...(id ? { draft: { adapter: refs.draft.adapter(id) } } : {}),
     // The words go on screen the moment they are sent (input-receipts.ts), so the box starts afresh: words that did not arrive come back.
     newDraftOnSend: { checking: readText("coding.sent.checking"), restore: readText("coding.sent.restore"), returnToDraft: readText("coding.sent.return-to-draft") },
     receiver: () => {
       // Until the front page has a conversation to begin, the bar is the Assistant's (one input, O3).
-      if (!s.current) return null;
+      if (side || !s.current) return null;
       const session = s.sessionOnShow ? s.state.sessions.find(item => item.session_id === s.current) : undefined;
       // 「发给」 lists the latest few other sessions too; picking one opens it as its row in the list would (§10.4).
       const others = s.state.sessions.filter(item => item.session_id !== s.current && !item.unstarted).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, OTHERS)

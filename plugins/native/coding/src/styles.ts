@@ -368,6 +368,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 /* What there is to say before anything was begun: what it does without asking, and a few ways in. */
 .coding-welcome { width:min(100%, var(--coding-reading)); margin:auto auto 0; padding:0 0 16px; text-align:left; animation:craft-rise var(--dur-move) var(--ease-quint); }
 .coding-home .coding-welcome { margin:24px 0 0; }
+.coding-home-back svg+svg,.coding-title>svg,.coding-welcome button svg { display:none; }
 .coding-welcome h2 { margin:0 0 8px; font-size:24px; line-height:32px; font-weight:var(--weight-title,600); letter-spacing:-.02em; color:var(--ink); }
 .coding-welcome > p { max-width:56ch; margin:0; color:var(--muted); font-size:14px; line-height:1.6; }
 .coding-welcome ul { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0; padding:0; list-style:none; }
@@ -380,6 +381,40 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 }
 
 
+/* The side block already names the conversation. Keep the list and rename actions in reach. */
+[data-page-side] {
+  .coding-dialogue { padding:0; }
+  [data-coding-workbench] :is(.mw-btn,.mw-toggle,.coding-pull) { min-height:var(--compact-h); }
+  .mw-layout-primitives .coding-dialogue-head { gap:4px; padding:6px 12px; }
+  .coding-identity { flex:1 1 108px; gap:3px; }
+  .coding-input .mw-composer__foot .mw-btn--icon-only { width:var(--compact-h); min-width:var(--compact-h); height:var(--compact-h); }
+  .coding-identity-copy { flex-wrap:nowrap; align-items:center; gap:6px; }
+  .coding-head-actions { gap:2px; }
+  .coding-title,.coding-home-back,.coding-head-actions .mw-btn { display:inline-flex; align-items:center; justify-content:center; width:var(--compact-h); min-width:var(--compact-h); height:var(--compact-h); padding:0; color:var(--muted); border:0; box-shadow:none; cursor:pointer; }
+  .coding-home-back svg:first-child,.coding-title>span { display:none; }
+  .coding-home-back svg+svg,.coding-title>svg,.coding-welcome button svg { display:block; flex:none; width:14px; height:14px; }
+  .coding-input .mw-composer__start:has([data-composer-control=look-only]:only-child) {
+    .mw-composer__more { display:none; }
+    .mw-composer__controls { display:contents; }
+    [data-composer-control] { padding-inline:6px; min-width:0; overflow:hidden; border-color:transparent; box-shadow:none; }
+  }
+  .coding-title-field { width:100%; }
+  .coding-identity:has(.coding-title-field) { flex-basis:100%; }
+  .coding-workspace-chip { order:-1; }
+  .coding-turns[data-coding-welcoming] {
+    order:1;
+    ~ .coding-composer { margin-bottom:0; }
+    ~ .coding-composer .mw-composer__input:not(#mw-composer) { min-height:72px; font-size:14px; }
+    .coding-prep-line { min-height:var(--compact-h); }
+    .coding-prep:not([data-attention=true]) .coding-prep-line { padding:0; background:none; }
+    .coding-welcome { order:1; margin:8px 0; }
+    .coding-welcome>h2,.coding-welcome>p:first-of-type { display:none; }
+    .coding-welcome>p { font-size:12px; }
+    .coding-welcome ul { display:grid; gap:8px; margin-top:12px; }
+    .mw-btn[data-coding-prompt] { width:100%; justify-content:flex-start; min-height:var(--compact-h); height:auto; padding:4px 0; gap:8px; border:0; box-shadow:none; font-size:13px; font-weight:var(--weight-body); text-align:start; white-space:normal; }
+    .coding-welcome button svg:last-child { margin-left:auto; color:var(--muted); }
+  }
+}
 .coding-title { max-width:100%; padding:2px 6px; overflow:hidden; border:0; border-radius:var(--r-control,8px); background:none; color:inherit; font:inherit; text-align:start; text-overflow:ellipsis; white-space:nowrap; cursor:text; }
 .coding-title:hover { background:var(--nav-hover); }
 .coding-title:focus-visible { outline:var(--focus-stroke); outline-offset:var(--focus-stroke-inset); }

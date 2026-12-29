@@ -216,6 +216,64 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   assert.equal(docListeners.get('visibilitychange')?.size ?? 0, 0);
 });
 
+test('PCSYNC-20 a late project list cannot reopen a dismissed trash dialog or replace the latest result', async () => {
+  const root = new Element(), text = pageText('en');
+  const first = Promise.withResolvers<unknown>(), second = Promise.withResolvers<unknown>();
+  const hidden = Promise.withResolvers<unknown>();
+  const item = (recycled: boolean) => ({ items: [{ project_id: 'p', display_name: 'Review', canChange: true, recycled }] });
+  const requests: string[] = [];
+  const replies = [() => first.promise, () => second.promise, () => item(true), () => hidden.promise,
+    () => Promise.reject(new Error('offline')), () => item(false)];
+  const read = async (path: string, init: { method: string }) => {
+    if (path === '/api/sync') return { available: true, device: {}, policy: { spaceId: 's', revision: 1, selections: [] },
+      collections: [], unavailable: [], progress: { selected: 0 } };
+    requests.push(init.method + ' ' + path);
+    return replies.shift()!();
+  };
+  const opened: Element[] = [];
+  class DialogElement extends Element {
+    showModal() { opened.push(this); }
+    close() { this.listeners.get('close')!(); }
+    remove() { this.isConnected = false; }
+    focus() {}
+  }
+  const find = (el: Element, label: string): Element | undefined =>
+    el.textContent === label ? el : el.children.map(child => find(child, label)).find(Boolean);
+  root.getClientRects = () => root.hidden ? [] : [{}];
+  browserModule('settings/sync/entry', {
+    document: { body: new Element(), createElement: () => new DialogElement(), querySelector: () => null, addEventListener() {} },
+    MutationObserver: class { disconnect() {} }, crypto, t: { text }, numberArg, URLSearchParams,
+    molisWorkRequest: Object.assign(read, { show(el: Element, error: Error) { el.textContent = error.message; } }),
+  }).mount(root);
+  await settle();
+  const open = root.querySelector('[data-sync-projects]').listeners.get('click')!;
+  const error = root.querySelector('[data-sync-error]');
+  open(); open(); open();
+  await settle();
+  assert.ok(find(opened[0]!, 'Restore project'));
+  find(opened[0]!, text('common.control.cancel'))!.listeners.get('click')!();
+  assert.equal(opened[0]!.isConnected, false);
+  first.resolve(item(false));
+  second.reject(new Error('old request'));
+  await settle();
+  assert.equal(opened.length, 1);
+  assert.equal(error.hidden, true);
+  open();
+  root.hidden = true;
+  hidden.resolve(item(true));
+  await settle();
+  assert.equal(opened.length, 1);
+  root.hidden = false;
+  open();
+  await settle();
+  assert.equal(error.hidden, false);
+  assert.equal(error.textContent, 'offline');
+  open();
+  await settle();
+  assert.ok(find(opened[1]!, 'Move to trash'));
+  assert.deepEqual(requests, Array(6).fill('GET /api/settings/projects/recycle'));
+});
+
 test('sync progress, sizes and counts are whole sentences with the language\'s own digits', async () => {
   const state = { available:true, running:true, device:{automatic:false}, policy:{spaceId:'s',revision:1,selections:[]},
     collections:[], unavailable:[], transfer:{done:1_200_000,total:5_000_000}, quota:{usedBytes:1_234_567,limitBytes:1_000_000_000},

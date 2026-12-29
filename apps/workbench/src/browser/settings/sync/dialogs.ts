@@ -193,12 +193,15 @@ interface Project {
   canChange: boolean;
 }
 export function bindProjects({ root, space, request, error }: SyncPage, { sheet, button }: Dialogs, refresh: () => Promise<void>) {
+  let latest = 0;
   root.querySelector<HTMLElement>("[data-sync-projects]")!.addEventListener("click", async () => {
+    const reading = ++latest;
+    const spaceId = space();
+    const current = () => reading === latest && root.isConnected && space() === spaceId && root.getClientRects().length > 0;
     try {
-      const spaceId = space();
       const response = await request<{ items: Project[] }>("/recycle", undefined, "GET", "/api/settings/projects");
+      if (!current()) return;
       const body = node("div");
-      if (!root.isConnected || space() !== spaceId) return;
       if (!response.items.length) body.append(node("p", "settings-muted", readText("workbench.settings-sync-projects.no-projects")));
       const renderRow = (row: HTMLElement, item: Project) => {
         const operationId = crypto.randomUUID();
@@ -257,7 +260,7 @@ export function bindProjects({ root, space, request, error }: SyncPage, { sheet,
       }
       sheet("workbench.settings-sync-projects.project-recycle-bin", body, []);
     } catch (failure) {
-      showSyncError(error, failure);
+      if (current()) showSyncError(error, failure);
     }
   });
 }

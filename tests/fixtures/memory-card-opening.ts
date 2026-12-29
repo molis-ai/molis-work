@@ -10,6 +10,15 @@ export const memoryLookup = (service: Pick<MemoryService, "list">, caller: Memor
   },
 });
 
+/** The actual memory materials, in order and including repeats. Tool receipts alone are not delivery. */
+export function recalledMemories(request: { messages: { content: string | { type: string; text?: string }[] }[] }) {
+  return request.messages.flatMap(({ content }) => {
+    const texts = typeof content === "string" ? [content] : content.flatMap(block => block.type === "text" ? block.text ?? "" : []);
+    return texts.flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"'))
+      .map(line => JSON.parse(line) as { memory: { id: string; scope: string }; text: string }));
+  });
+}
+
 /** What a scripted model asks for to open what is on no card. */
 export const OPENS_UNFILED = { name: "list-memories", input: { card_id: "unfiled" } } as const;
 /** Whether a tool has answered in this conversation yet. */

@@ -12,14 +12,14 @@ import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
+import { recalledMemories } from "./fixtures/memory-card-opening.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // 116-4: a card an AI opens is brought by the runtime, whole, and stays with the conversation: given again as each later round starts, asked for anew.
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", CARDS = ["notices", "working", "naming"].map(id => `system.assistant/conversation/${id}`);
 type Block = { type?: string; text?: string };
 /** The words of memories in a request, as often as they are said. */
-const words = (request: CodingProviderRequest) => (request.messages as { content: string | Block[] }[]).flatMap(({ content }) => typeof content === "string" ? [content] : content.flatMap(block => block.type === "text" ? block.text ?? "" : []))
-  .flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"')).map(line => (JSON.parse(line) as { text: string }).text));
+const words = (request: CodingProviderRequest) => recalledMemories(request).map(entry => entry.text);
 const answers = (request: CodingProviderRequest) => JSON.stringify((request.messages as { content: string | Block[] }[]).flatMap(({ content }) => typeof content === "string" ? [] : content.filter(block => block.type === "tool_result")));
 
 for (const who of ["assistant", "coding"] as const) test(`what ${who} opens is given whole however much it is, stays for the rounds after it and after a compaction, and is out once the person takes it back`, { timeout: 180_000 }, async t => {

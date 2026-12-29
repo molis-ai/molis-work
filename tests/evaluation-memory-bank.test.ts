@@ -8,6 +8,7 @@ import { answerInRoom, type RoomModel } from "@molis-ai/molis-work-app-local-hos
 import { EVALUATION_BANK, EVALUATION_BANK_NEEDS, memoriesGiven, recallFailed } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
+import { recalledMemories } from "./fixtures/memory-card-opening.js";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
 
 // 116-4: the questions about using memory. Each is done in a real room by a model that follows a script, so what is under test is what the room
@@ -46,15 +47,7 @@ async function answered(t: TestContext, sample: EvaluationSampleView, calls: rea
     assert.ok(call?.id && call.name === name);
     const reply = blocks("user").find(block => block.type === "tool_result" && block.tool_use_id === call.id);
     assert.ok(reply?.content && !reply.is_error);
-    for (const { role, content } of messages) {
-      if (role !== "user") continue;
-      const texts = typeof content === "string" ? [content] : content.flatMap(block => block.type === "text" ? block.text ?? [] : []);
-      for (const text of texts) for (const line of text.split("\n")) {
-        if (!line.startsWith('{"source":"memory-recall"')) continue;
-        const data = JSON.parse(line) as { memory: { id: string }; text: string };
-        recalled.set(data.memory.id, data.text);
-      }
-    }
+    for (const entry of recalledMemories({ messages: messages.filter(m => m.role === "user") })) recalled.set(entry.memory.id, entry.text);
     return typeof reply.content === "string" ? reply.content : reply.content.map(piece => piece.text).join("");
   });
   return { answer, told, recalled, home: room.home };
@@ -82,10 +75,7 @@ for (const sample of QUESTIONS) {
     assert.deepEqual(Object.fromEntries([...directory.cards.map(card => [card.card_id, card.count] as const), [MEMORY_UNFILED, directory.unfiled] as const].sort()),
       Object.fromEntries([...wanted].map(([card, memories]) => [card, memories.length] as const).sort()));
     assert.ok(wanted.size >= 5 && kept.length >= 20, "there is something to choose from");
-    // The script opens no card: what it was given is what was chosen for the round, which goes by the words shared with the question.
-    const given = answer.memories!.map(memory => memory.text), needs = needsOf(sample);
-    assert.ok(given.every(text => kept.some(memory => memory.text === text)));
-    for (const need of needs) assert.equal(given.includes(need), rankTextCandidates(sample.task!.turns.join("\n"), [need]).length > 0, need);
+    assert.deepEqual(answer.memories, [], "the script opens no card, so it was given nothing of what is on them");
   });
 }
 
@@ -103,11 +93,11 @@ test("116-4: a memory the Assistant opened itself counts as given, and the direc
   const onCard = seeded(sample.task!.setup!).filter(memory => memory.card === card).map(memory => memory.text), given = answer.memories!.map(memory => memory.text);
   assert.ok(onCard.every(text => given.includes(text)), "all that was on the card it opened");
   assert.equal(new Set(answer.memories!.map(memory => memory.memory_id)).size, given.length, "each once, however often it came");
-  // The recall asked the room's model too, and the room keeps no key (S-evaluation-isolation).
+  // The room keeps no key of the model it asks (S-evaluation-isolation).
   for (const file of readdirSync(home, { recursive: true, encoding: "utf8" }).map(name => join(home, name))) if (statSync(file).isFile()) assert.ok(!readFileSync(file).includes(KEY), `${file} holds the model's key`);
 });
 
-test("116-4: a memory only named to the model was not handed over, and a recall that failed is told from one that found nothing or was not to look", () => {
+test("116-4: a memory only named to the model was not handed over, and a look-up that failed is told from one that found nothing", () => {
   type Work = Parameters<typeof memoriesGiven>[0];
   const record = (record_id: string, fact: string, stage: string, more: object = {}) => ({ record_id, fact, stage, outcome: "succeeded", subjects: [], detail: {}, ...more }) as unknown as Work["records"][number];
   const listed = { items: [{ memory_id: "with-words", text: "先写清口径" }, { memory_id: "only-named" }, { memory_id: "in-a-request" }] };
@@ -120,6 +110,7 @@ test("116-4: a memory only named to the model was not handed over, and a recall 
   const recalled = (retrieval: string) => recallFailed({ records: [record("recalled", "agent.memory", "recalled", { detail: { retrieval } })] });
   assert.deepEqual(["ready", "none", "skip", "cancelled"].map(recalled), [false, false, false, false]);
   assert.deepEqual(["failed", "timeout", "unavailable"].map(recalled), [true, true, true]);
+  assert.deepEqual(["succeeded", "failed"].map(outcome => recallFailed({ records: [record("looked", "agent.tool", "list-memories", { outcome })] })), [false, true]);
 });
 
 test("116-4: the memory to be checked first is told apart when the Assistant opens its card", { timeout: 120_000 }, async t => {

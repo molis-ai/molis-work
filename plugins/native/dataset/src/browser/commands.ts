@@ -10,7 +10,7 @@ import type { Dataset, DatasetPage, Failure, Place } from "./types.js";
 import type { DatasetRecord } from "../contract.js";
 
 type Reply = { dataset: DatasetRecord };
-type Replaced = Reply & { replaced_version_id?: string };
+type Replaced = Reply & { replaced_version_id?: string; undo_skipped?: boolean };
 
 /** The import route takes the table bound the Manifest declares: a larger request is refused before anything is written. */
 const bodyBytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body)).byteLength;
@@ -144,23 +144,30 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
 }
 
 /** Says the table was replaced. What was there was kept as a version, so one press has it back (Decision 60: undone, not confirmed first). */
-function sayReplaced(page: DatasetPage, id: string, message: string, version: string | undefined): void {
+function sayReplaced(page: DatasetPage, message: string, { dataset: { id, version: written }, replaced_version_id: version }: Replaced): void {
   if (!version) { page.showNote(message); return; }
   page.showNote("");
-  page.host.showToast(message, { duration: "long", undo: () => void takeVersion(page, id, version).then(async () => {
-    page.showNote(uiText.text("dataset.version.rolled-back"));
+  page.host.showToast(message, { duration: "long", undo: () => void page.work.inTurn(async () => {
+    const result = await takeVersion(page, id, version, written);
+    if (result.undo_skipped) {
+      page.host.showToast(uiText.text("dataset.undo.changed", { title: datasetDisplayTitle(result.dataset) }));
+      await catchUp(page, result.dataset);
+    } else if (page.s.selected?.id === id) page.showNote(uiText.text("dataset.version.rolled-back"));
+    else page.host.showToast(uiText.text("dataset.version.rolled-back"));
     await page.loadList();
   }).catch((error: unknown) => page.showFailure(error)) });
 }
 
 /** Puts a version in the table's place; the open editor follows when it still shows this table. */
-async function takeVersion(page: DatasetPage, id: string, versionId: string | undefined): Promise<Replaced> {
+async function takeVersion(page: DatasetPage, id: string, versionId: string | undefined, undoOf?: number): Promise<Replaced> {
+  page.scope.assertCurrent();
   const { s } = page, seq = s.editorSeq;
   const shown = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === id;
   const { reply, table } = await page.replacing(async () => {
     if (shown()) await page.save();
-    const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId });
-    return { reply, table: shown() ? await page.readRows(id) : null };
+    page.scope.assertCurrent();
+    const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId, ...(undoOf === undefined ? {} : { undo_of: undoOf }) });
+    return { reply, table: shown() && !reply.undo_skipped ? await page.readRows(id) : null };
   });
   page.scope.assertCurrent();
   if (table && shown()) await page.fillEditor(table);
@@ -175,14 +182,15 @@ function importOptions({ el }: DatasetPage): Pick<CsvBody, "restore_export_quote
   return restore ? { restore_export_quotes: true } : {};
 }
 
-async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<CsvBody | null>): Promise<{ table: Dataset; version?: string } | null> {
+async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<CsvBody | null>): Promise<{ table: Dataset; reply: Replaced } | null> {
   return page.replacing(async () => {
     await page.save();
     if (!current()) return null;
     const body = await readBody();
     if (!body || !current()) return null;
-    const { replaced_version_id: version } = await page.request<Replaced>("POST", datasetUrl(page, id, "/import-csv"), body);
-    return { table: await page.readRows(id), ...(version ? { version } : {}) };
+    // The next read can already include a different writer's changes. Count and undo only this import.
+    const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/import-csv"), body);
+    return { table: await page.readRows(id), reply };
   });
 }
 
@@ -197,7 +205,7 @@ async function importPasted(page: DatasetPage, button: HTMLElement, { id }: Data
     await page.fillEditor(taken.table);
     page.scope.assertCurrent();
     page.submitted(id, "csvInput", csv);
-    sayReplaced(page, id, uiText.text("dataset.import.done", { count: taken.table.row_count }), taken.version);
+    sayReplaced(page, uiText.text("dataset.import.done", { count: taken.reply.dataset.rows.length }), taken.reply);
     await page.loadList();
   }));
 }
@@ -239,7 +247,7 @@ async function importFile(page: DatasetPage, input: HTMLInputElement, file: File
     await page.loadList();
     if (s.selected?.id !== id || !page.scope.alive) return;
     input.value = "";
-    sayReplaced(page, id, uiText.text("dataset.import.done", { count: taken.table.row_count }), taken.version);
+    sayReplaced(page, uiText.text("dataset.import.done", { count: taken.reply.dataset.rows.length }), taken.reply);
   } catch (error) {
     if (!current()) return;
     if ((error as Failure).code === "dataset.conflict") s.saveError = error;
@@ -301,8 +309,8 @@ async function saveVersion(page: DatasetPage): Promise<void> {
 
 async function rollBack(page: DatasetPage, versionId: string | undefined): Promise<void> {
   const id = page.s.selected!.id;
-  const { replaced_version_id: version } = await takeVersion(page, id, versionId);
-  sayReplaced(page, id, uiText.text("dataset.version.rolled-back"), version);
+  const reply = await takeVersion(page, id, versionId);
+  sayReplaced(page, uiText.text("dataset.version.rolled-back"), reply);
   await page.loadList();
 }
 

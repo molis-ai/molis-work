@@ -141,9 +141,8 @@ function tableChange<I, O>(definition: ActionDefinition<I, O>, resultId?: string
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   createActionDefinition<InferActionInput<S>, O>(`dataset.${name}`, operation, { title, description,
     ...(operation !== "query" ? { invalidates: name === "snapshot" ? ["view:directory"] : tableTopics,
-      // A snapshot is kept beside the table and leaves its version as it was, so it names the table without a new one. Rows that were all there
-      // before leave it too: appending says a new version only when it wrote one.
-      ...(name === "delete" ? { removes_subject: true as const } : { result_subject: name === "snapshot" ? { id: "version.dataset_id" } : { id: "dataset.id", revision: name === "rows.append" ? "revision" : "dataset.version" } }) } : {}),
+      // A snapshot names the table but does not change it. A repeated append or a stale Undo reports no revision either.
+      ...(name === "delete" ? { removes_subject: true as const } : { result_subject: name === "snapshot" ? { id: "version.dataset_id" } : { id: "dataset.id", revision: name === "rows.append" || name === "rollback" ? "revision" : "dataset.version" } }) } : {}),
     ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("dataset.artifacts.pin", "dataset", "数据表", [...write, "artifact:write"]);
 
@@ -171,12 +170,14 @@ export const datasetActions = {
   delete: define<{ ok: true }>()("delete", "删除数据表", "Permanently delete a table and its local rollback snapshots. Fixed versions remain in Artifacts. For a new table, pass discard_version from creation to refuse deletion after changes.", "destructive", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true } })),
   generate: define<{ dataset: DatasetRecord }>()("columns.add", "手动添加列", "Append a text column locally using prompt as its name, with a default for blank input. No model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
   generateAi: define<{ dataset: DatasetRecord }>()("columns.ai", "由 AI 命名并添加列", "Send only the naming request to the configured text model. Append the proposed text column to the latest table, preserving changes made while waiting. A failed call adds nothing.", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
-  import: define<Replaced>()("import", "导入 CSV", "Replace all columns and rows with CSV headers and data. Preserve apostrophes by default. If existing content is replaced, use replaced_version_id with dataset.rollback to undo.", "local_write",
+  import: define<Replaced>()("import", "导入 CSV", "Replace all columns and rows with CSV headers and data. Preserve apostrophes by default. To undo, pass replaced_version_id as version_id and dataset.version as undo_of to dataset.rollback.", "local_write",
     object({ ...identity, csv: text, restore_export_quotes: { type: "boolean", description: "Set to true only for an unedited CSV from the current dataset.export to remove one protective apostrophe from formula-like headers and cells. Leave unset for other sources." } }, ["id", "csv"]), replaced),
   export: define<{ dataset: DatasetRecord; csv: string }>()("export", "导出 CSV", "Return the current table and CSV for spreadsheet use. The CSV adds one protective apostrophe before formula-like text, including text already prefixed with apostrophes. For reimport, use dataset.import with restore_export_quotes set to true.", "query", object({ id }), object({ dataset: record, csv: text })),
   versions: withResultItems(define<Page<DatasetVersionRecord>>()("versions", "版本列表", "Page through the local snapshots of a table with their stable version IDs.", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })), { list: "items", id: "id" }),
   snapshot: define<{ version: DatasetVersionRecord }>()("snapshot", "保存历史版本", "Save a local snapshot of the current table for later rollback.", "local_write", object({ ...identity, note: text }, ["id"]), object({ version: snapshot })),
-  rollback: define<Replaced>()("rollback", "恢复历史版本", "Restore the table from a saved local snapshot. Keep the fixed versions and all other snapshots. The table as it was is kept as one more: replaced_version_id.", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), replaced),
+  rollback: define<Replaced & { revision?: number; undo_skipped?: true }>()("rollback", "恢复历史版本", "Restore a saved snapshot. Keep fixed versions and all other snapshots. To undo a replacement, supply both version_id and undo_of from its result. If undo_skipped is true, the table was left unchanged. Omit undo_of only for an explicit restore from history.", "local_write",
+    object({ ...identity, version_id: id, undo_of: { ...version, description: "The dataset.version returned with replaced_version_id by the write being undone, never a later read." } }, ["id", "version_id"]),
+    object({ ...replaced.properties, revision: version, undo_skipped: { const: true } }, ["dataset"])),
   searchEntries: datasetSearchActions.entries,
   directoryList: defineDirectoryListAction("dataset.directory.list", read),
   presentation: datasetPresentationValues,
@@ -279,7 +280,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bindActionHandler(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset, true) }; })),
     bindActionHandler(datasetActions.versions, (input) => read(store => store.versionPage(input.id, input))),
     bindActionHandler(datasetActions.snapshot, (input) => write(store => ({ version: store.saveVersion(input.id, input.note) }))),
-    bindActionHandler(datasetActions.rollback, (input) => write(store => store.replacing(input.id, () => store.rollback(input.id, input.version_id)))),
+    bindActionHandler(datasetActions.rollback, (input) => write(store => store.restoreVersion(input.id, input.version_id, input.undo_of))),
     bindActionHandler(datasetActions.artifactPin, pin, { availability: publishable }),
     bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, _caller, value, requestId) => {
       if (!isFixedArtifact(artifact))

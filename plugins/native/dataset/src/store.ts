@@ -474,10 +474,30 @@ export class DatasetStore {
     }));
   }
 
+  /** Undo applies to just the change that kept the snapshot. An explicit restore from history has no such condition. */
+  restoreVersion(id: string, versionId: string, undoOf?: number) {
+    return this.atomically(() => {
+      const target = this.snapshot(id, versionId);
+      if (undoOf !== undefined && (target.version + 1 !== undoOf || this.table(id).version !== undoOf)) {
+        return { dataset: this.get(id), undo_skipped: true as const };
+      }
+      const restored = this.replacing(id, () => this.applySnapshot(id, target));
+      return { ...restored, revision: restored.dataset.version };
+    });
+  }
+
   rollback(id: string, versionId: string): DatasetRecord {
+    return this.applySnapshot(id, this.snapshot(id, versionId));
+  }
+
+  private snapshot(id: string, versionId: string): DatasetRecord {
     const row = this.db.get("SELECT snapshot_json FROM dataset_versions WHERE dataset_id = ? AND id = ?", [id, versionId]);
     const target = row && JSON.parse(String(row.snapshot_json)) as DatasetRecord | undefined;
     if (!target) throw datasetErrors.not_found("Dataset snapshot not found", { key: "dataset.error.version-not-found" });
+    return target;
+  }
+
+  private applySnapshot(id: string, target: DatasetRecord): DatasetRecord {
     return this.update(id, {
       title: target.title,
       description: target.description,

@@ -110,6 +110,37 @@ test("Dataset CSV restoration is explicit, validates the flag and keeps the repl
   assert.equal(toCsv((await bound.invoke(actions.rollback, { id, version_id: restored.replaced_version_id })).dataset), guarded);
 });
 
+test("Dataset Undo applies only to the replacement still in effect, while history always restores explicitly", async t => {
+  const { invoke } = await fixture(t);
+  const { id } = (await invoke("create")).dataset;
+  await invoke("import", { id, csv: "Name\nFirst" });
+  const written = await invoke("import", { id, csv: "Name\nSecond" });
+  const version_id = written.replaced_version_id;
+  assert.ok(version_id);
+  await invoke("append", { id, rows: [{ cells: { Name: "Later" } }] });
+  const current = (await invoke("get", { id })).dataset;
+  const history = await invoke("versions", { id });
+  for (const undo_of of [written.dataset.version, current.version]) {
+    const result = await invoke("rollback", { id, version_id, undo_of });
+    assert.deepEqual(result.dataset, current, "neither the stale receipt nor a later read can erase the new row");
+    assert.equal(result.undo_skipped, true);
+    assert.equal(result.revision, undefined);
+    assert.deepEqual(await invoke("versions", { id }), history);
+  }
+  await assert.rejects(invoke("rollback", { id, version_id, undo_of: 0 }), { code: "actions.input_invalid" });
+  await assert.rejects(invoke("rollback", { id, version_id: "missing", undo_of: current.version }), { code: "dataset.not_found" });
+  const other = (await invoke("create")).dataset;
+  await assert.rejects(invoke("rollback", { id: other.id, version_id, undo_of: current.version }), { code: "dataset.not_found" });
+  const restore = await invoke("rollback", { id, version_id });
+  assert.equal(toCsv(restore.dataset), "Name\nFirst");
+  const undo = { id, version_id: restore.replaced_version_id, undo_of: restore.dataset.version };
+  const back = await invoke("rollback", undo);
+  assert.equal(toCsv(back.dataset), "Name\nSecond\nLater");
+  assert.equal(back.revision, back.dataset.version);
+  assert.equal((await invoke("rollback", undo)).undo_skipped, true, "Undo is effective only once");
+  assert.deepEqual((await invoke("get", { id })).dataset, back.dataset);
+});
+
 test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CSV follow the table, fixed versions stay independent", async t => {
   const f = await fixture(t);
   const { invoke } = f;
@@ -1354,6 +1385,50 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     await f.wait(() => ready() && find("stage-workspace").hidden, "leave import options");
     assert.ok(options.every(option => !option.checked));
     assert.deepEqual(f.readStored(f.b.id), f.b, "another table is not replaced");
+  });
+}
+
+for (const acceptLanguage of ["zh", "en", "ja"] as const) {
+  test("Dataset Undo in " + acceptLanguage + " keeps changes after import, including a write before the first refresh", { timeout: 45_000 }, async t => {
+    let append: (() => void) | undefined;
+    const f = await mountDatasetClient(t, {
+      acceptLanguage,
+      intercept: async (url, init, next) => {
+        const result = await next();
+        if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/import-csv")) append?.();
+        return result;
+      },
+    });
+    const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
+    const ready = () => f.bench.getAttribute("aria-busy") === "false";
+    const words = pageTextForPacks(acceptLanguage, [shippedPagePack("dataset", acceptLanguage)]);
+    f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
+    await f.wait(() => ready() && find("title").value === f.a.title, "open table");
+    append = () => {
+      const store = openDatasetStore(f.testHome.home, f.project.project_id);
+      try { store.append(f.a.id, { rows: [{ cells: { Name: "Later" } }] }); } finally { store.close(); }
+    };
+    find("csv").value = "Name\nFirst";
+    find("import").click();
+    await f.wait(() => ready() && f.toasts.length === 1, "import receipt");
+    f.toasts[0]!.undo!();
+    await f.wait(() => ready() && f.toasts.length === 2, "stale Undo");
+    assert.equal(toCsv(f.readStored(f.a.id)), "Name\nFirst\nLater");
+    assert.equal(f.toasts[0]!.text, words("dataset.import.done", { count: 1 }));
+    assert.equal(f.toasts[1]!.text, words("dataset.undo.changed", { title: f.a.title }));
+
+    append = undefined;
+    find("csv").value = "Name\nSecond";
+    find("import").click();
+    await f.wait(() => ready() && f.toasts.length === 3, "second import receipt");
+    const title = find("title");
+    title.value = "Edited after import";
+    title.dispatchEvent({ type: "input" });
+    f.toasts[2]!.undo!();
+    await f.wait(() => ready() && f.toasts.length === 4, "Undo after typing");
+    const latest = f.readStored(f.a.id);
+    assert.deepEqual([latest.title, toCsv(latest)], ["Edited after import", "Name\nSecond"]);
+    assert.equal(f.toasts[3]!.text, words("dataset.undo.changed", { title: latest.title }));
   });
 }
 

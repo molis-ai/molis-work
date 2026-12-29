@@ -99,7 +99,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
   ] : [];
   const relations = host?.relations, relationHandlers = items && relations ? [
     bindActionHandler(relationActions.find, (input, caller) => findRelations(caller, clientFor(caller), items, relations, input)),
-    bindActionHandler(relationActions.decide, (input, caller) => decideRelation(caller, clientFor(caller), items, relations, input)),
+    bindActionHandler(relationActions.decide, (input, caller) => decideRelation(caller, clientFor(caller), items, relations, input, tasks(caller))),
     bindActionHandler(relationActions.undo, (input, caller) => undoRelation(caller, items, input)),
   ] : [];
   const automaticHandlers = host ? [

@@ -1,3 +1,4 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ARTIFACT_SUBJECT_KIND, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -28,7 +29,7 @@ import { gatewayUrl } from "./oauth-declarations.js";
 import { apiOAuthContext } from "./oauth-refresh.js";
 import { pluginBindingScope } from "./store-connections.js";
 import { connectionAccess, connectorBindingUseId, lastConnectorCheck, withConnectorConnections } from "./store-lifecycle.js";
-import { connectionSettingsPath, shownState } from "./store.js";
+import { shownState } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // Selected upload & material owner resolution (merged from action-files.ts)

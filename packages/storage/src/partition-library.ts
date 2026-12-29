@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -227,9 +228,9 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
         lease.release();
         throw error;
       }
-      if (typeof (result as { then?: unknown } | null)?.then === "function") {
+      if (isThenable(result)) {
         const settle = () => lease.release();
-        (result as PromiseLike<unknown>).then(settle, settle);
+        result.then(settle, settle);
       } else {
         lease.release();
       }

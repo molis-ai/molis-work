@@ -6,7 +6,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeInstallationDirectory, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { inLanguagePreview, languagePreviewUnavailable, hostLog } from "@molis-ai/molis-work-host-base";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -304,8 +304,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
     if (action === "enable") {
       const { caller, expected_installation: expected } = input;
       const current = () => {
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
+        assertCallerCurrent(caller);
         if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.project.error.reopen" });
         const record = read();
         // A retired row the 插件 list still shows (its clean-up to retry, BL-915) is no installation to switch on: say so, not that the row changed.
@@ -369,8 +368,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
 /** Restore the current release in the scope named by the protected action context. */
 export async function repairInstalledPackage(source: ProjectPluginHost, input: InstalledPackageRepair, caller: ActionExecutionContext) {
   const check = () => {
-    caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.());
+    assertCallerCurrent(caller);
   };
   // A package runs in a partition (batch 109-3): there is no Home installation to repair.
   if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "A plugin package requires a space", { text_key: "common.error.forbidden" });

@@ -2,7 +2,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTerminalEventType, type DynamicTool, type ExactRef, type Run } from "@prologue/sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -478,7 +478,7 @@ export async function handleRunStartError(
   // Not accepted by the SDK: refused while the context was still being packed (the runtime creates the run only after
   // that) is a settled refusal; anything else, or a caller no longer current, takes the intent back.
   if (!deps.effects.accepted()) {
-    const code = (error as { code?: string }).code;
+    const code = errorCode(error);
     let current = true;
     try { requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); } catch { current = false; }
     // The conversation did not fit the window: nothing was sent, and the caller may say so instead of "unconfirmed".
@@ -486,7 +486,7 @@ export async function handleRunStartError(
     if (!current || !code || !REFUSED_BEFORE_RUN.has(code)) await abandon();
     else await deps.index.update(input.session_id, saved => { saved.attempts[attemptIndex]!.refused = { code, at: new Date().toISOString() }; }).catch(() => undefined);
   }
-  if ((error as { code?: string }).code === "SESSION_HISTORY_UNAVAILABLE") throw agentErrors.capability_unavailable("Cannot verify original session opening for history replay", { key: "workbench.prologue.error.history-unverified" });
+  if (errorCode(error) === "SESSION_HISTORY_UNAVAILABLE") throw agentErrors.capability_unavailable("Cannot verify original session opening for history replay", { key: "workbench.prologue.error.history-unverified" });
   throw error;
 }
 

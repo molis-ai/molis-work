@@ -1,4 +1,4 @@
-import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { sameActionReference, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./review-decisions.js";
 import { agentErrors, notThePerson } from "./errors.js";
 import { type RelayedWords, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
@@ -71,7 +71,7 @@ export async function sendSupplement(adapter: AgentRuntimeAdapter, run: AgentRun
     return await adapter.inputs.send(run, trustedSupplementInput(send, offered, install_id, canReadOriginal, relayed), () => { requireSynchronous(assertCurrent()); });
   } catch (error) {
     // The runtime's own code does not leave the Host (C-02); this refusal is the caller's, so it leaves under ours.
-    if ((error as { code?: unknown }).code !== "RUNTIME_IDEMPOTENCY_CONFLICT") throw error;
+    if (errorCode(error) !== "RUNTIME_IDEMPOTENCY_CONFLICT") throw error;
     throw agentErrors.input_key_reused("Supplement key already used for different content", { key: "workbench.agent-host.error.supplement-resend" });
   }
 }

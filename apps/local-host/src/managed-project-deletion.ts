@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { DeleteProjectInput as DeleteMolisWorkProjectInput, ProjectDeletionRecord as MolisWorkProjectDeletionRecord, ProjectDeletionResult as MolisWorkProjectDeletionResult, ProjectRecord as MolisWorkProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
@@ -121,7 +121,7 @@ export class ManagedProjectFiles {
       beforeEffect();
       const requireStableCollision = (error: unknown) => {
         // A competing stable request owns this directory. Adopt only its validated database.
-        if (!input.projectId || !["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        if (!input.projectId || !["EEXIST", "ENOTEMPTY"].includes(errorCode(error) ?? "")) throw error;
       };
       if (!beforeAcquire) {
         // Local and synced projects publish asynchronously, retaining the cancellation and recovery point before the lock.

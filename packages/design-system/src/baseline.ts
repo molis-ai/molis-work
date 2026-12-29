@@ -64,14 +64,9 @@ export function baselineToken(names: string | readonly string[], theme: Theme = 
   return list.map((name) => skinTokenDeclarations(BASELINE_SKIN, { theme, terminal: "unset", names: [name] }) || invalid([{ file: "resources/ui-spec.json", path: "$.groups", code: "ui.baseline_invalid", reason: `样式写了 --${name}，基线里没有这个令牌`, fix: "在规格和基线皮肤里加上它，或改样式" }])).join(" ");
 }
 
-/** The route of a registered font. The registry is the one place it is written; `tests/ui-resources.test.ts` holds Local Host's route literal to it. */
-export function baselineFontRoute(id: string): string {
-  return BASELINE_REGISTRY.resources.find((row) => row.id === id)?.route ?? invalid([{ file: "resources/registry.json", path: "$.resources", code: "ui.baseline_invalid", reason: `没有带 route 的资源 ${id}`, fix: "在登记表加这一行" }]);
-}
-
 /**
  * Where a file this package registers is on disk, from the row's `path` (relative to the package root): the registry is the one place the path is
- * written, as it is for the route. The same file from source and when built, since `src/` and `dist/` are one level below the root.
+ * written. The same file from source and when built, since `src/` and `dist/` are one level below the root.
  */
 export function baselinePackageFile(id: string): string {
   const row = BASELINE_REGISTRY.resources.find((item) => item.id === id && item.package === PACKAGE);

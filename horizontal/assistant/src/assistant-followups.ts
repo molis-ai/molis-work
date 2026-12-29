@@ -1,7 +1,7 @@
 import type { PluginDueEntry } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTimeZone, nextRecurrenceTimes, recurrenceProblem, wallClockIn, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { isTimeZone, nextRecurrenceTimes, recurrenceProblem, wallClockIn, type RecurrenceTiming, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -330,7 +330,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
         catch (error) {
           if (!current()) return;
           // A human Send may have won the race between the state read and the actual start.
-          const code = (error as { code?: string })?.code;
+          const code = errorCode(error);
           if (code === "assistant.busy") waits("busy");
           if (code === "assistant.needs_check") waits("needs-check");
           outcome = "failed"; detail = savedFailure(error);

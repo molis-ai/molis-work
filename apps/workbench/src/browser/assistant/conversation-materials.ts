@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AssistantMaterial, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderButton, renderMaterialList, type MwMaterialRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -111,7 +112,7 @@ export function createConversationMaterials({ island, thread, session, readText,
     if (!round) return;
     if (pop.matches(":popover-open")) pop.hidePopover();
     conversation.scrollOwner()?.release();
-    round.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    round.scrollIntoView({ block: "start", behavior: isCraftStill() ? "auto" : "smooth" });
     round.tabIndex = -1; round.focus({ preventScroll: true }); round.dataset.found = ""; setTimeout(() => { delete round.dataset.found; }, 1400);
   };
   for (const box of [pop, cardList]) {

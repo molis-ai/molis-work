@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { type ActionCallContext, ActionError, type InferActionInput, defineErrorCodes, pluginsBehind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { canonicalJsonText, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { sqliteTableExists, createKeyedQueue, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { type HomeTables, SQLITE_BUSY_TIMEOUT_MS, type SqliteBaseline, createFileSecretStore, homeKey, idempotentSqliteSchema, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { dropHomeTable, existingHomeTable, homeListeners, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
@@ -126,15 +126,10 @@ export async function withConnectorRequest<T>(home: string, id: string, signal: 
 
 /** Per-(Home, id) serialized async queue where each operation only awaits completion order of the previous one. */
 export function createSerializedQueue(mapError?: (error: unknown) => unknown) {
-  const queues = new Map<string, Promise<unknown>>();
+  const queue = createKeyedQueue();
   return async <T>(home: string, id: string, run: () => Promise<T>): Promise<T> => {
-    const key = requestKey(home, id);
-    const previous = queues.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => {}).then(run);
-    queues.set(key, next);
-    try { return await next; }
+    try { return await queue.run(requestKey(home, id), run); }
     catch (error) { throw mapError ? mapError(error) : error; }
-    finally { if (queues.get(key) === next) queues.delete(key); }
   };
 }
 
@@ -342,4 +337,4 @@ export const localSetupInput = { type: "object", properties: {
 export type LocalMcpSetupInput = InferActionInput<typeof localSetupInput>;
 
 export const mcpInputFingerprint = (schema: Record<string, unknown>) =>
-  createHash("sha256").update(canonicalJsonText(schema, "null")).digest("hex");
+  sha256CanonicalJson(schema);

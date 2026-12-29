@@ -76,7 +76,7 @@ export function prepareInstallationData(executor: PluginExecutor, previous: Plug
 }
 
 /** Every permission a Manifest declares: what one install consent covers. */
-export function declaredPermissions(manifest: PluginManifest): string[] {
+export function declaredPermissions(manifest: Pick<PluginManifest, "permissions">): string[] {
   return manifest.permissions.map(permission => permission.permission);
 }
 
@@ -175,10 +175,18 @@ export function assertStartable(manifest: PluginManifest, record: PluginInstance
 
 /** The same installation and edition still hold their declarations, including while disabled or recovering. */
 export function holdsInstalledEdition(current: PluginInstanceRecord | null, expected: PluginInstanceRecord): boolean {
-  return current !== null && current.state !== "uninstalled" && current.install_id === expected.install_id
-    && current.installation_generation === expected.installation_generation && current.package_digest === expected.package_digest
-    && current.manifest_digest === expected.manifest_digest;
+  return current !== null && current.state !== "uninstalled" && sameRelease(current, expected);
 }
+
+/** One installation still running the same content, whatever its state. */
+export const sameRelease = (record: PluginInstanceRecord, original: PluginInstanceRecord): boolean =>
+  record.install_id === original.install_id && record.installation_generation === original.installation_generation
+    && record.plugin_id === original.plugin_id
+    && record.package_digest === original.package_digest && record.manifest_digest === original.manifest_digest;
+
+/** The record of a plugin that is installed here, if it is. */
+export const installedRecord = (records: readonly PluginInstanceRecord[], pluginId: string): PluginInstanceRecord | undefined =>
+  records.find(record => record.plugin_id === pluginId && record.state !== "uninstalled");
 
 /** Neither a different package nor a reinstall inherits work owed by the previous preinstallation. */
 export function withoutPendingConsents(record: PluginInstanceRecord): PluginInstanceRecord {
@@ -198,7 +206,7 @@ export function replacementRecord(stopped: PluginInstanceRecord, target: PluginM
 }
 
 export function normalizeGrants(manifest: PluginManifest, requested: string[]): string[] {
-  const ceiling = new Set(manifest.permissions.map((permission) => permission.permission));
+  const ceiling = new Set(declaredPermissions(manifest));
   const grants = [...new Set(requested.map((permission) => permission.trim()).filter(Boolean))].sort();
   if (grants.some((permission) => !ceiling.has(permission))) {
     throw pluginErrors.grant_denied("Granted permissions exceed the plugin declaration", { key: "common.error.invalid" });
@@ -362,31 +370,6 @@ export const isIdentityFailure = (error: unknown): error is ActionError => error
  */
 export function resolveActionProviderId(record: Pick<PluginInstanceRecord, "plugin_id">): string {
   return record.plugin_id;
-}
-
-// ── Per-install serialization (formerly install-locks.ts) ──────────────────
-
-export interface InstallLocks {
-  /** Whether an operation of the install is still running or queued. */
-  busy(installId: string): boolean;
-  run<T>(installId: string, operation: () => Promise<T>): Promise<T>;
-}
-
-/** Serializes lifecycle mutations for one install so start cannot overlap stop. */
-export function createInstallLocks(): InstallLocks {
-  const tails = new Map<string, Promise<void>>();
-  return {
-    busy: installId => tails.has(installId),
-    run<T>(installId: string, operation: () => Promise<T>): Promise<T> {
-      const previous = tails.get(installId) ?? Promise.resolve();
-      const run = previous.then(operation, operation);
-      const tail = run.then(() => undefined, () => undefined);
-      tails.set(installId, tail);
-      return run.finally(() => {
-        if (tails.get(installId) === tail) tails.delete(installId);
-      });
-    },
-  };
 }
 
 // ── Package path and bundle verification (formerly package-verification.ts) ─

@@ -1,3 +1,4 @@
+import { lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { constants as bufferConstants } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, lstatSync, readdirSync, realpathSync } from "node:fs";
@@ -36,7 +37,7 @@ export function derivedNamespace(output: string, installId: string): string {
 export async function removeDerivedArea(output: string): Promise<void> {
   const area = derivedArea(output);
   for (const at of [path.dirname(area), area]) {
-    const found = await lstat(at).catch(error => { if (code(error) === "ENOENT") return null; throw error; });
+    const found = await lstatOrNull(at);
     if (!found) return;
     if (found.isSymbolicLink() || !found.isDirectory()) throw vcsErrors.link_refused("Worktree parent is not a real directory", { key: "workbench.plugin-vcs.error.worktree-parent" });
   }
@@ -170,10 +171,7 @@ async function walk(root: string, segments: readonly string[], create: boolean):
   let at = root;
   for (const segment of segments.slice(0, -1)) {
     at = path.join(at, segment);
-    let found = await lstat(at).catch(error => {
-      if (code(error) === "ENOENT") return null;
-      throw error;
-    });
+    let found = await lstatOrNull(at);
     if (!found && create) {
       await mkdir(at).catch(error => { if (code(error) !== "EEXIST") throw error; });
       found = await lstat(at);
@@ -184,10 +182,7 @@ async function walk(root: string, segments: readonly string[], create: boolean):
     if (!inside(root, await realpath(at))) throw vcsErrors.link_refused("Path resolves outside the working directory", { key: "workbench.plugin-vcs.error.outside-folder" });
   }
   const target = path.join(root, ...segments);
-  const entry = await lstat(target).catch(error => {
-    if (code(error) === "ENOENT") return null;
-    throw error;
-  });
+  const entry = await lstatOrNull(target);
   if (entry?.isSymbolicLink()) throw vcsErrors.link_refused("Target is a symbolic link", { key: "workbench.plugin-vcs.error.symlink" });
   return { target, entry };
 }
@@ -247,10 +242,7 @@ export async function readPlaceFile(root: string, file: string, maxBytes: number
 
 /** The live index's bytes, or null when the repository has none yet; anything but a regular file is refused. */
 export async function indexBytes(file: string): Promise<Buffer | null> {
-  const found = await lstat(file).catch(error => {
-    if (code(error) === "ENOENT") return null;
-    throw error;
-  });
+  const found = await lstatOrNull(file);
   if (!found) return null;
   if (!found.isFile()) throw vcsErrors.file_invalid("Index is not a regular file", { key: "workbench.plugin-vcs.error.index-unreadable" });
   return readFile(file);
@@ -258,10 +250,7 @@ export async function indexBytes(file: string): Promise<Buffer | null> {
 
 /** Whether another Git writer holds the index's lock now (any entry at `index.lock`, a link included). */
 export async function indexLocked(file: string): Promise<boolean> {
-  return lstat(file + ".lock").then(() => true, error => {
-    if (code(error) === "ENOENT") return false;
-    throw error;
-  });
+  return await lstatOrNull(file + ".lock") !== null;
 }
 
 /** One file of an approved review, as the platform will write it (`writeReviewedFiles`). */

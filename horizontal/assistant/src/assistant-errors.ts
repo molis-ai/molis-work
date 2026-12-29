@@ -2,7 +2,7 @@ import type { DelegationRefusal } from "@molis-ai/molis-work-service-agent-host"
 import { ActionError, type ActionErrorText, defineErrorCodes, ACTION_ERROR_TEXT_KEYS, type ActionAvailability, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MODEL_FAILURE_TEXT_KEYS, modelProviderCheckErrors } from "@molis-ai/molis-work-contracts/services/models";
 import { copyPluginRefusalOrigin, isPluginRaised, refusingActivation, refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorBody, actionErrorKind, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -62,7 +62,7 @@ export function whenThere<T>(read: () => T): T | null {
 /** Keep the owner's refusal intact. Only the Assistant's own session and setup cases need a different code. */
 export function assistantFailure(error: unknown): ActionError {
   const owned = isPluginRaised(error);
-  const code = (error as { code?: string })?.code;
+  const code = errorCode(error);
   if (!owned) {
     if (code === "agent.model_not_configured") {
       return new ActionError("actions.model_required", "No text model configured for the assistant", { text_key: "common.error.model-required" });

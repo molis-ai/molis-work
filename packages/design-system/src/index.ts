@@ -1,6 +1,6 @@
 export { naturalFold, KEYBOARD_GROUP_ITEMS, KEYBOARD_GROUP_SELECTOR, FIELD_FIT_MAX, FIELD_FIT_ROOM, FIELD_FIT_STYLES, fieldHeight, SHOW_MORE_STYLES, STREAM_TEXT_STYLES, freshStart, MEDIA_ZOOM_STYLES, mediaAxis, FOLLOW_COOLDOWN_MS, FOLLOW_INPUT_WINDOW_MS, FOLLOW_NEAR_PX, FOLLOW_STYLES, followDistance, COPY_DONE_HOLD_MS, COPY_FAILED_HOLD_MS, OVERFLOW_FADE_SAMPLES, OVERFLOW_FADE_WIDTH, overflowSides, projectMonogram, renderProjectMonogram, compactScript } from "./micro-rules.js";
 export { STATE_RING_CLIENT_SCRIPT } from "./state-ring-client.js";
-export { STATE_RING_STYLES, SR_ONLY_STYLES, TOAST_STYLES, ON_DEMAND_HELP_STYLES, layoutShellStyles, selectChevronSvg } from "./styles/primitives-plugin.js";
+export { STATE_RING_STYLES, SR_ONLY_STYLES, TOAST_STYLES, layoutShellStyles, selectChevronSvg } from "./styles/primitives-plugin.js";
 export { BUTTON_STYLES, CONTAINED_FOCUS, COSS_CONTROL_STYLES, FIELD_FOCUS, FIELD_FOCUS_FORCED_COLORS, PLUGIN_COSS_CONTROL_STYLES } from "./styles/controls.js";
 export {
   MOLIS_WORK_DENSITY_STORAGE_KEY,
@@ -43,9 +43,6 @@ export {
   ANCHORED_MENU_CLIENT_SCRIPT,
   LOOK_FADE_CLIENT_SCRIPT,
   ON_DEMAND_HELP_CLIENT_SCRIPT,
-  type MolisWorkDensity,
-  type MolisWorkTerminalTheme,
-  type MolisWorkTheme,
   type SurfaceDisplayCorrection,
   type HomeActionCard, HomeArrangeAsk, HomeArrangement, HomeDrawAsk, HomeDrawing, HomeFiguresAnswer, HomeLayoutAnswer, HomePageData, HomePageSource, HomePlace, HomeOffersAnswer, SurfaceHomeDisplay,
   type SurfaceHomeRowDisplay,
@@ -68,16 +65,8 @@ export { ARRIVAL_MOTION_CLIENT_SCRIPT } from "./arrival-motion-client.js";
 export {
   TYPEFACE_STYLES,
   PLUGIN_TYPEFACE_STYLES,
-  INTER_VARIABLE_ASSET_PATH,
-  NOTO_SANS_SC_ASSET_PATH,
-  NOTO_SANS_SC_500_ASSET_PATH,
-  NOTO_SANS_SC_600_ASSET_PATH,
   FONT_STACK,
   MONO_FONT_STACK,
-  interVariableFontFilePath,
-  notoSansScFontFilePath,
-  notoSansSc500FontFilePath,
-  notoSansSc600FontFilePath,
 } from "./typeface.js";
 export { renderIconSprite, ICON_LIBRARY, STATUS_ICON, listedIconNames, registeredIconNames } from "./icons.js";
 export {
@@ -92,7 +81,6 @@ export {
   renderPaletteTokens,
   renderShapeTokens,
   renderShellTokens,
-  renderTerminalBase,
   type MwContentMarkId,
   type MwHueId,
 } from "./palette.js";

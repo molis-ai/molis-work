@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { TAB_REORDER_MS, tabIdsAfterMove } from "../../tab-split-drop.js";
 import { focusedPaneBoxAfterDrop, splitDropEdge, TAB_SASH_INSET } from "../../tab-split-drop.js";
 import type { CarryDetail } from "../contextual/carry-source.js";
@@ -13,7 +14,7 @@ const SLOT_ANIMATION_ID = "tab-slot";
  */
 export const createDragSlot = ({ ms, ease }: { ms: number; ease: string }) => {
   const still = () =>
-    matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-craft-still");
+    isCraftStill();
   const move = (strips: readonly HTMLElement[], change: () => void) => {
     const all = () => strips.flatMap((strip) => [...strip.querySelectorAll<HTMLElement>(MOVING_SELECTOR)]);
     if (still()) {

@@ -1,3 +1,4 @@
+import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { canonicalJsonValue, processItemVersionUuid } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -90,7 +91,7 @@ export function savedGoalContext(context: PluginStartContext, sessionId: string)
 function readGoalSnapshot(context: PluginStartContext, reference: ArtifactReference) {
   const record = codingArtifacts(context).read(reference);
   if (!record || record.artifact_type_id !== CODING_GOAL_CONTEXT_TYPE || record.schema_version !== 1
-    || record.availability !== "available" || record.lifecycle_state !== "active") throw codingErrors.invalid("Cannot read the fixed goal", { key: "coding.server.goal-fixed-unreadable" });
+    || !isUsableVersion(record)) throw codingErrors.invalid("Cannot read the fixed goal", { key: "coding.server.goal-fixed-unreadable" });
   const snapshot = record.payload as unknown as GoalContextSnapshot;
   if (snapshot?.goal?.project_id !== context.project_id || record.artifact_id !== lineOf(snapshot) || record.version !== 1 || record.version_uuid !== reference.version_uuid || record.producer_plugin_id !== context.plugin_id) throw codingErrors.invalid("Fixed goal does not match its source", { key: "common.error.invalid" });
   return { snapshot, reference };

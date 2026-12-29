@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SQLOutputValue } from "node:sqlite";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   EVALUATION_SETS,
@@ -281,7 +281,7 @@ export class EvaluationRounds {
     for (const run_id of run_ids) {
       let run: EvaluationRunView | null;
       try { run = this.options.store.getRun(run_id); }
-      catch (error) { if ((error as { code?: unknown }).code === "evaluation.record_unreadable") continue; throw error; }
+      catch (error) { if (errorCode(error) === "evaluation.record_unreadable") continue; throw error; }
       for (const result of run?.expectation_results ?? []) {
         if (result.source === "deterministic" && !result.unknown_reasons.includes("not_answered")) add(result.rule_id, result.rule_version);
         if (result.judge) add("judge", result.judge.prompt_hash);

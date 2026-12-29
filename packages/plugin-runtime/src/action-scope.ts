@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   ActionError,
@@ -18,9 +19,8 @@ import {
   type PluginProjectsClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  platformRefusal,
   type PluginActiveInstance,
-  type PluginContributionSource,
+  type PluginContributionSource, pluginStopped
 } from "./lifecycle.js";
 
 /**
@@ -163,7 +163,7 @@ export function endPluginActivation(activation: PluginInstance): void {
   activationCalls.delete(activation);
   // A listener that throws is reported by the event target itself and does not stop the abort or the end.
   if (calls) {
-    const reason = platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+    const reason = pluginStopped();
     calls.current.abort(reason);
     for (const grant of calls.grants.values()) grant.abort(reason);
     for (const listener of [...calls.listeners]) try { listener(); } catch { /* Each listener isolates its own refusal. */ }
@@ -232,7 +232,7 @@ function runOpen<S extends object, T>(store: AsyncLocalStorage<S>, scope: S, han
   const end = () => { ended.add(scope); };
   let result: T;
   try { result = checkedPermissionResult(scope, store.run(scope, handle)) as T; } catch (error) { end(); throw error; }
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(end, end);
+  if (isThenable(result)) void result.then(end, end);
   else end();
   return result;
 }
@@ -492,7 +492,7 @@ export function isActivePluginRouteControl(value: unknown): boolean {
 
 function checkedPermissionResult(scope: object, result: unknown): unknown {
   const check = () => assertPluginPermissionChecks(heldKey(scope));
-  if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") {
+  if (isThenable(result)) {
     return Promise.resolve(result).then(value => { check(); return value; }, error => { check(); throw error; });
   }
   check(); return result;
@@ -533,6 +533,15 @@ export function pluginActionBeforeEffect(before: () => Promise<void>, checked: {
     checked.passed = true;
   };
 }
+
+/** What a service runs before each of its effects: `current` on both sides of the action's own check. A job has no such check. */
+export function effectWithin(scope: PluginInvocationScope, current: () => void): () => Promise<void> {
+  return async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+}
+
+/** One signal that aborts with the first of those given; what is missing is left out. */
+export const joinedSignal = (...signals: readonly (AbortSignal | undefined)[]): AbortSignal =>
+  AbortSignal.any(signals.filter(signal => signal !== undefined));
 
 /**
  * Notes that the call passed its last authority check (`PluginActionScope.checked`). Only the Host says so, and only once something

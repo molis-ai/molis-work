@@ -1,6 +1,6 @@
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, bindActionHandler, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput, type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope, type AgentDelegationSelection, type AgentDelegationState, type AgentDelegationSubject, type AgentDelegationUpdateInput, type AgentDelegationWorkChoice, type AgentDelegationActionChoice, type AgentDelegationCandidate, type AgentDelegationOperationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
 import { assistantWorkPermission, assistantErrors, unavailableWords, type AssistantStore, type StoredWork, workReference, assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope, actionKey } from "@molis-ai/molis-work-service-assistant";
@@ -42,8 +42,7 @@ function workAccess(ports: Ports, input: AgentDelegationWorkChoice, caller: Acti
   }
   const key = workDelegationKey(subject);
   const assertCurrent = () => {
-    caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous");
+    assertCallerCurrent(caller);
     const latest = owner.get(caller.actor_id, input.work_id), original = assistantWorkPermission(latest);
     if (!original || latest.archived || latest.delegated_by?.taken_back_at || workDelegationKey(original.subject) !== key || agent && caller.runtime_session_id !== latest.session_id) {
       throw assistantErrors.scope("Work permission owner changed", { key: "workbench.assistant.error.permissions-changed" });

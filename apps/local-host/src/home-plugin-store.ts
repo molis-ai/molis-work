@@ -16,7 +16,7 @@ import {
   type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { SKILL_TABLES_SQL, SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-settings.js";
-import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { sqliteTableExists, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Pure leaf Home table/store declarations and Home plugin store helpers (`SLIM-05`).
@@ -33,7 +33,7 @@ export function homeRestoreLeftovers(home: string): string[] {
     return readdirSync(home, { withFileTypes: true })
       .filter(entry => entry.isDirectory() && isHomeRestoreName(entry.name)).map(entry => entry.name).sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (errorCode(error) === "ENOENT") return [];
     throw error;
   }
 }
@@ -133,7 +133,7 @@ export function withReadOnlyHomePluginStore<T>(
   const file = homeSqlitePath(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block);
   try { lstatSync(file); }
   catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+    if (errorCode(error) === "ENOENT") {
       readHomeSqliteSnapshot(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, () => undefined, { allowUnbound: true });
       return undefined;
     }

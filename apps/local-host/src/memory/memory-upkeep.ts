@@ -1,4 +1,4 @@
-import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -263,7 +263,7 @@ async function objectState(localHost: HostPersonEntry, ref: { kind: string; id: 
       return "ok";
     } catch (error) {
       if (signal?.aborted) throw error;
-      if (readerOutcome(String((error as { code?: string }).code ?? "")) !== "missing") allMissing = false;
+      if (readerOutcome(String(errorCode(error) ?? "")) !== "missing") allMissing = false;
     }
   }
   return allMissing ? "missing" : "unknown";

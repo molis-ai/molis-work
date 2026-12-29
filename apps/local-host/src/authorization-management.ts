@@ -8,7 +8,7 @@ import {
   requireSynchronous,
   type ActionCallContext,
   type ActionExecutionContext,
-  type ExactActionReference,
+  type ExactActionReference, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, mcpActionReference, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -58,7 +58,7 @@ const missing = () => new ActionError("actions.missing", "Grant not found", { te
 const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "Grant changed", { text_key: "workbench.authorization.error.changed", details: { current } });
 const controlFor = (caller: ActionExecutionContext) => ({
   beforeEffect: caller.beforeEffect,
-  assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); },
+  assertCurrent: () => { assertCallerCurrent(caller); },
 });
 
 function parsedArray(id: string): unknown[] {
@@ -216,7 +216,7 @@ export async function readWorkAuthorization(store: WorkDelegationStore, host: Ho
     if (change.expected !== current.expected || !current.changes.includes(change.kind)) throw new ActionError("actions.conflict", "Work or permissions changed", { text_key: "workbench.authorization.error.work-changed", details: { current } });
     const token = { expected_version: state.storage_version, id: row.id, revision: row.revision };
     const control = { beforeEffect: caller.beforeEffect, assertCurrent: () => {
-      caller.signal?.throwIfAborted(); caller.assert_authority_current?.();
+      assertCallerCurrent(caller);
       if (work) {
         assistant.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
         const latest = assistantWorkPermission(assistant.get(actor, work.work_id))?.subject;

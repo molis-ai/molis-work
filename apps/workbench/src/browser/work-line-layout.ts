@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -403,7 +404,6 @@ export interface StackGroup { readonly id: WorkListId; readonly n: number; reado
 export interface StackObject { update(): unknown; destroy(): void }
 
 const POP_ROWS = "[data-board-open], .work-stack-head, [data-work-overview-open], [data-work-event], [data-task-open], [data-work-later-back]";
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * What the circle opens (specs/intelligent-surfaces §8.2, decision 125): one flat list. What waits for the person comes first, then what is
@@ -486,7 +486,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     schedulePaint();
     const card = cardOf(id), body = card?.querySelector<HTMLElement>(".work-stack-body");
     card?.querySelector<HTMLElement>(".work-stack-head")?.focus({ preventScroll: true });
-    if (body && !calm()) body.animate([{ height: "0px", opacity: 0 }, { height: `${body.offsetHeight}px`, opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (body && !isCraftStill()) body.animate([{ height: "0px", opacity: 0 }, { height: `${body.offsetHeight}px`, opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
   };
   const chooseLater = () => {
     const card = cardOf(front), from = card?.querySelector<HTMLElement>("[data-work-stack-later]"), within = card?.querySelector<HTMLElement>("[data-work-stack-when]"), item = read.waiting().find(one => one.id === front);

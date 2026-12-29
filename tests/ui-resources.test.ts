@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { BASELINE_REGISTRY, INTER_VARIABLE_ASSET_PATH, interVariableFontFilePath, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, notoSansSc500FontFilePath, notoSansSc600FontFilePath, notoSansScFontFilePath } from "@molis-ai/molis-work-design-system";
+import { BASELINE_REGISTRY, baselinePackageFile } from "@molis-ai/molis-work-design-system";
 import { inspectLocaleSet, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantBoardSamples, parseAssistantFrame } from "@molis-ai/molis-work-app-workbench/board";
 import { withPageText } from "./fixtures/page-text.js";
@@ -100,7 +100,7 @@ const serve = (pathname: string): Promise<{ status: number; type: string; body: 
 test("FSS-58 Local Host serves each row's route with the row's own file", async () => {
   const routed = RESOURCES.filter((row) => row.route !== undefined);
   const folioRoutes = FOLIO_ASSET_IDS.map(id => `/assets/${id.slice("font.".length)}.woff2`);
-  assert.deepEqual(routed.map((row) => row.route!).sort(), [INTER_VARIABLE_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, ...folioRoutes].sort());
+  assert.deepEqual(routed.map((row) => row.route!).sort(), ["inter-latin-variable", "noto-sans-sc-400", "noto-sans-sc-500-common", "noto-sans-sc-600-common"].map(name => `/assets/${name}.woff2`).concat(folioRoutes).sort());
   for (const row of routed) {
     const served = await serve(row.route!);
     assert.equal(served.status, 200, row.route);
@@ -112,10 +112,10 @@ test("FSS-58 Local Host serves each row's route with the row's own file", async 
 test("FSS-58 the two font rows keep Local Host off the path the release does not have", () => {
   // The files on disk come from the rows' path as the routes come from their route (#1976 review ② item 5).
   const fileOf = (id: string) => path.join(ROOT, directoryOf(RESOURCES.find((row) => row.id === id)!.package), RESOURCES.find((row) => row.id === id)!.path);
-  assert.equal(interVariableFontFilePath(), fileOf("font.inter-latin-variable"));
-  assert.equal(notoSansScFontFilePath(), fileOf("font.noto-sans-sc-400"));
-  assert.equal(notoSansSc500FontFilePath(), fileOf("font.noto-sans-sc-500-common"));
-  assert.equal(notoSansSc600FontFilePath(), fileOf("font.noto-sans-sc-600-common"));
+  assert.equal(baselinePackageFile("font.inter-latin-variable"), fileOf("font.inter-latin-variable"));
+  assert.equal(baselinePackageFile("font.noto-sans-sc-400"), fileOf("font.noto-sans-sc-400"));
+  assert.equal(baselinePackageFile("font.noto-sans-sc-500-common"), fileOf("font.noto-sans-sc-500-common"));
+  assert.equal(baselinePackageFile("font.noto-sans-sc-600-common"), fileOf("font.noto-sans-sc-600-common"));
 });
 
 test("FSS-58 a language directory's files parse, are the row's owner's, and agree with each other", () => {

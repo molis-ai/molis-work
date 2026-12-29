@@ -64,7 +64,7 @@ export function connectionNeedHtml(t: Say, owner: string, entry: ConnectionNeedV
     key: [t("workbench.connection-need-card.enter-key", name), "save*"],
     choose: [t("workbench.connection-need-card.which-name-account-should-use", name), "connect=add"],
     expired: [replaceKey ? t("workbench.connection-need-card.key-needed", { account }) : t("workbench.connection-need-card.account-was-signed-out-sign-again-pick-up", { account }), "relogin*", "other"],
-    disabled: [t("workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses"), "enable*", "other"],
+    disabled: [t("workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses", { account }), "enable*", "other"],
     running: ["", entry.auth?.url ? "reopen" : ""],
     unsupported: [t("workbench.connection-need-card.name-can-t-be-connected-here-one-step", name), "settings"],
     other: [t("workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes", { account: entry.other?.label ?? "" }), "switch*"],

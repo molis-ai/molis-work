@@ -6250,7 +6250,7 @@
     "workbench.connection-need-card.sign-again-account": "{account}で再サインイン",
     "workbench.connection-need-card.sign-name-browser-approve-ll-come-back-here": "ブラウザーで {name} にサインインし、権限を確認して許可したら、ここに戻って続けてください。",
     "workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes": "{account} でサインインしました。このアカウントに切り替えますか？",
-    "workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses": "このアカウントは無効です。有効にすると、このアカウントを使うすべての機能に反映されます。",
+    "workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses": "「{account}」は無効です。有効にすると、このアカウントを使うすべての機能に反映されます。",
     "workbench.connection-need-card.use-another": "別のアカウントを使う",
     "workbench.connection-need-card.use-here": "切り替える",
     "workbench.connection-need-card.waiting-sign-name-browser-once-approve-ll-come": "ブラウザーでの {name} へのサインインを待っています。許可したら、ここに戻ってください。",

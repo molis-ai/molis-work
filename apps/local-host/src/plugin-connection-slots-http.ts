@@ -333,6 +333,8 @@ async function respond(home: string, client: BoundActionClient, target: Resolved
     connection: connectionChoice(connection), ...(disabled ? { disabled: true } : {}), ...extra };
 }
 
+const bindingChanged = () => connectionNeedErrors.account_bound("The account on the card is no longer bound here", { key: "workbench.connectors.error.binding-changed" });
+
 /** `POST /api/host/plugin-page-connection`: read, connect, choose, switch or enable one connection card's target (§13.5 三第 4 条). */
 export async function pageConnectionNeed(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>) {
   const page = scopedContextPage(context, reference);
@@ -341,8 +343,14 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
   const request = needRequest(body), target = await resolveTarget(home, page, request.target);
   if (!reference && target.record_key !== undefined)
     throw connectionNeedErrors.target_undeclared("Per-record connection requires a project", { key: "workbench.plugin-slots.error.account-picker-needs-project" });
+  // The trusted shell names the binding it showed. This precondition grants nothing and never selects an account.
+  const expected = context.request.headers["x-molis-expected-connection"];
+  const changing = request.operation === "enable" || request.operation === "switch";
+  if (changing ? typeof expected !== "string" || !CONNECTION_ID.test(expected) : expected !== undefined)
+    throw invalid("Invalid connection card precondition");
   await page.beforeEffect();
   const client = await pageOwnerClient(context, reference, page), current = await bound(client, target);
+  if (changing && current && current.connection_id !== expected) throw bindingChanged();
   const chosen = request.connection_id;
   switch (request.operation) {
     case "read": return respond(home, client, target);
@@ -373,10 +381,16 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
     }
     case "enable": {
       if (!current) throw connectionNeedErrors.nothing_bound("No account bound to this slot", { key: "workbench.plugin-slots.error.nothing-bound" });
-      const { connection_id } = current, record = withConnectorConnections(home, store => store.require(connection_id), "required");
+      const { connection_id } = current, record = withConnectorConnections(home, store => store.require(connection_id, target.slot.service_id), "required");
       if (record.enabled) return respond(home, client, target);
+      // Unlike a switch, enabling writes the account itself. Keep this exact slot in the action's final check and its live verification.
+      const place = { install_id: target.install_id, ...(target.record_key === undefined ? {} : { project_id: reference?.project_id, record_key: target.record_key }) };
+      const stillBound = () => {
+        if (!withConnectorConnections(home, store => store.isBoundHere(place, target.plugin_id, target.slot.slot_id, connection_id), true)) throw bindingChanged();
+      };
       await page.beforeEffect();
-      await client.invoke(connectorManagementActions.control, { connection_id: record.connection_id, action: "enable" });
+      await client.invoke(connectorManagementActions.control, { connection_id, action: "enable" },
+        { beforeEffect: async () => stillBound(), assert_authority_current: stillBound });
       return respond(home, client, target);
     }
   }

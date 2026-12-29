@@ -642,6 +642,11 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return row ? connectionFromRow(row) : null;
   }
 
+  /** A connection card must still refer to this exact installation slot or record, even if other records use the account too. */
+  isBoundHere(place: PluginBindingTarget, pluginId: string, slotId: string, connectionId: string): boolean {
+    return this.binding(pluginBindingScope(place), pluginId, slotId)?.connection_id === connectionId;
+  }
+
   /** A deleted project's `per_record` bindings, of every plugin (S-71); the accounts themselves stay. */
   forgetProjectBindings(projectId: string): number {
     return forgetBindings(this.db, projectBindingsWhere(projectId), this.onBindingChange);

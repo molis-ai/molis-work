@@ -34,6 +34,7 @@ import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED, loginOpens } from "./fixtures/co
 const PATH = "/api/host/plugin-page-connection";
 const BEARER_VALUE = "fixture-bearer-value-for-connection-card";
 const MANAGEMENT = ["connectors:management:read", "connectors:management:write"];
+const shownAccount = (page: string, id: string) => ({ "x-molis-context-page": page, "x-molis-expected-connection": id });
 
 /** Every record a card could write: bindings, connections (state and revision), address pins and authorization records. */
 function records(home: string): string {
@@ -107,6 +108,7 @@ test("S-plugin-connection-card ASC-68 C3-1 a target the installation does not de
     for (const body of [{ operation: "read", target }, { operation: "bind", target, connection_id: account.connection_id }, { operation: "prepare", target },
       { operation: "switch", target, connection_id: account.connection_id }, { operation: "enable", target }]) {
       await refusedWith(await c.card(page, body), 403, code);
+      if (body.operation === "switch" || body.operation === "enable") await refusedWith(await c.card(page, body, shownAccount(page, account.connection_id)), 403, code);
     }
   }
   // A record key of another form is not a target at all (S-71).
@@ -181,16 +183,88 @@ test("S-plugin-connection-card ASC-68 C3-7 S-108 switching moves only this place
   const before = records(c.f.home);
   // The plugin's own page cannot ask for a switch; nor can the card move to another service's account, or bind over a bound place.
   assert.equal((await c.card(wholePage, { operation: "switch", target: whole, connection_id: second.connection_id }, { "x-molis-plugin-page": wholePage })).status, 403);
-  await refusedWith(await c.card(wholePage, { operation: "switch", target: whole, connection_id: mail.connection_id }), 409, "host.connection_need.account_unusable");
+  const shown = shownAccount(wholePage, first.connection_id);
+  await refusedWith(await c.card(wholePage, { operation: "switch", target: whole, connection_id: mail.connection_id }, shown), 409, "host.connection_need.account_unusable");
   await refusedWith(await c.card(wholePage, { operation: "bind", target: whole, connection_id: second.connection_id }), 409, "host.connection_need.account_bound");
   assert.equal(records(c.f.home), before);
   // Switched through `connectors.plugin_slot.switch@1` with the usage the Host derives: only this installation's slot moves.
-  const switched = await c.card(wholePage, { operation: "switch", target: whole, connection_id: second.connection_id });
+  const switched = await c.card(wholePage, { operation: "switch", target: whole, connection_id: second.connection_id }, shown);
   assert.equal(switched.status, 200, await switched.clone().text());
   assert.deepEqual(uses(), [second.connection_id, first.connection_id, first.connection_id, first.connection_id]);
   // A record is one record: the other record of the same slot keeps its account.
-  assert.equal((await c.card(recordsPage, { operation: "switch", target: record("source-1"), connection_id: second.connection_id })).status, 200);
+  assert.equal((await c.card(recordsPage, { operation: "switch", target: record("source-1"), connection_id: second.connection_id }, shownAccount(recordsPage, first.connection_id))).status, 200);
   assert.deepEqual(uses(), [second.connection_id, first.connection_id, second.connection_id, first.connection_id]);
+});
+
+test("S-plugin-connection-card a stale card cannot switch or enable a different account even on the same page", { timeout: 120_000 }, async t => {
+  const c = await cardHome(t), first = c.token("First"), second = c.token("Second"), next = c.token("Next");
+  const plugin = c.probes.whole.id, page = await c.open(plugin), target = { kind: "slot", slot_id: "github" };
+  const scopeId = pluginSlotScope(c.installs.whole.install_id);
+  const choose = (connectionId: string) => withConnectorConnections(c.f.home, store => {
+    store.bind({ scopeId, pluginId: plugin, slotId: target.slot_id, serviceId: "github", connectionId });
+    store.setEnabled(connectionId, false);
+  });
+  choose(first.connection_id);
+  const read = await c.card(page, { operation: "read", target });
+  assert.equal(read.status, 200);
+  const card = await read.json() as { disabled: boolean; connection: { connection_id: string } };
+  assert.equal(card.disabled, true);
+  const shown = shownAccount(page, card.connection.connection_id);
+  choose(second.connection_id);
+  const before = records(c.f.home);
+  const host = c.f.host, original = host.actionClient.bind(host);
+  let controls = 0;
+  t.mock.method(host, "actionClient", (...args: Parameters<typeof original>) => {
+    const client = original(...args), invoke = client.invoke.bind(client);
+    return { ...client, invoke: (...call: Parameters<typeof invoke>) => {
+      if (call[1].capability_id === connectorManagementActions.control.capability_id) {
+        controls++;
+        throw new Error("A stale press must never enable or verify an account");
+      }
+      return invoke(...call);
+    } };
+  });
+  for (const body of [{ operation: "enable", target }, { operation: "switch", target, connection_id: next.connection_id }]) {
+    await refusedWith(await c.card(page, body, shown), 409, "host.connection_need.account_bound");
+    await refusedWith(await c.card(page, body), 400, "actions.input_invalid");
+    await refusedWith(await c.card(page, body, shownAccount(page, "bad id")), 400, "actions.input_invalid");
+    await refusedWith(await c.card(page, { ...body, expected_connection_id: second.connection_id }, shown), 400, "actions.input_invalid");
+    assert.equal((await c.card(page, body, { ...shown, "x-molis-plugin-page": page })).status, 403);
+  }
+  await refusedWith(await c.card(page, { operation: "read", target }, shown), 400, "actions.input_invalid");
+  assert.equal(controls, 0);
+  assert.equal(records(c.f.home), before);
+});
+
+test("S-plugin-connection-card enabling rechecks this record at the action even when another record still uses the shown account", { timeout: 120_000 }, async t => {
+  const c = await cardHome(t), first = c.token("First"), second = c.token("Second");
+  const pluginId = c.probes.records.id, page = await c.open(pluginId);
+  const target = { kind: "slot", slot_id: "github", record_key: "one" };
+  const slot = { pluginId, serviceId: "github", slotId: target.slot_id };
+  withConnectorConnections(c.f.home, store => {
+    for (const key of ["one", "two"]) store.bind({ ...slot, scopeId: c.recordScope(key), connectionId: first.connection_id });
+    store.setEnabled(first.connection_id, false);
+    store.disconnect(first.connection_id); // Even a regression must not contact the service.
+  });
+  const host = c.f.host, original = host.actionClient.bind(host);
+  let afterSwitch: string | undefined;
+  t.mock.method(host, "actionClient", (...args: Parameters<typeof original>) => {
+    const client = original(...args), invoke = client.invoke.bind(client);
+    return { ...client, invoke: (...call: Parameters<typeof invoke>) => {
+      if (call[1].capability_id === connectorManagementActions.control.capability_id) {
+        withConnectorConnections(c.f.home, store => store.bind({ ...slot, scopeId: c.recordScope("one"),
+          connectionId: second.connection_id, expectedConnectionId: first.connection_id }));
+        afterSwitch = records(c.f.home);
+      }
+      return invoke(...call);
+    } };
+  });
+  const answer = await c.card(page, { operation: "enable", target }, shownAccount(page, first.connection_id));
+  await refusedWith(answer, 409, "host.connection_need.account_bound");
+  assert.ok(afterSwitch);
+  assert.equal(records(c.f.home), afterSwitch);
+  assert.equal(c.bound(c.recordScope("one"), pluginId), second.connection_id);
+  assert.equal(c.bound(c.recordScope("two"), pluginId), first.connection_id);
 });
 
 test("S-plugin-connection-card ASC-68 C3-8 after the page is closed or its plugin restarted, the person's click binds nothing; a late login only leaves the connection", { timeout: 120_000 }, async t => {
@@ -336,11 +410,12 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_authorization_results"), authorizations + 2);
   // Enabling the account the person disabled: once; a second press writes nothing.
   withConnectorConnections(c.f.home, store => store.setEnabled(first.connection_id, false));
-  const enabled = await c.card(recordsPage, { operation: "enable", target });
+  const shown = shownAccount(recordsPage, first.connection_id);
+  const enabled = await c.card(recordsPage, { operation: "enable", target }, shown);
   assert.equal(enabled.status, 200, await enabled.clone().text());
   assert.equal(withConnectorConnections(c.f.home, store => store.get(first.connection_id)?.enabled), true);
   const afterEnable = records(c.f.home);
-  assert.equal((await c.card(recordsPage, { operation: "enable", target })).status, 200);
+  assert.equal((await c.card(recordsPage, { operation: "enable", target }, shown)).status, 200);
   assert.equal(records(c.f.home), afterEnable);
 });
 
@@ -402,6 +477,8 @@ test("the card describes the method known at this step, including replacement of
     const rendered = (auth_method: string) => connectionNeedHtml(say, "Feed", {
       ...base, target, stage: "expired", read: { service_title, connection: { label, auth_method } },
     });
+    const disabled = connectionNeedHtml(say, "Feed", { ...base, target, stage: "disabled", read: { service_title, connection: { label } } });
+    assert.ok(disabled.includes(escapeHtml(label)) && !disabled.includes(label), locale);
     const token = rendered("token"), oauth = rendered("oauth");
     assert.notEqual(token, oauth, "a key update does not sign in through the browser");
     for (const html of [token, oauth]) assert.ok(html.includes(escapeHtml(label)), locale);

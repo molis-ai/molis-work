@@ -136,6 +136,7 @@ export function connectorManagementHandlers(home: string, remember: ConnectorMcp
   const change = async (caller: Parameters<ActionHandlerBinding["handle"]>[0], command: InferActionInput<typeof controlInput> | (InferActionInput<typeof connectionInput> & { action: "remove" })) => {
     if (command.connection_id.startsWith("mcp-")) return manageProjectMcp(home, projectMcp, caller, command);
     await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
     const result = controlConnectorConnection(home, command.connection_id, command.action);
     return command.action === "enable" ? { ...result, verification: await verifyEnabledConnection(home, command.connection_id, remember, callerControl(caller)) } : result;
   };

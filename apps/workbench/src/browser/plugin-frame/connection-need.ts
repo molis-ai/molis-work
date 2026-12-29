@@ -43,7 +43,7 @@ interface Card {
   host<T>(entry: Entry, body: Record<string, unknown>): Promise<T>;
   settings<T>(path: string, body?: unknown, method?: "PATCH" | "DELETE"): Promise<T>;
   settle(entry: Entry, answer: Read): void; fail(entry: Entry, note?: string): void;
-  load(entry: Entry): Promise<void>; put(entry: Entry, connection_id: string): Promise<void>;
+  load(entry: Entry): Promise<void>; offered(read: Read): Promise<ConnectorConnectionView[]>; put(entry: Entry, connection_id: string): Promise<void>;
 }
 
 function loginSteps(c: Card) {
@@ -73,8 +73,10 @@ function loginSteps(c: Card) {
       await c.act(entry, () => afterSave(entry, async () => {
         const now = await c.host<Read>(entry, { operation: "read" }), id = state.connection_id;
         if (!live(entry)) return;
+        // A different binding after sign-in is not the one on which the person started. Keep the saved account, never move that new binding.
+        if (auth.relogin && now.connection?.connection_id !== entry.read!.connection?.connection_id) { entry.stage = "saved"; return; }
         if (now.connection?.state !== "connected" && auth.relogin && id && id !== now.connection?.connection_id) {
-          await c.load(entry); const row = entry.accounts.find(item => item.connection_id === id);
+          const row = (await c.offered(now)).find(item => item.connection_id === id);
           entry.other = { connection_id: id, label: row ? row.account_label || row.display_name : "", auth_method: "", state: "connected" }; entry.stage = "other"; return;
         }
         if (now.connection?.state === "connected" || !id) c.settle(entry, now); else await c.put(entry, id);
@@ -131,8 +133,8 @@ function createConnectionCard(
   route: (path: string) => string, send: (kind: string, id: number, more?: object) => void,
   entries: Map<string, Entry>, refused: Set<string>, trip: ConnectionNeedTrip,
 ) {
-  const ask = <T>(target: UiConnectionNeedTarget, body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/host/plugin-page-connection"),
-    { body: { target, ...body }, headers: { "x-molis-context-page": pageId }, scope });
+  const ask = <T>(target: UiConnectionNeedTarget, body: Record<string, unknown>, expected?: string) => molisWorkRequest<T>(route("/api/host/plugin-page-connection"),
+    { body: { target, ...body }, headers: { "x-molis-context-page": pageId, ...(expected ? { "x-molis-expected-connection": expected } : {}) }, scope });
   const live = (entry: Entry) => scope.alive && entries.get(entry.key) === entry;
   const settings: Card["settings"] = (path, body, method) => molisWorkRequest("/api/settings/connectors/" + path, { scope, ...(body === undefined ? {} : { body }), ...(method ? { method } : {}) });
   const offered = async (read: Read) => (await settings<{ connections: Array<ConnectorConnectionView | { project_id: string }> }>("connections?service_id=" + encodeURIComponent(read.service_id)))
@@ -159,7 +161,7 @@ function createConnectionCard(
     if (held) entry.area.surface?.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
   };
   const c: Card = {
-    t, scope, live, draw, host: (entry, body) => ask(entry.target, body), settings,
+    t, scope, live, draw, host: (entry, body) => ask(entry.target, body), settings, offered,
     settle: (entry, answer) => {
       const bound = answer.connection;
       if (bound?.state === "connected") fold(entry, t("common.connection-need.name-connected-account", { name: entry.read!.service_title, account: bound.label }), { status: "connected", account: { label: bound.label } });
@@ -169,7 +171,9 @@ function createConnectionCard(
     load: async entry => { const read = entry.read = await ask<Read>(entry.target, { operation: "read" }); entry.accounts = await offered(read); },
     put: async (entry, connection_id) => {
       const bound = entry.read!.connection;
-      const answer = await ask<Read>(entry.target, { operation: bound && bound.connection_id !== connection_id ? "switch" : "bind", connection_id });
+      const answer = bound && bound.connection_id !== connection_id
+        ? await ask<Read>(entry.target, { operation: "switch", connection_id }, bound.connection_id)
+        : await ask<Read>(entry.target, { operation: "bind", connection_id });
       if (live(entry)) c.settle(entry, answer);
     },
     act: async (entry, work) => {
@@ -201,7 +205,13 @@ function createConnectionCard(
     connect: entry => connect(entry, false), save,
     other: entry => { entry.stage = "choose"; draw(entry); },
     relogin: entry => { if (entry.stage === "expired") connect(entry, true); },
-    enable: entry => { if (entry.stage === "disabled") void c.act(entry, async () => { const answer = await ask<Read>(entry.target, { operation: "enable" }); if (live(entry)) c.settle(entry, answer); }); },
+    enable: entry => {
+      const bound = entry.read?.connection;
+      if (entry.stage === "disabled" && bound) void c.act(entry, async () => {
+        const answer = await ask<Read>(entry.target, { operation: "enable" }, bound.connection_id);
+        if (live(entry)) c.settle(entry, answer);
+      });
+    },
     switch: entry => { const other = entry.other; if (other) void c.act(entry, () => c.put(entry, other.connection_id)); },
     reopen: entry => {
       const target = entry.auth?.url;

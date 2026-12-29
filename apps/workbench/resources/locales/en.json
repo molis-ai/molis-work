@@ -6815,7 +6815,7 @@
     "workbench.connection-need-card.sign-again-account": "Sign in again as {account}",
     "workbench.connection-need-card.sign-name-browser-approve-ll-come-back-here": "Sign in to {name} in your browser, review the permissions, and authorize access. Then return here to continue.",
     "workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes": "You’re signed in as {account}. Switch to this account?",
-    "workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses": "This account is disabled. Enabling it affects all features that use it.",
+    "workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses": "“{account}” is disabled. Enabling it affects all features that use this account.",
     "workbench.connection-need-card.use-another": "Use another",
     "workbench.connection-need-card.use-here": "Switch accounts",
     "workbench.connection-need-card.waiting-sign-name-browser-once-approve-ll-come": "Waiting for you to sign in to {name} in your browser. Return here after authorizing access.",

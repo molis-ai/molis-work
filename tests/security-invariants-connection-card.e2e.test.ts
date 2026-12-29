@@ -41,13 +41,13 @@ const OBSERVE = `(() => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/api/host/plugin-page-connection") || url.includes("/api/settings/connectors/") || url.includes("/sources/") && url.endsWith("/sync")) {
       let body = null; try { body = JSON.parse(init.body); } catch { body = null; }
-      window.cnSent.push({ url, method: (init && init.method) || "GET", body });
+      window.cnSent.push({ url, method: (init && init.method) || "GET", body, expected: new Headers(init?.headers).get("x-molis-expected-connection") });
     }
     return fetch.apply(this, arguments);
   };
 })();`;
 
-type Sent = { url: string; method: string; body: { operation?: string; connection_id?: string } | null };
+type Sent = { url: string; method: string; body: { operation?: string; connection_id?: string } | null; expected: string | null };
 
 /** The least any wait in this file allows (see `open`). */
 const WAIT_MS = 30_000;
@@ -340,6 +340,43 @@ test("ASC-70 BL-917 S-plugin-connection-card a source the person adds without an
   const linear = await child.evaluate<string>("document.querySelector('[data-feed-workbench]').dataset.selectedSource");
   assert.equal((await p.bound()), null, "the older source is still untouched");
   assert.notEqual(linear, added);
+});
+
+test("S-plugin-connection-card the shell keeps the account it showed when a second window rebinds a source", { timeout: 120_000 }, async t => {
+  const p = await open(t), { browser } = p;
+  const first = p.account("First card account"), second = p.account("New binding"), next = p.account("Another account");
+  const choose = (connection_id: string | null) => p.client.post("/api/settings/connectors/plugin-slots/record?project=" + encodeURIComponent(browser.projectId!),
+    { plugin_id: builtinPluginUuid("feed"), slot_id: "github", service_id: "github", record_key: p.source, connection_id });
+  const disable = (id: string) => withConnectorConnections(browser.homeDirectory, store => store.setEnabled(id, false));
+  await choose(first.connection_id);
+  disable(first.connection_id);
+  await p.ask("saved-source", "left:24px;top:24px;width:560px");
+  await p.shown("enable");
+  assert.ok((await browser.evaluate<string>(`document.querySelector("${CARD}").textContent`)).includes(first.display_name));
+  // The person's other window moves this source. The visible card still names the first account.
+  await choose(null);
+  await choose(second.connection_id);
+  disable(second.connection_id);
+  const press = async (name: string) => {
+    await p.shown(name);
+    await browser.evaluate(`document.querySelector(${JSON.stringify(p.control(name))}).scrollIntoView({ block: "nearest" })`);
+    await p.ready();
+    await p.press(p.control(name));
+  };
+  await press("enable");
+  await browser.waitFor(`window.cnSent.some(row => row.body?.operation === "enable") && !document.querySelector("${CARD} [aria-busy]")`);
+  assert.equal(await p.stage(), "disabled");
+  assert.ok(await p.note());
+  assert.equal(withConnectorConnections(browser.homeDirectory, store => store.require(second.connection_id).enabled), false);
+  await press("other");
+  await press("use:" + next.connection_id);
+  await browser.waitFor(`window.cnSent.some(row => row.body?.operation === "switch") && !document.querySelector("${CARD} [aria-busy]")`);
+  assert.equal((await p.bound())?.connection_id, second.connection_id);
+  assert.deepEqual((await p.writes()).map(item => [item.body?.operation, item.expected]), [["enable", first.connection_id], ["switch", first.connection_id]]);
+  const down = JSON.stringify(await p.down());
+  for (const account of [first, second, next]) assert.ok(!down.includes(account.connection_id) && !down.includes(account.display_name));
+  await press("cancel");
+  assert.equal(await p.answer("saved-source"), "cancelled");
 });
 
 test("ASC-67 S-plugin-connection-card a saved key survives a failed bind and checking again only reads the account", { timeout: 120_000 }, async t => {

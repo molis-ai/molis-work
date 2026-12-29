@@ -6295,7 +6295,7 @@
     "workbench.connection-need-card.sign-again-account": "用 {account} 重新登录",
     "workbench.connection-need-card.sign-name-browser-approve-ll-come-back-here": "在浏览器中登录 {name} 并确认授权，然后回到这里继续。",
     "workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes": "已登录 {account}。要改用此账号吗？",
-    "workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses": "此账号已停用。重新启用会影响所有使用它的功能。",
+    "workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses": "账号「{account}」已停用。重新启用会影响所有使用它的功能。",
     "workbench.connection-need-card.use-another": "更换账号",
     "workbench.connection-need-card.use-here": "改用此账号",
     "workbench.connection-need-card.waiting-sign-name-browser-once-approve-ll-come": "正在等待你在浏览器中登录 {name}。授权后请回到这里。",

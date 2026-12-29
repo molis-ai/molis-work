@@ -214,8 +214,11 @@ export function feedSources(page: FeedPage) {
     return node;
   };
   const { loadChoice, added } = sourceAccounts(page, status, () => changed());
+  // A new choice starts another draft even before the person types, including for the same kind of source.
+  const submissions = new WeakMap<HTMLFormElement, () => void>();
   const show = (view: string, kind = "") => {
     const dialog = showSourcePanel(page, view, kind);
+    if (view === "choose" && dialog) for (const form of all<HTMLFormElement>("[data-feed-add-account],[data-feed-add-form]", dialog)) submissions.delete(form);
     if (view === "messages") page.flushMessages();
     if (view !== "settings" || !dialog) return;
     const region = q(OPEN_CONFIG + " [data-plugin-record-slot]", dialog);
@@ -267,7 +270,6 @@ export function feedSources(page: FeedPage) {
     else button.remove();
   };
   // Navigation frees a form immediately. A later edit or submission owns that form even while the previous write finishes.
-  const submissions = new WeakMap<HTMLFormElement, () => void>();
   for (const type of ["input", "change"] as const) page.listen(type, event => {
     const form = event.target instanceof Element && event.target.closest<HTMLFormElement>("[data-feed-add-account],[data-feed-add-form]");
     if (form) submissions.delete(form);

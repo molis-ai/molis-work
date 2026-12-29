@@ -297,7 +297,7 @@ async function addSourcePage(t: TestContext) {
   const pick = new Node("button", { "data-feed-choose-kind": "web_query" });
   const query = new Node("textarea", { "data-feed-source-value": "web_query" });
   const name = new Node("textarea", { "data-feed-add-name": "" });
-  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "360"], "360", "0");
+  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "60", "360"], "360", "0");
   const status = new Node("p", { "data-feed-add-error": "" });
   const form = new FormNode("form", { "data-feed-add-form": "" }, [
     name, new Node("label", { "data-feed-setup-kind": "web_query" }, [query]), frequency, status,
@@ -398,6 +398,46 @@ for (const scheduleFails of [false, true]) test("a late source receipt leaves th
   assert.equal(register.textContent, "feed.sources.add-source");
   await page.submit(form);
   assert.deepEqual(page.underWay("POST", "/sources").body, { kind: "web_query", name: "Next", query: "new\n  words" });
+});
+
+for (const minutes of [0, 60]) test("reopening Add before the old schedule fails keeps the next source separate, frequency " + minutes, async t => {
+  const { page, form, pick, query, name, frequency, register } = await addSourcePage(t);
+  query.value = "apple";
+  await page.submit(form);
+  page.underWay("POST", "/sources").answer({ source: { source_id: "source-1" } });
+  await settle();
+  const firstSchedule = page.underWay("PUT", "/sources/source-1/schedule");
+  await page.moveOn();
+  const add = new Node("button", { "data-feed-add-toggle": "" });
+  page.root.append(add);
+  await page.click(add);
+  await page.click(pick);
+  page.reads.failures = 2;
+  firstSchedule.refuse(new Error("Schedule offline"));
+  await settle();
+  assert.equal(register.textContent, "feed.sources.add-source");
+  assert.equal(form.inert || query.disabled || name.disabled || frequency.disabled, false);
+  name.value = "Second";
+  query.value = "pear";
+  frequency.value = String(minutes);
+  page.root.dispatch("input", { target: query });
+  page.root.dispatch("change", { target: frequency });
+  page.reads.failures = 0;
+  await page.submit(form);
+  const next = page.underWay("POST", "/sources");
+  assert.deepEqual(next.body, { kind: "web_query", name: "Second", query: "pear" });
+  next.answer({ source: { source_id: "source-2" } });
+  await settle();
+  if (minutes) {
+    const schedule = page.underWay("PUT", "/sources/source-2/schedule");
+    assert.deepEqual(schedule.body, { mode: "interval", enabled: true, interval_minutes: minutes });
+    schedule.answer({});
+    await settle();
+  }
+  assert.deepEqual(page.sent.filter(r => r.url === "/sources/source-1/schedule").map(r => r.body),
+    [{ mode: "interval", enabled: true, interval_minutes: 360 }]);
+  assert.equal(page.sent.length, minutes ? 4 : 3);
+  assert.deepEqual(page.opened.map(view => view.id), ["source-2"]);
 });
 
 test("an earlier registration still schedules its source while a later one awaits only a list read", async t => {

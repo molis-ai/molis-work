@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { hoverBoardControl, openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
+import { hoverBoardControl } from "./control-hover.js";
+import { openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 

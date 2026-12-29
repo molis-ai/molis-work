@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hoverBoardControl, openBoardBrowser } from "./fixtures/board-browser.js";
+import { hoverBoardControl } from "./control-hover.js";
+import { openBoardBrowser } from "./fixtures/board-browser.js";
 
 // Take the expected ratio from the pixels in each cell, independently of the board’s observers.
 const readings = `Array.from(document.querySelectorAll("[data-lang-contrast]"), cell => {

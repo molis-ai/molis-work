@@ -1,3 +1,4 @@
+import {sha256Text} from '../digest.mjs';
 import { teamChatTask } from '../ai-gateway/task-context.mjs';
 import {
   BillingInsufficientError,
@@ -41,11 +42,6 @@ const fail = error => ({status:error instanceof GatewayError ? error.status : 50
   code:error instanceof GatewayError ? error.code : 'TEAM_AI_SERVICE_UNAVAILABLE'});
 const attribution = actor => ({teamId:actor.teamId, actorUserId:actor.userId,
   label:`AI（${actor.displayName || actor.userId}发起）`});
-
-async function hash(prompt) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(prompt));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
 
 function inputBytesOf(prompt, system) {
   return measureInputBytes({prompt, ...(system !== undefined ? {system} : {})});
@@ -517,7 +513,7 @@ export class TeamAIInvocation {
       throw new GatewayError(400, 'INVALID_TEAM_AI_INPUT');
     }
     const {input:modelInput, task} = modelInputOf({prompt, system, maxOutputTokens, taskId, promptId});
-    const digest = await hash(JSON.stringify(modelInput));
+    const digest = await sha256Text(JSON.stringify(modelInput));
     let state = await this.store.get('op');
     if (state?.phase === 'expired') throw new GatewayError(410, 'TEAM_AI_RESULT_EXPIRED');
     if (state?.phase === 'done' && state.expiresAt <= Date.now()) {

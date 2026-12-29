@@ -1,3 +1,4 @@
+import {digestHex} from '../digest.mjs';
 import {commitContent, prepareParts, readParts} from '../team-content.mjs';
 
 const encoder = new TextEncoder();
@@ -32,8 +33,7 @@ export async function replayPage(db, room, cursor) {
 
 export async function prepareOperation(frame) {
   const key = encoder.encode(JSON.stringify([frame.participant.userId,frame.id]));
-  const digest = await crypto.subtle.digest('SHA-256',key);
-  const operation = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+  const operation = digestHex(await crypto.subtle.digest('SHA-256',key));
   return {operation,...await pack(frame)};
 }
 

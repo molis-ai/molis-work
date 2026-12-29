@@ -40,14 +40,6 @@ export const PRICING_MODELS = Object.freeze({
   }),
 });
 
-export function pricingConfigFor(logicalModel) {
-  return PRICING_MODELS[logicalModel] ?? null;
-}
-
-function configUnsigned(value, field) {
-  return toStorageDecimal(value, field);
-}
-
 function parseMarkupBps(pricing) {
   const raw = pricing?.markup_bps;
   let value;
@@ -84,9 +76,9 @@ export function computeUpstreamCostMicro(usage, pricing) {
   const hit = usageToken(usage, 'cacheHitTokens');
   const miss = usageToken(usage, 'cacheMissTokens');
   const out = usageToken(usage, 'completionTokens');
-  const hitPrice = configUnsigned(pricing?.input_hit_micro_per_1m, 'input_hit_micro_per_1m');
-  const missPrice = configUnsigned(pricing?.input_miss_micro_per_1m, 'input_miss_micro_per_1m');
-  const outPrice = configUnsigned(pricing?.output_micro_per_1m, 'output_micro_per_1m');
+  const hitPrice = toStorageDecimal(pricing?.input_hit_micro_per_1m, 'input_hit_micro_per_1m');
+  const missPrice = toStorageDecimal(pricing?.input_miss_micro_per_1m, 'input_miss_micro_per_1m');
+  const outPrice = toStorageDecimal(pricing?.output_micro_per_1m, 'output_micro_per_1m');
   const totalMicro = hit * BigInt(hitPrice)
     + miss * BigInt(missPrice)
     + out * BigInt(outPrice);
@@ -105,11 +97,6 @@ export function requestedUnitsForCostMicro(costMicro, pricing) {
     throw new DecimalAmountError('MARKUP_NOT_INTEGRAL', 'markup_bps');
   }
   return formatUnsignedDecimal(numerator / BPS_SCALE, 'requestedUnits');
-}
-
-/** Backwards-compatible name used by the model catalog. Returns decimal credit units. */
-export function creditsForCostMicro(costMicro, pricing) {
-  return requestedUnitsForCostMicro(costMicro, pricing);
 }
 
 export function revenueMicroCnyFromUnits(units) {
@@ -137,14 +124,6 @@ export function estimateInputTokens(rawByteLength) {
 export function estimateTokensFromBytes(byteLength) {
   const bytes = parseByteCount(byteLength, 'utf8Bytes');
   return formatUnsignedDecimal(bytes / 4n, 'estimatedTokens');
-}
-
-export function estimateFallbackInputTokens(byteLength) {
-  return estimateTokensFromBytes(byteLength);
-}
-
-export function estimateFallbackOutputTokens(byteLength) {
-  return estimateTokensFromBytes(byteLength);
 }
 
 export function clampMaxOutput(requested, pricing) {
@@ -176,18 +155,6 @@ export function quoteHoldCredits({ rawByteLength, maxOutputTokens, pricing }) {
     costMicroCny,
     cappedMaxOutput,
     estimatedInputTokens,
-  };
-}
-
-export function settleAmounts(usage, pricing) {
-  const costMicroCny = computeUpstreamCostMicro(usage, pricing);
-  const requestedUnits = requestedUnitsForCostMicro(costMicroCny, pricing);
-  const recognizedRevMicroCny = revenueMicroCnyFromUnits(requestedUnits);
-  return {
-    costMicroCny,
-    requestedUnits,
-    recognizedRevMicroCny,
-    grossProfitMicroCny: grossProfitMicroCny(recognizedRevMicroCny, costMicroCny),
   };
 }
 
@@ -223,8 +190,8 @@ export function capToHold({ costMicroCny, requestedUnits, reservedUnits }) {
 /** Largest input price difference (miss - hit) for an abnormal user abort. */
 export function computeAbortRiskMicroCny({ inputTokens, pricing }) {
   const tokens = parseUnsignedDecimal(inputTokens, 'inputTokens');
-  const hitPrice = BigInt(configUnsigned(pricing?.input_hit_micro_per_1m, 'input_hit_micro_per_1m'));
-  const missPrice = BigInt(configUnsigned(pricing?.input_miss_micro_per_1m, 'input_miss_micro_per_1m'));
+  const hitPrice = BigInt(toStorageDecimal(pricing?.input_hit_micro_per_1m, 'input_hit_micro_per_1m'));
+  const missPrice = BigInt(toStorageDecimal(pricing?.input_miss_micro_per_1m, 'input_miss_micro_per_1m'));
   if (missPrice <= hitPrice) return '0';
   const numerator = tokens * (missPrice - hitPrice);
   const risk = (numerator + MICRO_PER_MILLION - 1n) / MICRO_PER_MILLION;

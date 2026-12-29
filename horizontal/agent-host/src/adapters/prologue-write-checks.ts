@@ -2,7 +2,7 @@ import { savedRefusal } from "./prologue-refusals.js";
 import { GATEWAY_FEEDBACK, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { readFile, realpath } from "node:fs/promises";
 import path, { dirname, isAbsolute, join, resolve } from "node:path";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
@@ -27,7 +27,7 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 const KEPT = 200;
 
 export function writeCheckKey(sessionId: string, file: string, text: string): string {
-  return `${sessionId}\u0000${path.posix.normalize(file).replace(/^\.\//u, "")}\u0000${createHash("sha256").update(text).digest("hex")}`;
+  return `${sessionId}\u0000${path.posix.normalize(file).replace(/^\.\//u, "")}\u0000${sha256Hex(text)}`;
 }
 
 /** Keep `checks` for a card to find, forgetting the oldest beyond the bound. */

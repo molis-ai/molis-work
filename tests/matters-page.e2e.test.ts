@@ -805,6 +805,13 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await evaluate(`${thing}.querySelector('[data-mt-thing]').click()`);
     await waitFor(`${message}?.checkVisibility()`);
     await shot("10-found");
+    await click(`[data-mt-item="${guide.item_id}"] [data-mt-refs]`);
+    const link = '#mt-contents:modal [data-ref-open][title*="The venue costs"]';
+    await waitFor(`document.querySelector('${link}')?.checkVisibility()`);
+    await click(link);
+    await waitFor(`${message}?.checkVisibility() && !document.querySelector('#mt-contents[open]')`);
+    await click("[data-discussion-input]");
+    assert.ok(await evaluate("document.activeElement.matches('[data-discussion-input]')"));
     await evaluate(`${thing}.querySelector('[data-mt-out]').click()`);
     await waitFor(`!${thing} && !!${message} && !${message}.querySelector('[data-discussion-matter]')`);
   });

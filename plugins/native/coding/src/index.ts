@@ -38,7 +38,6 @@ export {
   CODING_GOAL_CONTEXT_TYPE,
   CODING_PLAN_TYPE,
   inspectDiagram,
-  type CodingArtifactType,
   type CodingChangeScope,
   type CodingChangeSet,
   type CodingDiagram,

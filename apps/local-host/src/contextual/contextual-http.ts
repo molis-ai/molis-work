@@ -473,8 +473,8 @@ const memoryAction = (views: readonly ActionView[], capabilityId: "memory.recall
   views.find(view => view.capability_id === capabilityId && view.availability.available);
 
 /**
- * Preferences and conventions for this situation, through `memory.recall` (P3): a few short items, matched by plugin,
- * object kind and what it belongs to.
+ * What the person has had kept for where they are, through `memory.recall` (P3): a few short items, by the plugin's own cards, how they like to work,
+ * and what is kept for this object or what it belongs to. What they selected is not sent along: it chooses nothing.
  */
 export async function recallForJudgment(
   focus: SurfaceFocus,
@@ -485,9 +485,8 @@ export async function recallForJudgment(
   const view = memoryAction(views, "memory.recall");
   if (!view) return { state: "ok", items: [] };
   signal?.throwIfAborted();
-  const query = [focus.surroundings?.heading_path.at(-1), ...focus.targets.map(target => target.text)].filter(Boolean).join(" ");
   const out = await invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
-    query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
+    situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },
         ...(focus.belongs_to ? [{ plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id }] : [])] },
     limit: 6, budget_chars: 800 }, signal) as { state?: string; items?: readonly { kind?: unknown; text?: unknown }[] };

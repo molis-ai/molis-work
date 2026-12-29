@@ -63,7 +63,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
           assert.ok(input.tools?.some(tool => tool.name === "read-capability"), "a Coding round reads through the platform's gateway");
           if (round === 0) { firstRequest.resolve(); await releaseFirst.promise; }
           reply = cogniaScriptedResponse({ name: "read-capability", input: { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID,
-            input: readAction.capability_id !== "memory.list" ? { query: "项目约定" } : round === 0 ? {} : { card_id: MEMORY_UNFILED } } });
+            input: round === 0 ? {} : { card_id: MEMORY_UNFILED } } });
         }
       }
       response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text());

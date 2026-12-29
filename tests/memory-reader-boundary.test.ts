@@ -18,11 +18,11 @@ test("what is kept from coming up by itself is left out of the opening and still
   assert.deepEqual((await service.forRun(worker, {}))?.directory, { cards: [], unfiled: true });
   savePrefs(service, owner, "personal", { task_recall: false });
   assert.equal((await service.forRun(worker, {}))?.directory, undefined);
-  assert.deepEqual((await service.recall({ ...worker, purpose: "task" }, { query: "发布清单" }, { readMode: "task" })).items, []);
-  assert.equal((await service.recall({ ...worker, context_selection: true }, { query: "发布清单" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
-  assert.equal((await service.recall(owner, { query: "发布清单" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
+  assert.deepEqual((await service.recall({ ...worker, purpose: "task" }, { card_id: "unfiled" }, { readMode: "task" })).items, []);
+  assert.equal((await service.recall({ ...worker, context_selection: true }, { card_id: "unfiled" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
+  assert.equal((await service.recall(owner, { card_id: "unfiled" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
   savePrefs(service, owner, "personal", { enabled: false });
-  assert.deepEqual((await service.recall({ ...worker, context_selection: true }, { query: "发布清单" }, { readMode: "explicit" })).items, []);
+  assert.deepEqual((await service.recall({ ...worker, context_selection: true }, { card_id: "unfiled" }, { readMode: "explicit" })).items, []);
   assert.equal((await service.page(owner, { spaces: ["*"] })).items[0]?.memory_id, saved.memory.memory_id);
   await service.change({ ...owner, operation_id: "person-remove-after-off" }, { memory_id: saved.memory.memory_id, expected_version: saved.memory.version, action: "remove" });
   assert.deepEqual((await service.page(owner, { spaces: ["*"] })).items, []);
@@ -44,7 +44,7 @@ test("an outside tool reads the person's own memories only after they open them 
   const f = await openTestHome(t), human = person(MEMORY_PERMISSIONS), client = bindActionClient(f.host.homeActionClient(), () => human);
   const saved = await client.invoke(memoryActions.write, { spaces: ["*"], text: "每次检查日志先看错误码", kind: "convention" });
   const external: ActionCallContext = { ...human, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:isolated-external" }, actor_id: "mcp:isolated-external", runtime_session_id: "external-session" };
-  const recall = async () => (await typedActionClient(f.host.homeActionClient()).invoke(external, memoryActions.recall, { query: "检查日志" })).items.map(item => item.memory_id);
+  const recall = async () => (await typedActionClient(f.host.homeActionClient()).invoke(external, memoryActions.recall, { card_id: "unfiled" })).items.map(item => item.memory_id);
   assert.deepEqual(await recall(), []);
   assert.deepEqual(await client.invoke(memoryActions.readers, { scope: "personal" }), { scope: "personal", project_id: null, assistant: true, plugins: true, mcp_clients: false, plugin: {} });
   assert.equal((await client.invoke(memoryActions.saveReader, { scope: "personal", reader: "mcp_clients", allowed: true })).mcp_clients, true);

@@ -57,8 +57,7 @@ const KINDS = ["preference", "convention", "fact", "experience", "habit", "proje
 const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
 /**
- * A card is given whole, however many a round opens (MR-26): what one round carries is bounded by its model's window alone (`memoryTokens`), and
- * what a recall by words brings by its own rule (`mostRecalled`).
+ * A card is given whole, however many a round opens (MR-26): what one round carries is bounded by its model's window alone (`memoryTokens`).
  */
 const UNBOUNDED = { maxCandidates: Number.MAX_SAFE_INTEGER, maxScanned: Number.MAX_SAFE_INTEGER, maxItems: Number.MAX_SAFE_INTEGER, maxChars: Number.MAX_SAFE_INTEGER, budgetTokens: Number.MAX_SAFE_INTEGER };
 

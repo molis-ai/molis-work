@@ -65,7 +65,7 @@ const recalled = async (f: Awaited<ReturnType<typeof fixture>>) =>
   (await f.reader.recall({ ...STORE, text: "amber" })).map(hit => hit.entry.memory_id).sort();
 /** What an AI working in the project is handed. */
 const handed = async (f: Awaited<ReturnType<typeof fixture>>) =>
-  (await f.service.recall({ actor_id: person.actor_id, project_id: "a", consumer: "assistant" }, { query: "amber" })).items.map(item => item.memory_id).sort();
+  (await f.service.recall({ actor_id: person.actor_id, project_id: "a", consumer: "assistant" }, { card_id: "unfiled" })).items.map(item => item.memory_id).sort();
 
 test("MEM-38 BL-1072 a recall asks the policy once, naming nothing; a removed entry is not recalled", async t => {
   const f = await fixture(t);

@@ -184,12 +184,14 @@ test("one reworded while a round has it does not keep the round from opening ano
   assert.deepEqual([looked.memory_carried, again.memory_carried], [undefined, [other]]);
 });
 
-test("a recall by words an AI asks for brings no more than it did", { timeout: 120_000 }, async t => {
+test("the recall action opens a card in a round as the look-up does: the directory first, then all that is on it", { timeout: 120_000 }, async t => {
   const { f, sent, keep, round } = await scripted(t);
   for (let n = 0; n < 12; n++) await keep(`R${n}`);
-  const view = await round(await codingTalk(f), [{ name: "read-capability", input: { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, input: {} } }]);
+  const recall = (input: object) => ({ name: "read-capability", input: { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, input } });
+  const view = await round(await codingTalk(f), [recall({}), recall({ card_id: CARDS[0]! })]);
   assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
-  assert.equal(words(sent.at(-1)!).length, 8);
+  assert.deepEqual([words(sent.at(-2)!).length, words(sent.at(-1)!).length], [0, 12]);
+  assert.ok(answers(sent.at(-2)!).includes(CARDS[0]!));
 });
 
 test("what a conversation opened is that conversation's and a branch's of it, and only while its reader may have it", { timeout: 60_000 }, async (t: TestContext) => {

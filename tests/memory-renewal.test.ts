@@ -58,14 +58,14 @@ test("MEM-29 recall, Run recipes and listing never extend a short-term deadline,
   const task = caller("task", { person: false, consumer: "assistant", purpose: "task", current_scene: "assistant", work: { work_id: "w", title: "Week" } });
   for (let round = 0; round < 3; round += 1) {
     f.advance(START + (round + 1) * 3_600_000);
-    assert.ok((await f.service.recall(task, { query: "staging host" })).items.some(item => item.memory_id === short.memory_id));
+    assert.ok((await f.service.recall(task, { card_id: "unfiled" })).items.some(item => item.memory_id === short.memory_id));
     assert.ok(await f.service.forRun(task, {}));
     await f.service.list(caller("list"), { spaces: ["project-a"] });
   }
   assert.deepEqual((await raw.list()).find(row => row.memory_id === short.memory_id), before, "reads change neither deadline, version nor update time");
   assert.equal(f.ledger().revisions(short.memory_id).length, 1);
   f.advance(START + DAY);
-  assert.ok(!(await f.service.recall(task, { query: "staging host" })).items.some(item => item.memory_id === short.memory_id),
+  assert.ok(!(await f.service.recall(task, { card_id: "unfiled" })).items.some(item => item.memory_id === short.memory_id),
     "at the deadline the entry is out of recall without any maintenance pass");
   assert.deepEqual((await raw.list()).find(row => row.memory_id === short.memory_id), before);
 });

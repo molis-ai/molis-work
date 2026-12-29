@@ -176,14 +176,15 @@ test("memory is one system.memory provider in the shared directory: the person m
   const kept = await asPerson.invoke(memoryActions.accept, { candidate_id: suggested.candidate!.candidate_id, expected_version: suggested.candidate!.version });
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.text, item.source]), [["回答用要点列表", "accepted"]]);
   // The person's page recalls as the interface consumer; an agent as Agent work.
-  const recalled = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下", used_for: "Coding 工作" });
+  const recalled = await asAgent.invoke(memoryActions.recall, { card_id: "unfiled" });
   assert.deepEqual(recalled.items.map(item => item.text), ["回答用要点列表"]);
-  assert.deepEqual((await asAgent.invoke(memoryActions.recall, { query: "天气预报" })).items, []);
+  const directory = await asAgent.invoke(memoryActions.recall, {});
+  assert.deepEqual([directory.items, directory.directory], [[], { cards: [], unfiled: 1 }], "asked for nothing, it says what there is to open");
   // Switching plugins off refuses the round already bound to the space; a round started afterwards binds nothing.
   await asPerson.invoke(memoryActions.saveReader, { scope: "personal", reader: "plugins", allowed: false });
-  await assert.rejects(asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" }), { code: "memory.forbidden", text_key: "workbench.memory.error.access-changed" });
+  await assert.rejects(asAgent.invoke(memoryActions.recall, { card_id: "unfiled" }), { code: "memory.forbidden", text_key: "workbench.memory.error.access-changed" });
   const later = await agentFor(host, home);
-  const off = await bindActionClient(client, () => later).invoke(memoryActions.recall, { query: "用要点列表总结一下" });
+  const off = await bindActionClient(client, () => later).invoke(memoryActions.recall, { card_id: "unfiled" });
   assert.equal(off.state, "off");
   assert.match(off.reason ?? "", /AI task execution/);
   // Permanent forgetting requires the person's own decision.
@@ -349,7 +350,7 @@ test("memory.recall cancelled while it waits for the store answers nothing", { t
   finally { t.mock.restoreAll(); }
   assert.equal(reads, 1, "the cancellation reached the actual bound store read");
 
-  const recalled = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
+  const recalled = await asAgent.invoke(memoryActions.recall, { card_id: "unfiled" });
   assert.equal(recalled.items.length, 1);
   assert.deepEqual(memoryUses(home), [], "being handed out is not being used: no model has answered with it");
 });
@@ -453,7 +454,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const client = typedActionClient(localHost.homeActionClient());
     const saved = await client.invoke(person, memoryActions.write, { spaces: ["*"], text: "记住：发布说明先列结论" });
     const id = saved.memory!.memory_id;
-    await memory.service.recall(memory.caller(person), { query: "发布说明" }, { readMode: "explicit" });
+    await memory.service.recall(memory.caller(person), { card_id: "unfiled" }, { readMode: "explicit" });
     assert.ok(ledger.revisions(id).length); noteUse(ledger, id);
     const request = { memory_id: id, expected_version: saved.memory!.version };
     const original = { ...person, memory_operation_id: "dd107dba-fb95-4195-a74c-315aeb72b665" };

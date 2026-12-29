@@ -10,7 +10,6 @@ import type {
   MemoryActor, MemoryApproval, MemoryChangeRecord, MemoryConsumer, MemoryLedgerPort, MemorySessionBinding,
   MemorySessionPurgePage, MemorySessionPurgeTarget,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import type { RankTextCandidates } from "@molis-ai/molis-work-contracts/services/search";
 import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const memoryErrors = defineErrorCodes("memory", {
@@ -127,7 +126,6 @@ type Candidate = { candidate_id: string } & AgentMemoryMutation;
 export type MemoryFormationInput = Omit<AgentMemoryFormationInput, "slots"> & { slots?: readonly Placed<NonNullable<AgentMemoryFormationInput["slots"]>[number]>[] };
 
 export interface MemoryBackendPort {
-  rank: RankTextCandidates;
   previewSessionPurge?(input: Parameters<NonNullable<AgentMemoryCapability["previewSessionPurge"]>>[0]): Promise<MemorySessionPurgePage>;
   purgeSessionTarget?(input: MemorySessionPurgeTarget & { signal?: AbortSignal }): Promise<void>;
   withCaller(caller: MemoryCaller): MemoryBackendPort;

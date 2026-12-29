@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { AssistantActivity, AssistantExecutorOffer, AssistantRecovery, AssistantRound, AssistantWork, AssistantWorkSurroundings, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantActivity, AssistantRecovery, AssistantRound, AssistantWork, AssistantWorkSurroundings, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
 import {
   COMPOSER_LOADER_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, INPUT_RECEIPTS_CLIENT_SCRIPT,
@@ -13,7 +13,7 @@ import {
   DEFAULT_WEB_LOCALE, WEB_LOCALES, WORKBENCH_LANGUAGES, appearanceHead, renderInlinePageText,
   renderLanguageHead, renderWorkbenchBar, type WebLocale, type WorkbenchAppearance,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
-import { CATALOG_FRAME_SCROLL, boardSampleText, catalogInlinePageText, type BoardSampleText, type SampleWord } from "./board-text.js";
+import { CATALOG_FRAME_SCROLL, studio, boardSampleText, catalogInlinePageText, type BoardSampleText, type SampleWord } from "./board-text.js";
 import { boardFrameParam, type BoardFrameParam } from "./condition-frame.js";
 
 /**
@@ -159,8 +159,6 @@ export interface AssistantBoardSamples {
   works: AssistantWork[];
   views: Record<string, AssistantWorkView>;
   surroundings: Record<string, AssistantWorkSurroundings>;
-  /** The plugins that can carry a work in the project (`GET /api/assistant/executors`): the island takes a work's modes and its page's action ids from here. */
-  executors: AssistantExecutorOffer[];
   /** What the board's 「推进一步」 shows next for a running work: its following views, in order. */
   next: Record<string, AssistantWorkView[]>;
   /** What a work becomes once the person answers its question, or closes its interrupted round after checking it. */
@@ -236,11 +234,12 @@ const codeActivity = (word: SampleWord) => [
   act("c-c5", "command", "pnpm test auth", "failed", { detail: word("workbench.catalog.assistant.failed-tests"), sequence: 5 }), act("c-c6", "file-change", "auth/session.ts", "completed", { sequence: 6 }),
 ];
 
-/** About code: an example plugin executor carries it, in a repository with a conflict; 「推进一步」 finishes the running command, then the round. */
-function codingWork(word: SampleWord, at: Iso): { views: AssistantWorkView[]; surroundings: AssistantWorkSurroundings } {
-  const work = boardWork(word, at, "board-coding", word("workbench.catalog.assistant.coding"), "running", 1, { executor: { kind: "plugin", plugin_id: SAMPLE_EXECUTOR_PLUGIN_ID, title: "Workshop", session_id: "cs-auth", mode: "execute" } });
-  const activity = codeActivity(word);
+/** About code: the part an example plugin took, in a repository with a conflict; 「推进一步」 finishes the running command, then the round. */
+function codingWork(word: SampleWord, at: Iso, parent: AssistantWork): { views: AssistantWorkView[]; surroundings: AssistantWorkSurroundings } {
   const text = word("workbench.catalog.assistant.code-request", "workbench.catalog.assistant-mixed.code-request");
+  const work = boardWork(word, at, "board-coding", word("workbench.catalog.assistant.coding"), "running", 1, { session_id: null, executor: { kind: "plugin", plugin_id: SAMPLE_EXECUTOR_PLUGIN_ID, title: "Workshop", session_id: "cs-auth" },
+    delegated_by: { work_id: parent.work_id, title: parent.title, acceptance: text } });
+  const activity = codeActivity(word);
   const reply = word("workbench.catalog.assistant.code-progress", "workbench.catalog.assistant-mixed.code-progress");
   const step = (state: AssistantActivity["state"]) => act("c-c7", "command", "pnpm test auth", state, { sequence: 7 });
   const stage = (activity: AssistantActivity[], more: Partial<AssistantRound> = {}) => round(at, "run-code-1", 9, {
@@ -274,17 +273,10 @@ function codingWork(word: SampleWord, at: Iso): { views: AssistantWorkView[]; su
 export function assistantBoardSamples(now: number, text?: BoardSampleText): AssistantBoardSamples {
   const word = boardSampleText(text);
   const at: Iso = (minutesAgo) => new Date(now - minutesAgo * 60_000).toISOString();
-  const plan = planWork(word, at), coding = codingWork(word, at), rest = boardFinishedWorks(word, at), cut = boardInterruptedWork(word, at);
+  const plan = planWork(word, at), coding = codingWork(word, at, plan.view.work), rest = boardFinishedWorks(word, at), cut = boardInterruptedWork(word, at);
   const others = [...rest, cut.view, ...boardDelegatedWorks(word, at, plan.view.work)];
   const views = [coding.views[0]!, plan.view, ...others];
-  const modes = ([
-    ["discuss", uiText.text("workbench.assistant-board-samples.mode-discuss")],
-    ["plan", uiText.text("workbench.assistant-board-samples.mode-plan")],
-    ["edit", uiText.text("workbench.assistant-board-samples.mode-edit")],
-    ["execute", uiText.text("workbench.assistant-board-samples.mode-execute")],
-    ["review", uiText.text("workbench.assistant-board-samples.mode-review")],
-  ] as const).map(([id, title]) => ({ id, title }));
-  const sample = {
+  return {
     project: { id: BOARD_PROJECT_ID, title: word("workbench.catalog.assistant.project") },
     works: views.map((view) => view.work),
     views: Object.fromEntries(views.map((view) => [view.work.work_id, view])),
@@ -296,8 +288,6 @@ export function assistantBoardSamples(now: number, text?: BoardSampleText): Assi
     recovery: { [cut.view.work.work_id]: cut.recovery },
     notifications: boardNotifications(word, at),
   };
-  return { ...sample, executors: [{ plugin_id: SAMPLE_EXECUTOR_PLUGIN_ID, title: "Workshop", default_mode: "execute", session_kind: "example_workspace_session",
-    modes, capability_ids: { "session.update": "example.workspace.session.update", "run.start": "example.workspace.run.start" } }] };
 }
 
 /**
@@ -345,9 +335,6 @@ export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions,
   const { readText } = ports;
   const bar = renderWorkbenchBar({ readText, escapeHtml, icon });
   const data = JSON.stringify({ samples: ports.samples, current: WORK_IDS[options.work], answer: options.answer }).replaceAll("<", "\\u003c");
-  // The language switch updates these words in place before the island reads its mode choices again.
-  const modeWords = ports.samples.executors.flatMap(offer => offer.modes.map(mode =>
-    `<span data-asst-mode-word="${escapeHtml(offer.plugin_id + "/" + mode.id)}">${escapeHtml(mode.title)}</span>`)).join("");
   return `<!doctype html>
 <html lang="${ports.htmlLang()}">
 <head>
@@ -358,9 +345,10 @@ export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions,
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-workbench.css">
   ${appearanceHead(appearance)}
-  <style>${FRAME_STYLES}${CATALOG_FRAME_SCROLL}</style>
+  <style>${FRAME_STYLES}${studio.css}${CATALOG_FRAME_SCROLL}</style>
 </head>
-<body class="immersive-workbench mw-asst-page">
+<body class="immersive-workbench mw-asst-page" data-ui-skin="${studio.scope}">
+  <script>${studio.script}</script>
   ${renderIconSprite()}
   <main class="mw-asst" data-asst-frame-page data-work="${options.work}" data-text="${options.text}" data-answer="${options.answer}">
     <p data-asst-note>${escapeHtml(uiText.text("workbench.assistant-board-frame.simulated-works-turns-host-s-answers-fixed-samples"))}</p>
@@ -372,7 +360,6 @@ export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions,
   </main>
   ${bar}
   <div class="mw-toast toast" data-toast role="status" aria-live="polite"></div>
-  <div hidden>${modeWords}</div>
   <script type="application/json" id="mw-asst-data">${data}</script>
   <script>${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}</script>
   <script>${ASSISTANT_FRAME_SCRIPT}({ interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}) });</script>

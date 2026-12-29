@@ -217,7 +217,7 @@ export interface AgentCollaborationPort {
    * stands for that round: asked again in it, it is given back without a card. With `lasting`, the card also offers to let this conversation's
    * plugin hand work to that one for good, kept (`capability.handWork`) before the answer is given back.
    */
-  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean }):
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean; /** It is about a round to come: a no to it is none to handing over now. */ later?: true }):
     Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 
@@ -302,6 +302,15 @@ export interface AgentHandout {
   called_by?: AgentRunRef;
   /** The model's calls that handed it out and called it back since, each with its round and the step it made: what became of a call is what became of that step. */
   calls?: ReadonlyArray<{ readonly run_id?: string; readonly call_id: string; readonly node_id: string }>;
+  /**
+   * What of the person's own it was given and may not have read: put into that round (`run_id`), or carried by the start on that step (`node_id`) until it is
+   * known to have been taken; with neither, it is kept for the part, as nothing could take it in. What was not read goes along with the next call-back.
+   */
+  unheard?: readonly { readonly run_id?: string; readonly node_id?: string; readonly original: AgentHandoutOriginal }[];
+  /** The steps of it that carried words of the person's it had not been given: those were asked for by them, and do not count against how often it may be called back. */
+  asked_for?: readonly string[];
+  /** The steps of it that whoever handed it out stopped itself. Of any other that was stopped, the person stopped it. */
+  stopped?: readonly string[];
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;

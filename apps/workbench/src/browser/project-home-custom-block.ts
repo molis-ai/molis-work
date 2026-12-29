@@ -1,6 +1,6 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomePageData, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CATEGORY_COLOR_IDS, escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
 import blockBridgeSource from "./project-home-block-bridge.js";
 
 /**
@@ -79,12 +79,32 @@ function buildCustomBlockBridge(challenge: string, assetId: string, origin: stri
 
 const BASE_BLOCK_STYLE =
   "html,body{margin:0;padding:0;background:transparent;color:var(--ink)}html{color-scheme:var(--scheme,light)}body{font:14px/1.6 var(--font)}*,::before,::after{box-sizing:border-box}[hidden]{display:none!important}";
-const TOKENS = ["--ink", "--muted", "--line", "--accent", "--amber", "--red"] as const;
+// The sandbox has no stylesheet connection to the workbench. Only public display colours cross
+// the existing channel, never arbitrary custom properties or a link back to the parent.
+const blockRoles = [
+  "page", "paper", "panel", "popover", "surface", "surface-soft", "rail", "wash", "canvas", "desk",
+  "ink", "ink-soft", "text", "muted", "faint", "line", "line-strong", "focus", "nav-bg", "nav-hover", "nav-active", "nav-press",
+  "accent", "accent-soft", "accent-strong", "action", "action-ink", "action-hover", "danger", "blue", "blue-soft", "blue-dark",
+  "green", "green-soft", "red", "red-soft", "amber", "amber-soft", "control-fill", "control-border", "control-ring",
+  "tone-idle", "tone-progress", "tone-hold", "tone-attention", "tone-done", "tone-blocked", "tone-quiet",
+  "content-tty", "content-tty-ink",
+  ...CATEGORY_COLOR_IDS.map(id => "garden-" + id),
+  ...["slate", "blue", "ochre", "plum", "clay"].flatMap(name => ["mark-" + name, "mark-" + name + "-fill"]),
+  ...["gray", "brown", "orange", "yellow", "green", "mint", "cyan", "blue", "indigo", "purple", "pink", "red", "steel", "slate"]
+    .flatMap(name => ["hue-" + name, "hue-" + name + "-fill", "hue-" + name + "-soft"]),
+];
+
 /** The page's colors as they are now: the frame has none of its own, and light and dark must agree with what is around it. */
 function pageTokens(): Record<string, string> {
   const style = getComputedStyle(document.body), root = getComputedStyle(document.documentElement);
-  const ink = style.getPropertyValue("--ink").trim(), paper = style.getPropertyValue("--paper").trim();
-  return { ...Object.fromEntries(TOKENS.map(name => [name, style.getPropertyValue(name).trim()])), "--mist": `color-mix(in srgb, ${ink || "currentColor"} 4%, ${paper || "transparent"})`, "--font": style.fontFamily,
+  const colors: Record<string, string> = {};
+  for (const role of blockRoles) {
+    const name = "--" + role;
+    const value = style.getPropertyValue(name).trim();
+    if (value && CSS.supports("color", value)) colors[name] = value;
+  }
+  const ink = colors["--ink"], paper = colors["--paper"];
+  return { ...colors, "--mist": `color-mix(in srgb, ${ink || "currentColor"} 4%, ${paper || "transparent"})`, "--font": style.fontFamily,
     "--scheme": document.documentElement.dataset.resolvedTheme === "dark" ? "dark" : root.colorScheme === "dark" ? "dark" : "light" };
 }
 
@@ -189,13 +209,15 @@ export async function mountCustomPageBlock(options: {
     line.port1.start();
     try { reply.postMessage({ type: "molis-custom-block-connect" }, [line.port2]); }
     finally { reply.close(); }
+    publishTheme(); // The appearance may have changed while this frame was loading.
   };
-  const themeObserver = new MutationObserver(() => {
+  const publishTheme = () => {
     if (disposed || !channel) return;
     try {
       channel.port1.postMessage({ type: "theme", tokens: pageTokens(), dataset: { theme: document.documentElement.dataset.theme, resolvedTheme: document.documentElement.dataset.resolvedTheme, uiSkin: document.documentElement.dataset.uiSkin } });
     } catch { /* ignore */ }
-  });
+  };
+  const themeObserver = new MutationObserver(publishTheme);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-resolved-theme", "data-ui-skin"] });
 
   const dispose = () => {

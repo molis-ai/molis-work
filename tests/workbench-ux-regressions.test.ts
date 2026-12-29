@@ -13,6 +13,24 @@ import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
 const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+
+test("compacting dotted UI words keeps distinct values, property names, evaluation order and strict mode", () => {
+  const labels = Array.from({ length: 60 }, (_, n) => "workbench.assistant.follow-up.choice-" + n);
+  const program = `globalThis.sample = function (pick) {
+    "use strict";
+    const _molisTextPool0 = pick(), words = [${labels.map(label => JSON.stringify(label)).join(",")}];
+    const names = { "${labels[0]}": words[pick()], ["${labels[1]}"]: words[pick()] };
+    return [this === undefined, _molisTextPool0, words, names, words.map(key => key + "：确认・確認")];
+  }`;
+  const run = (source: string) => {
+    let next = 0;
+    const sample = runInNewContext(source + "; sample") as (pick: () => number) => unknown;
+    return JSON.stringify(sample(() => next++));
+  };
+  const packed = compactClientScript(program);
+  assert.equal(run(packed), run(program));
+  assert.ok(Buffer.byteLength(packed) < Buffer.byteLength(program) - 500);
+});
 const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 /** Lightweight DOM element shim for running real workbench browser scripts in Node without sleeps or a browser. */

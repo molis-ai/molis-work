@@ -9,7 +9,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ModelProviderStore, bindManagedAccount, configuredModelChoices, configuredRunModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, selectConfiguredTextModel, type HostTextOptions } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, bindManagedAccount, managedInferenceLease, configuredModelChoices, configuredRunModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, selectConfiguredTextModel, type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { clearManagedStatusCache, hostCompleteText, managedModelRecord } from "@molis-ai/molis-work-service-models/testing";
 import { localManagedSettingsView, type ManagedSettingsOptions } from "@molis-ai/molis-work-service-models";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
@@ -176,6 +176,46 @@ test("signed-in local space on the managed track calls the local gateway with a 
   assert.equal(statusRequests.length, 1);
 });
 
+test("a shared local Home keeps each payer's opt-in and prevents stale platform calls across logins", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  const { calls, resolveInference } = fakeResolver(answer);
+  const selection = { provider_id: "molis-managed", model_id: "molis/deepseek-v4-pro" } as const;
+  const opened = openConfiguredModels(home)!;
+  t.after(() => opened.storage.close());
+  const { store } = opened;
+  const named = () => hostCompleteText({ homeDirectory: home, selection, resolveInference });
+  const run = () => configuredRunModel(home, store, selection);
+
+  bindLease(home, t, "alice");
+  const alice = saveManagedPreferences(home, { active_track: "managed", model_id: selection.model_id }, store);
+  const delayed = named();
+  assert.ok(delayed);
+  assert.equal(managedInferenceLease(home, store)?.userId, "alice");
+
+  bindLease(home, t, "bob");
+  assert.deepEqual(readManagedPreferences(home), { model_id: "molis/deepseek-flash" });
+  assert.equal(selectConfiguredTextModel(home, store)?.provider.provider_id, "ollama");
+  assert.deepEqual([named(), run(), managedInferenceLease(home, store)], [undefined, null, undefined]);
+  saveManagedPreferences(home, { model_id: selection.model_id });
+  assert.equal(named(), undefined, "choosing a default alone cannot enable spending");
+
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  assert.equal(managedInferenceLease(home, store)?.userId, "bob");
+  await assert.rejects(delayed("created under Alice"), { code: "actions.forbidden" });
+  assert.equal(calls.length, 0);
+  await named()!("Bob chose platform credits");
+  assert.equal(calls[0].resolveCredential(calls[0].credential_ref), "token-bob");
+  saveManagedPreferences(home, { active_track: "byok" }, store);
+  assert.deepEqual([named(), run(), managedInferenceLease(home, store)], [undefined, null, undefined]);
+
+  bindLease(home, t, "alice");
+  assert.deepEqual(readManagedPreferences(home), alice);
+  assert.equal(run()?.model.model_id, selection.model_id);
+  assert.equal(managedInferenceLease(home, store)?.userId, "alice");
+});
+
 test("team space on the managed track calls the team gateway route with the team id", async t => {
   withCloudOrigin(t);
   const home = makeHome(t, teamStorageSpace("https://auth.test", "app", "team-1"));
@@ -253,6 +293,7 @@ test("a model the person named stays theirs while platform credits are on; only 
 
   // Signed out: a call that names none has no model, but the named one goes on and can still be picked.
   controller.abort();
+  assert.throws(() => saveManagedPreferences(home, { active_track: "byok" }), { code: "actions.forbidden" });
   assert.deepEqual(configuredModelChoices(home).map(choice => choice.provider_id), ["ollama"]);
   assert.deepEqual([unnamed(), round(), hostCompleteText({ homeDirectory: home, resolveInference })], [undefined, null, undefined]);
   assert.equal(judgmentModelStatus(home).current?.provider_id, "ollama");
@@ -514,6 +555,7 @@ test("system agent service uses managed track when selected and never silently f
 
   // Once signed in, agent health succeeds through the managed provider.
   bindLease(home, t, "alice");
+  saveManagedPreferences(home, { active_track: "managed" });
   const signedInHealth = await adapter.health();
   assert.equal(signedInHealth.ok, true, "managed track with signed-in lease configures the system agent");
 });
@@ -641,13 +683,13 @@ test("saving a model service of the person's own leaves the platform credit swit
   assert.deepEqual([saved.first_model_ready, saved.platform_credits], [false, true]);
   assert.equal((await call("/api/settings/models")).default_ready, false);
   // Signed in, the platform's model is there only while there are credits left.
-  const { controller } = bindLease(home, t, "alice-default-ready");
+  bindLease(home, t, "alice-default-ready");
+  saveManagedPreferences(home, { active_track: "managed" });
   for (const [available_credits, ready] of [["0", false], ["50000", true]] as const) {
     clearManagedStatusCache();
     t.mock.method(globalThis, "fetch", async () => Response.json({ available_credits, reserved_credits: "0", monthly_used_credits: "0", models: [] }));
     assert.equal((await call("/api/settings/models")).default_ready, ready, `${available_credits} credits`);
   }
-  controller.abort();
   await postProvider("managed", { model_id: "molis/deepseek-v4-pro" });
   assert.deepEqual(readManagedPreferences(home), { active_track: "managed", model_id: "molis/deepseek-v4-pro" }, "changing the default platform model leaves the switch alone");
   assert.equal((await postProvider("managed", { active_track: "byok" })).default_ready, true, "turned off by the person, their own is the default");

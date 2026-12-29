@@ -24,12 +24,12 @@ export const keyboardIn = (deck: HTMLElement) => !document.activeElement || docu
 
 const STATE_WORD: Record<DeckChoice, Word> = {
   approve: () => t.text("workbench.agent-review.deck-state-approve"), always: () => t.text("workbench.agent-review.deck-state-always"),
-  files: () => t.text("workbench.agent-review.deck-state-files"), skip: () => t.text("workbench.agent-review.deck-state-skip"),
+  files: () => t.text("workbench.agent-review.deck-state-files"), "no-more": () => t.text("workbench.agent-review.step-no-more"), skip: () => t.text("workbench.agent-review.deck-state-skip"),
   note: () => t.text("workbench.agent-review.deck-state-note"), fix: () => t.text("workbench.agent-review.checks-fix-first"),
   later: () => t.text("workbench.agent-review.deck-state-later"),
 };
 export const choiceWord = (choice: DeckChoice) => STATE_WORD[choice]();
-const RING: Record<DeckChoice, string> = { approve: "done", always: "done", files: "done", skip: "cancelled", note: "cancelled", fix: "cancelled", later: "paused" };
+const RING: Record<DeckChoice, string> = { approve: "done", always: "done", files: "done", "no-more": "done", skip: "cancelled", note: "cancelled", fix: "cancelled", later: "paused" };
 
 /**
  * 105-1b scheme D: a round's cards, one at a time. agent-review-surface.ts draws every card and this lays the person's state back on: each
@@ -154,7 +154,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
       const note = one(row, "[data-deck-sum-note]"), said = choice === "note" ? noteOf(card).trim() : "";
       if (note) { note.hidden = !said; write(note, said ? t.text("workbench.agent-review.deck-quote", { text: said }) : ""); }
       row.disabled = locked;
-      if (choice === "approve" || choice === "always" || choice === "files") approve++; else if (choice === "later") later++; else if (choice) skip++;
+      if (choice === "approve" || choice === "always" || choice === "files" || choice === "no-more") approve++; else if (choice === "later") later++; else if (choice) skip++;
       deletes ||= danger;
     }
     const count = approve + skip, line = one(summary, "[data-deck-line]");

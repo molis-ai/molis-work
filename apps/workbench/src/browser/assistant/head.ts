@@ -1,15 +1,16 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantCharacter, AssistantHandover, AssistantMaterial, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantMaterial, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import type { createPermissions } from "./permissions.js";
+import type { createDoneWhen } from "./done-when.js";
 import type { createSideKit } from "./side-kit.js";
-import { el, keyed, moveFocusByArrow, placer, setText, subjectKey, typeableOrCap, workApiPath } from "./stage.js";
+import { el, keyed, moveFocusByArrow, placer, setText, subjectKey, typeableOrCap } from "./stage.js";
 import type { createLayout, createStrip } from "./strip.js";
 import type {
-  Api, Display, Host, LineEvent, Put, ReadText, Round, Selection, Session, Starter, Store, Subject, View, WaitingRow,
+  Display, Host, LineEvent, Put, ReadText, Round, Selection, Session, Starter, Store, Subject, View, WaitingRow,
 } from "./types.js";
 import { WORK_HASH, workHash } from "../../place-hash.js";
 import { represented } from "./work-stream.js";
@@ -44,12 +45,10 @@ interface InfoOptions {
   stateEl: HTMLElement; nowEl: HTMLElement; island: HTMLElement;
   stripPanel: ReturnType<typeof createStrip>;
   scopeLabel: (scope: AssistantWork["scope"], title?: string) => string;
-  isLive: (state: string) => boolean; api: Api; adoptView: (id: string, view: View) => boolean;
-  input: HTMLTextAreaElement; showWorkError: (id: string, error: unknown) => void;
-  executorSession: (id: string) => string | null; kit: ReturnType<typeof createSideKit>;
+  isLive: (state: string) => boolean; kit: ReturnType<typeof createSideKit>;
   readText: ReadText; targeting: Selection; choices: ReturnType<typeof createChoosers>;
   paintAim: (sync?: boolean) => void; metaEl: HTMLElement; WAITING: Set<string>;
-  session: Session; sideDot: HTMLElement;
+  session: Session; sideDot: HTMLElement; doneWhen: Pick<ReturnType<typeof createDoneWhen>, "paint">;
 }
 
 const metaRow = (label: string, ...content: (string | Node)[]) => {
@@ -60,27 +59,44 @@ const metaRow = (label: string, ...content: (string | Node)[]) => {
 
 export function createInfo({
   eventOf, host, stripPending, layout, setPanel, getWork, titleEl, permissions, workLabel, ringState,
-  stateEl, nowEl, island, stripPanel, scopeLabel, isLive, api, adoptView, input, showWorkError, executorSession,
-  kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot,
+  stateEl, nowEl, island, stripPanel, scopeLabel, isLive,
+  kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen,
 }: InfoOptions) {
   const contextCard = island.querySelector<HTMLElement>("[data-info-context]");
   const eventPlaceholder = () => {
     const about = eventOf(), live = about ? host.lineEvent?.(about.subject) : null, name = live?.title || about?.title || "";
     return readText(live?.group === "you" ? "workbench.assistant-island.reply-to-event" : live?.group === "now" ? "workbench.assistant-island.add-to-event" : "workbench.assistant-island.say-to-event", { name });
   };
+  const roleRow = contextCard?.querySelector<HTMLElement>("[data-context-role]");
+  const paintRole = () => {
+    const now = choices.role();
+    if (!roleRow) return;
+    roleRow.hidden = !now;
+    const signature = JSON.stringify(now && [now.character.title, now.on]);
+    if (!now || roleRow.dataset.signature === signature) return;
+    roleRow.dataset.signature = signature;
+    const { title } = now.character, cell = roleRow.querySelector<HTMLElement>("dd")!;
+    kit.keepFocus(cell, () => {
+      const name = el("span", "", title), holder = el("span");
+      name.title = title;
+      holder.innerHTML = renderSwitch({ checked: now.on, attrs: { "aria-label": readText("workbench.assistant-island.role-on", { title }) } });
+      holder.querySelector("input")!.addEventListener("change", (event) => choices.setRole((event.currentTarget as HTMLInputElement).checked));
+      cell.replaceChildren(name, holder);
+    });
+  };
   const paintContext = (work: AssistantWork | null) => {
     if (!contextCard) return;
-    const offer = choices.modeOffer(), mode = offer && offer.modes.length ? choices.modeRows(offer).find((row) => row.id === ((work?.executor.kind === "plugin" ? work.executor.mode : targeting.nextMode) || offer.default_mode)) : null;
     const leave = island.querySelector<HTMLElement>("[data-assistant-permission-summary]");
-    const who = work ? (work.executor.kind === "plugin" ? work.executor.title : work.character?.title || readText("workbench.common.assistant"))
-      : targeting.nextExec !== "assistant" ? choices.executorChoices().find((one) => one.id === targeting.nextExec)?.label || "" : targeting.nextChar?.title || readText("workbench.common.assistant");
+    // The Assistant answers for its own conversations; a part says whose it is.
+    const who = work?.executor.kind === "plugin" ? work.executor.title : work?.delegated_by ? work.character?.title ?? readText("workbench.common.assistant") : "";
     const carried = stripPending().map((one) => one.title || ("name" in one ? String(one.name) : "") || "").filter(Boolean);
     const place = work ? scopeLabel(work.scope, work.scope_title) : targeting.nextScope === "personal" ? readText("workbench.assistant-island.personal") : session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
-    const values = { who, way: mode ? mode.label : leave && !leave.hidden ? leave.textContent.trim() : "", carry: carried.length ? globalThis.format.list.text(carried) : readText("workbench.work-line.context-carry-none"), place };
+    const values = { who, way: leave && !leave.hidden ? leave.textContent.trim() : "", carry: carried.length ? globalThis.format.list.text(carried) : readText("workbench.work-line.context-carry-none"), place };
     for (const row of contextCard.querySelectorAll<HTMLElement>("[data-context-row]")) {
       const value = values[row.dataset.contextRow as keyof typeof values] || "", cell = row.querySelector<HTMLElement>("[data-context-value]")!;
       row.hidden = !value; if (cell.textContent !== value) { cell.textContent = value; cell.title = value; }
     }
+    paintRole();
   };
   const detailsPane = island.querySelector<HTMLElement>("[data-info-details]"), infoColumn = island.querySelector<HTMLElement>("[data-assistant-side]");
   const setDetails = (open: boolean, back?: boolean) => {
@@ -100,49 +116,16 @@ export function createInfo({
   }
   const paintMeta = (work: AssistantWork | null) => {
     if (!metaEl) return;
-    const signature = JSON.stringify([work?.work_id, work?.executor, work?.scope, work && isLive(work.state), choices.roleButtonLabel(),
-      targeting.nextExec, targeting.nextScope, targeting.nextMode, choices.executors, choices.executorIssue(), executorSession(targeting.nextExec), choices.remembering()]);
+    const signature = JSON.stringify([work?.work_id, work?.scope, targeting.nextScope, choices.remembering()]);
     if (metaEl.dataset.signature === signature) return;
     metaEl.dataset.signature = signature;
     kit.keepFocus(metaEl, () => {
       const rows: Node[] = [];
-      const characterPicker = () => {
-        const button = el("button", "mw-btn mw-btn--secondary mw-btn--sm", choices.roleButtonLabel());
-        button.type = "button"; button.addEventListener("click", choices.openRolePicker);
-        button.setAttribute("aria-haspopup", "dialog"); button.dataset.assistantRolePicker = "";
-        return button;
-      };
       if (work) {
         rows.push(...metaRow(readText("workbench.assistant-island.part"), document.createTextNode(scopeLabel(work.scope, work.scope_title))));
-        if (work.executor.kind === "plugin") {
-          const offer = choices.modeOffer()!;
-          rows.push(...metaRow(readText("workbench.assistant-island.who-will-do"), document.createTextNode(work.executor.title)));
-          if (offer && offer.modes.length) rows.push(...metaRow(readText("workbench.assistant-island.mode"), kit.segmented(readText("workbench.assistant-island.mode-next-turn-same-setting-plugin-s-own"), choices.modeRows(offer), work.executor.mode || offer.default_mode, (id) => void choices.applyMode(id))));
-        } else rows.push(...metaRow(readText("workbench.assistant-island.who-will-do"), characterPicker()));
-        const toPlugins = work.executor.kind === "assistant" ? choices.executors.filter((one) => !one.problem) : [];
-        if (!isLive(work.state) && (toPlugins.length || work.executor.kind === "plugin")) {
-          const handOver = (label: string, to: AssistantHandover["to"]) => {
-            const hand = el("button", "assistant-side-action", label); hand.type = "button";
-            hand.addEventListener("click", async () => { hand.disabled = true;
-              try { const next = await api(workApiPath(work.work_id, "/handover"), "POST", { to }); if (adoptView(work.work_id, next)) input.focus(); }
-              catch (error) { showWorkError(work.work_id, error); } finally { if (hand.isConnected) hand.disabled = false; } });
-            rows.push(...metaRow("", hand));
-          };
-          toPlugins.forEach((one) => handOver(readText("workbench.assistant-island.hand-name", { name: one.title }), { kind: "plugin", plugin_id: one.plugin_id }));
-          if (work.executor.kind === "plugin") handOver(readText("workbench.assistant-island.back-assistant"), { kind: "assistant" });
-        }
-      } else {
-        rows.push(...metaRow(readText("workbench.assistant-island.who-will-do"), kit.segmented(readText("workbench.assistant-island.who-does"), choices.executorChoices(), targeting.nextExec, (id) => { if (id === targeting.nextExec) return; targeting.nextExec = id; targeting.nextMode = ""; if (id !== "assistant") targeting.nextChar = undefined; paintAim(); paintSum(); })));
-        if (choices.allowsCharacter()) rows.push(...metaRow(readText("workbench.assistant-island.role"), characterPicker()));
-        if (targeting.nextExec !== "assistant" && choices.modeOffer()) {
-          const offer = choices.modeOffer()!;
-          if (executorSession(targeting.nextExec)) rows.push(...metaRow(readText("workbench.assistant-island.mode"), document.createTextNode(readText("workbench.assistant-island.continues-session-that-open"))));
-          else if (offer.modes.length) rows.push(...metaRow(readText("workbench.assistant-island.mode"), kit.segmented(readText("workbench.assistant-island.mode-first-turn"), choices.modeRows(offer), targeting.nextMode || offer.default_mode, (id) => void choices.applyMode(id))));
-        }
-        if (session.project && session.project.id !== personalSpaceId) {
+      } else if (session.project && session.project.id !== personalSpaceId) {
           rows.push(...metaRow(readText("workbench.assistant-island.put"), kit.segmented(readText("workbench.assistant-island.new-work-goes"), [{ id: "project", label: session.project.title || readText("workbench.assistant-island.project") }, { id: "personal", label: readText("workbench.assistant-island.personal") }], targeting.nextScope,
-            (id) => { if (id === targeting.nextScope) return; targeting.nextChar = undefined; targeting.nextExec = "assistant"; targeting.nextMode = ""; targeting.nextScope = id as Selection["nextScope"]; void choices.ensureExecutors(); paintAim(); paintSum(); })));
-        }
+            (id) => { if (id === targeting.nextScope) return; targeting.nextChar = undefined; targeting.nextScope = id as Selection["nextScope"]; void choices.readUsual(); paintAim(); paintSum(); })));
       }
       const remembering = choices.remembering();
       if (remembering) {
@@ -176,7 +159,7 @@ export function createInfo({
     controls("resume").forEach((btnEl) => { btnEl.hidden = state !== "paused" || !!work?.pending_control; });
     const liveChildren = work && session.view?.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
     controls("stop").forEach((btnEl) => { btnEl.hidden = btnEl.hasAttribute("data-keep-connections") ? state !== "waiting-input" || work!.executor.kind !== "assistant" : !isLive(state) && !liveChildren; });
-    stripPanel.paintStrip(); paintContext(work); paintMeta(work);
+    stripPanel.paintStrip(); doneWhen.paint(); paintContext(work); paintMeta(work);
   }
   const paintSideDot = (work: AssistantWork | null) => {
     if (!sideDot) return;
@@ -283,9 +266,8 @@ interface Options {
   readText: ReadText; askAssistant: () => void;
   setPanel: (open: boolean) => void; MAX_EVENTS: number;
   showWork: (id: string | null, about?: string | null) => Promise<void>;
-  island: HTMLElement; choices: ReturnType<typeof createChoosers>; targeting: Selection;
-  switchTo: (id: string | null) => Promise<void>; paintAim: (sync?: boolean) => void;
-  info: ReturnType<typeof createInfo>; input: HTMLTextAreaElement; thread: HTMLElement;
+  island: HTMLElement; targeting: Selection;
+  switchTo: (id: string | null) => Promise<void>; input: HTMLTextAreaElement; thread: HTMLElement;
   host: Host; render: () => void; session: Session; WORK_KIND: string; reload: () => Promise<void>;
 }
 
@@ -302,16 +284,16 @@ function bindMoreMenu(island: HTMLElement, signal: AbortSignal) {
   document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target instanceof Element && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, { capture: true, signal });
 }
 
-function createHeadBar(options: Pick<Options, "display" | "island" | "readText" | "session" | "host" | "WORK_KIND" | "workLabel" | "targeting">,
+function createHeadBar(options: Pick<Options, "display" | "island" | "readText" | "session" | "host" | "WORK_KIND" | "workLabel">,
   workById: (id: string | null) => AssistantWork | null, eventOf: (key?: string | null) => LineEvent | null) {
-  const { display, island, readText, session, host, WORK_KIND, workLabel, targeting } = options;
+  const { display, island, readText, session, host, WORK_KIND, workLabel } = options;
   const headMark = island.querySelector<HTMLElement>("[data-assistant-head-mark]")!, headTitle = island.querySelector<HTMLElement>("[data-assistant-head-title]"), headNote = island.querySelector<HTMLElement>("[data-assistant-head-note]")!;
   const pageTakes = island.querySelector<HTMLElement>("[data-assistant-page-takes]");
   const sparkle = island.querySelector<HTMLTemplateElement>("[data-assistant-glyphs]")?.content.querySelector<HTMLElement>('[data-glyph="sparkles"]')?.innerHTML || "";
   let headShown = "";
   const drawHead = () => {
     display.presentation?.paint();
-    const work = session.curId ? workById(session.curId) : null, about = eventOf(), talk = !session.curId && !session.curEvent && targeting.nextChar ? targeting.nextChar : null;
+    const work = session.curId ? workById(session.curId) : null, about = eventOf();
     const own = !about && work ? host.lineEvent?.({ kind: WORK_KIND, id: session.curId! }) : null;
     const projectLabel = session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
     const place = session.currentWorkItem ? session.currentWorkItem.name + " · " + projectLabel : projectLabel;
@@ -320,12 +302,12 @@ function createHeadBar(options: Pick<Options, "display" | "island" | "readText" 
     const stands = !work || work.state === "completed" && !work.pending_control ? "" : workLabel(work);
     const said = about ? { mark: (live || about).mark, title: live?.title || about.title, note: [live?.owner || about.owner, place].filter(Boolean).join(" · ") }
       : own ? { mark: own.mark, title: own.title, note: stands } : work ? { mark: sparkle, title: work.title, note: stands }
-      : talk ? { mark: "", who: talk.title, title: talk.title, note: place } : { mark: sparkle, title: readText("workbench.assistant-tabs.new-work"), note: place };
+      : { mark: sparkle, title: readText("workbench.assistant-tabs.new-work"), note: place };
     const next = JSON.stringify(said);
     if (headTitle) headTitle.parentElement!.dataset.about = session.curEvent ? "event:" + session.curEvent : session.curId || "new";
     if (headTitle && next !== headShown) {
       headShown = next;
-      if (said.who) headMark.replaceChildren(el("span", "work-reply-who", Array.from(said.who)[0] || "")); else headMark.innerHTML = said.mark;
+      headMark.innerHTML = said.mark;
       headTitle.textContent = said.title; headTitle.title = said.title; headNote.textContent = said.note; headNote.title = said.note;
     }
     const page = island.dataset.receiver === "page";
@@ -339,14 +321,17 @@ function createHeadBar(options: Pick<Options, "display" | "island" | "readText" 
 export function createHead(options: Options) {
   const {
     WAITING, ringState, conversation, startersFor, useStarter, workLabel, readText,
-    askAssistant, setPanel, MAX_EVENTS, showWork, island, choices, targeting, switchTo, paintAim, info, input,
+    askAssistant, setPanel, MAX_EVENTS, showWork, island, targeting, switchTo, input,
     thread, host, render, session, WORK_KIND, reload,
   } = options;
   const eventKey = (subject: Subject) => subjectKey(subject);
   const eventOf = (key = session.curEvent) => session.eventTabs.find((one) => one.key === key) || null;
   const workById = (id: string | null) => session.works.find((work) => work.work_id === id) || (session.view && session.view.work.work_id === id ? session.view.work : null);
   const { drawHead } = createHeadBar(options, workById, eventOf);
-  function startNew() { askAssistant(); targeting.nextChar = undefined; targeting.nextRemembering = undefined; targeting.talkDraft = ""; if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
+  /** `kept`: what the person set for the next conversation holds for it. */
+  function startNew(kept = false) { askAssistant(); if (!kept) { targeting.nextChar = undefined; targeting.nextRemembering = undefined; }
+    targeting.nextDoneWhen.another();
+    if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
   const markOf = (work: AssistantWork) => !work ? "" : WAITING.has(work.state) || session.urgentWorks.has(work.work_id) ? "waiting" : work.state === "running" ? "running"
     : session.unreadWorks.has(work.work_id) ? "unread" : work.state === "failed" ? "failed" : "";
   const tabMark = (mark: string, work?: AssistantWork | null) => { const node = el("span", "assistant-tab-mark"); if (mark) node.dataset.mwState = mark === "waiting" ? (work && WAITING.has(work.state) ? ringState(work.state) : "answer") : mark; node.setAttribute("aria-hidden", "true"); return node; };
@@ -417,16 +402,6 @@ export function createHead(options: Options) {
     const about = front ? { subject: front.subject, title: front.title, mark: front.mark, composed: true } : own ? { ...own, composed: false } : null, key = about ? eventKey(about.subject) : null;
     if (key !== cardFor) { cardHandle?.destroy(); cardHandle = null; cardFor = key; if (about) cardHandle = host.lineCard!(eventCard!, about); }
   };
-  async function talkTo(ref: AssistantCharacter | null) {
-    if (session.curId && !session.curEvent) targeting.pendingChar = ref || null;
-    else {
-      targeting.nextChar = ref || null; targeting.talkDraft = choices.roleKey(targeting.nextChar?.ref);
-      targeting.nextExec = "assistant"; targeting.nextMode = "";
-      if (targeting.nextChar) targeting.nextScope = session.project ? "project" : "personal";
-      if (session.curEvent) await switchTo(null);
-    }
-    drawHead(); paintAim(); info.paintSum(); input.focus();
-  }
   const ownKeys = (child: NonNullable<View["delegated"]>[number]) => child.line_event ? [WORK_KIND + ":" + child.work_id] : (child.serves || []).map(eventKey).sort();
   function placedRows(work: AssistantWork | null, rounds: Round[], at: number, put?: Put) {
     const handed = host.linePlaced && work && session.view!.delegated ? session.view!.delegated.filter((child) => !child.taken_back) : [];
@@ -470,5 +445,5 @@ export function createHead(options: Options) {
     if (handed.some((child) => { const task = table.tasks.find((one) => one.subject.kind === WORK_KIND && one.subject.id === child.work_id); return task && String(task.serves.map(eventKey).sort()) !== String(ownKeys(child)); })) void reload();
   }
   document.addEventListener("molis-work:attention", placedMoved);
-  return { drawHead, aboutEvent, startNew, markOf, tabMark, paintJump, eventOf, paintEmpty, eventSurface, placedRows, waitingRows, talkTo, eventKey, openEvent, aboutObject, updateEventCard: () => cardHandle?.update(), closeEvent, placedMoved };
+  return { drawHead, aboutEvent, startNew, markOf, tabMark, paintJump, eventOf, paintEmpty, eventSurface, placedRows, waitingRows, eventKey, openEvent, aboutObject, updateEventCard: () => cardHandle?.update(), closeEvent, placedMoved };
 }

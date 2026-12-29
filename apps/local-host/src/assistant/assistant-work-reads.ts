@@ -1,4 +1,4 @@
-import { ActionError, type ActionSubjectContext, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -27,7 +27,7 @@ import type { AssistantOffers } from "./assistant-offers.js";
 import { roundDiagnostics, stateOf } from "./assistant-present.js";
 import { matchesWorkConversation, readAssistantPart, readExecutorPart, readPendingReviews, readRoundObjects, readWorkObjectPage, waitsForWord, workView, type WorkReadsStore } from "./assistant-round-projection.js";
 import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
-import { conversationOf, RUNTIME, sessionRef, workPartition, type AssistantServicePorts, type RelatedInput } from "./assistant-service-shared.js";
+import { carriedBy, conversationOf, RUNTIME, sessionRef, workPartition, type AssistantServicePorts, type RelatedInput } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { UsageStats } from "./assistant-usage-ledger.js";
 import { cardView } from "./assistant-view-html.js";
@@ -86,13 +86,13 @@ export class AssistantWorkReads {
   }
 
   /** Literal search over the person's transcript only. Do not match a prompt, file body, tool trace or draft. */
-  matchesConversation(work: StoredWork, query: string, dispatcher: Pick<AssistantDispatch, "carried">, check: () => void) {
-    return matchesWorkConversation(this.store, this.ports, work, query, dispatcher, (current, carried) => this.executorPart(current, carried), check);
+  matchesConversation(work: StoredWork, query: string, check: () => void) {
+    return matchesWorkConversation(this.store, this.ports, work, query, (current, carried) => this.executorPart(current, carried), check);
   }
 
   /** The rounds run in the executor's session the work carries, read through the executor's own actions. */
   executorPart(work: StoredWork, carried: { plugin_id: string; session_id: string }): Promise<{ rounds: AssistantRound[]; reviews: AssistantPendingReview[]; unsettled_writes?: AssistantWorkView["unsettled_writes"]; recovery: boolean; starting: boolean; unreadable?: boolean;
-    mode?: string; queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
+    queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
     return readExecutorPart(this.store, this.ports, this.actorId, this.link, work, carried);
   }
 
@@ -110,8 +110,8 @@ export class AssistantWorkReads {
    * The objects a work relates to, read again from their owners. Nothing is copied: the owner says what it is now,
    * and the work compares that with the revision it recorded — which is how an edit the person made by hand shows up.
    */
-  async workObjects(work: StoredWork, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<AssistantWorkObject[]> {
-    const page = await this.workObjectPage(work, undefined, capture);
+  async workObjects(work: StoredWork): Promise<AssistantWorkObject[]> {
+    const page = await this.workObjectPage(work);
     return [...page.items];
   }
 
@@ -120,8 +120,8 @@ export class AssistantWorkReads {
     return readRoundObjects(this.store, this.ports, this.actorId, work, rounds, read);
   }
 
-  workObjectPage(work: StoredWork, request?: PageRequest, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<Page<AssistantWorkObject>> {
-    return readWorkObjectPage(this.store, this.ports, this.actorId, work, request, capture);
+  workObjectPage(work: StoredWork, request?: PageRequest): Promise<Page<AssistantWorkObject>> {
+    return readWorkObjectPage(this.store, this.ports, this.actorId, work, request);
   }
 
   /**
@@ -237,7 +237,7 @@ export class AssistantWorkReads {
     if (work.archived || work.delegated_by?.taken_back_at) return;
     if (work.executor.kind === "plugin") {
       if (!work.executor.session_id) return;
-      const read = await (await this.link.executorOf(work, undefined, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
+      const read = await (await this.link.executorOf(work, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
       return read.runs.at(-1);
     }
     const round = this.store.rounds(workId, 1).at(-1);
@@ -264,7 +264,7 @@ export class AssistantWorkReads {
         // What the person has going on there themselves says nothing of the part.
         const own = work.delegated_by?.taken && await this.link.delegations.dispatches.aside(conversationOf(work));
         if (own) { this.news.delete(work.work_id); return own; }
-        const read = await (await this.link.executorOf(work, undefined, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
+        const read = await (await this.link.executorOf(work, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
         this.news.set(work.work_id, read.runtime_session_id === null ? null : await host.newsForCaller({ runtime_id: RUNTIME, session_id: read.runtime_session_id }));
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
@@ -297,19 +297,6 @@ export class AssistantWorkReads {
 
   async stateSafely(work: StoredWork, inspectActual = false): Promise<AssistantWorkState> {
     try { return await this.stateFor(await this.ports.host(), work, inspectActual); } catch (error) { return work.session_id ? this.unreadable(work, error) : "idle"; }
-  }
-
-  /**
-   * A plugin-carried work whose executor is no longer in the project (removed, switched off, or its grant taken back): its state is
-   * unread because nobody is left who could still be running a round, not because a read failed for now. What it is asked to do next
-   * goes ahead and is refused as the executor being unavailable (S-51, S-62); it can still be taken back.
-   */
-  async executorGone(work: StoredWork): Promise<boolean> {
-    if (work.executor.kind !== "plugin") return false;
-    try {
-      await this.link.executorOf(work);
-      return false;
-    } catch (error) { return error instanceof ActionError && error.code === "assistant.executor_unavailable"; }
   }
 
   /** A read of the run's state that failed: `unreadable`, never a check the person owes; the cause goes to the Host log once per failing spell. */
@@ -355,7 +342,7 @@ export class AssistantWorkReads {
 
 type WorkViewLinks = {
   reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
-  dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent" | "asksEachStep">;
+  dispatcher: Pick<AssistantDispatch, "settleUnsent" | "chosen">;
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches" | "waiting" | "notHanded">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
@@ -387,19 +374,16 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const work = await link.reads.named(store.get(actorId, workId));
   // Suggestions whose moment has passed are put away while the rest of the view is read (B-08), and before its cards are listed.
   const swept = link.offers.sweep(work).then(() => null, (error: unknown) => ({ error }));
-  // One work, whoever ran each round: the Assistant's own session, and the executor's session it carries or handed to.
+  // The Assistant's own session, or that of the plugin that took this part.
   const assistant = work.session_id ? await link.reads.assistantPart(work, undefined, stream?.capture) : null;
-  const carried = await link.dispatcher.carried(work).catch(() => null);
-  const plugin = carried ? await link.reads.executorPart(work, carried) : null;
-  // History spans handovers. Only the current executor receives a withdrawal.
-  const queue = (work.executor.kind === "plugin" ? plugin : assistant)?.queued_inputs;
+  const carried = carriedBy(work), plugin = carried && await link.reads.executorPart(work, carried);
+  const queue = (plugin ?? assistant)?.queued_inputs;
   const rounds = link.dispatcher.settleUnsent(work, [...(assistant?.rounds ?? []), ...(plugin?.rounds ?? [])].sort((a, b) => a.started_at.localeCompare(b.started_at)));
   const latest = rounds.at(-1);
   const problem = await assistantSessionLifecycleProblem(ports, work) ?? assistant?.problem ?? plugin?.problem;
   const phase = plugin?.starting ? "starting" : latest && latest.phase !== "unknown" ? latest.phase : latest ? null : undefined;
   const state = plugin?.unreadable && work.executor.kind === "plugin" ? "unreadable"
     : await link.continuations.state(work, stateOf(phase, Boolean(assistant?.recovery || plugin?.recovery)));
-  const shown: StoredWork = work.executor.kind === "plugin" && plugin?.mode ? { ...work, executor: { ...work.executor, mode: plugin.mode } } : work;
   // Its task board: the sub-tasks it handed out, each as its own work.
   const delegated = (await link.delegations.parts(work)).map(part => {
     const { executor, character } = store.get(actorId, part.work_id), by = executor.kind === "plugin" ? { title: ports.pluginTitle?.(executor.plugin_id) ?? executor.title, plugin: true as const } : character && { title: character.title };
@@ -449,13 +433,13 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   // Archived after a stop, it still says that the person stopped it, and no longer goes on by a word of theirs.
   const closed = grant?.lifecycle === "ended" && (grant.ended_reason === "archived" || grant.ended_reason === "stopped" && !work.delegated_by && !await ending!.mayResume().catch(() => true));
   const work_cards = store.workCards(work.work_id);
-  const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work), ask_each_step = await link.dispatcher.asksEachStep(work);
-  return { ...(terminal ? { terminal } : {}), ...(ask_each_step === undefined ? {} : { ask_each_step }), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
+  const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work);
+  return { ...(terminal ? { terminal } : {}), ...await link.dispatcher.chosen(work), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
     ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
     ...(assistant?.unsettled_writes || plugin?.unsettled_writes ? { unsettled_writes: [...assistant?.unsettled_writes ?? [], ...plugin?.unsettled_writes ?? []] } : {}),
-    ...(shown.handoff ? { handoff: shown.handoff.facts,
-      ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),
-      ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, await link.reads.stateShown(work, state)), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
+    ...(work.handoff ? { handoff: work.handoff.facts,
+      ...(work.handoff.checks.length ? { handoff_checks: await handoffChecks(work, await ports.host()) } : {}),
+      ...(work.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: work.handoff.source } : {}) } : {}), work: link.reads.publicWork(work, await link.reads.stateShown(work, state)), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
     ...(delegated_reviews.length ? { delegated_reviews } : {}), ...(delegated_questions.length ? { delegated_questions } : {}), ...(not_handed.length ? { not_handed } : {}),
     cards: store.cards(work.work_id).map(card => cardView(card)), ...(work_cards.length ? { work_cards } : {}), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
     ...(scheduled.length ? { scheduled } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),

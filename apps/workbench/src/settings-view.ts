@@ -147,6 +147,8 @@ export interface JudgmentSettingsView {
 }
 
 export interface MolisWorkSettingsView {
+  /** The workbench owns navigation and scripts when it fetches a settings panel. */
+  panel_only?: boolean;
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;
@@ -177,6 +179,7 @@ export interface MolisWorkSettingsView {
   mcp_access?: import("./settings-runtimes.js").McpAccessModel;
   connectors?: readonly ConnectorSettingsCardView[];
   connector_connections?: readonly ConnectorSettingsConnection[];
+  local_connections?: boolean;
   connector_setup?: import("./settings-connector-guide.js").ConnectorSetupView | null;
   /** 设置 › 网页搜索: the sources and the one default (§13.7 ②B); absent when the Home's connections cannot be read. */
   web_search?: import("@molis-ai/molis-work-contracts/services/web-search").WebSearchSettingsView;

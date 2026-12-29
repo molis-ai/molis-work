@@ -79,6 +79,15 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
       db.all<{ source_id: string; label: string; count: number; ignored: number }>(`SELECT COALESCE(source_id, '') AS source_id,
         COALESCE(NULLIF(source_label, ''), source_kind) AS label, COUNT(*) AS count, SUM(disposition = 'archived') AS ignored
         FROM feed_items GROUP BY source_id, label ORDER BY source_id, label`),
+    /** The publication date kept for each of these items, from the material a single item's read takes it from (`get`'s order). */
+    publishedDates: (itemIds: readonly string[]): ReadonlyMap<string, string> => {
+      const dates = new Map<string, string>();
+      for (const row of db.all<{ item_id: string; published_at: string }>(`SELECT item_id, published_at FROM feed_materials
+        WHERE item_id IN (SELECT value FROM json_each(?)) AND published_at <> '' ORDER BY updated_at DESC, material_id`, JSON.stringify(itemIds))) {
+        if (!dates.has(row.item_id)) dates.set(row.item_id, row.published_at);
+      }
+      return dates;
+    },
     exists: (itemId: string): boolean => Boolean(db.get("SELECT 1 FROM feed_items WHERE item_id = ?", itemId)),
     countBySource: (sourceId: string): number =>
       Number((db.get("SELECT COUNT(*) AS count FROM feed_items WHERE source_id = ?", sourceId) as { count?: number } | undefined)?.count ?? 0),

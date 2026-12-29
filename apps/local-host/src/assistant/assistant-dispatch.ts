@@ -1,45 +1,40 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous, type ActionView, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalOrReconcilingAgentPhase, type AgentActionReviewControl, type AgentActionStep, type AgentRunView, type AgentStepOutcome } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantRoundOpen, assistantStateUnknown, type AssistantContextSnapshot, type AssistantExecutorOffer, type AssistantHandover, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunView, type AgentStepOutcome } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { changeIdentity } from "../change-undos.js";
-import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "../work-executor.js";
+import { WorkExecutor, type ExecutorControl } from "../work-executor.js";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { buildHandoverBrief, dispatchAssistantRound, dispatchToExecutor } from "./assistant-dispatch-rounds.js";
+import { dispatchAssistantRound, dispatchToExecutor } from "./assistant-dispatch-rounds.js";
 import { assistantErrors, assistantFailure, savedFailure } from "./assistant-errors.js";
-import { ExecutorSessions } from "./assistant-executor.js";
 import type { MethodHandoff } from "./assistant-external-sessions.js";
 import type { SendIntent } from "./assistant-inputs.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import { doubtfulStep } from "./assistant-present.js";
-import { identity } from "./assistant-relations.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
 import { assertSendCurrent, conversationOf, ownerOf, RUNTIME, sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
-import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 
 export { reportTurn } from "./assistant-dispatch-rounds.js";
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering" | "rememberingState" | "openedIn"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "waiting" | "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering"> & Pick<AssistantNotices, "notice"> & { continuations: Pick<AssistantContinuations, "waiting" | "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
 
 /**
- * Who runs a work's rounds and how one starts: the Assistant's own round, or the executor plugin's session it is
- * handed to, with what was really sent and what a stopped round left running. Only its ports reach the Host; the other
+ * Who runs a work's rounds and how one starts: the Assistant's own round, or, for a part another plugin took, one in that
+ * plugin's session, with what was really sent and what a stopped round left running. Only its ports reach the Host; the other
  * collaborators come through `link`.
  */
 export class AssistantDispatch {
   constructor(private readonly store: Pick<AssistantStore, "addRound" | "preferences" | "get" | "permissionTransitions" | "markTold" | "relations" | "rounds" | "saveUnsettled" | "unsettled" | "update" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantDispatchLinks) {}
-
-  private readonly sessions = new ExecutorSessions();
 
   // An executor can expose a run to session.read before run.start tells us its ID.
   // Keep reads live, but don't publish its assembled task as the person's own words.
@@ -55,104 +50,39 @@ export class AssistantDispatch {
     return boundary;
   }
 
-  /**
-   * The plugin that carries a work and its session: the one it is handed to, or, for a work handed back to the Assistant, the one whose
-   * session it last linked (found in the directory by the kind of that session). None when it has no session or no executor offers that kind now.
-   */
-  async carried(work: StoredWork): Promise<{ plugin_id: string; session_id: string } | null> {
-    if (work.executor.kind === "plugin") return work.executor.session_id ? { plugin_id: work.executor.plugin_id, session_id: work.executor.session_id } : null;
-    if (!this.ports.personActions) return null;
-    const row = this.store.relations.forWork(identity(work)).filter(item => item.relation === "session").at(-1);
-    const provider = row && executorProviders(await (await this.ports.personActions(work)).discover()).find(item => item.session_kind === row.object.kind);
-    return row && provider ? { plugin_id: provider.plugin_id, session_id: row.object.id } : null;
-  }
-
-  /**
-   * Hand the work to a plugin's Agent or back to the Assistant, between rounds. It stays one work: its relations, materials and
-   * results carry over; the executor's first round is told what was agreed and produced; the Assistant's next round reads
-   * what the executor did from the session itself.
-   */
-  async handover(workId: string, input: AssistantHandover, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
-    const work = this.store.get(this.actorId, workId);
-    if (work.reply_target) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
-    if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
-    const to = input?.to;
-    if (to?.kind !== "assistant" && !(to?.kind === "plugin" && typeof to.plugin_id === "string" && to.plugin_id)) throw assistantErrors.invalid("Invalid handover target", { key: "common.error.invalid" });
-    const release = this.store.permissionTransitions.holdWorkPermissions([workId]);
-    try {
-      const host = await this.ports.host();
-      assertAssistantSessionSettled(host, work);
-      const state = await this.link.stateSafely(work, true);
-      if (assistantStateUnknown(state) && !await this.link.executorGone(work)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
-      if (assistantRoundOpen(state) || (work.executor.kind === "assistant" && state === "needs-check")) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
-      const control = assistantEndControl(this.store, work, caller);
-      if (to.kind === "plugin") await this.handoverToPlugin(work, to.plugin_id, input.mode, control);
-      else {
-        if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Assistant already owns this work", { key: "workbench.assistant.error.already-assistant" });
-        await control.beforeEffect(); control.assertCurrent();
-        const remembering = this.link.rememberingState(work);
-        this.store.update(this.actorId, workId, null, { executor: { kind: "assistant" }, pending_handover: undefined });
-        // It is one work to the person: what they chose for it there holds here.
-        if (remembering) this.link.keepRemembering(workId, remembering);
-      }
-      return await this.link.read(workId);
-    } finally { release(); }
-  }
-
-  private async handoverToPlugin(work: StoredWork, pluginId: string, mode: string | undefined, control: AgentActionReviewControl): Promise<void> {
-    if (work.executor.kind === "plugin") throw assistantErrors.invalid("Handover between executors requires returning to the assistant", { key: "workbench.assistant.error.return-first" });
-    const executor = await this.executorOf(work, pluginId, { control: { beforeEffect: async () => { await control.beforeEffect(); }, assert_authority_current: control.assertCurrent } });
-    const { provider } = executor, remembering = this.link.rememberingState(work);
-    const host = await this.ports.host();
-    assertAssistantSessionSettled(host, work);
-    const ending = assistantWorkEnding(host, work);
-    const change = await ending?.begin("executor-changed", control);
-    let sessionId = this.store.relations.forWork(identity(work)).filter(row => row.relation === "session" && row.object.kind === provider.session_kind).at(-1)?.object.id ?? null, runtime = sessionId ? (await executor.read(sessionId, 1)).runtime_session_id : null;
-    if (!sessionId) {
-      ({ session_id: sessionId, runtime_session_id: runtime } = await executor.open(work.title, mode ? { mode } : {}));
-      await control.beforeEffect(); control.assertCurrent();
-      this.store.relations.link(identity(work), "session", { kind: provider.session_kind, id: sessionId, revision: null }, `助理把这项工作交给「${provider.title}」继续`);
-    } else if (mode) await executor.setMode(sessionId, mode);
-    await change?.finish();
-    await control.beforeEffect(); control.assertCurrent();
-    this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId, ...(runtime ? { runtime_session_id: runtime } : {}) }, pending_handover: true });
-    if (remembering) this.link.keepRemembering(work.work_id, remembering);
-  }
-
-  /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
-  /** The executor a work is kept with (or the plugin named), found again in the project's directory as the person; refused, not replaced, when it is not there. `needs`: what of it is used, all of it unless said. */
-  async executorOf(work: Pick<StoredWork, "project_ref" | "executor"> | Pick<StoredWork, "project_ref">, pluginId?: string, dispatch?: ExecutorHanded & { control?: ExecutorControl }, needs?: Parameters<typeof WorkExecutor.bind>[3]): Promise<WorkExecutor> {
+  /** The plugin that took this part, found again in the project's directory as the person; refused, not replaced, when it is not there. `needs`: what of it is used, all of it unless said. */
+  async executorOf(work: Pick<StoredWork, "project_ref" | "executor">, dispatch?: ExecutorHanded & { control?: ExecutorControl }, needs?: Parameters<typeof WorkExecutor.bind>[3]): Promise<WorkExecutor> {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
-    const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
+    const id = work.executor.kind === "plugin" && work.executor.plugin_id;
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.pageInstruction || dispatch?.roles || dispatch?.opened || dispatch?.tells || dispatch?.pieces_of_work?.length || dispatch?.answers_plugins?.length || dispatch?.own_words !== undefined
-      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, pageInstruction: dispatch.pageInstruction, roles: dispatch.roles, opened: dispatch.opened, tells: dispatch.tells, pieces_of_work: dispatch.pieces_of_work, answers_plugins: dispatch.answers_plugins } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.pageInstruction || dispatch?.roles || dispatch?.tells || dispatch?.pieces_of_work?.length || dispatch?.answers_plugins?.length || dispatch?.own_words !== undefined
+      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, pageInstruction: dispatch.pageInstruction, roles: dispatch.roles, tells: dispatch.tells, pieces_of_work: dispatch.pieces_of_work, answers_plugins: dispatch.answers_plugins } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control, needs);
   }
 
-  /** The plugins that can carry a work in the selected partition, including the personal space on Home. */
-  async executors(project_ref: StoredWork["project_ref"]): Promise<AssistantExecutorOffer[]> {
-    if (!this.ports.personActions) return [];
-    const scope = this.ports.homeDirectory !== undefined ? { homeDirectory: this.ports.homeDirectory, projectId: project_ref.project_id } : undefined;
-    return offerExecutors(await this.ports.personActions({ project_ref }), scope);
+  /**
+   * 「每步先问我」 and 「完成条件」 of a work, as its conversation has them. One left out: the work has none of it (a plugin's or a comment's
+   * work; for the latter a part of another work and an archived one too), or its conversation cannot be read now.
+   */
+  async chosen(work: StoredWork): Promise<Pick<AssistantWorkView, "ask_each_step" | "done_when">> {
+    if (work.executor.kind === "plugin" || work.reply_target) return {};
+    const state = work.session_id ? await (await this.ports.host()).adapter(RUNTIME).conversation?.read(sessionRef(work)).catch(() => undefined) : undefined;
+    const asks = !work.session_id || work.ask_each_step ? Boolean(work.ask_each_step) : state && state.step_pause_mode === "ask_before_next_step";
+    const done_when = work.done_when ?? (work.session_id ? state && (state.goal?.with_open_steps ? state.goal.description : "") : "");
+    return { ...(asks === undefined ? {} : { ask_each_step: asks }), ...(done_when === undefined || work.delegated_by || work.archived ? {} : { done_when }) };
   }
 
-  /** A plugin-carried work's next-round mode, kept on the executor's session so both entries agree. */
-  async setExecutorMode(workId: string, mode: string): Promise<AssistantWorkView> {
-    const work = this.store.get(this.actorId, workId);
-    const input = this.store.permissionTransitions.holdWorkInput(workId);
-    try {
-      const executor = await this.executorOf(work);
-      await this.sessions.ensure(this.store, this.actorId, workId, executor, mode, input.assertCurrent);
-    } finally { input.release(); }
-    return this.link.read(workId);
-  }
-
-  /** 「每步先问我」 of a work, as its conversation has it. `undefined`: it has no such switch (a plugin's or a comment's work), or its conversation cannot be read now. */
-  async asksEachStep(work: StoredWork): Promise<boolean | undefined> {
-    if (work.executor.kind === "plugin" || work.reply_target) return undefined;
-    if (!work.session_id || work.ask_each_step) return Boolean(work.ask_each_step);
-    return (await this.ports.host()).adapter(RUNTIME).conversation?.read(sessionRef(work)).then(state => state.step_pause_mode === "ask_before_next_step", () => undefined);
+  /** What the person wrote as done, kept as they typed it; nothing left of it takes it away. */
+  async setDoneWhen(workId: string, doneWhen: unknown): Promise<void> {
+    if (typeof doneWhen !== "string") throw assistantErrors.invalid("What counts as done requires text", { key: "common.error.invalid" });
+    const work = this.store.get(this.actorId, workId), description = doneWhen.trim();
+    if (work.executor.kind === "plugin" || work.reply_target || work.delegated_by || work.archived) throw assistantErrors.invalid("This work keeps no completion criteria", { key: "common.error.invalid" });
+    if (work.session_id) {
+      const conversation = (await this.ports.host()).adapter(RUNTIME).conversation!, ref = sessionRef(work);
+      if (description) await conversation.setGoal(ref, { description, with_open_steps: true });
+      else if ((await conversation.read(ref)).goal?.with_open_steps) await conversation.closeGoal(ref);
+    }
+    this.store.update(this.actorId, workId, null, { done_when: description && !work.session_id ? description : undefined }, false);
   }
 
   async setAskEachStep(workId: string, on: unknown): Promise<void> {
@@ -163,15 +93,14 @@ export class AssistantDispatch {
     this.store.update(this.actorId, workId, null, { ask_each_step: on && !work.session_id ? true : undefined }, false);
   }
 
-  /** A work carried by a plugin: its round starts or continues in the plugin's own session. */
-  executorDispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
+  /** A part another plugin took: its round starts or continues in that plugin's own session. */
+  executorDispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
     return dispatchToExecutor({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
-      sessions: this.sessions, startingRuns: this.startingRuns,
-      executorOf: (...args) => this.executorOf(...args), link: this.link,
-      handoverBrief: (w, a) => buildHandoverBrief(this.store, this.link, w, a),
+      startingRuns: this.startingRuns,
+      executorOf: (...args) => this.executorOf(...args),
       result: (...args) => this.result(...args),
-    }, work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
+    }, work, text, materials, context, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
   }
 
   /** An accepted delegation needs a session for its board assignment even while all execution slots are busy. */
@@ -189,7 +118,7 @@ export class AssistantDispatch {
       actor_id: this.actorId, title: work.title, role_id: role }, authority);
     // The session exists once created (the runtime keeps no way to take one back): recording it on the work is a fact that already
     // happened, so a send refused while it was being made leaves a session the next send uses, not one nobody holds. Only while the
-    // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
+    // work is still where and whose it was: a work moved to another project or taken back meanwhile is not
     // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
     // That rare case is refused below and leaves the empty session behind.
     const current = this.store.get(this.actorId, work.work_id);
@@ -198,16 +127,16 @@ export class AssistantDispatch {
     return current;
   }
 
-  async dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, intent?: SendIntent, sourceHandoff?: MethodHandoff): Promise<AssistantSendResult> {
+  async dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, intent?: SendIntent, sourceHandoff?: MethodHandoff): Promise<AssistantSendResult> {
     this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     let accepted = false;
     const handoff: MethodHandoff = { assertCurrent: () => { if (!accepted) sourceHandoff?.assertCurrent(); }, accepted: runId => { if (!accepted) { accepted = true; sourceHandoff?.accepted(runId); } } };
     const replyLocale = intent?.reply_locale ?? this.ports.lastLocale?.();
     if (work.executor.kind === "plugin") {
-      const send = () => this.executorDispatch(work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
+      const send = () => this.executorDispatch(work, text, materials, context, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
       // A part another plugin took stands on its step whoever starts its round: what the person says to it themselves gets one of its own.
       const part = conversationOf(work), current = () => { requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); };
-      const execute = part.taken ? () => this.link.delegations.dispatches.placeRound(part, { beforeEffect: async () => { await beforeStart?.(); current(); }, assertCurrent: current }, send, !writtenBy) : send;
+      const execute = () => this.link.delegations.dispatches.placeRound(part, { beforeEffect: async () => { await beforeStart?.(); current(); }, assertCurrent: current }, send, !writtenBy);
       return replyLocale ? runBackgroundWork(replyLocale, execute) : execute();
     }
     return dispatchAssistantRound({
@@ -215,6 +144,7 @@ export class AssistantDispatch {
       starting: this.starting, chosenMemory: this.chosenMemory, link: this.link,
       openSession: (...args) => this.openSession(...args),
       setAskEachStep: (...args) => this.setAskEachStep(...args),
+      setDoneWhen: (...args) => this.setDoneWhen(...args),
       inFolder: (...args) => this.inFolder(...args),
       result: (...args) => this.result(...args),
     }, work, text, materials, context, writtenBy, stillCurrent, beforeStart, assertBeforeStart, intent, replyLocale, handoff);

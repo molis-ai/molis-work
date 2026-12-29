@@ -143,8 +143,12 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "more-files": () => { page.shown += 400; render(); },
     "stop-scan": () => { uploads.stop(); directories.stopDirectoryScan(); },
     "continue-scan": button => run(async () => {
-      const kind = button.dataset.kind as SourceKind, paused = progress.pausedScan ?? progress.pausedUploads.get(kind);
-      if (paused) { await uploads.resume(paused); progress.pausedUploads.delete(kind); } else await directories.metadata(source(kind), source(kind).metadata?.total_entries ?? 0);
+      const kind = button.dataset.kind as SourceKind, place = selection.source(kind);
+      if (!place?.metadata?.cancelled) return;
+      const paused = progress.pausedUploads.get(kind);
+      if (paused) await uploads.resume(paused);
+      else if (directory(place) && place.selected) await directories.metadata(place, place.metadata.total_entries ?? 0);
+      else return;
       await saves.save();
     }),
     resume: () => run(async () => { await saves.flush(); const url = new URL(location.href); url.searchParams.set("journey", selection.config.resume!.id); url.searchParams.delete("oauth"); location.assign(url); }),

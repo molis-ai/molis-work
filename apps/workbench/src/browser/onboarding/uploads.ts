@@ -172,17 +172,16 @@ async function withUploads(mode: IDBTransactionMode, run: (store: IDBObjectStore
 
 export function createUploadStore(selection: Selection, progress: Progress) {
   const { uploads } = selection;
-  const { partialRestoredKinds, pausedUploads } = progress;
+  const { pausedUploads } = progress;
   async function saveUploadFiles(
     kind: SourceKind,
     list: UploadFile[],
     chosen: UploadFile[],
     partial: boolean,
-    state: Omit<Scan, "kind" | "list" | "chosen"> & { total: number },
+    state: Omit<Scan, "kind" | "list" | "chosen">,
   ) {
-    if (partial) partialRestoredKinds.add(kind);
-    else partialRestoredKinds.delete(kind);
-    if (!partial) pausedUploads.delete(kind);
+    if (partial) pausedUploads.set(kind, { kind, list, chosen, ...state });
+    else pausedUploads.delete(kind);
     if (selection.journey)
       await withUploads("readwrite", (st) =>
         st.put({
@@ -193,7 +192,7 @@ export function createUploadStore(selection: Selection, progress: Progress) {
             ? {
                 all: list,
                 index: state.index,
-                total: state.total,
+                total: list.length,
                 bytes: state.bytes,
                 reasons: state.reasons,
                 rules: state.rules,
@@ -205,12 +204,10 @@ export function createUploadStore(selection: Selection, progress: Progress) {
       );
   }
   async function dropUploadFiles(kind: SourceKind) {
-    partialRestoredKinds.delete(kind);
     pausedUploads.delete(kind);
     if (selection.journey) await withUploads("readwrite", (st) => st.delete(selection.journey!.id + ":" + kind));
   }
   async function clearJourneyUploads(id: string) {
-    partialRestoredKinds.clear();
     pausedUploads.clear();
     if (id)
       await withUploads("readwrite", (st) => {
@@ -224,7 +221,6 @@ export function createUploadStore(selection: Selection, progress: Progress) {
       });
   }
   async function restoreUploadFiles() {
-    partialRestoredKinds.clear();
     pausedUploads.clear();
     if (selection.journey)
       await withUploads("readwrite", (st) => {
@@ -241,7 +237,6 @@ export function createUploadStore(selection: Selection, progress: Progress) {
             if (uploadList(files) && (!partial || uploadList(all))) {
               if (files.length) uploads.set(sk, files);
               if (partial) {
-                partialRestoredKinds.add(sk);
                 pausedUploads.set(sk, {
                   kind: sk,
                   list: all,
@@ -297,9 +292,9 @@ function initUploadScan(selection: Selection, sourceKind: string, list: UploadFi
   const s = selection.source(sourceKind)!;
   const prevMeta = !resumeFrom && s.kind !== "directory" && selection.uploads.has(s.kind) ? s.metadata : null;
   const prevFiles = prevMeta ? selection.uploads.get(s.kind) || [] : [];
-  const chosen = resumeFrom ? resumeFrom.chosen : [...prevFiles];
+  const chosen = [...(resumeFrom?.chosen ?? prevFiles)];
   const reasons = resumeFrom
-    ? resumeFrom.reasons
+    ? { ...resumeFrom.reasons }
     : {
         ignored: prevMeta?.skipped_reasons?.ignored || 0,
         secret: prevMeta?.skipped_reasons?.secret || 0,
@@ -381,7 +376,6 @@ async function takeUploadEntry(st: UploadScanState, entry: UploadFile, allowSecr
 
 const scanSnapshot = (st: UploadScanState) => ({
   index: st.index,
-  total: st.total,
   bytes: st.bytes,
   reasons: { ...st.reasons },
   rules: [...st.ruleSet],
@@ -401,9 +395,11 @@ export function createUploads(
   async function runUploadCount(sourceKind: string, list: UploadFile[], resumeFrom?: Scan) {
     const st = initUploadScan(selection, sourceKind, list, resumeFrom);
     const kind = st.s.kind;
+    // Count only this addition. Unscanned files in the same collection still wait for Continue.
+    const earlier = !resumeFrom && kind !== "directory" && st.s.metadata?.cancelled ? progress.pausedUploads.get(kind) : undefined;
+    const pending = earlier ? [...list, ...earlier.list.slice(earlier.index)] : list;
     let drawn = 0;
     stopCounting = false;
-    progress.pausedScan = null;
     const allowSecret = kind === "files";
     if (st.total > 2500) {
       page.busy = true;
@@ -413,7 +409,7 @@ export function createUploads(
         progress.counting = { done: st.index, total: st.total, kept: st.chosen.length, bytes: st.bytes };
         if (st.index < st.total && st.index % 5000 === 0) {
           applyUploadMeta(selection, st, true);
-          await store.saveUploadFiles(kind, list, [...st.chosen], true, scanSnapshot(st));
+          await store.saveUploadFiles(kind, pending, [...st.chosen], true, scanSnapshot(st));
           save().catch(() => {});
         }
         if (Date.now() - drawn >= 250 || st.index === st.total) {
@@ -421,13 +417,10 @@ export function createUploads(
           render();
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
-        if (stopCounting && st.index < st.total) {
-          progress.pausedScan = { kind, list, chosen: [...st.chosen], ...scanSnapshot(st) };
-          break;
-        }
+        if (stopCounting && st.index < st.total) break;
       }
     } else for (; st.index < st.total; st.index++) await takeUploadEntry(st, list[st.index], allowSecret);
-    const stoppedEarly = st.index < st.total;
+    const stoppedEarly = st.index < pending.length;
     if (!st.chosen.length && st.total > 0 && !stoppedEarly)
       throw new Error(globalThis.t.text("workbench.context-onboarding.no-supported-files-found"));
     applyUploadMeta(selection, st, stoppedEarly);
@@ -437,7 +430,7 @@ export function createUploads(
       render();
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    await store.saveUploadFiles(kind, list, st.chosen, stoppedEarly, scanSnapshot(st));
+    await store.saveUploadFiles(kind, pending, st.chosen, stoppedEarly, scanSnapshot(st));
   }
   return {
     acceptUpload: (kind: string, files: UploadFile[]) => runUploadCount(kind, files),

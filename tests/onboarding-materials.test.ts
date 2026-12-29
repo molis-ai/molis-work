@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { bindActions } from "../apps/workbench/src/browser/onboarding/actions.js";
+import { askView } from "../apps/workbench/src/browser/onboarding/ask.js";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { groupsOf, materialsView } from "../apps/workbench/src/browser/onboarding/materials.js";
 import { createSelection, included } from "../apps/workbench/src/browser/onboarding/selection.js";
@@ -46,7 +47,11 @@ function round(t: TestContext, locale = "en") {
     t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
   }
   const store = createUploadStore(selection, progress);
-  const render = () => {};
+  let finishScan: (() => void) | undefined, pause = false;
+  function render() {
+    if (pause && progress.counting && !progress.counting.saving) uploads.stop();
+    if (finishScan && !page.busy) { finishScan(); finishScan = undefined; pause = false; }
+  }
   const uploads = createUploads(selection, progress, page, render, saves.save, store);
   const base = { selection, page, progress, saves, requests: journeyRequests(selection), choices: new Choices(),
     sources: createSelection(selection, false), render, firstRun: false, installWords: async () => false, store, sessions: {}, directories: {} };
@@ -61,13 +66,21 @@ function round(t: TestContext, locale = "en") {
     const button = { dataset, closest: (selector: string): object | null => selector === "button" ? button : null };
     return emit("click", button);
   };
+  const scanUntilPaint = async (start: () => Promise<void>, stop: boolean) => {
+    const done = Promise.withResolvers<void>();
+    finishScan = done.resolve; pause = stop;
+    await start(); await done.promise;
+    assert.equal(page.error, "");
+  };
   return {
     selection, page, api, staged, saved, starts, word, press,
     click: (action: string) => press({ action }),
     take: (kind: Kind, ...files: File[]) => emit("change", { dataset: { upload: kind }, files }),
     toggle: (kind: Kind, path: string, checked = false) => emit("change", { dataset: { file: kind, path }, id: "file", checked }),
     kept: (kind: Kind) => included(selection.source(kind)!).map(entry => entry.path),
-    groups: () => groupsOf(host), view: () => materialsView(host, ""),
+    groups: () => groupsOf(host), view: () => materialsView(host, ""), ask: () => askView(host, null).left,
+    pause: (kind: Kind, ...files: File[]) => scanUntilPaint(() => emit("change", { dataset: { upload: kind }, files }), true),
+    resume: (kind: Kind, stop = false) => scanUntilPaint(() => press({ action: "continue-scan", kind }), stop),
   };
 }
 
@@ -174,4 +187,92 @@ test("ONB-35 a failed earlier save does not prevent the latest group and file ch
   assert.equal(r.page.error, "");
   await r.click("read");
   assert.deepEqual(r.staged, [["a.txt", "a.txt"]]);
+});
+
+// The first 2500 entries fit in the first scan step. Ignored folder markers pad it without staging thousands of files.
+const scan = () => [file("a.txt"), file("b.txt"), ...Array<File>(2498).fill(file(".DS_Store")), file("tail.txt")];
+for (const kind of ["files", "chat"] as const) {
+  test("ONB-35 a paused " + kind + " scan survives adding files without reading any excluded ones", async t => {
+    const r = round(t);
+    await r.pause(kind, ...scan());
+    assert.deepEqual(r.kept(kind), ["a.txt", "b.txt"]);
+    await r.click("begin"); await r.toggle(kind, "a.txt"); await r.click("back");
+    await r.take(kind, file("extra.txt"));
+    assert.deepEqual(r.kept(kind), ["b.txt", "extra.txt"]);
+    assert.ok(r.ask().includes("continue-scan"));
+    await r.resume(kind);
+    assert.deepEqual(r.kept(kind), ["b.txt", "extra.txt", "tail.txt"]);
+    assert.ok(!r.ask().includes("continue-scan"));
+    assert.equal(r.staged.length, 0);
+    await r.click("begin"); await r.click("read");
+    assert.deepEqual(r.staged.map(([name]) => name), ["b.txt", "extra.txt", "tail.txt"]);
+    assert.deepEqual(r.starts[0]![0]!.excluded, ["a.txt"]);
+  });
+
+  test("ONB-35 removing paused " + kind + " cannot bring it back or resume another source", async t => {
+    const r = round(t), other = kind === "files" ? "chat" : "files";
+    await r.pause(other, ...scan()); await r.pause(kind, ...scan());
+    await r.press({ remove: kind });
+    await r.resume(kind);
+    assert.deepEqual(r.kept(kind), []);
+    assert.deepEqual(r.kept(other), ["a.txt", "b.txt"]);
+    assert.ok(r.ask().includes("continue-scan"));
+    await r.resume(other);
+    assert.deepEqual(r.kept(other), ["a.txt", "b.txt", "tail.txt"]);
+    assert.ok(!r.ask().includes("continue-scan"));
+    await r.click("begin"); await r.click("read");
+    assert.deepEqual(r.starts.map(sources => sources.map(source => source.kind)), [[other]]);
+  });
+}
+
+test("ONB-35 replacing a paused folder discards its pending files and Continue action", async t => {
+  const r = round(t);
+  await r.pause("directory", ...scan());
+  await r.take("directory", file("example.txt"));
+  assert.ok(!r.ask().includes("continue-scan"));
+  await r.resume("directory");
+  assert.equal(r.page.error, "");
+  assert.deepEqual(r.kept("directory"), ["example.txt"]);
+});
+
+test("ONB-35 excluded paths and remaining files survive a second pause during Continue", async t => {
+  const r = round(t);
+  await r.pause("files", ...scan(), ...Array<File>(2499).fill(file(".DS_Store")), file("last.txt"));
+  await r.click("begin"); await r.toggle("files", "b.txt"); await r.click("back");
+  await r.resume("files", true);
+  assert.deepEqual(r.kept("files"), ["a.txt", "tail.txt"]);
+  assert.ok(r.ask().includes("continue-scan"));
+  await r.resume("files");
+  assert.deepEqual(r.kept("files"), ["a.txt", "tail.txt", "last.txt"]);
+  assert.ok(!r.ask().includes("continue-scan"));
+  assert.equal(r.starts.length, 0);
+});
+
+for (const locale of ["zh", "en", "ja"]) test("ONB-35 Continue identifies each paused collection in " + locale, async t => {
+  const r = round(t, locale);
+  await r.pause("files", ...scan()); await r.pause("chat", ...scan());
+  const fileLabel = r.word("workbench.context-onboarding.continue-counting", { name: r.word("workbench.arrange.source.files") });
+  const chatLabel = r.word("workbench.context-onboarding.continue-counting", { name: r.word("workbench.context-onboarding.chat-history") });
+  assert.notEqual(fileLabel, chatLabel);
+  assert.ok(r.ask().includes(fileLabel) && r.ask().includes(chatLabel));
+  await r.resume("files");
+  assert.ok(!r.ask().includes(fileLabel) && r.ask().includes(chatLabel));
+  assert.deepEqual(r.kept("files"), ["a.txt", "b.txt", "tail.txt"]);
+  assert.deepEqual(r.kept("chat"), ["a.txt", "b.txt"]);
+  await r.press({ remove: "chat" });
+  assert.ok(!r.ask().includes(chatLabel));
+});
+
+test("ONB-35 a restored local list cannot add a pending file to a selection the Host no longer has", async t => {
+  const r = round(t);
+  await r.pause("files", ...scan());
+  // Restoring the round found the old local scan but no longer has this source in the saved selection.
+  r.selection.journey!.sources = [{ kind: "files", selected: false }];
+  assert.ok(!r.ask().includes("continue-scan"));
+  await r.take("files", file("new.txt"));
+  assert.ok(!r.ask().includes("continue-scan"));
+  await r.resume("files");
+  assert.deepEqual(r.kept("files"), ["new.txt"]);
+  await r.click("begin"); await r.click("read");
+  assert.deepEqual(r.staged, [["new.txt", "new.txt"]]);
 });

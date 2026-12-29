@@ -73,14 +73,18 @@ const sessionsPermit = () => `<div class="ob-page-text"><p>${esc(say("workbench.
   btn({ label: say("workbench.context-onboarding.sessions-permit-allow"), icon: "shield", size: "sm", attrs: { "data-action": "sessions-permit" } })}</div>`;
 
 /** A large folder is counted first; how far, and a way to stop with what is there. */
-function counting({ progress: { counting: now, pausedScan, pausedUploads }, selection }: AskHost, paused: Source | null): string {
+function counting({ progress: { counting: now, pausedUploads }, selection }: AskHost, paused: Source | null): string {
   if (now?.saving) return `<p class="ob-quiet" role="status">${esc(say("workbench.context-onboarding.list-large-being-saved"))}</p>`;
   if (now) return `<div class="ob-count" role="status">${now.nativeDir ? "" : bar(now.done, now.total, say("workbench.context-onboarding.count"))}<p class="ob-quiet">${esc(say(now.nativeDir ? "workbench.context-onboarding.counting-folder-progress" : "workbench.context-onboarding.seen-done-total-keeping-kept-size",
     { done: now.done, total: now.total, kept: now.kept, size: size(now.bytes) }))}</p>${btn({ label: say("workbench.context-onboarding.stop-counting"), size: "sm", attrs: { "data-action": "stop-scan" } })}</div>`;
-  const upload = [...pausedUploads.keys()].find(kind => selection.source(kind)?.selected);
-  if (!pausedScan && !paused && !upload) return "";
-  return `<div class="ob-count"><p class="ob-quiet">${esc(say("workbench.context-onboarding.partial-scan-saved-note"))}</p>${btn({ label: say("workbench.context-onboarding.continue-counting"), size: "sm",
-    attrs: { "data-action": "continue-scan", "data-kind": pausedScan?.kind ?? paused?.kind ?? upload } })}</div>`;
+  const pending = [...pausedUploads.keys()].filter(kind => selection.source(kind)?.metadata?.cancelled);
+  if (paused) pending.push(paused.kind);
+  if (!pending.length) return "";
+  const buttons = pending.map(kind => {
+    const name = kind === "files" ? say("workbench.arrange.source.files") : kind === "chat" ? sourceName(kind) : folderName(selection, selection.source(kind)!);
+    return btn({ label: say("workbench.context-onboarding.continue-counting", { name }), size: "sm", attrs: { "data-action": "continue-scan", "data-kind": kind } });
+  });
+  return `<div class="ob-count"><p class="ob-quiet">${esc(say("workbench.context-onboarding.partial-scan-saved-note"))}</p>${buttons.join("")}</div>`;
 }
 
 export function askView(host: AskHost, pausedFolder: Source | null): Step {

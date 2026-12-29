@@ -12546,7 +12546,7 @@
     "workbench.side-panel-files.no-pieces": "No plugins in this project provide materials yet. Enable one to see its materials here, or use Import above.",
     "workbench.side-panel-files.open-main": "Open in main area",
     "workbench.context-onboarding.stop-counting": "Stop scanning and use the files found so far",
-    "workbench.context-onboarding.continue-counting": "Continue scanning remaining files",
+    "workbench.context-onboarding.continue-counting": "Continue scanning ({name})",
     "workbench.global-search.search-personal": "Search personal content",
     "workbench.materials-picker.unread-n": {
       "plural_arg": "count",
@@ -13276,7 +13276,7 @@
     "workbench.skill-picks.gone": "This Skill is no longer in the catalog (uninstalled or upgraded).",
     "workbench.skill-picks.loading": "Loading…",
     "workbench.context-onboarding.counting-folder-progress": "Scanned {done} items · {kept} usable files ({size})",
-    "workbench.context-onboarding.partial-scan-saved-note": "The scan stopped early. Continue with the files already scanned, or refresh to scan all files again.",
+    "workbench.context-onboarding.partial-scan-saved-note": "The scan stopped early. Use the files found so far or continue scanning the remaining files.",
     "workbench.work-line-specimens.accept": "Accept",
     "workbench.work-line-specimens.add-note": "Add a note",
     "workbench.work-line-specimens.assistant-ack": "Both tasks are running in the background. I’ll let you know when they finish.",

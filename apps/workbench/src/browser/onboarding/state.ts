@@ -201,9 +201,7 @@ export class Progress {
   counting: { done: number; total: number; kept: number; bytes: number; nativeDir?: boolean; saving?: boolean } | null = null;
   readingLocal = "";
   uploading: { k: number; n: number; done: number; total: number } | null = null;
-  pausedScan: Scan | null = null;
-  pausedUploads = new Map<string, Scan>();
-  partialRestoredKinds = new Set<string>();
+  pausedUploads = new Map<SourceKind, Scan>();
 }
 
 /** What the person changed in the plan before adopting it. Kept in the page: the scene itself stays as it was proposed. */

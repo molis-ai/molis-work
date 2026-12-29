@@ -583,7 +583,15 @@ export function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "more-list": return run(readList(page, true).then(() => drawList(page)));
     case "more-runs": return run(readRuns(page, ui.flow!.workflow_id, true).then(() => drawRun(page)));
     case "start": return run(start(page));
-    case "stop": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/stop`, {})));
+    case "stop": {
+      if (!isLive(ui)) return;
+      const id = ui.run!.run.run_id;
+      return run(act(page, async () => {
+        ui.stopping = id;
+        try { drawRun(page); return await page.api<RunView>(`/runs/${encodeURIComponent(id)}/stop`, {}); }
+        finally { ui.stopping = undefined; }
+      }));
+    }
     case "model": return goForModel(page);
     case "again": return run(answer(page, { ...about, answer: "again" }));
     case "settled": return run(answer(page, { ...about, answer: "done" }));

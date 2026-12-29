@@ -17,6 +17,7 @@ import { bindWorkflowsPresentation } from "./presentation.js";
 import { createWorkflowsSearchHandlers } from "./search.js";
 import { choicePage, type WorkflowsStore } from "./store.js";
 import { resultName } from "./shape.js";
+import { stopEffects } from "./stop-effects.js";
 import { definitionAt, flatSteps, numberOf, parseStart, parseSteps, withFreshIds } from "./steps.js";
 import { abilitiesNow, abilityNow, assertRunnable, gapsOf, namedBlanks, rolesNow, stepTitle, usedBy } from "./uses.js";
 
@@ -41,11 +42,11 @@ function forReader(step: RunStep): RunStep {
   return { ...step, presentation: { ...view, ...(summary ? { summary } : {}), ...(link && label ? { link: { ...link, label } } : {}) } };
 }
 
-function buildRunView(ports: WorkflowsActionPorts, runs: Runs, stored: WorkflowRun): RunView {
+function buildRunView(ports: WorkflowsActionPorts, runs: Runs, stored: WorkflowRun, forPerson: boolean): RunView {
   return ports.read(store => ({ run: { ...stored, steps: stored.steps.map(forReader) }, steps: jobSteps(stored, stepTitle), imported: store.isImported(stored.run_id),
     items: Object.fromEntries(stored.definition.flatMap(step => step.type !== "each" ? [] : [[step.step_id, store.items(stored.run_id, step.step_id).map((one): ItemView => {
       const small = runs.standingItem(store, stored, step, one), { id, title } = one, letter = one.steps.some(step => step.sent) ? "sent" as const : one.steps.some(step => step.send && step.state === "skipped") ? "left" as const : undefined;
-      const line = { id, title, ...(letter ? { letter } : {}) }, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
+      const line = { id, title, ...(letter ? { letter } : {}), ...(forPerson ? stopEffects(small.steps) : {}) }, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
       return state === "waiting" || state === "checking" || state === "held" ? { ...line, state, steps: small.steps.map(forReader), whole: true } : { ...line, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
     })]])) }));
 }
@@ -73,7 +74,7 @@ async function undoRunStep(ports: WorkflowsActionPorts, runs: Runs, input: Infer
   });
   await reach.invoke(declared.reference as Required<ActionReference>, declared.input);
   await change(({ undo_sent_at: _sent, ...step }) => ({ ...step, undone_at: new Date().toISOString() }));
-  return buildRunView(ports, runs, ports.read(store => runs.standing(store, input.id)));
+  return buildRunView(ports, runs, ports.read(store => runs.standing(store, input.id)), true);
 }
 
 async function updateWorkflow(ports: WorkflowsActionPorts, runs: Runs, input: UpdateInput, caller: ActionExecutionContext, reach: ActionReach): Promise<{ workflow: Workflow; previous?: Workflow }> {
@@ -149,7 +150,7 @@ async function answerRunStep(ports: WorkflowsActionPorts, runs: Runs, input: Ans
     else if (answered.outer ? on : answered.state === "running") await runs.goesOnAfter(on ?? answered);
     else ports.moved(answered);
     await runs.dealtWith(answered.workflow_id);
-    return buildRunView(ports, runs, answered.outer ? ports.read(store => store.run(input.id)) : answered);
+    return buildRunView(ports, runs, answered.outer ? ports.read(store => store.run(input.id)) : answered, true);
   });
 }
 
@@ -200,7 +201,7 @@ async function sendRunStep(ports: WorkflowsActionPorts, runs: Runs, input: SendI
   // The person's nod was for this one send.
   await runs.goesOnFrom(sent);
   await runs.dealtWith(sent.workflow_id);
-  return buildRunView(ports, runs, ports.read(store => store.run(input.id)));
+  return buildRunView(ports, runs, ports.read(store => store.run(input.id)), true);
 }
 
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {
@@ -213,7 +214,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     inScope(caller);
     return handle(input, caller, ports.reach(controlOf(caller)));
   });
-  const view = (stored: WorkflowRun) => buildRunView(ports, runs, stored);
+  const view = (stored: WorkflowRun, caller: ActionExecutionContext) => buildRunView(ports, runs, stored, caller.audience === "user");
   const carried = createCarried({ read: ports.read, write: ports.write, titleOf: stepTitle });
 
   return [
@@ -256,13 +257,13 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const page = store.runsPage(input.id, input);
       return { ...page, items: page.items.map(item => OPEN_RUN_STATES.includes(item.state) ? { ...item, state: standing(store, item.run_id).state } : item) };
     })),
-    bind(workflowsActions.run, async input => {
-      const shown = view(ports.read(store => standing(store, input.id))), have = new Set(input.have), { run } = shown;
+    bind(workflowsActions.run, async (input, caller) => {
+      const shown = view(ports.read(store => standing(store, input.id)), caller), have = new Set(input.have), { run } = shown;
       // A list that is gone through one by one is read again with every change of any of its things: it is sent once.
       const same = run.steps.flatMap((step, index) => definitionAt(run, index).type === "ability" && step.output !== undefined && have.has(resultName(step)) ? [step.step_id] : []);
       return same.length ? { ...shown, run: { ...run, steps: run.steps.map(step => { const { output: _output, ...rest } = step; return same.includes(step.step_id) ? rest : step; }) }, same } : shown;
     }),
-    bind(workflowsActions.start, async (input, _caller, reach) => {
+    bind(workflowsActions.start, async (input, caller, reach) => {
       const found = ports.read(store => store.get(input.id));
       await assertRunnable(reach, found);
       return moves(async mark => {
@@ -277,7 +278,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         });
         for (const { run_id, working } of over) await lets(run_id, working);
         await carryOn(started);
-        return view(started);
+        return view(started, caller);
       });
     }),
     bind(workflowsActions.answer, input => answerRunStep(ports, runs, input)),
@@ -288,7 +289,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     })),
     bind(workflowsActions.sendReview, async input => buildSendReview(ports, runs, input)),
     bind(workflowsActions.send, (input, caller, reach) => sendRunStep(ports, runs, input, caller, reach)),
-    bind(workflowsActions.stop, async input => view(await halt(input.id))),
+    bind(workflowsActions.stop, async (input, caller) => view(await halt(input.id), caller)),
     bind(workflowsActions.undoStep, (input, caller) => undoRunStep(ports, runs, input, ports.reach({ ...controlOf(caller), work: input.id }))),
     bind(workflowsActions.autoLook, (input, caller, reach) => auto.look(input.id, controlOf(caller), reach)),
     bind(workflowsActions.autoReview, (input, _caller, reach) => auto.review(input.request_id, reach)),
@@ -300,8 +301,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       await auto.due(input);
       return { taken: true as const };
     }),
-    bind(workflowsActions.begin, async (input, caller) => view(await auto.begin(input, caller))),
-    bind(workflowsActions.carryOn, async (input, caller) => view(await auto.carriesOn(input.id, caller))),
+    bind(workflowsActions.begin, async (input, caller) => view(await auto.begin(input, caller), caller)),
+    bind(workflowsActions.carryOn, async (input, caller) => view(await auto.carriesOn(input.id, caller), caller)),
     bind(workflowsActions.carriedOffer, async (_input, _caller, reach) => carried.offer(await namedBlanks(reach))),
     bind(workflowsActions.carriedAdopt, async (input, _caller, reach) => carried.adopt(input as unknown as ContentAdoptionInput<CarriedWorkflow>, await namedBlanks(reach),
       // Whoever may not read the roles still gets the workflow; the steps that need one say so.

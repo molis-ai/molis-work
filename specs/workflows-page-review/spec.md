@@ -20,6 +20,14 @@
 - 在同一页面按运行、步骤、条目和第几次处理区分未提交的文字。切换条目再回来、刷新和失败重试都保留本人输入。已确认的内容以执行记录为准，旧回执不改动后来打开的核对项。重新处理同一条目时，显示本次实际产出的文字。
 - 保留判断步骤原有的「已看过」操作。临时草稿只在当前页面保留，不保存到工作流定义，也不改变执行或发送的条件。
 
+## WFPRV-03 停止本次运行
+
+沿用 `workflows.runs.stop` 的约定。停止工作流不会撤销已生效的操作，不能保证已确认的发送没有发出。原页面只在记录列表中显示停止状态，列表读取失败时无法判断结果。
+
+- 在停止操作旁按本次记录提示实际影响。区分已经生效的更改、结果待核实的操作、已发送、已确认但未返回结果的发送和仍在等待确认的内容。已撤销的更改、纯查看和未运行的步骤不引发相应提醒。
+- 等待停止答复时显示正在停止。按实际回执或重新读到的记录显示已停止，失败、仍在运行或已经结束时不宣称已停止。保留步骤里的核实、重试和撤销入口，不新增确认。
+- 逐项处理时沿用现有运行条目可见范围，向本人补充是否改动、是否已发起改动或确认发送但尚无结果。只使用已有步骤状态，不附带内容或调用参数。不变更发送、取消、授权或存储规则。
+
 ## 验证
 
-运行 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build` 和 `node scripts/run-tests.mjs --fail-on-all-skipped tests/workflows-start-cost.test.ts tests/workflows-review-edit.test.ts`。页面实机检查交给有专用测试浏览器的环境。
+运行 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build` 和 `node scripts/run-tests.mjs --fail-on-all-skipped tests/workflows-start-cost.test.ts tests/workflows-review-edit.test.ts tests/workflows-stop-page.test.ts tests/workflows-stop-rows.test.ts`。页面实机检查交给有专用测试浏览器的环境。

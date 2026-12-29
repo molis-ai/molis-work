@@ -3,6 +3,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
 import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
+import { stopEffects } from "../stop-effects.js";
 import { abilityFor, reviewKey, type Ui, type WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
 import { pickerHtml } from "./picker.js";
@@ -14,6 +15,25 @@ const words = (ref: OwnedTextRef | undefined) => ref ? esc(say.text(ref)) : "";
 const open = (state: RunState | undefined) => !!state && OPEN_RUN_STATES.includes(state);
 /** The run shown now goes on or waits: the steps are read as they run, not edited. */
 export const isLive = (ui: Ui) => open(ui.run?.run.state) && !ui.run!.imported;
+
+const stopButton = (ui: Ui, run: WorkflowRun, label: string, look = "ghost") => ui.stopping === run.run_id
+  ? `<span class="wf-low" role="status">${t("workflows.run.stopping")}</span>` : button(label, "stop", {}, look);
+
+/** What stopping this run affects. A plain read, a future step or an undone change needs no notice. */
+export function stopNotice(ui: Ui, shown: WorkflowRun | undefined): string {
+  if (!shown || ui.past || !ui.run || ui.run.imported || !isLive(ui) && shown.state !== "stopped") return "";
+  const effects = stopEffects(shown.steps), items = Object.values(ui.run.items).flat();
+  const unconfirmed = (one: RunStep) => one.state === "waiting" && one.send && !one.attempted_at;
+  const facts = [
+    shown.state === "stopped" && t("workflows.run.stopped"),
+    (effects.changed || items.some(one => one.changed)) && t("workflows.stop.changes"),
+    (effects.changing || items.some(one => one.changing)) && t("workflows.stop.pending"),
+    (shown.steps.some(one => one.sent) || items.some(one => one.letter === "sent")) && t("workflows.stop.sent"),
+    (effects.sending || items.some(one => one.sending)) && t("workflows.stop.sending"),
+    (shown.steps.some(unconfirmed) || items.some(one => one.steps.some(unconfirmed))) && t("workflows.stop.unconfirmed"),
+  ].filter(Boolean);
+  return facts.length ? note(facts.map(words => `<span>${words}</span>`).join("")) : "";
+}
 
 export function runWords(state: RunState): string {
   if (state === "running") return t.text("workflows.run.running");
@@ -99,7 +119,7 @@ function reviewCard(page: WorkflowsPage, run: WorkflowRun, step: RunStep, defini
   const text = edit?.text ?? asText(written(step.output).text);
   return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}" data-wf-review="${esc(key)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""}${edit?.pending ? " readonly" : ""} aria-label="${t("workflows.value.text")}">
 ${esc(text)}</textarea>
-    <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : button(t("workflows.review.end"), "stop", {}, "ghost")}</div></div>`;
+    <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : stopButton(page.ui, run, t("workflows.review.end"))}</div></div>`;
 }
 
 /** An answer with no way on, shown to the person before the run ends there. */
@@ -145,7 +165,7 @@ const skip = (run: WorkflowRun) => button(t("workflows.each.skip"), "each-answer
 
 function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   const step = run.steps[index]!, definition = definitionAt(run, index), here = canAnswer(page.ui, run), again = (label: string) => here ? button(label, "again", at(run, step)) : "";
-  const stop = !here ? "" : run.outer ? skip(run) : button(t("workflows.page.stop"), "stop", {}, "ghost");
+  const stop = !here ? "" : run.outer ? skip(run) : stopButton(page.ui, run, t("workflows.page.stop"));
   if (step.state === "done") return doneResult(page, run, index);
   if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), step.open ? talk(run, step) : "");
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"), "data-working");
@@ -235,7 +255,7 @@ function eachHtml(drawing: Drawing, step: EachStep): string {
   if (stands.asks !== undefined && stands.state === "waiting") return `<div class="wf-card" role="group" aria-label="${t("workflows.step.each")}"><p>${t("workflows.each.ask", { count: stands.asks })}</p>${isLive(ui) ? `<div class="wf-go">${button(t("workflows.each.ask-none"), "each-answer", { step: id, answer: "none" }, "primary")}${button(t("workflows.each.ask-all"), "each-answer", { step: id, answer: "all" })}</div>` : ""}</div>`;
   const things = thingsOf(run, step), items = ui.run.items[id] ?? [], all = ui.folds[foldKey(id, "items")] ?? false, first = new Set((all ? items : items.filter((one, index) => !isOver(one) || index < SHOWN || ui.opened?.item === one.id)).map(one => one.id)), rest = items.length - first.size;
   const shown = ui.folds[foldKey(id, "what")] ?? false, fold = `<button type="button" class="wf-fold" data-wf="each-fold" data-step="${esc(id)}" data-item="what" aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.each.steps")}</span></button>${shown ? what : ""}`;
-  const own = stands.state === "held" || stands.state === "failed" ? problem(words(stands.problem) || t("workflows.run.step-failed"), isLive(ui) ? button(t("workflows.page.try-again"), "again", { step: id }) + button(t("workflows.page.stop"), "stop", {}, "ghost") : "") : "";
+  const own = stands.state === "held" || stands.state === "failed" ? problem(words(stands.problem) || t("workflows.run.step-failed"), isLive(ui) ? button(t("workflows.page.try-again"), "again", { step: id }) + stopButton(ui, run, t("workflows.page.stop")) : "") : "";
   return (stands.found ? note(stands.found.todo ? t("workflows.each.found", { total: stands.found.total, count: stands.found.todo }) : t("workflows.each.nothing")) : "") + (stands.found?.unknown ? note(t("workflows.each.left-out", { count: stands.found.unknown })) : "") + own
     + (items.length ? `<ol class="wf-items">${items.map((one, index) => first.has(one.id) ? itemHtml(drawing, step, one, index + 1, things.get(one.id)) : "").join("")}</ol>` : "")
     + (rest ? `<button type="button" class="wf-split" data-wf="each-fold" data-step="${esc(id)}" data-item="items">${t("workflows.each.more", { count: rest })}</button>` : "") + fold;
@@ -273,13 +293,13 @@ export function drawFlow(page: WorkflowsPage): void {
   const live = isLive(ui), locked = live || ui.past, run = ui.run?.run, steps = locked && run ? run.definition : flow.steps;
   // After an edit the last run no longer matches the steps, so it is only in the list below.
   const shown = run && (locked || sameSteps(run.definition, flow.steps)) ? run : undefined;
-  const start = live ? button(t("workflows.page.stop"), "stop") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
+  const start = live ? stopButton(ui, run!, t("workflows.page.stop"), "secondary") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
   const past = ui.past && run ? `<div class="wf-past"><span>${t("workflows.page.that-run", { time: when(run.created_at) })}</span><span class="wf-low">${esc(ui.run!.imported ? t.text("workflows.error.run-other-device") : ranWords(run))}</span>${button(t("workflows.page.back"), "back")}</div>` : "";
   const list = steps.length ? `${listHtml({ page, steps, lane: steps, run: shown, locked }, steps, startHtml(page, ui.past))}${locked ? "" : `<button type="button" class="wf-add" data-wf="add" data-after="${esc(steps.at(-1)!.step_id)}"><span>${icon("plus")}</span>${t("workflows.page.add")}</button>`}`
     : firstStep(page);
   const runs = !locked && ui.runs.length ? `<section class="wf-runs"><h2>${t("workflows.page.past")}</h2>${ui.runs.map(one => `<button type="button" class="wf-row" data-wf="run" data-run="${esc(one.run_id)}"><span class="wf-row__title">${esc(when(one.created_at))}</span><span class="wf-row__note">${esc(ranWords(one))}</span></button>`).join("")}${ui.runsCursor ? button(t("workflows.page.more"), "more-runs", {}, "ghost") : ""}</section>` : "";
   const title = `<h1 class="wf-title" data-wf-title role="textbox" aria-label="${t("workflows.page.name")}" data-placeholder="${t("workflows.page.name")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(ui.past && run ? run.title : flow.title)}</h1>`;
-  redraw(view, `<div class="wf-head">${toList()}${title}<div class="wf-head__go">${start}</div></div>${past}${list}${runs}`);
+  redraw(view, `<div class="wf-head">${toList()}${title}<div class="wf-head__go">${start}</div></div><div role="status">${stopNotice(ui, shown)}</div>${past}${list}${runs}`);
 }
 
 export const sameSteps = (left: readonly WorkflowStep[], right: readonly WorkflowStep[]) => JSON.stringify(left) === JSON.stringify(right);

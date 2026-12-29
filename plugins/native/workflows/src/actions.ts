@@ -19,6 +19,7 @@ import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import { autoSchemas, type AutoLook, type AutoView } from "./auto-actions.js";
 import type { RunItem, Workflow, WorkflowRun } from "./run.js";
 import type { RunPorts } from "./runs.js";
+import type { StopEffects } from "./stop-effects.js";
 import { workflowsPresentationValues } from "./presentation.js";
 import { workflowsSearchActions } from "./search.js";
 import { pageFields, pageOutput, type RunSummary, type WorkflowSummary } from "./store.js";
@@ -64,7 +65,7 @@ const carries: Declared = { invalidates: ["self"], result_subject: { id: "run.wo
   status: { capability_id: "workflows.runs.get" }, id: "run.run_id", input: "id", state: "run.state", done: ["done", "ended", "stopped"], failed: [] } };
 
 /** One thing of a step done for each, as a list shows it: what waits for the person is whole, of any other only where its steps stand (`workflows.runs.item` has the rest). */
-export type ItemView = Pick<RunItem, "id" | "title" | "state" | "steps"> & { readonly whole?: true; /** What became of the letter it had. */ readonly letter?: "sent" | "left" };
+export type ItemView = Pick<RunItem, "id" | "title" | "state" | "steps"> & StopEffects & { readonly whole?: true; /** What became of the letter it had. */ readonly letter?: "sent" | "left" };
 export interface RunView { readonly run: WorkflowRun; readonly steps: readonly BackgroundJobStep[]; readonly imported: boolean; /** By the step that is done for each of them. */ readonly items: Readonly<Record<string, readonly ItemView[]>>; /** Steps whose result was left out, since the caller has it (`have`). */ readonly same?: readonly string[] }
 
 const sendReview = define<TrustedReviewOffer>()("runs.send-review", "发送前确认",

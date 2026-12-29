@@ -72,6 +72,8 @@ export interface Ui {
   folds: Record<string, boolean>;
   /** The thing of a run that is opened, and what was read of it. */
   opened: { readonly run: string; readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
+  /** The request is on its way. Only the returned run can say it has stopped. */
+  stopping?: string;
   busy: boolean;
 }
 

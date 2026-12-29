@@ -31,6 +31,11 @@ export function interactionLocalZone(date: string, time: string, template: strin
  * in it; a reference field's picks are drawn again from the chip template the card carries.
  */
 export function interactionFields(root: HTMLElement, localZone = interactionLocalZone) {
+  return fieldsWithZone(root, localZone);
+}
+
+// The embedded clients also pass the formatter explicitly. Their source must not reference a module binding.
+function fieldsWithZone(root: HTMLElement, localZone: typeof interactionLocalZone) {
   const q = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => scope.querySelector<T>(selector);
   const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
   const fieldOf = (node: Element | null) => node?.closest<HTMLElement>("[data-ix-field]") ?? null;
@@ -531,7 +536,7 @@ export const createInteractionClient = (root: HTMLElement, host: InteractionClie
 const typedDates = () => ({ click: () => false, key: () => false, focusOut() {}, close() {} });
 export const createTypedDateInteraction = (root: HTMLElement, host: InteractionClientHost = {}): InteractionClient =>
   assembleInteractionClient(interactionFields, typedDates, interactionReferences, interactionAnswers, root, host, createImeGuard);
-const fieldScript = /* @__PURE__ */ (() => `root => (${interactionFields.toString()})(root, ${interactionLocalZone.toString()})`)();
+const fieldScript = /* @__PURE__ */ (() => `root => (${fieldsWithZone.toString()})(root, ${interactionLocalZone.toString()})`)();
 /** The same client as a script expression, for a browser factory that cannot import: `(…)(root, host)`. */
 export const INTERACTION_CLIENT_SCRIPT = /* @__PURE__ */ (() => `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${fieldScript}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
 /**

@@ -8749,6 +8749,8 @@
     "workbench.kit.prompt-unavailable": "This prompt isn’t here, so it won’t be applied",
     "workbench.kit.prompts-edit-elsewhere": "You can edit, compare or restore defaults in Prompts. Changes take effect next turn.",
     "workbench.kit.read-failed": "Couldn’t load AI kits",
+    "workbench.kit.prompt-saved-earlier": "{result} Your later edits are still unsaved.",
+    "workbench.kit.prompt-saved-refresh-failed": "Prompt updated. Couldn’t refresh the AI kit list.",
     "workbench.kit.reading": "Loading AI kits…",
     "workbench.kit.recent-days": {
       "plural_arg": "n",

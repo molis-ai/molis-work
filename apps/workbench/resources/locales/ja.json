@@ -8005,6 +8005,8 @@
     "workbench.kit.prompt-unavailable": "このプロンプトはここに存在しないため適用しません",
     "workbench.kit.prompts-edit-elsewhere": "「プロンプト」で編集、比較、既定への復元ができます。変更は次のターンから反映されます。",
     "workbench.kit.read-failed": "AI キットを読み込めませんでした",
+    "workbench.kit.prompt-saved-earlier": "{result} その後の編集はまだ保存されていません。",
+    "workbench.kit.prompt-saved-refresh-failed": "プロンプトを更新しましたが、AI キットの一覧を更新できませんでした。",
     "workbench.kit.reading": "AI キットを読み込んでいます…",
     "workbench.kit.recent-days": "直近{n}日間の記録のみを集計します。",
     "workbench.kit.recent-records": "各項目は直近{n}件の記録のみ保持されるため、これは総数ではありません。",

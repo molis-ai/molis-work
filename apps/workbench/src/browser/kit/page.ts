@@ -63,14 +63,15 @@ export function mountKitPromptEditor(
   const request = (path: string, body?: object): Promise<PromptRecordResponse> =>
     pageHost.molisWorkRequest("/api/agent-definitions" + path, body ? { body } : {}) as Promise<PromptRecordResponse>;
 
-  const render = (data: PromptRecordResponse, lastUndo?: PromptUndoState): void => {
+  const render = (data: PromptRecordResponse, lastUndo?: PromptUndoState, continued?: HTMLTextAreaElement): void => {
     if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
     const { prompt } = data;
     const form = el("div", "kit-prompt-form");
     form.dataset.kitPromptKey = prompt.key;
-    const text = el("textarea", "mw-textarea");
+    const text = continued ?? el("textarea", "mw-textarea");
+    const focused = document.activeElement === text;
     text.rows = Math.min(18, Math.max(5, prompt.body.split("\n").length + 1));
-    text.value = prompt.body;
+    if (!continued) text.value = prompt.body;
     text.setAttribute("aria-label", readText("workbench.settings-prompts.edit-prompt-title", { title: prompt.title }));
     const errorEl = el("p", "settings-form-error");
     errorEl.setAttribute("role", "alert");
@@ -84,17 +85,22 @@ export function mountKitPromptEditor(
     actions.append(saveBtn, resetBtn);
 
     const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastMessage: string, undo?: PromptUndoState): Promise<void> => {
-      btn.disabled = true;
+      if (btn.disabled || !container.contains(form)) return;
+      const submitted = text.value;
+      const buttons = actions.querySelectorAll("button");
+      buttons.forEach(control => { control.disabled = true; });
       errorEl.hidden = true;
       try {
         const next = await work();
-        render(next, undo);
-        hooks.say(toastMessage, "success");
+        if (!container.isConnected || container.dataset.kitPromptToken !== token || !container.contains(form)) return;
+        const edited = text.value !== submitted;
+        render(next, undo, edited || text.value === next.prompt.body ? text : undefined);
+        hooks.say(edited ? readText("workbench.kit.prompt-saved-earlier", { result: toastMessage }) : toastMessage, "success");
         hooks.onSaved(next, undo);
       } catch (cause) {
         pageHost.molisWorkRequest.show(errorEl, cause);
         errorEl.hidden = false;
-      } finally { btn.disabled = false; }
+      } finally { buttons.forEach(control => { control.disabled = false; }); }
     };
 
     if (lastUndo) {
@@ -136,6 +142,7 @@ export function mountKitPromptEditor(
         readText("workbench.settings-prompts.restored-default-toast"), prev);
     });
     container.replaceChildren(form);
+    if (focused) text.focus({ preventScroll: true });
   };
 
   if (initialData) { render(initialData, initialUndo); return; }
@@ -170,7 +177,7 @@ interface KitRuntime {
   say(text: string, tone?: "success" | "danger", next?: { label: string; attrs: Record<string, AttrValue> }): void;
   fail(cause: unknown, title?: string, retry?: () => void): void;
   open(pack?: string, item?: string, from?: string): void;
-  load(): Promise<void>;
+  load(prompt?: HTMLElement): Promise<void>;
   reload(): Promise<void>;
   draw(focus?: KitFocus): void;
 }
@@ -198,6 +205,8 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const packs = packViews(rt.kit, view, pluginsHref).shown();
   if (packs.length && !packs.some(pack => pack.pack_id === view.pack)) { view.pack = packs[0]!.pack_id; view.item = undefined; }
   const { entry, html } = kitMarkup(rt.kit, view, pluginsHref, packs, rt.entering, writing.asking());
+  const editor = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");
+  const active = editor?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
   body.innerHTML = html;
   rt.entering = false;
   const skillBox = body.querySelector<HTMLElement>("[data-kit-skill]");
@@ -218,10 +227,16 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     const promptKey = promptBox.dataset.kitPromptEditor;
     const cached = rt.savedPrompt?.data.prompt.key === promptKey ? rt.savedPrompt : undefined;
     if (rt.savedPrompt && rt.savedPrompt.data.prompt.key !== promptKey) rt.savedPrompt = undefined;
-    mountKitPromptEditor(promptBox, promptKey, {
-      onSaved: (next, undo) => { rt.savedPrompt = { data: next, undo }; void rt.load(); },
-      say: rt.say,
-    }, cached?.data, cached?.undo);
+    if (editor?.dataset.kitPromptEditor === promptKey) {
+      // The catalog updates labels and counts. It doesn't own the open editor or its selection.
+      promptBox.replaceWith(editor);
+      active?.focus({ preventScroll: true });
+    } else {
+      mountKitPromptEditor(promptBox, promptKey, {
+        onSaved: (next, undo) => { rt.savedPrompt = { data: next, undo }; void rt.load(promptBox); },
+        say: rt.say,
+      }, cached?.data, cached?.undo);
+    }
   }
   writing.focus(body, focus);
   if (focus === "detail" || focus === "list") {
@@ -303,7 +318,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
       if (nextPack !== view.pack || item !== view.item) rt.savedPrompt = undefined;
       view.pack = nextPack; view.item = item; view.from = from; view.detail = true; rt.entering = true;
     },
-    async load() {
+    async load(prompt?: HTMLElement) {
       const mine = ++turn;
       rt.failure = undefined;
       try {
@@ -311,6 +326,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
         if (mine !== turn || rt.disposed) return;
         setSkillScenes(catalog.scenes ?? []);
         rt.kit = kitOf(catalog);
+        if (prompt && !root.contains(prompt)) return;
         if (followLink) {
           followLink = false;
           const selected = linkedKitEntry(catalog, link);
@@ -318,7 +334,15 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
           else say(readText("workbench.automation.item-changed"), "danger");
         }
       } catch (cause) {
-        if (mine !== turn || rt.disposed) return;
+        if (mine !== turn || rt.disposed || (prompt && !root.contains(prompt))) return;
+        if (prompt) {
+          fail(cause, readText("workbench.kit.prompt-saved-refresh-failed"), () => {
+            if (mine !== turn || rt.disposed || !root.contains(prompt)) return;
+            notice.hidden = true;
+            void rt.load(prompt);
+          });
+          return;
+        }
         rt.failure = cause;
       }
       if (mine === turn) rt.draw();

@@ -3515,3 +3515,187 @@ test("Role skills leave no changes after cancelling a draft with a project-only 
   assert.deepEqual(page.checks().map(input => input.checked), [false, false]);
   assert.deepEqual([...page.puts, ...page.writes], []);
 });
+
+async function inlineKitPrompt(t: import("node:test").TestContext) {
+  const { provide } = mockMatterDom(t);
+  const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
+  doc.body.innerHTML = renderKitSettings({ projectId: "p" });
+  const root = doc.querySelector("[data-kit-settings]")!;
+  const common = { source: { kind: "runtime" }, pack: "system:builtin", where: [], availability: { available: true }, usage: { kind: "none" }, scope: "home", description: "Sample" };
+  const prompt = (key: string) => ({ ...common, kind: "prompt", name: "Message " + key, key, ref: { owner_id: "builtin", prompt_id: key }, prompt: { edited: false, use: "agent", roles: [] } });
+  const entries = [{ ...common, kind: "role", name: "Demo", key: "role", ref: { kind: "assistant" }, role: { host_tools: [] } }, prompt("a"), prompt("b")];
+  const packs = [{ pack_id: common.pack, kind: "builtin", name: "Methods", state: { kind: "active" }, description: "Examples",
+    roles: [{ role: "role", prompts: ["a", "b"] }], skills: [], tools: [], mcp: [], export: { package: false, prompt_overrides: true, references: true } }];
+  const catalog = { packs, entries, issues: [] };
+  const response = (key: string, body?: string) => ({ prompt: { key: "builtin/" + key, title: key, body: body ?? "Default " + key, effective: body ? "user" : "default" } });
+  const writes: Array<{ path: string; body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
+  const lists: PromiseWithResolvers<unknown>[] = [];
+  const opened: string[] = [];
+  requestHandler = async (path, init) => {
+    if (path === "/projects/p/api/kit/list") {
+      if (!writes.length) return catalog;
+      const pending = Promise.withResolvers<unknown>();
+      lists.push(pending);
+      return pending.promise;
+    }
+    if (!init?.body) {
+      opened.push(path);
+      return response(path.endsWith("%2Fa") ? "a" : "b");
+    }
+    const pending = Promise.withResolvers<unknown>();
+    writes.push({ path, body: structuredClone(init.body), pending });
+    return pending.promise;
+  };
+  provide(FakeElement.prototype, {
+    getClientRects: () => [],
+    replaceWith(this: FakeElement, node: FakeElement) { this.parentElement!.insertBefore(node, this); this.remove(); },
+  });
+  const { mountKit } = browserModule("kit/page", {
+    document: doc, URL, location: { href: "http://example.invalid/" }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
+    setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
+  });
+  mountKit(root);
+  await flush();
+  const get = (selector: string) => {
+    const node = root.querySelector(selector);
+    assert.ok(node, selector);
+    return node;
+  };
+  const click = async (selector: string) => {
+    const button = get(selector);
+    assert.equal(button.disabled, false);
+    button.click();
+    await flush();
+  };
+  const field = () => get(".kit-prompt-form textarea");
+  const type = (value: string) => {
+    const area = field();
+    area.focus();
+    area.value = value;
+    Object.assign(area, { selectionStart: 1, selectionEnd: 3 });
+    area.dispatchEvent(new FakeEvent("input"));
+  };
+  const expectText = (value: string) => {
+    const area = field();
+    assert.equal(area.value, value);
+    assert.equal(doc.activeElement, area);
+    assert.equal(Reflect.get(area, "selectionStart"), 1);
+    assert.equal(Reflect.get(area, "selectionEnd"), 3);
+  };
+  const open = (key: string) => click("[data-kit-act=item][data-kit-v=" + key + "]");
+  const save = () => click(".kit-prompt-form .mw-btn--primary");
+  const undo = () => click("[data-kit-prompt-undo]");
+  await open("a");
+  assert.equal(field().value, "Default a");
+  return { get, field, type, expectText, click, open, writes, lists, opened, save, undo, response, catalog };
+}
+
+test("Inline kit prompt keeps edits and selection across the save reply and the later catalog refresh", async t => {
+  const ui = await inlineKitPrompt(t);
+  ui.type("First");
+  await ui.save();
+  assert.equal(ui.writes[0]!.path, "/api/agent-definitions/prompt?key=builtin%2Fa");
+  assert.deepEqual(ui.writes[0]!.body, { body: "First" });
+  ui.type("First  and second");
+  ui.writes[0]!.pending.resolve(ui.response("a", "First"));
+  await flush();
+  ui.expectText("First  and second");
+  ui.type("First  and second\n\nThird");
+  ui.lists[0]!.resolve(ui.catalog);
+  await flush();
+  ui.expectText("First  and second\n\nThird");
+  await ui.save();
+  assert.deepEqual(ui.writes[1]!.body, { body: "First  and second\n\nThird" });
+  ui.writes[1]!.pending.resolve(ui.response("a", "First  and second\n\nThird"));
+  await flush();
+  await ui.undo();
+  assert.deepEqual(ui.writes[2]!.body, { body: "First" });
+  ui.type("New  after undo");
+  ui.writes[2]!.pending.resolve(ui.response("a", "First"));
+  await flush();
+  ui.expectText("New  after undo");
+  ui.lists[2]!.resolve(ui.catalog);
+  ui.lists[1]!.resolve(ui.catalog);
+  await flush();
+  ui.expectText("New  after undo");
+  assert.equal(ui.opened.length, 1);
+});
+
+for (const afterWrite of [false, true]) test("Inline kit prompt leaves another prompt alone after switching during " + (afterWrite ? "refresh" : "save"), async t => {
+  const ui = await inlineKitPrompt(t);
+  ui.type("First");
+  await ui.save();
+  if (afterWrite) { ui.writes[0]!.pending.resolve(ui.response("a", "First")); await flush(); }
+  await ui.click("[data-kit-act=up]");
+  await ui.open("b");
+  ui.type("Second  only");
+  if (!afterWrite) { ui.writes[0]!.pending.resolve(ui.response("a", "First")); await flush(); }
+  ui.lists[0]?.resolve(ui.catalog);
+  await flush();
+  ui.expectText("Second  only");
+  assert.equal(ui.opened.length, 2);
+  await ui.save();
+  assert.equal(ui.writes[1]!.path, "/api/agent-definitions/prompt?key=builtin%2Fb");
+  assert.deepEqual(ui.writes[1]!.body, { body: "Second  only" });
+});
+
+test("Inline kit prompt keeps a successful save and its undo when reloading the catalog fails", async t => {
+  const ui = await inlineKitPrompt(t);
+  ui.type("First");
+  await ui.save();
+  ui.writes[0]!.pending.resolve(ui.response("a", "First"));
+  await flush();
+  ui.type("Second");
+  ui.lists[0]!.reject(new Error("Offline"));
+  await flush();
+  ui.expectText("Second");
+  const retry = shownCalls.at(-1)?.steps?.retry;
+  assert.equal(typeof retry, "function");
+  if (typeof retry === "function") retry();
+  await flush();
+  assert.equal(ui.writes.length, 1);
+  ui.lists[1]!.resolve(ui.catalog);
+  await flush();
+  ui.expectText("Second");
+  await ui.undo();
+  assert.equal(ui.writes[1]!.path, "/api/agent-definitions/prompt/reset?key=builtin%2Fa");
+  ui.writes[1]!.pending.resolve(ui.response("a"));
+  await flush();
+  assert.equal(ui.field().value, "Default a");
+});
+
+test("Inline kit prompt serializes restore and save, preserves later typing on rejection and retries only by request", async t => {
+  const ui = await inlineKitPrompt(t);
+  ui.type("Prior");
+  await ui.save();
+  ui.writes[0]!.pending.resolve(ui.response("a", "Prior"));
+  await flush();
+  ui.lists[0]!.resolve(ui.catalog);
+  await flush();
+  await ui.click(".kit-prompt-form .mw-btn--ghost");
+  assert.equal(ui.writes[1]!.path, "/api/agent-definitions/prompt/reset?key=builtin%2Fa");
+  assert.equal(ui.get(".kit-prompt-form .mw-btn--primary").disabled, true);
+  ui.type("Typing during restore");
+  ui.writes[1]!.pending.resolve(ui.response("a"));
+  await flush();
+  ui.expectText("Typing during restore");
+  ui.lists[1]!.resolve(ui.catalog);
+  await flush();
+  await ui.save();
+  assert.deepEqual(ui.writes[2]!.body, { body: "Typing during restore" });
+  ui.type("After  save");
+  ui.writes[2]!.pending.reject(new Error("Offline"));
+  await flush();
+  assert.equal(ui.get(".kit-prompt-form [role=alert]").hidden, false);
+  ui.expectText("After  save");
+  assert.equal(ui.writes.length, 3);
+  await ui.save();
+  assert.deepEqual(ui.writes[3]!.body, { body: "After  save" });
+  const other = ui.get("[data-kit-search]");
+  other.focus();
+  ui.writes[3]!.pending.resolve(ui.response("a", "After  save"));
+  await flush();
+  ui.lists[2]!.resolve(ui.catalog);
+  await flush();
+  assert.equal(doc.activeElement, other);
+});

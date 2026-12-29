@@ -8065,6 +8065,8 @@
     "workbench.kit.prompt-unavailable": "这里没有这段提示词：不套用",
     "workbench.kit.prompts-edit-elsewhere": "可在「提示词」改写、对比或恢复默认。更改从下一轮生效。",
     "workbench.kit.read-failed": "未能读取能力包",
+    "workbench.kit.prompt-saved-earlier": "{result} · 后续修改还没保存。",
+    "workbench.kit.prompt-saved-refresh-failed": "提示词已更新，未能刷新能力包列表。",
     "workbench.kit.reading": "正在读取能力包…",
     "workbench.kit.recent-days": {
       "plural_arg": "n",

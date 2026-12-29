@@ -488,8 +488,9 @@ export async function loadEarlier(page: Page) {
 // Merged from browser/main/queued.ts
 /** Marked the priority: others whose work overlaps it are asked to make way; nothing is paused. */
 export function renderPriority(page: Page, id: string, on: boolean) {
-  const { q } = page, button = q("[data-coding-priority]");
-  button.dataset.session = id || "";
+  const button = page.q<HTMLButtonElement>("[data-coding-priority]");
+  button.dataset.session = id;
+  button.disabled = !id || Boolean(page.s.prioritySaving?.has(id));
   // The item keeps its words; the tick in its leading slot says whether the session is marked.
   button.setAttribute("aria-checked", String(on));
   const tick = button.querySelector(".mw-menu__check");

@@ -17,6 +17,7 @@ class Node extends EventTarget {
   classList = { add() {} };
   open = false; hidden = false; disabled = false; readOnly = false; textContent = ""; value = "";
   append(...children: Node[]) { this.children.push(...children); }
+  prepend(text: string) { this.textContent = text + this.textContent; }
   replaceChildren(...children: Node[]) { this.children = children; }
   querySelectorAll(selector: string): Node[] {
     return this.children.flatMap(node => [
@@ -27,7 +28,9 @@ class Node extends EventTarget {
   contains(node: Node | null) { return !!node && this.querySelectorAll(node.tag).includes(node); }
   querySelector() { return null; }
   toggleAttribute() {}
-  setAttribute() {}
+  attributes = new Map<string, string>();
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   removeAttribute() {}
   focus() {}
 }
@@ -39,7 +42,7 @@ function view() {
     override focus() { document.activeElement = this; }
     setSelectionRange() {}
   }
-  const document = { documentElement: {}, activeElement: null as Node | null, createElement: (tag: string) => tag === "textarea" ? new Field(tag) : new Node(tag) };
+  const document = Object.assign(new EventTarget(), { documentElement: {}, activeElement: null as Node | null, createElement: (tag: string) => tag === "textarea" ? new Field(tag) : new Node(tag) });
   const ctx = createContext({
     document, window: {}, HTMLTextAreaElement: Field, location: { pathname: "/coding" },
     sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) },
@@ -198,7 +201,7 @@ function switching() {
     await onClick(scope, { target: button });
     assert.equal(scope.root.dataset.codingResults, "true");
   };
-  return { ...page, s, start, results, q, reads, failures, commands, block, command, queued, stop, earlier,
+  return { ...page, scope, onClick, s, start, results, q, reads, failures, commands, block, command, queued, stop, earlier,
     refresh: (): Promise<string> => readCurrent(scope) };
 }
 
@@ -280,4 +283,106 @@ test("late rework and queue replies do not write into a newly selected session",
   assert.equal(page.region.querySelectorAll("button").length, 0);
   page.block.reject(new Error("new session unavailable"));
   await pending;
+});
+
+const composer = codingModule("main/mount-submit");
+function headerPage() {
+  const page = switching(), { scope, ctx, q } = page;
+  const { mountComposer } = runInContext(composer, ctx), { renderPriority } = runInContext(reader, ctx);
+  Object.assign(scope, { input: new Node("textarea"), readText: translate });
+  Object.assign(scope.host, { returns: { arrived: async () => null } });
+  Object.assign(scope.s, { ports: { status() {} } });
+  mountComposer(scope);
+  const priority = q("[data-coding-priority]");
+  renderPriority(scope, "s", false);
+  const writes: { path: string; on: boolean; reply: PromiseWithResolvers<object> }[] = [];
+  const ask = ctx.molisWorkRequest;
+  ctx.molisWorkRequest = Object.assign((path: string, options: { method: string; body: { on: boolean } }) => {
+    if (path === "/state") return Promise.reject(new Error("session list unavailable"));
+    if (options.method !== "POST") return ask(path, options);
+    const reply = Promise.withResolvers<object>();
+    writes.push({ path, on: options.body.on, reply });
+    return reply.promise;
+  }, ask);
+  const press = () => priority.dispatchEvent(new Event("click"));
+  const loaded = (on: boolean) => renderPriority(scope, page.s.current, on);
+  return { ...page, priority, press, loaded, writes };
+}
+
+test("the old priority command is unavailable while the next read is pending and after it fails", async () => {
+  const page = headerPage(), pending = page.start("next");
+  page.press();
+  assert.equal(page.writes.length, 0);
+  assert.ok(page.priority.disabled);
+  page.block.reject(new Error("new session unavailable"));
+  await pending;
+  page.press();
+  assert.equal(page.writes.length, 0);
+  page.loaded(true);
+  assert.ok(!page.priority.disabled);
+  page.press();
+  assert.deepEqual(page.writes.map(write => [write.path, write.on]), [["/sessions/next/priority", false]]);
+  page.writes[0]!.reply.resolve({ priority: false, notified: [] });
+  await setImmediate();
+  assert.equal(page.priority.getAttribute("aria-checked"), "false");
+  assert.ok(!page.priority.disabled);
+});
+
+for (const saved of [true, false]) {
+  test("an old priority " + (saved ? "reply" : "error") + " cannot replace or unlock the new session's decision", async () => {
+    const page = headerPage();
+    page.press();
+    page.press();
+    assert.equal(page.writes.length, 1);
+    const pending = page.start("next");
+    page.loaded(false);
+    assert.ok(!page.priority.disabled);
+    page.press();
+    assert.deepEqual(page.writes.map(write => write.path), ["/sessions/s/priority", "/sessions/next/priority"]);
+    if (saved) page.writes[0]!.reply.resolve({ priority: true, notified: [], paths: [] });
+    else page.writes[0]!.reply.reject(new Error("old write failed"));
+    await setImmediate();
+    assert.equal(page.priority.getAttribute("aria-checked"), "false");
+    assert.ok(page.priority.disabled);
+    assert.deepEqual(page.failures, []);
+    assert.equal(page.q("[data-coding-status]").textContent, "");
+    page.writes[1]!.reply.resolve({ priority: true, notified: [], paths: [] });
+    await setImmediate();
+    assert.equal(page.priority.getAttribute("aria-checked"), "true");
+    assert.ok(!page.priority.disabled);
+    page.block.reject(new Error("read unavailable"));
+    await pending;
+  });
+}
+
+test("returning before a priority write lands keeps that conversation busy until its reply", async () => {
+  const page = headerPage();
+  page.press();
+  const pending = page.start("next");
+  page.loaded(true);
+  const back = page.start("s");
+  page.loaded(false);
+  assert.ok(page.priority.disabled);
+  page.press();
+  assert.equal(page.writes.length, 1);
+  page.writes[0]!.reply.resolve({ priority: true, notified: [], paths: [] });
+  await setImmediate();
+  assert.equal(page.priority.getAttribute("aria-checked"), "true");
+  assert.ok(!page.priority.disabled);
+  page.earlier.reject(new Error("read unavailable"));
+  page.block.reject(new Error("read unavailable"));
+  await Promise.all([pending, back]);
+});
+
+test("a priority request with a lost reply checks the mark without repeating the notification", async () => {
+  const page = headerPage();
+  page.press();
+  page.writes[0]!.reply.reject(new Error("reply lost"));
+  await setImmediate();
+  assert.equal(page.writes.length, 1);
+  assert.equal(page.reads.length, 1);
+  assert.ok(page.reads[0]?.startsWith("/sessions/s?"));
+  page.earlier.reject(new Error("read unavailable"));
+  await setImmediate();
+  assert.equal(page.writes.length, 1);
 });

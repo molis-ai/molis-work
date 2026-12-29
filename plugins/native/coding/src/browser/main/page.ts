@@ -159,6 +159,8 @@ export interface State {
   selectionTask: Promise<unknown> | undefined;
   /** Sessions currently submitting a round or supplement, scoped per session so another session stays interactive. */
   sendingSessions?: Set<string>;
+  /** Priority writes stay with the session that started them while its header is reused. */
+  prioritySaving?: Set<string>;
   sessionOnShow: boolean;
   state: StateRead;
   stateLoaded: boolean;

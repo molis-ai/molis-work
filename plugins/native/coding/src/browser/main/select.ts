@@ -6,7 +6,7 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent, renderQueued, tellAssistant } from "./read.js";
+import { stopLive, readCurrent, renderPriority, renderQueued, tellAssistant } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -70,6 +70,7 @@ export function leaveSession(page: Page, flush = true) {
   tellAssistant(page);
   s.queuedInputs = undefined;
   renderQueued(page, "", null);
+  renderPriority(page, "", false);
   page.refs.subagents.update("", []);
   s.planEntries = [];
   page.refs.plans.update("", null, [], 0);

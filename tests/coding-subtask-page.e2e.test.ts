@@ -302,8 +302,10 @@ test("Coding lets the person accept a retried helper on both sides of the conver
     await frame.click("[data-coding-results-open]", 1, "center", 20_000);
     await frame.waitFor("document.querySelector('[data-coding-results-close]').checkVisibility()", 20_000);
     assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-subagents] button, [data-coding-queued] button').length"), 0);
+    assert.equal(await frame.evaluate("document.querySelector('[data-coding-priority]').disabled"), true);
   } finally {
     await frame.evaluate("window.releaseNextRead()");
   }
   await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(elsewhere)}`, 20_000);
+  await frame.waitFor("!document.querySelector('[data-coding-priority]').disabled", 20_000);
 });

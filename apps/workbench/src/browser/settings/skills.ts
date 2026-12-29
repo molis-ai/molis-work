@@ -99,13 +99,19 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
   box.replaceChildren(words);
 };
 
+// The catalog keeps one entry across detail redraws; another panel has its own catalog.
+const pendingSettings = new WeakMap<SkillCatalogEntry, {
+  state: SkillState; key: string; saved(): void; failed(cause: unknown): void;
+}>();
+
 const stateControls = (
   skill: SkillCatalogEntry,
   project: string,
-  changed: (restore: Restore) => void,
+  changed: (restore?: Restore) => void,
   failure: (cause: unknown, retry: Retry) => void,
   compact = false,
 ) => {
+  const pending = pendingSettings.get(skill);
   const group = el("fieldset", compact ? "mw-toggle-group skill-segments" : "mw-radio-group");
   group.append(el("legend", "skill-sr", skill.name + " · " + readText("workbench.settings-skills.usage")));
   group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
@@ -115,7 +121,7 @@ const stateControls = (
       type: "radio",
       name: "skill-state-" + skillKey(skill),
       value: state,
-      checked: skill.state === state,
+      checked: (pending?.state ?? skill.state) === state,
     });
     label.append(radio, el("span", "", readText(STATES[state])));
     if (!compact) {
@@ -133,11 +139,21 @@ const stateControls = (
         ),
       );
     }
-    const set = async (requestKey: string) => {
+    const failed = (cause: unknown, key: string) => {
+      for (const choice of group.querySelectorAll("input")) choice.checked = choice.value === skill.state;
+      failure(cause, () => void set(key));
+    };
+    // On return, redraw the new controls and leave any later Undo alone.
+    if (pending?.state === state) {
+      pending.saved = () => changed();
+      pending.failed = cause => failed(cause, pending.key);
+    }
+    const set = async (key: string) => {
       if (group.disabled || group.ariaBusy === "true") return;
       radio.checked = true;
-      const was = skill.state;
       const restore = skill.local_state ?? "inherit";
+      const change = { state, key, saved: () => changed(restore), failed: (cause: unknown) => failed(cause, key) };
+      pendingSettings.set(skill, change);
       // Disabling the focused radio blurs it before the detail view can restore focus.
       group.ariaBusy = "true";
       const choices = group.querySelectorAll("input");
@@ -152,19 +168,20 @@ const stateControls = (
             skill_id: skill.ref.skill_id,
             state,
           },
-          requestKey,
+          key,
         );
+        if (pendingSettings.get(skill) !== change) return;
         Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
-        changed(restore);
       } catch (cause) {
-        radio.checked = false;
-        group.querySelector<HTMLInputElement>('input[value="' + was + '"]')!.checked = true;
-        failure(cause, () => void set(requestKey));
+        if (pendingSettings.get(skill) === change) change.failed(cause);
+        return;
       } finally {
+        if (pendingSettings.get(skill) === change) pendingSettings.delete(skill);
         for (const choice of choices) choice.disabled = false;
         group.ariaBusy = null;
         group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
       }
+      change.saved();
     };
     radio.addEventListener("change", () => void set(crypto.randomUUID()));
     group.append(label);
@@ -529,7 +546,7 @@ export const detail = (
         if (box.closest("[data-kit-settings]") !== hooks.notice.closest("[data-kit-settings]")) return;
         failure.hidden = true;
         hooks.redraw();
-        showSavedNotice(hooks, skill, project, restore);
+        if (restore) showSavedNotice(hooks, skill, project, restore);
       },
       (cause, retry) => showError(failure, cause, retry),
       true,

@@ -3850,14 +3850,14 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
         settings.push(structuredClone(init?.body));
         const { state, install_id } = init.body as { state: string; install_id: string };
         const current = install_id === hostRef.install_id ? builtInSkill : shared.skill;
-        if (issue === "race" && state === "manual") await save.promise;
+        if (issue === "race" && settings.length === 1) await save.promise;
         if (state === "inherit") return issue === "undo" ? save.promise : current;
         return { ...current, state, local_state: state };
       }
       if (path === "/api/agent-definitions/prompt?key=builtin%2Finstructions") return init?.body ? save.promise :
         { prompt: { key: "builtin/instructions", title: "Instructions", body: "Original", effective: "default" } };
       throw new Error(path);
-    }, { show: (target: FakeElement, e: Error) => { target.textContent = e.message; } }),
+    }, molisWorkRequestMock),
   };
   Object.assign(realm, { molisSkillUI: browserModule("settings/skills", realm) });
   browserModule("settings/reread", realm);
@@ -3882,6 +3882,8 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const set = async (state: string) => {
     const radio = radios().find(el => el.value === state);
     assert.ok(radio);
+    assert.equal(radio.disabled, false);
+    for (const choice of radios()) choice.checked = choice === radio;
     radio.dispatchEvent(new FakeEvent("change"));
     await flush();
   };
@@ -4018,21 +4020,49 @@ test("Kit restores a prompt save error when returning to the same settings page"
   assert.equal(get(".kit-prompt-form .mw-btn--primary").disabled, false);
 });
 
-test("Kit keeps Undo on the last Skill I changed when an earlier save finishes late", async t => {
+for (const after of ["stay", "return", "replace", "refused"] as const) test("Kit keeps Undo on the last Skill I changed when an earlier save finishes late: " + after, async t => {
   const ui = await linkedSkillDirectory(t, "p", "race");
   await ui.open();
   const { click, get } = settingsControls(ui.root());
+  const first = "[data-kit-act=item][data-kit-v=review]", second = "[data-kit-act=item][data-kit-v=builtin]";
+  const undo = "[data-kit-notice] button";
   await ui.set("manual");
-  await click("[data-kit-act=item][data-kit-v=builtin]");
+  await click(second);
   await ui.set("off");
-  assert.equal(get("[data-kit-notice] button").textContent, "Undo");
-  await respond(ui.save, undefined);
-  await click("[data-kit-notice] button");
-  assert.deepEqual(ui.settings, [["shared", "manual"], ["host:team", "off"], ["host:team", "inherit"]]
-    .map(([install_id, state]) => ({ install_id, skill_id: "review", scope: "project", state })));
-  assert.equal(ui.selectedState(), "auto");
-  await click("[data-kit-act=item][data-kit-v=review]");
-  assert.equal(ui.selectedState(), "manual");
+  if (after !== "stay") {
+    await click(first);
+    assert.equal(ui.selectedState(), "manual");
+  }
+  if (after === "replace") await ui.set("off");
+  const latest = get(undo);
+  assert.equal(latest.textContent, "Undo");
+  const expected = [["shared", "manual"], ["host:team", "off"]];
+  if (after === "refused") {
+    await refuse(ui.save, new Error("Save refused"));
+    assert.equal(ui.selectedState(), "auto");
+    assert.equal(get("[data-kit-skill] [role=alert]").textContent, "Save refused");
+    const retry = shownCalls.at(-1)?.steps?.retry;
+    assert.ok(typeof retry === "function");
+    retry();
+    await flush();
+    expected.push(["shared", "manual"]);
+  } else {
+    await respond(ui.save, undefined);
+    assert.equal(get(undo) === latest, true, "the older reply cannot take over the notice");
+  }
+  if (after === "stay") {
+    await click(undo);
+    expected.push(["host:team", "inherit"]);
+    assert.equal(ui.selectedState(), "auto");
+  } else {
+    assert.equal(ui.selectedState(), after === "replace" ? "off" : "manual");
+    if (after === "replace") expected.push(["shared", "off"]);
+    await click(second);
+    assert.equal(ui.selectedState(), "off");
+  }
+  await click(first);
+  assert.equal(ui.selectedState(), after === "replace" ? "off" : "manual");
+  assert.deepEqual(ui.settings, expected.map(([install_id, state]) => ({ install_id, skill_id: "review", scope: "project", state })));
 });
 
 for (const changed of [false, true]) test("Kit verifies an uncertain undo without overwriting a later choice, changed " + changed, async t => {

@@ -124,6 +124,8 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head .assistant-glyph-icon svg { height:15px; width:15px }
     & .info-context h4, & .assistant-side> .assistant-board>.assistant-block-head[aria-expanded=false]~*, & .info-context>.assistant-block-head[aria-expanded=false]~* { display:none }
     & .info-context { flex-direction:column; align-items:stretch }
+    & .info-done-when { padding:0 }
+    & .info-done-when > label { margin-bottom:8px; color:var(--ink); font-size:13px; line-height:20px }
     & .info-context dl { margin-block:4px 0 }
     & .info-context-row { min-height:28px }
     /* What this message carries is on the input already, and the title says how this conversation stands. */
@@ -261,7 +263,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}[data-personal-thread] .assistant-side:not([data-details], [data-task-list], [data-terminal-front]) .info-pane { display:flex }
   ${PANEL}[data-personal-thread] .assistant-head { box-shadow:none }
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-body { grid-template-columns:minmax(0,1fr) }
-  ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:flex }
+  ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:block }
   ${PANEL}[data-personal-thread][data-layout=drawer][data-side=closed] .assistant-side { display:none }
   ${PANEL}:is([data-with-board],[data-with-terminal]):not([data-max]) {
     top:auto; min-height:min(var(--assistant-card-room,0px),var(--assistant-room-y)); height:var(--reading-height,min(62dvh,400px,var(--assistant-room-y))); max-height:var(--assistant-room-y);

@@ -1,3 +1,4 @@
+import { boardGoal, goalOf, measuredFromHere } from "./prologue-goal.js";
 import type { Runtime } from "@prologue/sdk";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -5,7 +6,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
-import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { type ConversationBoards, ENDED_CELL } from "./prologue-conversation-board.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { queuedForLater } from "./prologue-execution-reminders.js";
 import type { createPrologueMcpLibrary } from "./prologue-mcp.js";
@@ -155,9 +156,14 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
     }
     await cancelSessionWaits(deps, chainIds);
     await stopConversationSubagents(deps, chain);
+    if (session.state !== "active") return;
+    // Before the steps go: cut off in between, the goal is still to reach, never reached by the ones already done.
+    const held = await session.objective(), board = await deps.conversationBoards.read(ref.session_id), wanted = (await boardGoal(held, board, ref.session_id, deps.index))?.open ?? [];
+    if (board.nodes.some(node => wanted.includes(node.id) && !ENDED_CELL.includes(node.state))) await session.setObjective(measuredFromHere(held!));
   });
   await cancelSessionWaits(deps, chainIds);
-  if (session.state === "active") await session.closeObjective();
+  // What the person wrote down as done stays theirs: the conversation goes on with it when it is taken up again.
+  if (session.state === "active" && !goalOf(await session.objective())?.with_open_steps) await session.closeObjective();
   return ended;
 }
 

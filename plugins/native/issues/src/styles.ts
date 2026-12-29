@@ -43,13 +43,13 @@ export const ISSUES_STYLES = `
 .issues-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .issues-editor .mw-toggle-group{justify-self:start;max-width:100%;flex-wrap:wrap}
 .issues-editor textarea{min-height:120px}
-.issues-editor .issues-bar{position:sticky;bottom:-60px;padding:8px 0 60px;margin-bottom:-60px;background:var(--paper)}
+.issues-editor .issues-bar{flex-wrap:wrap;padding-block:8px}
 /* The capture frame can be as narrow as the side tools. Let the type names and actions take another line, not the title's width. */
 @media(max-width:360px){
   .issues-home,.issues-page{padding-inline:8px}
   .issues-detail-bar,.issues-bar{flex-wrap:wrap}
   .issues-editor .mw-toggle-group>button,.issues-bar>.mw-btn,.issues-detail-bar>.mw-btn{flex:none;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;padding-inline:6px}
-  .issues-editor .issues-bar{position:static;padding-bottom:0;margin-bottom:0}
+  .issues-editor .issues-bar{padding-bottom:0}
   .issues-bar .issues-tip:not(:empty){order:1;flex-basis:100%;white-space:normal;overflow-wrap:anywhere}
 }
 .issues-flag{margin:0;padding:8px 10px;border-radius:var(--r-control);background:var(--control-fill);color:var(--ink);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}

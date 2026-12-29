@@ -1,3 +1,15 @@
+import { ACTION_RECOVERY_SETTINGS } from "./action-errors-and-client.js";
+
+/** Pick the settings page that owns this service before opening a link or issuing a notice. */
+export function connectionSettingsPath(serviceId?: string, projectId?: string | null): string {
+  const model = serviceId === "model-api";
+  const page = model ? ACTION_RECOVERY_SETTINGS.open_model_settings : ACTION_RECOVERY_SETTINGS.reconnect;
+  const query = new URLSearchParams();
+  if (serviceId && !model) query.set("connector", serviceId);
+  if (projectId) query.set("project", projectId);
+  return query.size ? `${page}?${query}` : page;
+}
+
 /** The permission an installation holds to send requests through the person's connections (`services.connections`). */
 export const PLUGIN_CONNECTIONS_PERMISSION = "connections:use";
 

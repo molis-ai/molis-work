@@ -341,7 +341,7 @@ test("S-70 ASC-58 a refresh refused during a plugin's request tells the person o
   assert.ok(notice);
   assert.deepEqual([notice.text, notice.settings_path], [
     { owner: "workbench", key: "workbench.assistant-connection.reauth", args: [{ name: "name", kind: "text", text: "Asana" }] },
-    "/settings/connectors?connector=asana",
+    "/settings/connections?connector=asana",
   ]);
   assert.equal(noticeText(notice), "服务连接「Asana」的登录已失效，需要重新登录。");
   assert.equal(noticeText(notice, "en"), "The sign-in for the service connection “Asana” has expired. Sign in again.");

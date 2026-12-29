@@ -33,11 +33,11 @@ test("every same-origin link on a project page opens, including Plugins' links t
   const page = owner + platformDocuments(owner).join("\n") + frames;
   const links = [...new Set([...page.matchAll(/href="(\/(?!\/)[^"#]*)/g)].map(match => match[1]!.replaceAll("&amp;", "&")))];
   assert.ok(links.length > 10, "the page carries its links");
-  // Plugins go to the model settings through `host.returns`, not by an address of their own.
-  assert.ok(links.some(link => link.startsWith("/settings/connectors")), "a Plugin links to /settings/connectors");
-  for (const global of ["/settings/models", "/settings/connectors"])
+  // Both kinds of global settings stay outside a project URL, even when an account is scoped to the project.
+  assert.ok(links.some(link => link.startsWith("/settings/connections")), "a Plugin links to /settings/connections");
+  for (const global of ["/settings/models", "/settings/connections"])
     assert.ok(!links.some(link => link.startsWith(prefix + global)), `${global} is not rewritten under the project`);
-  const connector = links.find(link => link.startsWith("/settings/connectors?"));
+  const connector = links.find(link => link.startsWith("/settings/connections?"));
   assert.ok(connector);
   assert.equal(new URL(connector, origin).searchParams.get("project"), project.project_id);
   const broken: string[] = [];

@@ -94,6 +94,7 @@ async function openPage(t: TestContext, options: { mode?: true | "empty"; round?
 type JourneyPage = NonNullable<Awaited<ReturnType<typeof openPage>>>;
 const on = (view: string) => `!!document.querySelector('[data-ob-view=${JSON.stringify(view)}]') && document.querySelector('#cx-app').getAttribute('aria-busy') !== 'true'`;
 const text = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.textContent.trim()`;
+const skipLabels = "[document.querySelector('#cx-skip').innerText.trim(), document.querySelector('#cx-skip').getAttribute('aria-label')]";
 const waitSaved = async (page: JourneyPage, wish: string, timeoutMs = 10_000) => {
   const journeyId = await page.id();
   assert.ok(journeyId, "expected active onboarding journey id");
@@ -559,6 +560,9 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   if (!page) return;
   const { go, waitFor, evaluate, click, navigate, write } = page;
   await go(`${NEW}&name=${encodeURIComponent(LONG_NAME)}`); await waitFor(on("ask"));
+  assert.deepEqual(await evaluate(skipLabels), ["跳过，创建空项目", "跳过，创建空项目"]);
+  await page.view(390);
+  assert.deepEqual(await evaluate(skipLabels), ["建空项目", "跳过，创建空项目"]);
   await navigate(() => click("#cx-skip"));
   const [made] = (await page.projects()).filter(project => project.name === LONG_NAME);
   assert.equal(await evaluate("location.pathname"), `/projects/${made!.id}/`, "named as it was asked for in the project list");
@@ -566,6 +570,8 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await navigate(() => click("[data-home-start=scene]"));
   await waitFor(on("ask"));
   assert.ok((await evaluate<string>(text("#ob-title"))).includes(LONG_NAME));
+  await page.view(390);
+  assert.deepEqual(await evaluate(skipLabels), ["跳过", "跳过，返回项目"]);
   await page.everyWidth("ask-long-name");
   const before = (await page.projects()).length;
   await navigate(() => click("#cx-skip"));
@@ -728,6 +734,8 @@ test("118-2 a scene that stops part way keeps its project and goes on in it; who
   await plan("停了再接", "Promise.reject(new TypeError('lost'))");
   await waitFor(`${text("#ob-title")} === '设置已中断'`, 20_000);
   assert.equal((await made("停了再接")).length, 1);
+  await page.view(390);
+  assert.deepEqual(await evaluate(skipLabels), ["打开工作台", "打开工作台"]);
   await page.everyWidth("part-way");
   await press("Enter"); await enter(page);
   assert.equal((await made("停了再接")).length, 1, "the same project, set up the rest of the way");
@@ -735,6 +743,8 @@ test("118-2 a scene that stops part way keeps its project and goes on in it; who
 
   await plan("不等了", "new Promise(go => { window.release = () => go(send(at, ...rest)); })");
   await waitFor("typeof window.release === 'function'", 20_000);
+  await page.view(390);
+  assert.deepEqual(await evaluate(skipLabels), ["跳过等待", "跳过等待"]);
   await click("#cx-skip");
   await waitFor(`${text(".ob-sub")} === '资料导入后将自动打开工作台。' && document.querySelector('#cx-skip').hidden`);
   await navigate(() => evaluate("window.release()"));
@@ -763,6 +773,11 @@ test("the page says it cannot open and tries again in place", { timeout: 60_000 
   await page.go(`${NEW}&journey=${randomUUID()}`);
   await page.waitFor(on("error"));
   await page.everyWidth("error");
+  await page.view(390);
+  assert.deepEqual(await page.evaluate(skipLabels), ["跳过", "跳过，直接进入工作台"]);
+  const before = (await page.projects()).length;
+  await page.navigate(() => page.click("#cx-skip"));
+  assert.deepEqual([await page.evaluate("location.pathname"), (await page.projects()).length], [`/projects/${PERSONAL_SPACE_PROJECT_ID}/`, before]);
 });
 
 test("RAC-2251 the name of a new project keeps a long paste of two-unit characters whole", { timeout: 60_000 }, async t => {

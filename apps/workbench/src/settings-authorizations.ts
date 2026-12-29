@@ -188,7 +188,6 @@ export function renderAuthorizationSettings(
 ) {
   const activeProject = current || (rules ? projects[0]?.project_id ?? null : null);
   const initialScope = activeProject ? "space" : "all";
-  const activeProjectName = projects.find(p => p.project_id === activeProject)?.display_name ?? projects[0]?.display_name ?? "";
   const option = (id: string, title: string, selected?: boolean) =>
     `<option value="${escapeHtml(id)}"${selected ? " selected" : ""}>${escapeHtml(title)}</option>`;
 
@@ -202,10 +201,10 @@ export function renderAuthorizationSettings(
         <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(uiText.text("workbench.authorization.scope-all"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-device"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-home"))}</button>
-        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
+        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}">${escapeHtml(uiText.text("workbench.authorization.project"))}</button>` : ""}
       </div>
       <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(uiText.text("workbench.authorization.project"))}">
-        ${option("", uiText.text("workbench.authorization.all-projects"), initialScope === "all")}
+        ${option("", uiText.text("workbench.authorization.scope-all"), initialScope === "all")}
         ${option("device", uiText.text("workbench.authorization.scope-device"), false)}
         ${option("home", uiText.text("workbench.authorization.scope-home"))}
         ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}

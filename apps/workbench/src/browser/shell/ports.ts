@@ -1,3 +1,4 @@
+import { CATEGORY_COLOR_IDS, type CategoryColor } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -308,7 +309,7 @@ export interface SideHost {
 // tab-workspace-ops composes the layout operations in stages. These are the operations the
 // view consumes once the side pane, automatic groups and split layout are all installed.
 export interface TabOps extends SideOps {
-  GROUP_COLORS: string[];
+  GROUP_COLORS: readonly CategoryColor[];
   create(): WorkspaceState;
   focused(state: WorkspaceState): Pane;
   activeTab(state: WorkspaceState): Tab | null;
@@ -467,16 +468,7 @@ declare global {
   var molisCraft: import("@molis-ai/molis-work-plugin-sdk/page-globals").MolisCraft | undefined;
 }
 
-export const GROUP_COLOR: Record<string, string> = {
-  grey: "var(--hue-gray)",
-  blue: "var(--hue-blue)",
-  red: "var(--hue-red)",
-  yellow: "var(--hue-yellow)",
-  green: "var(--hue-green)",
-  pink: "var(--hue-pink)",
-  purple: "var(--hue-purple)",
-  cyan: "var(--hue-cyan)",
-};
+export const GROUP_COLOR: Record<string, string> = Object.fromEntries(CATEGORY_COLOR_IDS.map(id => [id, `var(--garden-${id})`]));
 
 export const COVER_OPENERS: Record<string, string> = {
   settings: '[data-directory-open="settings"]',

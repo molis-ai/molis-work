@@ -48,7 +48,7 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     svg { width: 14px; height: 14px; flex: none; }
     /* Disabled reads as switched off, not as a faded live button: muted words, and the filled kinds give up their fill for a flat wash.
        A loading button keeps its own look. */
-    &:disabled:not([data-loading]) { cursor: not-allowed; color: color-mix(in srgb, var(--ink) 35%, transparent); box-shadow: none; }
+    &:disabled:not([data-loading]) { cursor: not-allowed; color: var(--muted); box-shadow: none; }
     /* With an icon the button keeps its words while it works: the spinner takes the icon's slot, so the width holds. */
     > .mw-spinner { display: inline-grid; place-items: center; width: 16px; height: 16px; }
     &[data-loading] {
@@ -66,6 +66,7 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   .mw-btn:focus-visible { ${CONTAINED_FOCUS}; }
   .mw-btn:is(.mw-btn--primary, .mw-btn--secondary, .mw-btn--danger):disabled:not([data-loading]) {
     border-color: transparent; background: color-mix(in srgb, var(--ink) 5%, transparent);
+    color: color-mix(in srgb, var(--muted) 88%, var(--ink));
   }
   body .mw-btn:active { filter: none; }
   .mw-btn--sm { min-height: 28px; }
@@ -81,11 +82,11 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     border-color: var(--action);
     background: var(--action);
     color: var(--action-ink);
-    box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent);
+    box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, var(--action-ink) 18%, transparent);
     &:is(:hover, [aria-pressed="true"]):not(:disabled) {
       background: var(--action-hover);
       border-color: var(--action-hover);
-      box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 20%, transparent);
+      box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, var(--action-ink) 20%, transparent);
     }
   }
   .mw-btn--primary:is(:active, [aria-expanded="true"]):not(:disabled) {
@@ -134,14 +135,13 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-strong);
     &:hover:not(:disabled) {
-      color: var(--accent-strong);
       text-decoration: underline;
       text-underline-offset: 3px;
       background: transparent;
     }
-    &:active:not(:disabled) { color: var(--accent-strong); }
+    &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
   @keyframes mw-loading-out { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
@@ -377,7 +377,7 @@ export const MARK_STYLES = `
  */
 export const COMPOSER_CHIP_STYLES = `
   .mw-cmdchip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding-inline-start: 10px; border-radius: var(--r-tag); background: var(--accent-soft); animation: craft-rise var(--dur-move) var(--ease-quint) both; }
-  .mw-cmdchip__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--weight-control) 12px/1 var(--font-mono); color: var(--accent); }
+  .mw-cmdchip__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--weight-control) 12px/1 var(--font-mono); color: var(--accent-strong); }
   .mw-cmdchip__name svg { width: 12px; height: 12px; flex: none; }
   .mw-cmdchip__source { flex: none; font-size: 11px; color: var(--muted); }
   @media (prefers-reduced-motion: reduce) { .mw-cmdchip { animation: none; } }

@@ -37,8 +37,8 @@ let files = 0;
 async function open(end: "coding" | "assistant", measured: boolean, width: number, height: number): Promise<ChromePage> {
   const css = (end === "coding" ? renderMolisWorkPluginBaseStylesheet() + pluginFrameServedStylesheet("feature-task-board") : renderMolisWorkWorkbenchStylesheet()).replace(/@font-face\s*\{[^}]*\}/g, "");
   const file = join(directory, `page-${files++}.html`);
-  await writeFile(file, `<!doctype html><html lang="zh" data-theme="light" data-resolved-theme="light" data-ui-skin="pure-studio"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-    <style>${css} html, body { margin: 0; } body { display: block; padding: 12px; }${measured ? " textarea { field-sizing: fixed !important; }" : ""}</style><body data-ui-skin="pure-studio"><main id="place"></main>
+  await writeFile(file, `<!doctype html><html lang="zh" data-theme="light" data-resolved-theme="light" data-ui-skin="garden-pottery@1"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <style>${css} html, body { margin: 0; } body { display: block; padding: 12px; }${measured ? " textarea { field-sizing: fixed !important; }" : ""}</style><body data-ui-skin="garden-pottery@1"><main id="place"></main>
     ${measured ? "<script>CSS.supports = () => false;</script>" : ""}<script>${FIELD_FIT_CLIENT_SCRIPT}</script><script>${client!.replaceAll("</script", "<\\/script")}</script>`);
   const page = await harness!.page();
   await page.viewport(width, height);

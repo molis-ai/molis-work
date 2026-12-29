@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type FragmentActionOffer, type FragmentOffersInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, collectPagesSync, canonicalJsonText, compareCodeUnits, createActionDefinition, liveMarks, localDate, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, collectPagesSync, canonicalJsonText, compareCodeUnits, createActionDefinition, liveMarks, localDate, madeOnce, nextRecurrenceDates, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { safeExternalHref, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assertJellyDateRange, changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, pickOccurrence } from "./calendar.js";
+import { assertJellyDateRange, changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, occurrenceOf, pickOccurrence } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellyRestoreReceipt, type JellyRestoreRows, type JellySeries } from "./contract.js";
 import { createJellyPresentationHandlers, jellyPresentationActions } from "./presentation.js";
 import type { JellyRowKind, JellyRows, JellyStore, JellyStores } from "./store.js";
@@ -53,6 +53,10 @@ const entryInputFields = { id: entryId, ...occurrencePatch, time_zone: timeZone 
 const itemInput = object({ ...entryInputFields, completed: boolean }, ["title", "start_date"]);
 const itemPatch = object({ ...occurrencePatch, time_zone: timeZone, completed: boolean }, []);
 const seriesInput = object({ ...entryInputFields, rule: repeats }, ["title", "start_date", "rule"]);
+const conversion = { request_id: id, id: entryId, patch: object(occurrencePatch, []) };
+const resumeInput = object({ request_id: id, id: entryId, creation_token: creationToken, series: seriesSchema });
+interface StopUndo { request_id: string; id: string; creation_token: string; series: JellySeries }
+interface Stopped { id: string; before: string; after: string | null }
 const seriesPatch = object({ ...occurrencePatch, rule: repeats, time_zone: timeZone, completed: boolean }, []);
 export type JellySeriesPatch = InferActionInput<typeof seriesPatch>;
 const changeEntriesInput = object({ entries: { type: "array", items: id, minItems: 1, uniqueItems: true }, change: { enum: ["complete", "reopen", "delete", "move"] }, start_date: date, scope: { enum: ["onlyThis", "thisAndFuture"] } }, ["entries", "change"]);
@@ -217,6 +221,14 @@ export const jellyActions = {
     object({ id, patch: itemPatch }), object({ item: itemSchema }), { ...changed("item"), invalidates: calendarTopics }),
   deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", "删除日程", "Delete one nonrecurring item. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id }), object({ restore: rowsSchema }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
+  repeatItem: define<{ series: JellySeries }>()("item.repeat", "设为重复日程", "Make a one-off entry repeat. Apply only the edited fields and reuse request_id on retry.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ ...conversion, rule: repeats, time_zone: timeZone }, ["request_id", "id", "patch", "rule"]), object({ series: seriesSchema }),
+    { ...changed("series"), audiences: ["user"], invalidates: calendarTopics }),
+  stopSeries: define<{ item: JellyItem; undo?: StopUndo }>()("series.stop", "停止重复", "Keep this occurrence as a single entry and end the series before it. Reuse request_id on retry.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ ...conversion, original_date: date }), object({ item: itemSchema, undo: resumeInput }, ["item"]),
+    { result_subject: false, audiences: ["user"], invalidates: calendarTopics }),
+  resumeSeries: define<{ series: JellySeries }>()("series.resume", "撤销停止重复", "Undo a stop using its original receipt only if both entries remain unchanged.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    resumeInput, object({ series: seriesSchema }), { result_subject: false, audiences: ["user"], invalidates: calendarTopics }),
   createSeries: define<{ series: JellySeries }>()("series.create", "新建重复日程", "Create a series that repeats by day, week, month, quarter or year from start_date on. Omit time_zone to follow the clock of the computer that shows it. The start and end dates give the length of each occurrence. A start_time alone makes it an hour long.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ series: seriesInput }), object({ series: seriesSchema }), { ...changed("series"), invalidates: calendarTopics }),
   updateSeries: define<{ series: JellySeries; ended: JellySeries | null }>()("series.update", "修改重复日程",
@@ -358,7 +370,7 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
   return [
     bindActionHandler(jellyActions.createItem, ({ item: input }) => write((store, now) => {
       const created = store.insert("item", { ...newEntryBase(input, now), completed_at: input.completed ? now : null });
-      return { item: created, creation_token: store.keepCreation(created) };
+      return { item: created, creation_token: store.keepCreation("item.create", created) };
     })),
     bindActionHandler(jellyActions.updateItem, (input) => write((store, now) => {
       const before = store.require("item", input.id);
@@ -368,15 +380,15 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       return { item: store.replace("item", updated, before.revision) };
     })),
     bindActionHandler(jellyActions.discardItem, (input) => write(store => {
-      store.discardCreated("item", input.id, input.creation_token);
+      store.discardCreated("item.create", input.id, input.creation_token);
       return { ok: true as const };
     })),
     bindActionHandler(jellyActions.createNote, ({ body, day }) => write((store, now) => {
       const note = store.insert("note", { ...newNote(now), body, day });
-      return { note, creation_token: store.keepCreation(note) };
+      return { note, creation_token: store.keepCreation("note.create", note) };
     })),
     bindActionHandler(jellyActions.discardNote, (input) => write(store => {
-      store.discardCreated("note", input.id, input.creation_token);
+      store.discardCreated("note.create", input.id, input.creation_token);
       return { ok: true as const };
     })),
     bindActionHandler(jellyActions.fragmentOffers, input => ({ offers: prepareJellyFragmentOffers(input) })),
@@ -384,6 +396,44 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       const before = store.require("item", input.id);
       store.delete("item", before.id, before.revision);
       return { restore: { items: [before] } };
+    })),
+    bindActionHandler(jellyActions.repeatItem, ({ request_id, ...input }) => write((store, now) => ({
+      series: madeOnce(store.requests, { operation: "item.repeat", key: request_id, input }, () => {
+        const { completed_at, ...before } = store.require("item", input.id);
+        const fields = pickOccurrence(input.patch);
+        const series: JellySeries = { ...before, ...fields, ...shiftEnd(before, fields), rule: input.rule,
+          time_zone: input.time_zone === undefined ? before.time_zone : input.time_zone,
+          revision: before.revision + 1, updated_at: now, exceptions: {}, completions: {} };
+        if (completed_at) {
+          const [first] = nextRecurrenceDates(series.rule, series.start_date, series.start_date, 1);
+          if (first) series.completions[first.date] = completed_at;
+        }
+        store.delete("item", before.id, before.revision);
+        return store.insert("series", series);
+      }, id => store.require("series", id)),
+    }))),
+    bindActionHandler(jellyActions.stopSeries, ({ request_id, ...input }) => write((store, now) => {
+      let undo: StopUndo | undefined;
+      const { value } = store.requests.once<Stopped>({ operation: "series.stop", key: request_id, input }, () => {
+        const { before, change } = applySeriesChange(store, { ...input, scope: "thisAndFuture" }, null, now);
+        const { series_id: _series, original_date: _date, ...current } = occurrenceOf(before, input.original_date);
+        const fields = pickOccurrence(input.patch);
+        const item = store.insert("item", { ...current, ...fields, ...shiftEnd(current, fields),
+          id: randomUUID(), revision: 1, created_at: now, updated_at: now });
+        undo = { request_id, id: item.id, creation_token: store.keepCreation("series.stop", item), series: before };
+        return { id: item.id, before: rowDigest(before), after: change.series ? rowDigest(change.series) : null };
+      });
+      return { item: store.require("item", value.id), ...(undo ? { undo } : {}) };
+    })),
+    bindActionHandler(jellyActions.resumeSeries, ({ request_id, id, series, creation_token }) => write(store => {
+      const stop = store.requests.done<Stopped>("series.stop", request_id)?.value;
+      jellyAssert(stop && stop.id === id && stop.before === rowDigest(series), "jelly.error.undo-token-invalid");
+      const remaining = store.get("series", series.id);
+      jellyAssert((remaining ? rowDigest(remaining) : null) === stop.after, "jelly.error.entry-changed-elsewhere", jellyErrors.conflict);
+      // Both writes and the single-use token share this transaction, including any refusal on restore.
+      store.discardCreated("series.stop", id, creation_token);
+      const restored = { ...series, revision: (remaining ?? series).revision + 1 };
+      return { series: remaining ? store.replace("series", restored, remaining.revision) : store.insert("series", restored) };
     })),
     bindActionHandler(jellyActions.createSeries, ({ series: input }) => write((store, now) => ({
       series: store.insert("series", { ...newEntryBase({ ...input, time_zone: input.time_zone ?? null }, now), rule: input.rule, exceptions: {}, completions: {} }),

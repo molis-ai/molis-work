@@ -6,7 +6,8 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionCardRunInFlight, actionErrorBody, actionErrorKind, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
-  readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
+  readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore, isExactAction, actionReferenceOf
+} from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
@@ -25,7 +26,6 @@ export interface BriefDirectory {
   check(reference: ActionReference, input: unknown): Promise<void>;
 }
 
-const exactRef = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 const isReadable = (reads: Map<string, SubjectRead>, subject: ActionSubject) => reads.get(briefSubjectKey(subject))?.state === "ok";
 
@@ -50,7 +50,7 @@ async function readBriefSubject(directory: BriefDirectory, views: readonly Actio
   let allGone = true;
   for (const view of candidates) {
     try {
-      const context = await directory.invoke<ActionSubjectContext>(exactRef(view), { subject_id: subject.id });
+      const context = await directory.invoke<ActionSubjectContext>(actionReferenceOf(view), { subject_id: subject.id });
       if (isRecord(context) && isRecord(context.subject) && context.subject.kind === subject.kind && context.subject.id === subject.id) {
         matched.push({ context, owner_plugin_id: ownerOf(view) });
       } else {
@@ -116,7 +116,7 @@ async function readBriefSources(directory: BriefDirectory, views: readonly Actio
     if (!view.availability.available) return failed(actionErrorKind(actionErrorFromAvailability(view.availability)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
       const words = providerTextOwner(view.provider);
-      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exactRef(view), { ...page }), signal, SOURCE_SUBJECTS), words);
+      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(actionReferenceOf(view), { ...page }), signal, SOURCE_SUBJECTS), words);
       if (!overview) return failed("unreadable");
       return { ...source, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
     } catch (error) {
@@ -217,7 +217,7 @@ async function checkedDraft(draft: Draft, current: BriefVersion | null, views: r
       const card = await draftActionCard(base.option_id, { title: option.text, summary: option.why, reference: option.act.reference, input: option.act.input }, views, {
         now: () => new Date(at), refuse: unavailableStep,
         check: async (view, input) => {
-          try { await directory.check(exactRef(view), input); }
+          try { await directory.check(actionReferenceOf(view), input); }
           catch (error) { throw error instanceof ActionError ? unavailableStep() : error; }
         },
         readSubject: readSubjectForCard(directory, views),
@@ -247,8 +247,7 @@ const cardSubjects = (card: ActionCard | undefined): ActionSubject[] => card?.ta
 function cardVisible(card: ActionCard, optionSubject: ActionSubject | undefined, views: readonly ActionView[], readable: (subject: ActionSubject) => boolean): boolean {
   if (optionSubject && !readable(optionSubject)) return false;
   if (card.target && !readable(card.target)) return false;
-  return views.some(view => view.capability_id === card.reference.capability_id
-    && view.provider.provider_id === card.reference.provider_id
+  return views.some(view => isExactAction(view, card.reference)
     && view.availability.available);
 }
 
@@ -553,7 +552,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
               invoked = true;
               try { return await directory.invoke(reference, input); }
               catch (error) { failure = error; throw error; }
-            }, check: (view, input) => directory.check(exactRef(view), input) }),
+            }, check: (view, input) => directory.check(actionReferenceOf(view), input) }),
             readSubject: readSubjectForCard(directory, views),
             refuse: reason => reason === "conflict" ? workBriefErrors.conflict("Prepared step changed", { key: "work-brief.error.step-changed" })
               : workBriefErrors.option_stale("Prepared step cannot run", { key: reason === "invalid" ? "work-brief.error.step-invalid" : "work-brief.next.unavailable-note" }, { option_id, reason }) });

@@ -14,6 +14,7 @@ import { clipLabel } from "../action-schema.js";
 import { SHELF_PLUGIN_ID, type ShelfItemRecord, type ShelfSnapshot, type ShelfTextMaterial } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
+import { mimeFor } from "../item-names.js";
 import { partialReason } from "../material-use.js";
 import { itemWords, readerName } from "../readable.js";
 
@@ -117,8 +118,10 @@ function textCopyMedia(kind: ShelfItemRecord["kind"]) {
   return undefined;
 }
 
-const shelfMedia = (item: ShelfItemRecord) => textCopyMedia(item.kind)
-  ?? (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream");
+function shelfMedia(item: ShelfItemRecord) {
+  const mime = textCopyMedia(item.kind) ?? mimeFor(item.kind, item.name, item.mime);
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(mime) ? mime : "application/octet-stream";
+}
 
 async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, documents?: DocumentRead): Promise<{ text: string; truncated?: boolean }> {
   const plain = textCopyMedia(item.kind) !== undefined;

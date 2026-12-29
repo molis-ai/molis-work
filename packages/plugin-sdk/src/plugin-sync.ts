@@ -213,7 +213,7 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
   });
   const result = Object.freeze({ protocol_version: 1, collections: Object.freeze(collections) });
   // Validate every node, including currently unselected collections.
-  expand(result, [...ids]);
+  assertDependencies(result.collections);
   return result;
 }
 
@@ -260,13 +260,8 @@ function parseApprovalOutcomes(value: unknown, sections: SyncSectionsDeclaration
   }));
 }
 
-/** Dependency closure only; never grants authority and never selects a new optional collection. */
-export function expandPluginSyncSelection(declaration: PluginSyncDeclaration, selected: readonly string[]): readonly string[] {
-  return expand(parsePluginSyncDeclaration(declaration), selected);
-}
-
-function expand(declaration: PluginSyncDeclaration, selected: readonly string[]): readonly string[] {
-  const byId = new Map(declaration.collections.map(item => [item.id, item]));
+function assertDependencies(collections: PluginSyncDeclaration["collections"]): void {
+  const byId = new Map(collections.map(item => [item.id, item]));
   const visited = new Set<string>();
   const visiting = new Set<string>();
   const visit = (id: string) => {
@@ -279,8 +274,7 @@ function expand(declaration: PluginSyncDeclaration, selected: readonly string[])
     visiting.delete(id);
     visited.add(id);
   };
-  for (const id of selected) visit(id);
-  return Object.freeze([...visited]);
+  for (const { id } of collections) visit(id);
 }
 
 function syncRecord(value: unknown): Record<string, unknown> {

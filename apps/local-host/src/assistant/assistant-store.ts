@@ -1,7 +1,7 @@
 import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { workPartition, workReference } from "./assistant-service-shared.js";
 import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "../change-undos.js";
 import path from "node:path";
@@ -759,7 +759,7 @@ export function recoverAssistantDrafts(
   db: PartitionLibrary["reader"],
   readHeld: (raw: unknown) => string[],
 ): RecoveredAssistantDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
+  if (!sqliteTableExists(db, "assistant_works")) return [];
   const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
     json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_base') AS draft_base,
     json_extract(body,'$.draft_revision') AS revision,

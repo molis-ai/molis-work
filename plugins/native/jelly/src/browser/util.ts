@@ -27,6 +27,7 @@ export interface Draft {
   rule: RecurrenceRule | null; zone: string | null;
   /** The repeat editor stands in for the form while it is open. */
   editingRepeat: boolean;
+  repeatSave?: { written: string; request_id: string };
   category_id: string; notes: string;
   /** Set when the save met a newer version of this entry: the page says so and offers the latest. */
   conflict: boolean; error: unknown; busy: boolean;
@@ -86,6 +87,9 @@ const JELLY_ACTIONS = [
   "jelly.item.create",
   "jelly.item.update",
   "jelly.item.delete",
+  "jelly.item.repeat",
+  "jelly.series.stop",
+  "jelly.series.resume",
   "jelly.series.create",
   "jelly.series.update",
   "jelly.series.delete",

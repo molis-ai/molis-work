@@ -10,6 +10,7 @@ import { canonicalHomePath } from "./path-containment.js";
 import { bindDatabaseSpace, ensureStorageSpace, readDatabaseSpace, readStorageSpace } from "./space.js";
 import {
   describeSqliteSchema,
+  runImmediateTransaction,
   SQLITE_BUSY_TIMEOUT_MS,
   sqliteCreations,
   sqliteStoreLabel,
@@ -442,21 +443,12 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
       reused.baselines.add(baseline);
     }
     ensurePrepared(slots, "rw", reused, prepare);
-    const savepoint = `molis_held_sp_${++nextSlotGeneration}`;
-    reused.db.exec(`SAVEPOINT ${savepoint}`);
     activeHeldRwDepth.set(file, rwDepth + 1);
     try {
-      const changes = Number((reused.db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
-      const result = work(reused.db, `${reused.stamp}:${changes}`);
-      reused.db.exec(`RELEASE SAVEPOINT ${savepoint}`);
-      return result;
-    } catch (error) {
-      rollbackPreservingError(error, () => {
-        if (reused.db.isOpen && reused.db.isTransaction) {
-          reused.db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`);
-        }
-      });
-      throw error;
+      return runImmediateTransaction(reused.db, () => {
+        const changes = Number((reused.db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
+        return work(reused.db, `${reused.stamp}:${changes}`);
+      }, { savepointPrefix: "molis_held_sp" });
     } finally {
       activeHeldRwDepth.set(file, rwDepth);
     }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -101,7 +101,7 @@ export class Dispatches {
 
   /** The place in line of a sub-task the runtime runs under a round of `of`: its reservation names the permission it was let out under, so another one never takes it up. */
   async helperSlot(of: DispatchConversation, session: string, assertCurrent: () => void) {
-    const grant = await this.scene.permission(of), reservation = createHash("sha256").update(JSON.stringify([of.id, of.session_id, session, grant.version])).digest("hex");
+    const grant = await this.scene.permission(of), reservation = sha256Json([of.id, of.session_id, session, grant.version]);
     return this.scene.slots.slot(session, reservation, () => {
       assertCurrent(); grant.assertCurrent();
       const now = this.scene.conversation(of.id);

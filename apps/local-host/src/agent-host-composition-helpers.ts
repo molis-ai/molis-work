@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -194,7 +195,7 @@ export async function holdCommandWorkspace(host: HostAuthorizationAccess & HostP
     assertCurrent();
   };
   await beforeEffect();
-  const identity = createHash("sha256").update(JSON.stringify([original.created, id, worktree, directory])).digest("hex");
+  const identity = sha256Json([original.created, id, worktree, directory]);
   return { assertCurrent, beforeEffect, identity };
 }
 

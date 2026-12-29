@@ -20,11 +20,22 @@ export const sideFrameFrom = (event: MessageEvent) =>
     )) ||
   null;
 
+/** A side view or home block can stay mounted while its contents are hidden or set aside for editing. */
+export const panelFrameActive = (frame: HTMLIFrameElement | null): frame is HTMLIFrameElement =>
+  Boolean(
+    frame &&
+      frame.isConnected &&
+      (typeof frame.getClientRects !== "function" || frame.getClientRects().length > 0) &&
+      (typeof frame.checkVisibility !== "function" || frame.checkVisibility({ visibilityProperty: true })) &&
+      !(frame as { inert?: boolean }).inert &&
+      !frame.closest("[inert]"),
+  );
+
 /** The frame of a plugin's own block on the person's home a message came from, by the same two checks: it is served as a side view is, and asks the page for the same few things. */
 export const homeFrameFrom = (event: MessageEvent) =>
   (event.origin === location.origin &&
     typeof event.data?.type === "string" &&
-    [...document.querySelectorAll<HTMLIFrameElement>("[data-home-cell] iframe.home-view")].find((node) => node.contentWindow === event.source && node.checkVisibility())) ||
+    [...document.querySelectorAll<HTMLIFrameElement>("[data-home-cell] iframe.home-view")].find((node) => node.contentWindow === event.source && typeof node.checkVisibility === "function" && panelFrameActive(node))) ||
   null;
 
 /**

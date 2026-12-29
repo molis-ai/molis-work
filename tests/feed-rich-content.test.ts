@@ -96,7 +96,7 @@ test("Feed plain text removes markup, decodes entities, and truncates by Unicode
 
 test("persisted Feed detail uses clean summary and safe rich body", () => {
   const html = renderPersistedFeedItemDetail(feedItem());
-  const header = html.slice(0, html.indexOf('<section class="feed-detail-body">'));
+  const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
   assert.match(header, /<p>Bumps eslint from 9\.39\.5 to 10\.8\.1\. Release notes<\/p>/);
   assert.doesNotMatch(header, /\[eslint\]|<details>/);
   assert.match(html, /<div class="feed-rich-content"><p>Bumps <a href="https:\/\/github\.com\/eslint\/eslint"/);
@@ -107,7 +107,7 @@ test("opening a Feed message shows a repeated title only once and keeps an infor
   const title = "周一确认展台搭建时间", body = "上午 9 点进场，请带参展证。";
   for (const summary of [title, `**${title}**`, "上午 9 点进场"]) {
     const html = renderPersistedFeedItemDetail(feedItem({ title, summary, body }));
-    const header = html.slice(0, html.indexOf("</header>"));
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
     assert.equal(header.split(title).length - 1, 1);
     assert.equal(html.split("上午 9 点进场").length - 1, 1);
     assert.ok(html.includes(body));

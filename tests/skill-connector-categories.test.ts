@@ -10,14 +10,14 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AssistantStore, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
-import { connectorRecordActions, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { accountQuestion, connectorRecordActions, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { accountQuestion, homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
+import { homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
 import { assistantWorkConnections, prepareWorkConnectionAnswer, workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
 
 /**

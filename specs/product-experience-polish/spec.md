@@ -13,6 +13,15 @@
 > [!IMPORTANT]
 > **2026-11-22 / 11-25 架构与排期终校（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)；[决定 68](../post-anticorruption-roadmap/reference/decisions.md#decision-68)：[`112`](../post-anticorruption-roadmap/reference/batches/112.md) Jelly 瘦身）**：① **执行顺序**：`91-0a`（`#2221`）与 `91-0b`（`#2222`/`#2230`）已合入，`#2258` 已提前完成 `BL-b44-shared-styles-plugin-names`（UXP-19）共享样式去插件名及 `findSharedStylePluginSelectors` 永久门禁，`#2259` 的统一布局要求已由 [§2.3](#workbench-directory) 调整。后续按真实接口逐项排期。② **纯平台部件归 `91B-1`**：Shelf 已收归纯平台 `modules/shelf`（`system.shelf`，`/api/platform/shelf`）、创作台已归 `horizontal/plugin-studio`，连同 `111` 交付的个人空间置顶切换器与按类市场一并在 `91B-1` 收口；③ **内置插件校准为 20 个平等分区插件 + 3 统一连接器驱动**：移除已于 `#2243` 删除的 `text-stats`、已于 `44B` 彻底删除的旧 `alchemist`（第 82 批重写）、并入 `rss` 的 `youtube` 及不存在的 `goal-canvas.ts`，且 `Jelly` 按 `112-2` 瘦身后「日历日程＋极简随手记」终态在 `91B-3` 打磨（不再保留原进展页、块级格式条与自造模型台）；④ 全量界面文案、词包与走查统一遵循 `#2307` **中 / 英 / 日（`zh`/`en`/`ja`）三语零二元语言分支**铁律（下文 §1～§6 早先基线盘点中提及的 `Alchemist`、`youtube`、`Plugin Builder` 等均以此终校与 [`91b.md`](../post-anticorruption-roadmap/reference/batches/91b.md) 为准）。
 
+## 2026-12-29 订阅列表与原文（第一项插件适配）
+
+一骏确认订阅样稿后开工。只改 `plugins/native/feed` 的消息列表、阅读和对应测试。全局目录、来源设置、捕捉规则的实现、其他插件和工作台不动。保留原有授权和[附件读取决定](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-5-attachments)。
+
+- 列表按来源、状态、时间与标题识别消息，搜索、来源和筛选仍可用。全局目录直达、列表点入、阅读中刷新与返回保留各自的条件、焦点和位置。
+- 原文的可用操作取自阅读查询，左上返回，右上常用操作和更多。按空间收纳，保留手动加入、目标可用性、转为其他类型、忽略和撤销。已完成的去向留在标题下，可查看说明。读长文时仍能操作和跳转章节，失败能原地重试。
+- 正文、摘要和关联资料不重复展示同一段引言。正文为主时，附件按行显示可打开的文件名、大小和可用的提问入口。没有独立正文时突出文件，缺失、失败、不可打开和不可提问按附件实际状态展示。阅读查询没有可靠的语义主次或 PDF 预览数据，不按词语或字数猜测，不预读原件。由本人点击文件名后使用既有预览或桌面打开。样稿中直接展开 PDF 的前提是有可用且获准的预览。
+- 验收执行 `pnpm --filter @molis-ai/molis-work-plugin-feed run build`，`pnpm test:run tests/feed-native-plugin.test.ts tests/feed-stage-races.test.ts tests/feed-attachments.test.ts`。独立测试浏览器复验 `feed-source-menu-refresh`、`feed-convert` 与 `feed-attachments` 的端到端用例，覆盖 390px、600px、宽窗、长文、键盘、菜单、失败和恢复。按插件单独验收。
+
 ## 1. 目标与边界分工
 
 基于 `origin/main`（`f5efe316a2`，已含 `#2110` P0 急救、`#2120` 词包治理、`#2127` 设置页 P5 第一段、`#2132` 决定 53、`#2134` 助理代码重绘与 `#2135` 第 91 批立项）的全仓 38 个产品表面深度走查，Molis Work 已具备扎实的 Soft Workbench 设计底座，但存在三类跨表面系统性体验债：

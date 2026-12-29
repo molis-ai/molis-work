@@ -13,7 +13,7 @@ import {
   assistantRelatedAction, assistantRoundActions, AssistantService, assistantServiceFor, AssistantStore, ensureSystemAgentService,
   LocalHost,
 } from "@molis-ai/molis-work-app-local-host/testing";
-import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { homeConnectorDirectory, withConnectorConnections, accountQuestion } from "@molis-ai/molis-work-service-connectors";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillCatalogActions, SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -23,7 +23,7 @@ import { describeObjects } from "../apps/local-host/dist/assistant/assistant-pre
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { accountQuestion, homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
+import { homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
 import { workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { testProjectReference } from "./fixtures/test-home.js";

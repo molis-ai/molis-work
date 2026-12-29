@@ -220,7 +220,8 @@ export { placementCallPorts } from "./placement-actions.js";
 export { ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
 export { raiseConnectionNotice } from "./notifications/platform-notices.js";
 export { assistantConnectionCard, assistantSurroundings } from "./assistant/assistant-work-connections.js";
-export { AssistantService, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "./assistant/assistant-service.js";
+export { AssistantService, renameWork, titleWork, type DraftedWorkTitle } from "./assistant/assistant-service.js";
+export { hostWorkTitler } from "./work-titles.js";
 export { stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant/assistant-work-permissions.js";
 export {
   AssistantReportRounds, AssistantTaskReports, REPORT_SURFACE, reportOnlyAuthority, type TaskReport,
@@ -247,7 +248,8 @@ export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.j
 export {
   memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner, memorySources, type MemorySourceOwner,
 } from "./memory/memory-runtime-policy.js";
-export { memorySceneTaxonomy, pluginMemoryScene, memoryInputSnapshots } from "./memory/memory-plugin-scene.js";
+export { memorySceneTaxonomy, pluginMemoryScene } from "./memory/memory-plugin-scene.js";
+export { memoryInputSnapshots } from "@molis-ai/molis-work-service-memory";
 export { memoryCaller, registerMemoryProjectDeletion } from "./memory/memory-effect.js";
 export { memoryExtractor } from "./memory/memory-upkeep.js";
 export { computerRoundStop, handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";

@@ -605,6 +605,65 @@ async function sourceArticle(b: Browser, name: string, title = name, tags?: stri
   return { name, source: source.source_id, item: item.item_id, record: source };
 }
 
+test("Feed keeps actions above a long read, and moves one command into More when the pane narrows", { timeout: 90_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "运输安排", name: "展务组" });
+  const body = ["取件", "装卸", "签收"].map(part =>
+    "## " + part + "\n\n" + Array.from({ length: 20 }, (_, i) => part + "时核对第 " + (i + 1) + " 箱的运单编号。").join("\n\n")).join("\n\n");
+  const { item } = service.feed.ingestItem({ source, externalId: "long", title: "运输与交接", summary: "", body, occurredAt: new Date().toISOString(), attention: false });
+  await page(b, t, 1440, 880);
+  const view = child(b);
+  await view.click(`[data-feed-entry-id="${item.item_id}"]`);
+  const article = `[data-feed-detail="${item.item_id}"]`, find = (selector: string) => `document.querySelector('${article} ${selector}')`;
+  const more = "[data-feed-more] > summary", save = "[data-feed-action=save]", inbox = "[data-feed-action=inbox]";
+  await view.waitFor(`t403Reads.pending===0 && document.querySelector('${article}')?.dataset.feedDetailRead==='read' && ${find(inbox)}?.checkVisibility() && ${find(".mw-reading-index__toggle")}?.checkVisibility()`);
+  await view.click(`${article} .mw-reading-index__toggle`);
+  await view.click(`${article} .mw-reading-index__list button:nth-child(3)`);
+  await view.waitFor(`document.activeElement.textContent === '装卸' && document.activeElement.closest('[data-feed-item-slot]').scrollTop > 0`);
+  assert.ok(await view.evaluate(`document.activeElement.getBoundingClientRect().top >= ${find(".feed-reader-bar")}.getBoundingClientRect().bottom`), "the bar doesn't cover the selected section");
+  for (const width of [600, 390]) {
+    await b.setViewport(width, 760, false);
+    await view.waitFor(`innerWidth <= ${width} && ${find(save)}?.checkVisibility() && ${find(more)}?.checkVisibility()`);
+    assert.ok(await view.evaluate(`(() => {
+      const back = ${find("[data-feed-collapse]")}.getBoundingClientRect(), save = ${find(save)}.getBoundingClientRect(), more = ${find(more)}.getBoundingClientRect();
+      return back.left >= 0 && back.right <= save.left && save.right <= more.left && more.right <= innerWidth &&
+        save.top >= 0 && save.top < 60 && document.querySelectorAll('${article} ${inbox}').length === 1 && document.documentElement.scrollWidth <= innerWidth;
+    })()`), "Back, Save and More stay on screen at " + width);
+  }
+  await view.waitFor(`${find(inbox)}?.closest('[data-feed-more]') && !${find(inbox)}.checkVisibility()`);
+  // The normal frame click centers the target by scrolling. Press the sticky controls where they already appear.
+  const pressInPlace = async (selector: string) => {
+    const frame = await b.evaluate<{ x: number; y: number }>(`document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("feed")}"]').getBoundingClientRect().toJSON()`);
+    const point = await view.evaluate<{ x: number; y: number } | null>(`(() => {
+      const control = ${find(selector)}, box = control.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      return control.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    assert.ok(point, selector + " must be reachable without scrolling");
+    const at = { x: frame.x + point.x, y: frame.y + point.y, button: "left", clickCount: 1 };
+    await b.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, b.sessionId);
+    await b.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, b.sessionId);
+  };
+  const position = () => view.evaluate<number>(`${find(more)}.closest('[data-feed-item-slot]').scrollTop`);
+  const reading = await position();
+  assert.ok(reading > 0, "narrowing the pane keeps the article scrolled");
+  await pressInPlace(more);
+  await view.waitFor(`${find(inbox)}?.checkVisibility() && ${find("[data-feed-action=archive]")}?.checkVisibility()`);
+  assert.equal(await position(), reading, "opening More preserves the reading position");
+  for (const [key, windowsVirtualKeyCode, selector] of [["ArrowDown", 40, inbox], ["Escape", 27, more]] as const) {
+    for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }, b.sessionId);
+    await view.waitFor(`document.activeElement === ${find(selector)}`);
+    assert.equal(await position(), reading, key + " preserves the reading position");
+  }
+  assert.equal(await view.evaluate(`${find(inbox)}.checkVisibility()`), false);
+  await pressInPlace(save);
+  await view.waitFor(`${find("[data-feed-receipt=saved]")} && !${find(save)} && ${find(inbox)}?.checkVisibility()`);
+  assert.equal(await position(), reading, "saving preserves the reading position");
+  await view.click(`${article} [data-feed-collapse]`);
+  await view.waitFor(`document.activeElement?.dataset.feedEntryId === '${item.item_id}'`);
+});
+
 // DGT-05
 test("Feed shows the full directory in the page, then replaces it with the article and comes back", { timeout: 90_000 }, async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");
@@ -960,6 +1019,7 @@ test("91B-2 Feed: the article takes the page, opening turns the row's ring to re
     "the page shows one article without a second column");
 
   // 忽略 asks nothing: the row leaves where it stood, the count follows and the keyboard lands on the row that took its place.
+  await view.click(`[data-feed-detail="${second}"] [data-feed-more] > summary`);
   await view.click(`[data-feed-detail="${second}"] [data-feed-action=archive]`);
   await view.waitFor(`!document.querySelector('${row(second!)}') && document.activeElement?.matches('${row(third!)}') && document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility() === false`);
   assert.equal(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].filter(node => node.checkVisibility()).length"), 2);
@@ -992,10 +1052,13 @@ test("91B-2 Feed: a saved message that is ignored and then undone from the toast
   await view.click(row);
   const ignore = `[data-feed-detail="${kept}"] [data-feed-action=archive]`;
   // Opening also writes the read mark. Check that it kept the saved disposition before exercising the separate ignore/undo operation.
-  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()
+  const more = `[data-feed-detail="${kept}"] [data-feed-more] > summary`;
+  await view.waitFor(`document.querySelector('${more}')?.checkVisibility()
     && document.querySelector('${row}')?.dataset.feedEntryRead === 'read'
     && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
   assert.equal(disposition(), "saved");
+  await view.click(more);
+  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()`);
   await view.click(ignore);
   const toast = "document.querySelector('[data-toast]')";
   const notice = pageText("zh", "feed")("feed.stage.ignored-title", { title: "Kept note" });

@@ -24,7 +24,7 @@ import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
 import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
 import { recordGrantChanges } from "./observation-grants.js";
-import { invalidateExecutorOffers } from "./work-executor.js";
+import { invalidateExecutorOffers } from "./executor-offers.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 

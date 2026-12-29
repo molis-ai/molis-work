@@ -20,7 +20,7 @@ import {
   type DispatchTakers,
   type PrologueNodeAdapterOptions,
   type SuppliedWords,
-  type TurnContextStarter,
+  type TurnContextStarter, PROLOGUE_APP_ID,
 } from "@molis-ai/molis-work-service-agent-host";
 import {
   hostTextGeneration,
@@ -43,7 +43,7 @@ import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
 import { conversationsChanged, endPartsOfTurnedOff } from "./plugin-subagent-recovery.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
-import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
+import { PRODUCT_VERSION } from "./product-version.js";
 import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 
 /** Single-shot text call answering an aside about the current conversation. */

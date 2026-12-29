@@ -19,10 +19,21 @@ const NUMBERED: ReadonlyArray<readonly [RegExp, number]> = [[new RegExp(`^第${N
   [/^[一二三四五六七八九十]+[、．]/u, 2], [/^[（(][一二三四五六七八九十]+[）)]/u, 3], [new RegExp(`^第${NUMBER}条`, "u"), 3]];
 const NUMBERED_TITLE_CHARS = 40;
 
-/** Markdown headings outside fenced code, each with the offset of the line it is on (a CRLF line ends before its `\r`). */
-function headings(content: string): Array<{ start: number; level: number; title: string }> {
-  const found: Array<{ start: number; level: number; title: string }> = [], numbered: typeof found = [];
-  let offset = 0, fence: string | null = null;
+/** What a section number stands before in Latin script: nothing more, punctuation, or a title, never a sentence going on in lower case. */
+const TITLE_NEXT = "(?=$|[.:)—–-]|\\s+[^\\sa-z])", ORDINAL = "\\s+(?:\\d+|[IVXLC]+)";
+/** The same in English, for text that comes with no structure of its own: Chapter 1, Part II, Article 3, Section 4. */
+const NAMED: ReadonlyArray<readonly [RegExp, number]> = [[new RegExp(`^(?:Chapter|CHAPTER|Part|PART)${ORDINAL}${TITLE_NEXT}`, "u"), 1],
+  [new RegExp(`^(?:Article|ARTICLE)${ORDINAL}${TITLE_NEXT}`, "u"), 2], [new RegExp(`^(?:Section|SECTION)${ORDINAL}${TITLE_NEXT}`, "u"), 3]];
+/** 1. Title, 1、标题, 1.2 Title. A single number needs its mark: 「3 apples」 is no heading. */
+const DECIMAL = /^(?:(\d{1,2})[.、．]\s*|(\d{1,2}(?:\.\d{1,2}){1,3})(?:[.、．]\s*|\s+))[^\s\da-z]/u;
+const LATIN_TITLE_CHARS = 100;
+
+interface Mark { start: number; level: number; title: string }
+
+/** The headings outside fenced code, each with the offset of the line it is on (a CRLF line ends before its `\r`). */
+function headings(content: string): Mark[] {
+  const found: Mark[] = [], numbered: Mark[] = [], decimals: Array<Mark & { number: number[] }>[] = [];
+  let offset = 0, fence: string | null = null, run: (typeof decimals)[number] | null = null;
   for (const raw of content.split("\n")) {
     const line = raw.replace(/\r$/u, "");
     const opens = FENCE.exec(line.trimStart())?.[1];
@@ -36,13 +47,44 @@ function headings(content: string): Array<{ start: number; level: number; title:
       const title = end > 0 && /[ \t]/u.test(label[end - 1]!) ? label.slice(0, end).trimEnd() : label;
       if (title) found.push({ start: offset, level: heading[1]!.length, title });
     }
-    // A short line of its own that starts with a Chinese section number, and is not a sentence, heads a section too.
-    const bare = line.trim(), level = !fence && bare.length <= NUMBERED_TITLE_CHARS && !/[。；;，,：:]$/u.test(bare) ? NUMBERED.find(([shape]) => shape.test(bare))?.[1] : undefined;
+    // A short line of its own that starts with a section number, and is not a sentence, heads a section too.
+    const bare = line.trim(), titled = !fence && bare.length <= LATIN_TITLE_CHARS && !/[。；;，,：:]$/u.test(bare);
+    const level = titled ? (bare.length <= NUMBERED_TITLE_CHARS ? NUMBERED : []).concat(NAMED).find(([shape]) => shape.test(bare))?.[1] : undefined;
     if (level !== undefined) numbered.push({ start: offset, level, title: bare });
+    const decimal = titled && !/[.!?！？]$/u.test(bare) ? DECIMAL.exec(bare) : null;
+    if (decimal) {
+      const number = (decimal[1] ?? decimal[2]!).split(".").map(Number);
+      // Counting again from the start, as the text does right after its table of contents, is not one list with what came before.
+      if (!run || number.length === 1 && number[0]! <= run.at(-1)!.number[0]!) decimals.push(run = []);
+      run.push({ start: offset, level: number.length, title: bare, number });
+    } else if (bare) run = null;
     offset += raw.length + 1;
   }
-  // Markdown headings when the text has them; the numbered ones when it has none and at least two of them.
-  return found.length || numbered.length < 2 ? found : numbered;
+  // Markdown headings when the text has them; else the ones numbered in words, else in digits, when there are at least two.
+  if (found.length) return found;
+  if (numbered.length >= 2) return numbered;
+  const counted = countedHeadings(decimals);
+  return counted.length >= 2 ? counted : [];
+}
+
+/**
+ * The digit-numbered lines that head sections. `runs` holds the ones with nothing written between them: two of one level in a run are a list
+ * or a table of contents. Of the rest, each number has to come after the last one, and 1.2 needs its 1 open, so a list or a figure in the
+ * middle of a section (「3.5 万人」) is left out.
+ */
+function countedHeadings(runs: ReadonlyArray<ReadonlyArray<Mark & { number: number[] }>>): Mark[] {
+  const kept: Mark[] = [];
+  let open: number[] = [];
+  for (const run of runs) {
+    if (new Set(run.map(mark => mark.level)).size < run.length) continue;
+    for (const { number, ...mark } of run) {
+      const own = number.at(-1)!, before = open[number.length - 1];
+      if (number.slice(0, -1).some((part, index) => part !== open[index]) || (before === undefined ? own > 1 : own <= before)) continue;
+      open = number;
+      kept.push(mark);
+    }
+  }
+  return kept;
 }
 
 /** Cuts heading-less text at the last paragraph break before each limit, else at the limit. */

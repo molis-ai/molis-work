@@ -100,7 +100,8 @@ function itemModel(item: FeedItemRecord): FeedUiItem {
     kind: item.kind,
     title: item.title,
     summary: item.summary,
-    body: feedItemBody(item),
+    // Keep an independent summary distinguishable from the body in file-only messages.
+    body: item.materials.length ? feedItemBody(item) : item.body,
     source_kind: item.source_kind,
     source_label: item.source_label,
     provider: item.provider,

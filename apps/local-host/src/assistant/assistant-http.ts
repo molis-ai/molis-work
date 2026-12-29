@@ -4,7 +4,8 @@ import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
-import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./assistant-service.js";
+import { AssistantService, type AssistantServicePorts } from "./assistant-service.js";
+import { hostWorkTitler } from "../work-titles.js";
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -14,7 +15,7 @@ import { assistantRunningRegistration } from "./assistant-running.js";
 import { assistantSearchRegistration } from "./assistant-search.js";
 import { asHanded, hostedPlace, hostedPlaceOf, type HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
-import { pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
+import { pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
@@ -37,16 +38,15 @@ import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantPageCardInput, type AssistantSendInput, assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import type { WebLocale } from "../web-locale.js";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { lastUsedLocale, rememberUiLocale, resolveConfiguredHome, runBackgroundWorkIn } from "../product-home.js";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
-import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
+import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext, LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { currentProjectPluginState } from "../project-plugin-state.js";
-import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions as projectDirectoryContract } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -65,17 +65,15 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
-import { assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { personNotifications } from "../notifications/person-notices.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import { onAndDeclares } from "../may-run-agents.js";
-import { WORKSPACE_READ_PERMISSION } from "../plugin-callers.js";
+import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { workTakers } from "../work-takers.js";
 import { installedPluginDeclaration } from "../effective-plugin-manifests.js";
 import { pluginDisplayName } from "../ui-text-provider.js";
-import { workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { AssistantTerminals } from "./assistant-terminal.js";
@@ -114,7 +112,7 @@ export interface AssistantHttpPorts {
  * the record says, and using it moves the record (FSS-71). A request with no page language leaves the round to the record. It is read
  * here at the entry and carried down as a parameter, so nothing below looks at the request again.
  */
-function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { reply_locale?: WebLocale } {
+function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { reply_locale?: UiLanguageTag } {
   const reply_locale = pageLocale();
   if (!reply_locale) return {};
   rememberUiLocale(ports.homeDirectory, reply_locale);
@@ -436,7 +434,7 @@ export async function assistantNotifications(ports: AssistantHttpPorts, surface:
 }
 
 /** What the panel's route hands its writes for one request (B9): the Assistant's ports with the page's project, and the page's language. */
-interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: WebLocale }; readonly page: ReturnType<typeof pluginPageRequest>; readonly received?: string }
+interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: UiLanguageTag }; readonly page: ReturnType<typeof pluginPageRequest>; readonly received?: string }
 
 /** How much of a document just brought the page is given to show. */
 const ATTACHMENT_PREVIEW_CHARS = 20_000;

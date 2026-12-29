@@ -858,7 +858,10 @@ test("91B-2 the Feed reader is one page on the reading measure, and every visibl
   const reader = drawFeed({ surface: "persisted-detail", model: persistedDetail({ summary: "The lead" }) });
   assert.match(reader, /^<article class="feed-reader" data-feed-detail="item-1"/);
   assert.doesNotMatch(reader, /mw-detail|mw-detail-kicker/, "no shared detail card and no kicker repeating the bar and the footer");
-  assert.match(reader, /<header class="feed-reader-head"><h1>[^<]+<\/h1><p>The lead<\/p>/);
+  const head = reader.slice(reader.indexOf('<header class="feed-reader-head">'), reader.indexOf("</header>"));
+  assert.match(head, /<h1>[^<]+<\/h1>/);
+  assert.ok(head.indexOf("</h1>") < head.indexOf("data-open-source-record") && head.indexOf("data-open-source-record") < head.indexOf("<p>The lead</p>"),
+    "the message title, source and lead follow one another in reading order");
   assert.match(reader, /data-destination-state="feed"/);
   const pages = drawFeed({ surface: "workbench", model: model({ sources: [source({ source_id: "source-a" })] }) })
     + drawFeed({ surface: "source-workbench", model: model({ sources: [source({ source_id: "source-a" })] }) });

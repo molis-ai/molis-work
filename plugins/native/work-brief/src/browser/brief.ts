@@ -261,8 +261,8 @@ function conflictBlock(page: BriefPage, claimId: string, mine: string | null, th
   const pick = page.state.picks.get(claimId), removed = uiText.text("work-brief.proposal.removed");
   return `<div class="wb-conflict"><p class="wb-conflict__title">${icon("circle-alert")}<span>${esc(uiText.text("work-brief.proposal.conflict"))}</span></p>
     <div class="wb-conflict__pair">${renderPreviewCard({ title: uiText.text("work-brief.proposal.mine"), body: mine ?? removed })}${renderPreviewCard({ title: uiText.text("work-brief.proposal.theirs"), body: theirs ?? removed })}</div>
-    <div class="wb-actions">${act(uiText.text("work-brief.proposal.keep"), "pick", { variant: pick === "mine" ? "primary" : "secondary", value: `mine:${claimId}`, attrs: { "aria-pressed": String(pick === "mine") } })}${
-      act(uiText.text("work-brief.proposal.take"), "pick", { variant: pick === "theirs" ? "primary" : "secondary", value: `theirs:${claimId}`, attrs: { "aria-pressed": String(pick === "theirs") } })}</div></div>`;
+    <div class="wb-actions">${act(uiText.text("work-brief.proposal.keep"), "pick", { variant: pick === "mine" ? "primary" : "secondary", value: `mine:${claimId}`, disabled: Boolean(page.state.busy), attrs: { "aria-pressed": String(pick === "mine") } })}${
+      act(uiText.text("work-brief.proposal.take"), "pick", { variant: pick === "theirs" ? "primary" : "secondary", value: `theirs:${claimId}`, disabled: Boolean(page.state.busy), attrs: { "aria-pressed": String(pick === "theirs") } })}</div></div>`;
 }
 
 /** Conflicts on sentences the current version no longer shows in place (a sentence the person added or took out), then the two ways to settle. */

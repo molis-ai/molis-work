@@ -360,7 +360,22 @@ test("Work Brief keeps edits separate by sentence, including a plus sign and an 
     assert.equal(await frame.evaluate(disabled), true, "the second sentence still needs a choice");
     await frame.click('[data-wb-value="mine:__proto__"]');
     await frame.waitFor("!" + disabled);
+    await page.evaluate(`(() => {
+      const request = window.molisWorkRequest;
+      window.molisWorkRequest = Object.assign(async (url, options) => {
+        if (options?.body?.reference?.capability_id !== "work-brief.proposals.resolve") return request(url, options);
+        const reply = await request(url, options);
+        await new Promise(resolve => { window.finishMerge = () => { delete window.finishMerge; resolve(); }; });
+        return reply;
+      }, request);
+    })()`);
     await frame.click("[data-wb-act=resolve]");
+    await page.wait("typeof window.finishMerge === 'function'");
+    try {
+      assert.deepEqual(await frame.evaluate("[...document.querySelectorAll('[data-wb-act=pick]')].map(button => button.disabled)"), [true, true, true, true]);
+      await frame.evaluate(`document.querySelector('[data-wb-value="theirs:+"]').click()`);
+      assert.equal(await frame.evaluate(`document.querySelector('[data-wb-value="mine:+"]').getAttribute('aria-pressed')`), "true");
+    } finally { await page.evaluate("window.finishMerge()"); }
     await frame.waitFor("document.querySelectorAll('.wb-words').length === 2");
     assert.equal((await action.invoke(workBriefActions.get, { brief_id })).proposal, null);
   } finally { await browser.close(); }

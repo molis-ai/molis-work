@@ -1,6 +1,6 @@
 {
   "revision": "d0d48e44ba4447a39fefde2ff6a4b85ed1bf385b",
-  "generatedAt": "2026-12-29T05:01:51Z",
+  "generatedAt": "2026-12-29T05:02:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10176,6 +10176,10 @@
     {
       "number": 4584,
       "title": "每个测试文件用自己的临时目录，跑完就删"
+    },
+    {
+      "number": 4585,
+      "title": "给文件夹浏览、根目录和引用读取登记三语动作标题"
     }
   ]
 }

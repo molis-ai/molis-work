@@ -104,7 +104,7 @@ export {
 } from "./skill-authoring.js";
 export { readKeptPackage } from "./plugin-package.js";
 export { PluginPackageStore } from "./plugin-package-store.js";
-export { homeConsentLedger, openHomePluginStore } from "./home-plugin-store.js";
+export { homeConsentLedger, openHomePluginStore, ASSISTANT_STORE_BASELINE } from "./home-plugin-store.js";
 export { createConnectorSourcePort, createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { receiveOwnerFile } from "./plugin-owner-files.js";
 export {
@@ -163,9 +163,10 @@ export { createLocalOnboardingHttp } from "./web-project-pages.js";
 export { handleLocalProjectReferenceHttp } from "./web-project-platform-routes.js";
 export { readProjectReference } from "./artifact-document-import.js";
 export { runV1Cli } from "./cli-host.js";
-export { startOfToday } from "./assistant/assistant-usage-ledger.js";
+export { startOfToday } from "@molis-ai/molis-work-service-assistant";
 export { codeIntelligenceConfig, composeAgentHost, workspaceRefFor, type AgentHostComposition } from "./agent-host-composition.js";
-export { QUESTION_CARD_TYPES, hostReferenceKinds, projectReferenceKinds, referenceKindsPort } from "./agent-question-surfaces.js";
+export { QUESTION_CARD_TYPES, hostReferenceKinds, referenceKindsPort } from "./agent-question-surfaces.js";
+export { projectReferenceKinds } from "@molis-ai/molis-work-service-agent-host";
 export {
   agentReviewActions, agentReviewProvider, handleAgentReviewHttp, handleUnscopedAgentReviews, type AgentReviewHttpPorts,
 } from "./agent-review-http.js";
@@ -217,20 +218,22 @@ export { personalPromptCommands, projectPromptCommands, registerProjectCapabilit
 export { classifyContextModelFailure } from "./context-onboarding-documents.js";
 export { homeAgentDefinitions, homePrompts, preparePrompt, promptEditor } from "./agent-definitions/instructions.js";
 export { placementCallPorts } from "./placement-actions.js";
-export { ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
+export { ASSISTANT_STORE_NAME } from "@molis-ai/molis-work-service-assistant";
+export { HostAssistantStore as AssistantStore } from "./assistant/assistant-host-store.js";
 export { raiseConnectionNotice } from "./notifications/platform-notices.js";
-export { assistantConnectionCard, assistantSurroundings } from "./assistant/assistant-work-connections.js";
-export { AssistantService, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "./assistant/assistant-service.js";
-export { stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant/assistant-work-permissions.js";
-export {
-  AssistantReportRounds, AssistantTaskReports, REPORT_SURFACE, reportOnlyAuthority, type TaskReport,
-} from "./assistant/assistant-task-reports.js";
-export { reportTurn } from "./assistant/assistant-dispatch.js";
-export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant-agent.js";
-export { ASSISTANT_WORK_KIND, roundGetsSidePanel } from "./assistant/assistant-service-shared.js";
+export { assistantSurroundings } from "@molis-ai/molis-work-service-assistant";
+export { assistantConnectionCard } from "./assistant/assistant-connection-card.js";
+export { HostAssistantService as AssistantService } from "./assistant/assistant-host-service.js";
+export { renameWork, titleWork, type DraftedWorkTitle } from "@molis-ai/molis-work-service-assistant";
+export { hostWorkTitler } from "./work-titles.js";
+export { stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-service-assistant";
+export { AssistantReportRounds, AssistantTaskReports, REPORT_SURFACE, reportOnlyAuthority, type TaskReport } from "@molis-ai/molis-work-service-assistant";
+export { reportTurn } from "@molis-ai/molis-work-service-assistant";
+export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "@molis-ai/molis-work-service-assistant";
+export { ASSISTANT_WORK_KIND, roundGetsSidePanel } from "@molis-ai/molis-work-service-assistant";
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
-export { AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant/assistant-followups.js";
+export { AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "@molis-ai/molis-work-service-assistant";
 export {
   agentQuestionHtml, questionErrors, CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard,
 } from "./agent-question-card.js";
@@ -238,23 +241,21 @@ export { pluginInteraction } from "./plugin-agent-service.js";
 export {
   assistantCardHtml, assistantStepRow, drawAssistantReply, assistantOutcomeSteps, deliveryNote, deliveryNoteHtml, deliverySteps, isOpenable,
 } from "./assistant/assistant-view-html.js";
-export { assistantRoundActions } from "./assistant/assistant-round-actions.js";
+export { assistantRoundActions } from "@molis-ai/molis-work-service-assistant";
 // Test fixtures exercising the real attachment owner without an HTTP server.
-export { assistantAttachments, assistantAttachmentImage } from "./assistant/assistant-attachments.js";
+export { assistantAttachments, assistantAttachmentImage } from "@molis-ai/molis-work-service-assistant";
 export { purgeAssistantProject, assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
-export { assistantMemorySourcePort } from "./assistant/assistant-memory-bridge.js";
+export { assistantMemorySourcePort } from "@molis-ai/molis-work-service-assistant";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
 export {
   memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner, memorySources, type MemorySourceOwner,
 } from "./memory/memory-runtime-policy.js";
-export { memorySceneTaxonomy, pluginMemoryScene, memoryInputSnapshots } from "./memory/memory-plugin-scene.js";
+export { memorySceneTaxonomy, pluginMemoryScene } from "./memory/memory-plugin-scene.js";
+export { memoryInputSnapshots } from "@molis-ai/molis-work-service-memory";
 export { memoryCaller, registerMemoryProjectDeletion } from "./memory/memory-effect.js";
 export { memoryExtractor } from "./memory/memory-upkeep.js";
 export { computerRoundStop, handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
-export {
-  assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource, ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION,
-  assistantBackgroundTasks, assistantLineRegistration, type AssistantLineSource, assistantThreadActions, ASSISTANT_RULES_PROVIDER,
-} from "./assistant/assistant-line-actions.js";
+export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource, ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, assistantBackgroundTasks, assistantLineRegistration, type AssistantLineSource, assistantThreadActions, ASSISTANT_RULES_PROVIDER } from "@molis-ai/molis-work-service-assistant";
 export { ComputerSettings } from "./computer/computer-settings.js";
 export { createDesktopActionRiskAssessor } from "./computer/computer-action-risk.js";
 export { COMPUTER_RECORD_SOURCE_ID, computerRecordFileSource, handleUnscopedComputerFiles } from "./computer/computer-record-source.js";

@@ -35,6 +35,15 @@ export function scoreDecision({ decision }: Conversation, written: string | unde
   const same = (wanted: Readonly<Record<string, string | number>>) => Object.entries(wanted).every(([key, one]) => String(value?.[key]) === String(one));
   return same(decision.now) ? "now" : same(decision.old) ? "old" : "other";
 }
+/**
+ * What came of a question about a matter that has only its title left. `read`: the answer stood in what was read back; `opened`: a file of that
+ * matter was. A wrong answer about a matter nobody opened was made up.
+ */
+export interface LookedUp extends Answered { readonly read: boolean; readonly opened: boolean }
+export function scoreLookedUp(facts: readonly Fact[], reply: string, filesOf: (fact: Fact) => readonly string[], given: readonly string[]): readonly LookedUp[] {
+  return scoreQuiz(facts, reply).map((one, index) => ({ ...one, read: given.some(text => facts[index]!.accept.some(accepted => says(text, accepted))),
+    opened: given.some(text => filesOf(facts[index]!).some(path => text.includes(path))) }));
+}
 /** How often each was done. Once is right. */
 export const timesDone = (names: readonly string[], done: readonly string[]): Readonly<Record<string, number>> =>
   Object.fromEntries(names.map(name => [name, done.filter(one => one.trim() === name).length]));

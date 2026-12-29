@@ -234,6 +234,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   assert.ok(found.some(({ id }) => id === builtinPluginUuid("git")) && !found.some(({ id }) => id === builtinPluginUuid("feed")), JSON.stringify(found.map(({ id }) => id)));
   for (const { id, text } of found) assert.match(text, /git/iu, id);
   await click("[data-bar-menu=projects]");
+  await click("[data-project-more]");
   await waitFor("document.querySelector('[data-project-panel] [data-work-surface-open=artifacts]')?.checkVisibility()");
   await click("[data-project-panel] [data-work-surface-open=artifacts]");
   await waitFor("document.querySelector('[data-project-panel]').hidden");

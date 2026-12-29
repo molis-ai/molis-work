@@ -6,23 +6,16 @@ import { isTerminalAgentPhase, type AgentConversationBoardFrame, type AgentConve
 import type { AssistantStreamFrame, AssistantWorkView, AssistantRoundChange } from "@molis-ai/molis-work-contracts/services/assistant";
 import { webSurfaceSession, hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { responseAbortSignal } from "../web-entry-actions.js";
-import { assistantErrors, originalDecisionRequired, assistantFailure } from "./assistant-errors.js";
-import { sessionRef, RUNTIME, workReference } from "./assistant-service-shared.js";
-import { checkAssistantOwner } from "./assistant-work-subtasks.js";
-import { readChildList, type AssistantRunSource } from "./assistant-work-reads.js";
+import { assistantErrors, originalDecisionRequired, assistantFailure, sessionRef, RUNTIME, workReference, checkAssistantOwner, readChildList, type AssistantRunSource, type AssistantService, type AssistantStore, type StoredWork, stateOf, ASSISTANT_LINE_ACTIONS } from "@molis-ai/molis-work-service-assistant";
 import type { AssistantHttpPorts } from "./assistant-http.js";
-import type { AssistantService } from "./assistant-service.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { isDeepStrictEqual } from "node:util";
 import { assistantTextStream } from "@molis-ai/molis-work-app-workbench";
-import { stateOf } from "./assistant-present.js";
 import { drawAssistantTurn } from "./assistant-view-html.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { pluginPagesFor } from "../plugin-page-authority.js";
 import { localPersonCaller } from "../local-web-actions.js";
-import { ASSISTANT_LINE_ACTIONS } from "./assistant-line-actions.js";
 
 // One repaint at 60 Hz (CUI-01). This bounds the frequency of publishing, never the text.
 const FRAME_MS = 16;

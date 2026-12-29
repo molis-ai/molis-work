@@ -155,6 +155,7 @@ async function useAttachment(page: FeedPage, button: HTMLButtonElement): Promise
   const subject = { kind: "feed_attachment", id: feedSubject! };
   if (asks) document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { materials: [{ title: feedName, subject }], open: false, ask: true } }));
   const status = q("[data-feed-action-status]", row.closest("[data-feed-detail]") || host.root);
+  if (status) status.hidden = true;
   button.disabled = true;
   row.setAttribute("aria-busy", "true");
   try {
@@ -206,7 +207,7 @@ async function runItemAction(
     } else {
       await page.reread(check, page.refreshSubject("feed_item", itemId));
       const done = ACTION_DONE[name];
-      if (done && !page.holds(check)) host.showToast(uiText.text(done));
+      if (done && (!page.holds(check) || q("[data-feed-entry-detail]:not([hidden]) [data-feed-item-slot][data-scrolled]"))) host.showToast(uiText.text(done));
     }
   } catch (error) {
     page.failed(check, error, () => page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root)));
@@ -217,9 +218,28 @@ async function runItemAction(
 
 function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?: number) => void): void {
   const { host, q, all } = page;
+  const dismiss = (event: Event) => {
+    for (const popup of all<HTMLDetailsElement>("[data-feed-more][open], [data-feed-receipt][open]")) {
+      if (!popup.contains(event.target as Node)) popup.open = false;
+    }
+  };
+  page.listen("pointerdown", dismiss);
+  page.listen("focusin", dismiss);
   page.listen("keydown", event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (event.key === "Escape" && !composing(event)) {
+    if (event.defaultPrevented || composing(event)) return;
+    const more = target?.closest<HTMLDetailsElement>("[data-feed-more]");
+    if (more && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      more.open = true;
+      const choices = all<HTMLButtonElement>("button:enabled", more);
+      const at = choices.indexOf(target as HTMLButtonElement);
+      const next = event.key === "End" ? choices.length - 1 : event.key === "Home" ? 0 :
+        event.key === "ArrowUp" ? (at <= 0 ? choices.length - 1 : at - 1) : (at + 1) % choices.length;
+      choices[next]?.focus();
+      return;
+    }
+    if (event.key === "Escape") {
       const panel = q("[data-feed-filter-panel]");
       if (panel && !panel.hidden) { setFilterOpen(false); q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); return; }
       const sourcesDialog = q("[data-feed-sources-dialog]");
@@ -228,9 +248,14 @@ function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?
         event.preventDefault();
         return;
       }
-      const openMenu = host.root.querySelector<HTMLDetailsElement>("details[open]");
-      if (openMenu) { openMenu.open = false; openMenu.querySelector("summary")?.focus(); event.preventDefault(); }
-      else if (!event.defaultPrevented && !sourcesDialog?.hasAttribute("aria-busy")) {
+      const openMenu = q<HTMLDetailsElement>("[data-feed-entry-detail]:not([hidden]) :is([data-feed-more], [data-feed-receipt])[open]")
+        ?? host.root.querySelector<HTMLDetailsElement>("details[open]:not([hidden] *)");
+      if (openMenu) {
+        openMenu.open = false;
+        // More stays in view above the article. Centering its trigger would scroll the text on Escape.
+        openMenu.querySelector("summary")?.focus({ preventScroll: openMenu.hasAttribute("data-feed-more") });
+        event.preventDefault();
+      } else if (!event.defaultPrevented && !sourcesDialog?.hasAttribute("aria-busy")) {
         const back = q<HTMLButtonElement>("[data-feed-entry-detail]:not([hidden]) [data-feed-collapse]");
         if (back) { event.preventDefault(); back.click(); }
       }
@@ -310,6 +335,11 @@ export function createStageActions(
       if (inside) q('[data-feed-filter-option][aria-checked="true"]')?.focus();
       return;
     }
+    const popup = target.closest<HTMLDetailsElement>("[data-feed-more]");
+    if (popup && target.closest("button")) {
+      popup.open = false;
+      popup.querySelector("summary")?.focus({ preventScroll: true });
+    }
     const convert = target.closest<HTMLElement>("[data-feed-convert]");
     if (convert) {
       event.preventDefault();
@@ -319,6 +349,14 @@ export function createStageActions(
     const action = target.closest<HTMLButtonElement>("[data-feed-action]");
     if (action) {
       event.preventDefault();
+      const article = action.closest<HTMLElement>("[data-feed-detail]");
+      if (article) {
+        const status = q("[data-feed-action-status]", article);
+        if (status) status.hidden = true;
+        if (action === article.ownerDocument.activeElement) {
+          q("[data-feed-more] summary", article)?.focus({ preventScroll: true });
+        }
+      }
       await runItemAction(page, state, value, collapse, filter, unignoring, action);
       return;
     }

@@ -155,7 +155,8 @@ export const ARRIVAL_STYLES = String.raw`
   /* A heading focused by the program (a new screen) is not a control; it shows no ring. */
   body.immersive-workbench.arrival-page .arrival [tabindex="-1"]:focus-visible { outline: none; }
   .arrival-titlebar { grid-row: 1; position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 0 12px 0 20px; }
-  html[data-native-desktop="true"] .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
+  html[data-native-desktop="true"] body.arrival-page { --arrival-titlebar-h: var(--window-titlebar-height); }
+  html[data-native-desktop="true"] body.arrival-page .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
   .arrival-stage { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   .arrival .arrival-bar { grid-row: 3; }
   /* The right column stands between the titlebar and the bar, and the stage gives way to it; a phone has it over the stage's foot. */
@@ -376,7 +377,7 @@ export const ARRIVAL_STYLES = String.raw`
   body[data-onboarding-mode] .stage-single { padding: 0; }
   body[data-onboarding-mode] .stage-sheet { border-radius: 0; background: none; box-shadow: none; }
   body[data-onboarding-mode] :is(.arrival-titlebar, .arrival-bar, .opening, .welcome) { padding-inline: var(--guide-edge); }
-  html[data-native-desktop="true"] body[data-onboarding-mode] .arrival-titlebar { padding-left: max(var(--desktop-window-safe-inline-start, 88px), var(--guide-edge)); }
+  html[data-native-fullscreen="true"] body[data-onboarding-mode] .arrival-titlebar { padding-left: var(--guide-edge); }
   body[data-onboarding-mode] .welcome:not(.onboard) .welcome-q { padding-inline: 0; }
   @media (min-width: 901px) {
     body[data-onboarding-mode] .arrival-bar { align-items: center; padding-block: 0 14px; }

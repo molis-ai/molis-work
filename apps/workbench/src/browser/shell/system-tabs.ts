@@ -375,6 +375,7 @@ export function createFileHandlers(
 type WorkItemLayoutWorkspace = Pick<
   Workspace,
   | "applying"
+  | "places"
   | "state"
   | "sidePane"
   | "panes"
@@ -511,8 +512,10 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
           return;
         }
         const to = found.target;
-        if (to.kind === "surface" || !to.id) workspace.plugins.openPlugin(to.surface);
-        else workspace.plugins.openItem(to.surface, to.id, to.title);
+        workspace.places.restoreItem(() => {
+          if (to.kind === "surface" || !to.id) workspace.plugins.openPlugin(to.surface);
+          else workspace.plugins.openItem(to.surface, to.id, to.title);
+        });
         workspace.panes.persist();
       })
       .catch((error) => {
@@ -543,7 +546,9 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
     for (const node of workspace.panes.collectMounted()) if (!node.hidden) workspace.rememberScroll(node);
     workspace.panes.persist();
     sourceReadPending = false;
-    restoreWorkItemLayout(workspace, nextId, detail, activeItemStorageKey, ++itemSwitch, openSource);
+    workspace.places.restoreItem(() =>
+      restoreWorkItemLayout(workspace, nextId, detail, activeItemStorageKey, ++itemSwitch, openSource),
+    );
   });
 }
 

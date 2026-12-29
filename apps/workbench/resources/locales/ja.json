@@ -15751,7 +15751,7 @@
     "workbench.matters.link-goes-along": "変更済み：「{thing}」",
     "workbench.matters.link-goes-other": "未変更：「{thing}」",
     "workbench.matters.rel-goes-along": "「{theirs}」が変更済み。「{mine}」もよく一緒に変更しています",
-    "workbench.matters.rel-goes-other": "「{mine}」とよく一緒に変更する「{name}」の「{theirs}」は未変更です",
+    "workbench.matters.rel-goes-other": "「{theirs}」は未変更です。「{mine}」とよく一緒に変更しています（「{name}」内）",
     "workbench.matters.habit-counted": "直近{of}回の「{first}」の変更のうち、{n}回は30分以内に「{then}」も変更しています",
     "workbench.matters.habit-not": "{day} 30分以内の変更なし",
     "workbench.matters.habit-not-yet": "今回はまだ変更なし",

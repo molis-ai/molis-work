@@ -163,9 +163,9 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   await waitFor(`document.querySelector("${cite}")?.checkVisibility()`);
   assert.equal(await evaluate(`document.querySelector("${cite}").dataset.revision`), "1");
   await evaluate(`document.querySelector("${cite}").focus()`, undefined, "person");
-  const source = ".cognia-beside[data-cite='1'][data-lit] > b";
-  await waitFor(`document.querySelector("${cite}[data-lit]")?.textContent === "1" && document.querySelector("${source}")?.textContent === "1"`);
-  await assertNumberContrast(evaluate, browser.origin, cite + "[data-lit]", source);
+  const marker = ".cognia-beside[data-cite='1'][data-lit] > b";
+  await waitFor(`document.querySelector("${cite}[data-lit]")?.textContent === "1" && document.querySelector("${marker}")?.textContent === "1"`);
+  await assertNumberContrast(evaluate, browser.origin, cite + "[data-lit]", marker);
   await click(cite);
   const source = "#cognia-proof [data-cognia-action=reference]";
   await waitFor(`document.querySelector("${source}")?.checkVisibility()`);

@@ -517,10 +517,10 @@ test("RISK-07 R-26 a time the person set about the same risk is theirs: a review
 });
 
 test("RISK-08 a review that found nothing new, one that failed, one at work and one paused before its time read as different states", () => {
-  const at = "2026-11-01T01:00:00.000Z", base = { id: "t", instructions: "看", set_by: null, run_at: at, next_at: null, state: "ended" as const, runs: [] };
+  const at = "2026-11-01T01:00:00.000Z", base = { id: "t", revision: "r1", instructions: "看", set_by: null, run_at: at, next_at: null, state: "ended" as const, runs: [] };
   const run = (state: string, reply: string | null = null, due_at = at) => ({ due_at, state, work_id: "w1", reply });
   const quiet = toRiskReview({ ...base, runs: [run("succeeded", "没有变化。")] });
-  assert.deepEqual([quiet.state, quiet.result, quiet.failed, quiet.work_id], ["done", { text: "没有变化。", at }, false, "w1"]);
+  assert.deepEqual([quiet.revision, quiet.state, quiet.result, quiet.failed, quiet.work_id], ["r1", "done", { text: "没有变化。", at }, false, "w1"]);
   const failed = toRiskReview({ ...base, runs: [run("failed")] });
   assert.deepEqual([failed.state, failed.result, failed.failed, failed.problem], ["done", null, true, null]);
   const problem = { text_key: "common.error.model-required" };

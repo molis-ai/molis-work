@@ -12903,7 +12903,7 @@
     },
     "workbench.settings-work-records.samples-badge": "{count}",
     "workbench.settings-work-records.dlg-title": "Clear work records",
-    "workbench.settings-work-records.dlg-desc": "See how much and what it affects before deciding.",
+    "workbench.settings-work-records.dlg-desc": "Check which records will be deleted and how many. You can’t undo this action.",
     "workbench.settings-work-records.dlg-when": "When",
     "workbench.settings-work-records.dlg-before": "Before",
     "workbench.settings-work-records.dlg-span": "Date range",
@@ -12911,7 +12911,7 @@
     "workbench.settings-work-records.dlg-start-date": "Start date",
     "workbench.settings-work-records.dlg-end-date": "End date",
     "workbench.settings-work-records.dlg-project": "Project",
-    "workbench.settings-work-records.dlg-all-projects": "All projects",
+    "workbench.settings-work-records.dlg-all-projects": "All projects and records without a project",
     "workbench.settings-work-records.dlg-kinds": "Which records",
     "workbench.settings-work-records.dlg-count": {
       "plural_arg": "count",

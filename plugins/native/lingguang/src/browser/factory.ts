@@ -42,7 +42,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
           <span data-lingguang-save-status role="status" aria-live="polite"></span>
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
-        <div class="mw-toggle-group mw-stage-tabs lingguang-views" data-slot="toggle-group" role="tablist" aria-label="${uiText("lingguang.view.label")}" data-lingguang-views data-lingguang-one>
+        <div class="mw-toggle-group mw-stage-tabs lingguang-views" data-slot="toggle-group" data-view-switch role="tablist" aria-label="${uiText("lingguang.view.label")}" data-lingguang-views data-lingguang-one>
           <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-lingguang-text>${uiText("lingguang.editor.body-label")}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-lingguang-brainstorm-current>${uiText("lingguang.action.brainstorm")}</button>
         </div>

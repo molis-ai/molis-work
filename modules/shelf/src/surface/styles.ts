@@ -76,17 +76,14 @@ export const SHELF_STYLES = `
   [data-shelf] {
     .shelf-tabs {
       display: flex; align-items: stretch; gap: 0 16px; flex: none; flex-wrap: wrap;
-      box-shadow: inset 0 -1px var(--da-line); margin-inline: -8px; padding-inline: 16px;
+      margin-inline: -8px; padding-inline: 16px;
+      [data-view-switch] { display: contents; }
     }
     .shelf-tabs button {
       background: transparent; border: none; color: var(--da-muted); font: inherit; font-size: 13px;
-      min-height: 38px; cursor: pointer; padding: 0; white-space: nowrap; position: relative;
+      min-height: 38px; cursor: pointer; padding: 0; white-space: nowrap;
     }
-    .shelf-tabs button:is(:hover, [aria-pressed=true]) { color: var(--da-text); }
-    [data-shelf-tab][aria-pressed=true] { font-weight: var(--weight-title, 600); }
-    [data-shelf-tab][aria-pressed=true]::after {
-      content: ""; position: absolute; bottom: 0; inset-inline: 0; height: 2px; border-radius: 2px; background: currentColor;
-    }
+    .shelf-tabs [data-shelf-multi]:is(:hover, [aria-pressed=true]) { color: var(--da-text); }
     .shelf-tabs [data-shelf-multi] { margin-left: auto; font-size: 12px; }
     @container shelf (min-width: 265px) and (max-width: 420px) {
       .shelf-stage-chrome { margin-inline: 4px; }

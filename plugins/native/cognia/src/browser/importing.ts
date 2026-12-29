@@ -159,7 +159,7 @@ function drawPreview(page: CogniaPage): void {
       const on = dropped.update === (as === "update");
       return `<button type="button" class="mw-toggle${on ? " is-current" : ""}" aria-pressed="${on}" data-cognia-action="import-as" data-update="${as === "update"}">${uiText(SAME_KEY[as])}</button>`;
     }).join("")}</div></div>` : "";
-  const filter = `<div class="cognia-counts" role="group" aria-label="${uiText("cognia.import.by-result")}">${([["", entries.length], ...counts(entries)] as const).map(([status, count]) =>
+  const filter = `<div class="cognia-counts" data-view-switch role="group" aria-label="${uiText("cognia.import.by-result")}">${([["", entries.length], ...counts(entries)] as const).map(([status, count]) =>
     `<button type="button" aria-pressed="${status === only}" data-cognia-action="import-only" data-status="${status}">${status ? uiText(STATUS_KEY[status]) : uiText("cognia.import.all")}<span>${count}</span></button>`).join("")}</div>`;
   const nothing = amount ? "" : `<p class="cognia-low" role="status">${uiText(entries.some(entry => entry.status !== "skipped") ? "cognia.import.no-change" : "cognia.import.nothing")}</p>`;
   draw(page, {

@@ -89,7 +89,7 @@ export function renderKitSettings({ projectId, section = "kit" }: {
   const skills = section === "kit", scenes = section === "scenes";
   const title = readText(DIRECTORY_TITLES[section]);
   const create = renderButton({ label: t.text("workbench.skill-authoring.new-skill"), variant: "primary", icon: "plus", attrs: { "data-kit-act": "skill-new" } });
-  const filters = `<div class="kit-states" role="group" data-kit-group aria-label="${readText("workbench.kit.filter-state")}"></div>`;
+  const filters = `<div class="kit-states" data-view-switch role="group" data-kit-group aria-label="${readText("workbench.kit.filter-state")}"></div>`;
   return `<section class="settings-document kit-settings" data-kit-settings data-project="${escapeHtml(projectId ?? "")}" data-kit-section="${section}" aria-label="${title}">
   ${skills ? `<template data-sk-import-sources>${CHARACTER_IMPORT_RUNTIMES.map(id => `<option value="${id}">${externalTool(id).display_name}</option>`).join("")}</template>` : ""}
   <div class="kit-toolbar">
@@ -243,7 +243,7 @@ export function renderPromptSettings({ displayModel }: { displayModel?: AgentDis
       <span class="kit-search">${icon("search")}<input class="mw-input" type="search" data-slot="input" data-prompt-search placeholder="${uiText("workbench.settings-prompts.search-name-purpose-text")}" aria-label="${uiText("workbench.settings-prompts.search-prompts")}"></span>
     </div>
     <div class="kit-tools">
-      <div class="kit-states" role="group" aria-label="${uiText("workbench.settings-prompts.filter")}">
+      <div class="kit-states" data-view-switch role="group" aria-label="${uiText("workbench.settings-prompts.filter")}">
         <button type="button" data-prompt-filter="all" aria-pressed="true">${uiText("workbench.settings-prompts.all")}</button>
         <button type="button" data-prompt-filter="system" aria-pressed="false">${uiText("workbench.settings-prompts.group-system")}</button>
         <button type="button" data-prompt-filter="plugin" aria-pressed="false">${uiText("workbench.settings-prompts.group-plugins")}</button>

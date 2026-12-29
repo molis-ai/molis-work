@@ -197,15 +197,28 @@ export const PAGE_HEAD_STYLES = `
   .mw-page-head {
     container: mw-page-head / inline-size; position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-inline-size: 0;
     h1 { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; color: var(--ink); font-size: 24px; line-height: 32px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
-    h1 small { margin-inline-start: 10px; color: var(--muted); font-size: 13px; font-weight: var(--weight-body, 400); letter-spacing: 0; }
+    h1 small { margin-inline-start: 10px; color: var(--muted); font-size: 13px; line-height: 1; font-weight: var(--weight-body, 400); letter-spacing: 0; }
   }
   .mw-page-head__actions {
     display: flex; flex: none; align-items: center; gap: 4px;
+    /* A narrow desktop pane still uses the desktop search size. Keep the views under the tools on one baseline. */
+    @media (pointer: fine) {
+      &:has(+ .mw-page-head__views) {
+        --control-h: 28px;
+        .mw-page-head__search {
+          padding-inline: 8px;
+          .mw-input { font-size: 13px; }
+          svg { width: 14px; height: 14px; }
+        }
+      }
+    }
     > .mw-btn--primary { margin-inline-start: 4px; }
-    @media (pointer: coarse) { > .mw-btn--icon-only { min-inline-size: 44px; } }
+    @media (pointer: coarse) { --control-h: 44px; > .mw-btn--icon-only { min-inline-size: 44px; } }
   }
   .mw-page-head__search { inline-size: 170px; }
   .mw-page-head__views { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }
+  /* Align the label with the page title without trimming its hit area. */
+  .mw-page-head__views > [data-view-switch]:first-child { margin-inline-start: -12px; }
   @container mw-page-head (max-width: 520px) {
     .mw-page-head__actions:has(> .mw-page-head__search) { flex: 1 0 100%; flex-wrap: wrap; min-inline-size: 0; }
     .mw-page-head__search { flex: 1 1 120px; inline-size: auto; }

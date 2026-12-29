@@ -206,7 +206,7 @@ export function renderLaterGroup(rows: readonly { readonly id: string; readonly 
 export function renderInfoTabs(): string {
   const tab = (id: "info" | WorkListId, glyph?: StateGlyph) => `<button type="button" role="tab" class="info-tab" id="info-tab-${id}" data-info-tab="${id}" aria-selected="${id === "info"}" tabindex="${id === "info" ? 0 : -1}" aria-controls="${id === "info" ? "info-pane" : "work-lists"}">`
     + `${glyph ? renderStateGlyph(glyph) : ""}<span>${uiText(id === "info" ? "workbench.work-line.info" : LIST_WORD[id])}</span>${id === "info" ? "" : "<em data-n>0</em>"}</button>`;
-  return `<div class="info-tabs" data-info-tabs role="tablist" aria-label="${uiText("workbench.work-line.info-column")}">${tab("info")}${WORK_LISTS.map(({ id, glyph }) => tab(id, glyph)).join("")}</div>`;
+  return `<div class="info-tabs" data-view-switch data-info-tabs role="tablist" aria-label="${uiText("workbench.work-line.info-column")}">${tab("info")}${WORK_LISTS.map(({ id, glyph }) => tab(id, glyph)).join("")}</div>`;
 }
 
 /**
@@ -214,7 +214,7 @@ export function renderInfoTabs(): string {
  * in the side panel, the sources that could not be read, the rows, and one quiet line that says what a press does.
  */
 export function renderInfoLists(): string {
-  const scopeToggle = `<div class="work-lists-scope" data-work-lists-scope role="group" aria-label="${uiText("workbench.work-line.scope-label")}" hidden>`
+  const scopeToggle = `<div class="work-lists-scope" data-view-switch data-work-lists-scope role="group" aria-label="${uiText("workbench.work-line.scope-label")}" hidden>`
     + `<button type="button" data-work-scope="item" aria-pressed="true">${uiText("workbench.work-line.scope-item")}</button>`
     + `<button type="button" data-work-scope="project" aria-pressed="false">${uiText("workbench.work-line.scope-project")}</button></div>`;
   return `<section class="work-lists" id="work-lists" data-work-lists role="tabpanel" hidden><header class="work-lists-head"><small id="work-lists-title" data-work-lists-title></small>`

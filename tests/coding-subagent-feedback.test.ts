@@ -85,11 +85,16 @@ function view() {
     select(id: string) { current = id; }, current: () => current };
 }
 
+function submitted(action = "accepted") {
+  const page = view();
+  page.edit("A");
+  page.button(action === "accepted" ? "coding.sub.accept" : "coding.sub.rework").dispatchEvent(new Event("click"));
+  return page;
+}
+
 for (const action of ["accepted", "needs-work"]) {
   test(action + " only acknowledges the words submitted, through a redraw and another edit", async () => {
-    const page = view();
-    page.edit("A");
-    page.button(action === "accepted" ? "coding.sub.accept" : "coding.sub.rework").dispatchEvent(new Event("click"));
+    const page = submitted(action);
     assert.ok(page.button().disabled && page.button("coding.sub.rework").disabled);
     page.edit(" A updated!\n原文 ");
     page.show("s", "r", { task: "Updated assignment" });
@@ -110,9 +115,7 @@ for (const action of ["accepted", "needs-work"]) {
 }
 
 test("editing back to the submitted words is still a new draft", async () => {
-  const page = view();
-  page.edit("A");
-  page.button().dispatchEvent(new Event("click"));
+  const page = submitted();
   page.edit("B");
   page.edit("A");
   page.reply.resolve();
@@ -121,9 +124,7 @@ test("editing back to the submitted words is still a new draft", async () => {
 });
 
 test("a lost reply leaves the draft and re-enables the decision even if a refresh shows acceptance", async () => {
-  const page = view();
-  page.edit("A");
-  page.button().dispatchEvent(new Event("click"));
+  const page = submitted();
   page.reply.reject(new Error("lost"));
   await setImmediate();
   assert.equal(page.posts.length, 1);
@@ -134,9 +135,7 @@ test("a lost reply leaves the draft and re-enables the decision even if a refres
 });
 
 test("the same child id on a different run or session owns its own pending state and draft", async () => {
-  const page = view();
-  page.edit("A");
-  page.button().dispatchEvent(new Event("click"));
+  const page = submitted();
   page.edit("after submit");
   page.show("s", "other");
   assert.equal(page.field().value, "");
@@ -161,10 +160,16 @@ test("the same child id on a different run or session owns its own pending state
 const selection = codingModule("main/select"), reader = codingModule("main/read"), clicks = codingModule("main/click");
 function switching() {
   const page = view(), { ctx, panel, lifetime } = page;
-  const reads: string[] = [], commands: string[] = [], failures: unknown[] = [], block = Promise.withResolvers<object>();
-  const command = Promise.withResolvers<object>(), earlier = Promise.withResolvers<object>();
-  ctx.molisWorkRequest = Object.assign((url: string, options: { method: string }) => {
-    if (options.method === "POST") { commands.push(url); return command.promise; }
+  const reads: string[] = [], failures: unknown[] = [];
+  const block = Promise.withResolvers<object>(), earlier = Promise.withResolvers<object>();
+  const writes: { path: string; method: string; body: Record<string, unknown>; reply: PromiseWithResolvers<object> }[] = [];
+  ctx.molisWorkRequest = Object.assign((url: string, { method, body }: { method: string; body: Record<string, unknown> }) => {
+    if (url === "/state") return Promise.reject(new Error("session list unavailable"));
+    if (method === "POST" || method === "PATCH") {
+      const reply = Promise.withResolvers<object>();
+      writes.push({ path: url, method, body, reply });
+      return reply.promise;
+    }
     reads.push(url);
     return url.startsWith("/sessions/s?") ? earlier.promise : block.promise;
   }, { show: (_place: unknown, error: unknown) => failures.push(error) });
@@ -200,12 +205,16 @@ function switching() {
   const queued = q("[data-coding-queued]"), stop = queued.querySelectorAll("button")[0]!;
   assert.equal(stop.textContent, translate("coding.queued.stop-subtasks"));
   const start = (id: string): Promise<void> => openCodingItem(scope, id);
+  const pressControl = (selector: string): Promise<void> => {
+    const button = q(selector);
+    Object.assign(button, { closest: () => button, matches: (key: string) => key === selector });
+    return onClick(scope, { target: button });
+  };
   const results = async () => {
-    const button = { closest: () => button, matches: (selector: string) => selector === "[data-coding-results-open]", dataset: {} };
-    await onClick(scope, { target: button });
+    await pressControl("[data-coding-results-open]");
     assert.equal(scope.root.dataset.codingResults, "true");
   };
-  return { ...page, scope, onClick, s, start, results, q, reads, failures, commands, block, command, queued, stop, earlier,
+  return { ...page, scope, pressControl, s, start, results, q, reads, failures, writes, block, queued, stop, earlier,
     refresh: (): Promise<string> => readCurrent(scope) };
 }
 
@@ -226,7 +235,7 @@ test("opening results while the new session loads or after it fails never offers
   accept.dispatchEvent(new Event("click"));
   page.stop.dispatchEvent(new Event("click"));
   assert.equal(page.posts.length, 0);
-  assert.equal(page.commands.length, 0);
+  assert.equal(page.writes.length, 0);
   page.block.reject(new Error("new session unavailable"));
   await pending;
   assert.ok(page.failures.length);
@@ -265,7 +274,7 @@ test("the page cannot act for another session even before the old controls are d
   page.button().dispatchEvent(new Event("click"));
   page.stop.dispatchEvent(new Event("click"));
   assert.deepEqual(page.posts, []);
-  assert.deepEqual(page.commands, []);
+  assert.deepEqual(page.writes, []);
 });
 
 test("late rework and queue replies do not write into a newly selected session", async () => {
@@ -273,12 +282,12 @@ test("late rework and queue replies do not write into a newly selected session",
   page.edit("A");
   page.button("coding.sub.rework").dispatchEvent(new Event("click"));
   page.stop.dispatchEvent(new Event("click"));
-  assert.deepEqual(page.commands, ["/sessions/s/queued"]);
+  assert.deepEqual(page.writes.map(w => [w.method, w.path]), [["POST", "/sessions/s/queued"]]);
   assert.equal(page.posts.length, 1);
   const pending = page.start("next");
   if (!page.reads.length) await pending;
   page.reply.resolve();
-  page.command.resolve({});
+  page.writes[0]!.reply.resolve({});
   await setImmediate();
   assert.deepEqual(page.rework, []);
   assert.deepEqual(page.messages, []);
@@ -299,18 +308,9 @@ function headerPage() {
   mountComposer(scope);
   const priority = q("[data-coding-priority]");
   renderPriority(scope, "s", false);
-  const writes: { path: string; on: boolean; reply: PromiseWithResolvers<object> }[] = [];
-  const ask = ctx.molisWorkRequest;
-  ctx.molisWorkRequest = Object.assign((path: string, options: { method: string; body: { on: boolean } }) => {
-    if (path === "/state") return Promise.reject(new Error("session list unavailable"));
-    if (options.method !== "POST") return ask(path, options);
-    const reply = Promise.withResolvers<object>();
-    writes.push({ path, on: options.body.on, reply });
-    return reply.promise;
-  }, ask);
   const press = () => priority.dispatchEvent(new Event("click"));
   const loaded = (on: boolean) => renderPriority(scope, page.s.current, on);
-  return { ...page, priority, press, loaded, writes };
+  return { ...page, priority, press, loaded };
 }
 
 test("the old priority command is unavailable while the next read is pending and after it fails", async () => {
@@ -325,7 +325,7 @@ test("the old priority command is unavailable while the next read is pending and
   page.loaded(true);
   assert.ok(!page.priority.disabled);
   page.press();
-  assert.deepEqual(page.writes.map(write => [write.path, write.on]), [["/sessions/next/priority", false]]);
+  assert.deepEqual(page.writes.map(write => [write.method, write.path, write.body.on]), [["POST", "/sessions/next/priority", false]]);
   page.writes[0]!.reply.resolve({ priority: false, notified: [] });
   await setImmediate();
   assert.equal(page.priority.getAttribute("aria-checked"), "false");
@@ -342,7 +342,7 @@ for (const saved of [true, false]) {
     page.loaded(false);
     assert.ok(!page.priority.disabled);
     page.press();
-    assert.deepEqual(page.writes.map(write => write.path), ["/sessions/s/priority", "/sessions/next/priority"]);
+    assert.deepEqual(page.writes.map(write => [write.method, write.path]), [["POST", "/sessions/s/priority"], ["POST", "/sessions/next/priority"]]);
     if (saved) page.writes[0]!.reply.resolve({ priority: true, notified: [], paths: [] });
     else page.writes[0]!.reply.reject(new Error("old write failed"));
     await setImmediate();
@@ -392,30 +392,23 @@ test("a priority request with a lost reply checks the mark without repeating the
 });
 
 function titles() {
-  const page = headerPage(), { scope, ctx, onClick, q } = page;
-  const changes: string[] = [], tabs: string[] = [], reply = Promise.withResolvers<object>();
-  const ask = ctx.molisWorkRequest;
-  ctx.molisWorkRequest = Object.assign((path: string, options: { method: string; body: { title: string } }) => {
-    if (options.method !== "PATCH") return ask(path, options);
-    changes.push(options.body.title);
-    return reply.promise;
-  }, ask);
+  const page = headerPage(), { scope, q, writes } = page;
+  const tabs: string[] = [];
   Object.assign(scope.host, { openItem: (_plugin: string, id: string, name: string) => tabs.push(id + ": " + name) });
   const title = q("[data-coding-title]"), status = q("[data-coding-status]");
   title.textContent = "Original";
-  const button = q("[data-coding-rename]");
-  Object.assign(button, { closest: () => button, matches: (selector: string) => selector === "[data-coding-rename]" });
   const editTitle = async () => {
-    await onClick(scope, { target: button });
-    return button.next!;
+    await page.pressControl("[data-coding-rename]");
+    return q("[data-coding-rename]").next!;
   };
   const rename = async () => {
     const input = await editTitle();
     input.value = "New title 🦊";
     input.dispatchEvent(new Event("blur"));
+    assert.deepEqual(writes.map(w => [w.method, w.path, w.body.title]), [["PATCH", "/sessions/s", "New title 🦊"]]);
   };
-  const saved = () => reply.resolve({ session: { session_id: "s", title: "New title 🦊", untitled: false } });
-  return { ...page, changes, tabs, rename, title, status, editTitle, saved, failed: () => reply.reject(new Error("save failed")) };
+  const saved = () => writes[0]!.reply.resolve({ session: { session_id: "s", title: "New title 🦊", untitled: false } });
+  return { ...page, tabs, rename, title, status, editTitle, saved };
 }
 
 test("a saved session name survives a failed list refresh and reopening the editor", async () => {
@@ -424,7 +417,6 @@ test("a saved session name survives a failed list refresh and reopening the edit
   await page.rename();
   page.saved();
   await setImmediate();
-  assert.deepEqual(page.changes, ["New title 🦊"]);
   assert.equal(page.failures.length, 1);
   assert.equal(page.title.textContent, "New title 🦊");
   assert.equal(page.s.read.title, "New title 🦊");
@@ -436,9 +428,8 @@ test("a saved session name survives a failed list refresh and reopening the edit
 test("a failed name write restores the original name and reports the words that did not save", async () => {
   const page = titles();
   await page.rename();
-  page.failed();
+  page.writes[0]!.reply.reject(new Error("save failed"));
   await setImmediate();
-  assert.deepEqual(page.changes, ["New title 🦊"]);
   assert.equal(page.title.textContent, "Original");
   assert.ok(page.status.textContent.includes("New title 🦊"));
   assert.equal((await page.editTitle()).value, "Original");
@@ -461,27 +452,17 @@ test("a late save never relabels another session, even if its first read fails",
 });
 
 function archivePage() {
-  const page = headerPage(), { scope, ctx, onClick, q, s } = page;
-  const writes: { archived: boolean; path: string; reply: PromiseWithResolvers<object> }[] = [];
+  const page = headerPage(), { scope, s, writes } = page;
   const actions: (() => void)[] = [];
   const state = Object.assign(s, { archived: { read: true, rows: [] as { session_id: string }[], loading: false, next_cursor: null } });
-  const ask = ctx.molisWorkRequest;
-  ctx.molisWorkRequest = Object.assign((path: string, options: { method: string; body: { archive: boolean } }) => {
-    if (options.method !== "PATCH") return ask(path, options);
-    const reply = Promise.withResolvers<object>();
-    writes.push({ archived: options.body.archive, path, reply });
-    return reply.promise;
-  }, ask);
   Object.assign(scope.host, { showToast: (_message: string, options: { undo(): void }) => actions.push(options.undo) });
-  const button = q("[data-coding-archive]");
-  Object.assign(button, { closest: () => button, matches: (selector: string) => selector === "[data-coding-archive]" });
-  const archive = (): Promise<void> => onClick(scope, { target: button });
+  const archive = () => page.pressControl("[data-coding-archive]");
   const complete = (index: number) => {
     const write = writes[index]!;
-    write.reply.resolve({ session: { session_id: "s", title: "Original", state: "idle", archived: write.archived, updated_at: new Date().toISOString() } });
+    write.reply.resolve({ session: { session_id: "s", title: "Original", state: "idle", archived: write.body.archive, updated_at: new Date().toISOString() } });
   };
   const lists = () => [state.state.sessions, state.archived.rows].map(rows => Array.from(rows, row => row.session_id));
-  return { ...page, archive, actions, complete, writes, lists };
+  return { ...page, archive, actions, complete, lists };
 }
 
 test("archive and undo keep the confirmed session list and the unsubmitted draft when both list refreshes fail", async () => {
@@ -495,7 +476,7 @@ test("archive and undo keep the confirmed session list and the unsubmitted draft
   assert.deepEqual(page.lists(), [["next"], ["s"]]);
   page.actions[0]!();
   page.actions[0]!();
-  assert.deepEqual(page.writes.map(write => [write.path, write.archived]), [["/sessions/s", true], ["/sessions/s", false]]);
+  assert.deepEqual(page.writes.map(write => [write.method, write.path, write.body.archive]), [["PATCH", "/sessions/s", true], ["PATCH", "/sessions/s", false]]);
   page.complete(1);
   await setImmediate();
   assert.equal(page.failures.length, 2);

@@ -110,10 +110,15 @@ function createFeedPage(host: FeedHost, refreshErrors: WeakSet<object>) {
       if (!scope.alive || !scope.visible || isAbortError(error)) return;
       if (element?.isConnected) molisWorkRequest.show(element, error);
       else {
-        const message = error && typeof error === "object" && refreshErrors.has(error)
-          ? uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + molisWorkRequest.text(error)
-          : molisWorkRequest.text(error);
-        host.showToast(message, true);
+        const reason = molisWorkRequest.text(error);
+        if (!error || typeof error !== "object" || !refreshErrors.has(error)) return host.showToast(reason, true);
+        const kept = uiText.text("feed.factory.list-refresh-failed-input-kept");
+        const notice = page.q("[data-feed-refresh-error]");
+        if (!notice || page.panel !== "messages" || root.dataset.expanded === "true") return host.showToast(kept + " " + reason, true);
+        const note = page.q("[data-feed-entry-id]") ? uiText.text("feed.factory.previous-list") : kept;
+        page.q("[data-feed-read-reason]", notice)!.textContent = note + " " + reason;
+        notice.hidden = false;
+        for (const node of page.all("[data-feed-empty],[data-feed-result-count]")) node.hidden = true;
       }
     },
   };

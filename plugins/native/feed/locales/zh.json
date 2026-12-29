@@ -384,6 +384,7 @@
     "feed.run.source-unavailable": "暂时无法连接到该来源，已有消息均已保留，请稍后再试。",
     "feed.run.search-quota": "内置搜索的免费额度已用完。已有内容仍保留。请到「设置 › 外部连接」切换搜索服务，或用自己的密钥连接服务后再拉取。",
     "feed.factory.list-refresh-failed-input-kept": "列表刷新失败，你填写的内容已保留。",
+    "feed.factory.previous-list": "列表刷新失败，仍显示上次的结果。你填写的内容已保留。",
     "feed.sources.pull-failed-reason": "拉取失败。{reason}",
     "feed.sources.source-added": "来源已添加。",
     "feed.sources.source-added-pull-schedule-wasn-t-saved": "来源已添加，拉取计划未保存。",

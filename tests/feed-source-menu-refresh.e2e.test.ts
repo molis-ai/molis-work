@@ -226,16 +226,16 @@ for (const plugin of ['feed', 'inbox'] as const) {
       window.failRead = true;
       await window.notifyPageRefresh();
     })()`);
-    if (plugin === "inbox") {
-      // A background failure stays with the list so it cannot displace the workbench's Undo.
-      const kept = pageText("zh", "inbox")("inbox.client.list-refresh-failed-input-kept");
-      await frame.waitFor(`(() => {
-        const notice = document.querySelector("[data-inbox-refresh-error]");
-        return notice?.checkVisibility() && notice.textContent.includes(${JSON.stringify(kept)});
-      })()`);
-    } else {
-      await b.waitFor("document.querySelector('[data-toast].is-error[data-mw-state=failed]')?.textContent.trim().length > 0");
-    }
+    // A background failure stays with the list so it cannot displace the workbench's Undo.
+    const notice = plugin === 'feed' ? '[data-feed-refresh-error]' : '[data-inbox-refresh-error]';
+    const kept = plugin === 'inbox' ? pageText("zh", "inbox")("inbox.client.list-refresh-failed-input-kept")
+      : await frame.evaluate("!!document.querySelector('[data-feed-entry-id]')")
+        ? pageText("zh", "feed")("feed.factory.previous-list")
+        : pageText("zh", "feed")("feed.factory.list-refresh-failed-input-kept");
+    await frame.waitFor(`(() => {
+      const node = document.querySelector("${notice}");
+      return node?.checkVisibility() && node.textContent.includes(${JSON.stringify(kept)});
+    })()`);
     assert.equal(await frame.evaluate(`document.querySelector('${selector}') === window.retainedList && window.retainedList.isConnected`), true);
     assert.equal(await frame.evaluate(`(async () => {
       window.failRead = false;
@@ -243,7 +243,24 @@ for (const plugin of ['feed', 'inbox'] as const) {
       await window.notifyPageRefresh();
       return window.successfulReads > before && !!document.querySelector('${selector}');
     })()`), true);
-    if (plugin === "inbox") assert.equal(await frame.evaluate("document.querySelector('[data-inbox-refresh-error]').hidden"), true);
+    assert.equal(await frame.evaluate(`document.querySelector('${notice}').hidden`), true);
+    if (plugin === 'feed') {
+      await frame.evaluate(`(() => {
+        window.failRead = true;
+        const search = document.querySelector('[data-feed-search]');
+        search.value = "物流 3";
+        search.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      })()`);
+      await frame.waitFor(`document.querySelector('[data-feed-retry-list]')?.checkVisibility()
+        && !document.querySelector('[data-feed-empty]').checkVisibility()
+        && !document.querySelector('[data-feed-result-count]').checkVisibility()`);
+      const before = await frame.evaluate<number>("window.failRead = false; window.successfulReads");
+      await frame.click('[data-feed-retry-list]');
+      await frame.waitFor(`window.successfulReads > ${before} && document.querySelector('[data-feed-refresh-error]').hidden
+        && document.querySelector('[data-feed-search]').value === '物流 3'
+        && document.querySelector('[data-feed-result-count]').checkVisibility()
+        && document.querySelector('[data-feed-no-results]').checkVisibility()`);
+    }
     assert.equal(await b.evaluate('document.body === window.ownerBeforeRefresh'), true);
   });
 }

@@ -444,6 +444,7 @@
     "feed.run.source-unavailable": "The source is temporarily unavailable. Your existing messages are intact — try again in a moment.",
     "feed.run.search-quota": "The built-in search has reached its free limit. Existing items are unchanged. In Settings › External connections, switch providers or connect one using your own key, then pull again.",
     "feed.factory.list-refresh-failed-input-kept": "Couldn’t refresh the list. Your input has been kept.",
+    "feed.factory.previous-list": "Couldn’t refresh the list. These are the previous results. Your input is still here.",
     "feed.sources.pull-failed-reason": "Pull failed. {reason}",
     "feed.sources.source-added": "The source was added.",
     "feed.sources.source-added-pull-schedule-wasn-t-saved": "The source was added. Its pull schedule wasn’t saved.",

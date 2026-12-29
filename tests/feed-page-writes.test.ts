@@ -154,7 +154,7 @@ const words = { text: (key: string, args?: Record<string, unknown>) => args ? ke
 
 async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { capability_id: string }, input: Record<string, unknown>) => Promise<unknown> = async () => ({})) {
   const sent: Sent[] = [], toasts: string[] = [], named: string[][] = [];
-  const reads = { count: 0, failures: 0 }, opened: Array<{ id: string; panel: string }> = [];
+  const reads = { count: 0, failures: 0, filters: [] as string[] }, opened: Array<{ id: string; panel: string }> = [];
   const molisWorkRequest = Object.assign((url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => new Promise((resolve, reject) => {
     options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
     sent.push({ url, method: options.method ?? "GET", body: options.body, signal: options.signal, answer: resolve, refuse: reject });
@@ -194,8 +194,9 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
   const host = {
     root,
     scope: { alive: true, visible: true, signal: new AbortController().signal, assertCurrent: () => {}, own: () => () => {}, whenVisible: () => () => {} },
-    view: { initial: { data }, readData: async () => {
+    view: { initial: { data }, readData: async ({ input }: { input: { filter?: string } }) => {
       reads.count++;
+      if (input.filter) reads.filters.push(input.filter);
       if (reads.failures) { reads.failures--; throw new Error("offline"); }
       return { data };
     } },
@@ -226,6 +227,58 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
 }
 
 const syncButton = () => new Node("button", { "data-feed-source-sync": "source-1" });
+
+test("a failed search does not claim an empty result and retries the current filter, even when the last list was empty", async t => {
+  const search = new Node("input", { "data-feed-search": "" }), unread = new Node("button", { "data-feed-quick": "unread" });
+  const count = new Node("span", { "data-feed-result-count": "" });
+  const none = new Node("strong", { "data-feed-no-results": "" });
+  const empty = new Node("div", { "data-feed-empty": "" }, [none]);
+  const reason = new Node("span", { "data-feed-read-reason": "" }), retry = new Node("button", { "data-feed-retry-list": "" });
+  const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [reason, retry]);
+  const page = await feedPage(t, [new Node("div", { "data-feed-list": "" }, [search, unread, count, empty, error])]);
+  const before = page.reads.count;
+  page.reads.failures = 2;
+  search.value = "第 3 组";
+  for (const button of [unread, retry]) {
+    await page.click(button);
+    assert.equal(empty.hidden, true, "this query has not returned any results yet");
+    assert.equal(count.hidden, true);
+    assert.equal(error.hidden, false);
+    assert.ok(reason.textContent.includes("offline"));
+    assert.equal(retry.disabled, false);
+  }
+  await page.click(retry);
+  assert.equal(page.reads.count, before + 3);
+  assert.equal(page.reads.filters.length, before + 3);
+  for (const filter of page.reads.filters.slice(before)) {
+    assert.equal(JSON.parse(filter).unread, "true");
+    assert.equal(JSON.parse(filter).search, "第 3 组");
+  }
+  assert.equal(search.value, "第 3 组");
+  assert.equal(error.hidden, true);
+  assert.equal(count.hidden || empty.hidden || none.hidden, false, "the recovered empty result is visible");
+  assert.deepEqual(page.sent, []);
+  assert.deepEqual(page.toasts, []);
+});
+
+test("an earlier message stays readable during a failed filter change without being counted as a new match", async t => {
+  const search = new Node("input", { "data-feed-search": "" }), unread = new Node("button", { "data-feed-quick": "unread" });
+  const count = new Node("span", { "data-feed-result-count": "" });
+  const reason = new Node("span", { "data-feed-read-reason": "" });
+  const error = new Node("div", { "data-feed-refresh-error": "", hidden: "" }, [reason]);
+  const row = new Node("button", { "data-feed-entry-id": "old", "data-feed-entry-title": "Earlier" });
+  const pager = new Node("button", { "data-feed-page": "", hidden: "" });
+  const page = await feedPage(t, [new Node("div", { "data-feed-list": "" }, [search, unread, count, error, row, pager])]);
+  page.reads.failures = 1;
+  search.value = "later";
+  await page.click(unread);
+  assert.equal(error.hidden || row.hidden, false);
+  assert.equal(count.hidden, true);
+  assert.ok(reason.textContent.includes("offline"));
+  assert.equal(page.root.querySelector("[data-feed-entry-id]"), row);
+  assert.equal(row.dataset.feedEntryTitle, "Earlier");
+  assert.deepEqual(page.toasts, []);
+});
 
 test("a pull keeps running after the person opens another source, and its result is told and drawn", async t => {
   const button = syncButton(), page = await feedPage(t, [button]);

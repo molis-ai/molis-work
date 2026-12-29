@@ -277,11 +277,12 @@ export function createStageActions(
     }
     const attachment = target.closest<HTMLButtonElement>("[data-feed-attachment-action]");
     if (attachment) { await useAttachment(page, attachment); return; }
-    const pager = target.closest<HTMLButtonElement>("[data-feed-page]");
+    const pager = target.closest<HTMLButtonElement>("[data-feed-page],[data-feed-retry-list]");
     if (pager) {
-      if (pager.disabled || !pager.dataset.feedPage) return;
+      const retry = pager.hasAttribute("data-feed-retry-list");
+      if (pager.disabled || !retry && !pager.dataset.feedPage) return;
       pager.disabled = true;
-      try { await page.refresh("more"); } finally { if (pager.isConnected) pager.disabled = false; }
+      try { await page.refresh(retry ? undefined : "more"); } finally { if (pager.isConnected) pager.disabled = false; }
       return;
     }
     if (target.closest("[data-feed-collapse]")) {

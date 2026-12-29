@@ -61,6 +61,8 @@ ${F} .feed-source-tabs button[aria-current] { color: var(--ink); border-bottom-c
 
 /* Two full-page views. The shared stage keeps the list in place while the article is open. */
 ${F} .feed-list > [data-feed-page] { align-self: center; }
+${F} [data-feed-refresh-error]:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0; color: var(--danger); }
+${F} [data-feed-read-reason] { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 ${F} .feed-list .mw-page-head__actions { max-width: 100%; flex-wrap: wrap; }
 @container mw-page-head (min-width: 600px) {
   ${F} .feed-list .mw-page-head__search { inline-size: 202px; }

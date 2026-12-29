@@ -204,11 +204,15 @@ export function createFeedRefresh(
     if (batch.more) input.page_size = String(Number(input.page_size) + FEED_PAGE_SIZE);
     const next = await refreshSurface(host, input, signal).catch(error => {
       check();
-      if (error && typeof error === "object") refreshErrors.add(error);
+      // A failed next page still has a valid list and its own "show more" button.
+      if (!batch.more && error && typeof error === "object") refreshErrors.add(error);
       throw error;
     });
     await page.unpressed();
     check();
+    // An identical successful read also restores the count and any genuine empty result.
+    const notice = page.q("[data-feed-refresh-error]");
+    if (notice && !notice.hidden) { notice.hidden = true; stage.filter(); }
     drawn = await applySurfaceRefresh(host, page, stage, rules, setDrawingSignal, batch, next, subjects, signal, check, drawn);
   };
 

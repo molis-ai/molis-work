@@ -133,10 +133,10 @@ function applyStageFilter(
   });
   const body = q("[data-feed-rows]");
   if (!q("[data-feed-page]")) rows.sort((a, b) => sort === "source" ? (a.dataset.feedEntrySource || "").localeCompare(b.dataset.feedEntrySource || "") : sort === "title" ? (a.dataset.feedEntryTitle || "").localeCompare(b.dataset.feedEntryTitle || "") : sort === "oldest" ? (a.dataset.feedEntryTime || "").localeCompare(b.dataset.feedEntryTime || "") : (b.dataset.feedEntryTime || "").localeCompare(a.dataset.feedEntryTime || "")).forEach(row => body?.append(row.closest("[data-feed-item-wrap]") || row));
-  const count = q("[data-feed-result-count]");
-  if (count) count.textContent = uiText.text("feed.stage.count-count", { count: visible.length });
+  const count = q("[data-feed-result-count]"), failed = q("[data-feed-refresh-error]")?.hidden === false;
+  if (count) { count.hidden = failed; count.textContent = uiText.text("feed.stage.count-count", { count: visible.length }); }
   const empty = q("[data-feed-empty]");
-  if (empty) empty.hidden = visible.length > 0;
+  if (empty) empty.hidden = failed || visible.length > 0;
   if (state.selected && !visible.some(row => row.dataset.feedEntryId === state.selected)) collapse();
   const first = visible.find(row => row.dataset.feedEntryId === state.selected) || visible[0];
   rows.forEach(row => row.tabIndex = row === first ? 0 : -1);

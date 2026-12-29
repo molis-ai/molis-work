@@ -921,7 +921,7 @@ test("UXP-13 attachment: late partial-read failure after confirmation leaves onl
   assert.equal(page.cards[0]?.title, page.text("workbench.placement.linked-to-target", { noun: "Goal", target: "a  # | 🔵" }));
 });
 
-async function matterPage(t: import("node:test").TestContext, answer?: (path: string, body: Record<string, unknown>) => Promise<unknown>) {
+function mockMatterDom(t: import("node:test").TestContext) {
   resetEnv();
   const noop = () => {};
   const provide = (target: object, properties: Record<string, unknown>) => {
@@ -941,6 +941,49 @@ async function matterPage(t: import("node:test").TestContext, answer?: (path: st
   });
   provide(doc, { head: doc.createElement("head"), createElementNS: (_ns: string, tag: string) => doc.createElement(tag) });
   provide(FakeElement.prototype, { getAnimations: () => [], showPopover: noop, hidePopover: noop });
+  return { noop, provide };
+}
+
+test("MLC-06 an open project chooser updates a renamed suffix and keeps the project selected", async t => {
+  const { noop, provide } = mockMatterDom(t);
+  const make = doc.createElement.bind(doc);
+  provide(doc, { createElement: (tag: string) => {
+    const node = make(tag);
+    Object.assign(node.style, { setProperty: noop });
+    return Object.defineProperty(node, "firstChild", { get: () => node.firstElementChild });
+  } });
+  provide(globalThis, {
+    DOMRect: class {
+      constructor(readonly left: number, readonly top: number, readonly width: number, readonly height: number) {}
+      get bottom() { return this.top + this.height; }
+      get right() { return this.left + this.width; }
+    },
+    getComputedStyle: () => ({ paddingLeft: "12px", paddingRight: "12px" }),
+  });
+  const { createAwayScene } = await import("../apps/workbench/src/browser/matters/away-scene.js");
+  const root = Object.assign(doc.createElement("main"), { clientWidth: 600, clientHeight: 900 });
+  root.innerHTML = '<div class="mt-canvas"><div class="mt-head"></div><div class="mt-face"></div></div>';
+  doc.body.append(root);
+  let name = "Launch · Draft 🟢";
+  const chooser = createAwayScene({
+    view: on => ({ names: [{ id: "proj", name, mark: "Saved", joined: false, on: on === "proj" }], says: [], actions: "" }),
+    join: async () => assert.fail("a rename never joins a project"), settings: noop,
+  });
+  chooser.painted(root as never);
+  chooser.open();
+  assert.equal(root.querySelector(".mt-scene-word")!.textContent, name);
+  name = "Launch · Release 🟢";
+  chooser.painted(root as never);
+  const row = root.querySelector('[data-mt-scene-of="proj"]')!;
+  assert.equal(row.querySelector(".mt-scene-word")!.textContent, name);
+  assert.equal(row.getAttribute("aria-label"), name + " · Saved");
+  assert.equal(row.getAttribute("aria-pressed"), "true");
+  assert.equal(doc.activeElement, row);
+  chooser.left();
+});
+
+async function matterPage(t: import("node:test").TestContext, answer?: (path: string, body: Record<string, unknown>) => Promise<unknown>) {
+  const { noop } = mockMatterDom(t);
   const { createMatters } = await import("../apps/workbench/src/browser/matters/entry.js");
   const subject = { kind: "document", id: "same" };
   const source = { surface: "pages", id: "same", title: "Source" };

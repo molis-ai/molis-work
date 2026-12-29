@@ -65,9 +65,11 @@ export function createAwayScene(ports: AwayScenePorts) {
     let view = ports.view(on);
     if (!view.names.some(one => one.id === on)) { on = view.names.find(one => !one.joined)?.id ?? view.names[0]?.id ?? ""; view = ports.view(on); }
     const held = scene.contains(document.activeElement) ? document.activeElement as HTMLElement : null, wasOn = held?.closest<HTMLElement>("[data-mt-scene-of]")?.dataset.mtSceneOf, inActs = Boolean(held?.closest(".mt-scene-acts"));
-    if (!scene.firstChild || JSON.stringify(names().map(one => [one.dataset.mtSceneOf, one.getAttribute("aria-label")?.split(" · ")[0]])) !== JSON.stringify(view.names.map(({ id, name }) => [id, name.split(" · ")[0]]))) {
+    const previous = names();
+    if (!scene.firstChild || previous.length !== view.names.length || view.names.some(({ id, name }, index) =>
+      previous[index]?.dataset.mtSceneOf !== id || previous[index]?.dataset.name !== name)) {
       scene.innerHTML = renderAwayScene(view);
-      for (const { id, name } of view.names) { const its = nameOf(id)!; its.style.setProperty("--n", String(setLetters(its.querySelector(".mt-scene-word")!, name, { word: "mt-scene-letters", letter: "mt-scene-letter" }))); }
+      for (const { id, name } of view.names) { const its = nameOf(id)!; its.dataset.name = name; its.style.setProperty("--n", String(setLetters(its.querySelector(".mt-scene-word")!, name, { word: "mt-scene-letters", letter: "mt-scene-letter" }))); }
     } else {
       for (const one of view.names) { const its = nameOf(one.id)!; its.setAttribute("aria-pressed", String(one.on)); its.tabIndex = one.on ? 0 : -1; its.setAttribute("aria-label", `${one.name} · ${one.mark}`); its.toggleAttribute("data-joined", one.joined);
         const mark = its.querySelector("small")!, words = renderAwayMark(one); if (mark.dataset.drawn !== words) { mark.innerHTML = words; mark.dataset.drawn = words; } }

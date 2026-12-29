@@ -3766,7 +3766,7 @@ for (const swap of [true, false]) test("Skill picks redo just this turn without 
   assert.deepEqual(page.writes, []);
 });
 
-async function linkedSkillDirectory(t: import("node:test").TestContext, project = "p", duplicate = false) {
+async function linkedSkillDirectory(t: import("node:test").TestContext, project = "p", issue?: string) {
   const { provide } = mockMatterDom(t);
   const { renderKitSettings } = await import("../apps/workbench/src/settings-capability-tabs.js");
   const origin = "http://localhost";
@@ -3789,6 +3789,9 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const hostRef = { source: { kind: "plugin", plugin_id: "team" }, skill_id: "review", install_id: "host:team" };
   const skill = (ref: typeof hostRef) => ({ ref, name: "Review", pack: { title: "Notes", plugin_id: ref.source.plugin_id, scope: "home" }, state: "auto" });
   const shared = { ...common, source, key: "review", pack: "plugin:shared", kind: "skill", name: "Review", skill: skill(ref) };
+  const duplicate = issue === "ambiguous";
+  if (issue === "scope") shared.scope = "project";
+  if (issue === "source") shared.skill.pack.plugin_id = "other";
   const entries = [
     { ...common, source: builtin, pack: "system:builtin", kind: "role", name: "Assistant", key: "role", ref: { kind: "assistant" }, role: { host_tools: [] } },
     { ...common, source: builtin, pack: "system:builtin", kind: "prompt", name: "Instructions", key: "instructions", ref: { owner_id: "builtin", prompt_id: "instructions" }, prompt: { edited: false, use: "agent", roles: [] } },
@@ -3901,4 +3904,52 @@ test("Project kit links preserve an unsaved prompt, its pending save and later t
   await ui.open();
   assert.equal(ui.pages.length, 2);
   assert.deepEqual(ui.selected, [{ ref: ui.ref, project: "p" }]);
+});
+
+for (const project of ["p", "personal"]) test("Skill picks open the exact Skill in the settings directory of " + project, async t => {
+  const ui = await linkedSkillDirectory(t, project);
+  const { mountSkillPicks } = await import("../apps/workbench/src/browser/skill-picks.js");
+  const ref = project === "p" ? ui.ref : ui.hostRef;
+  const paths: string[] = [];
+  requestHandler = async path => {
+    paths.push(path);
+    return { skills: [ui.ref, ui.hostRef].map(ref => ({ ref, name: "Review", state: "auto", availability: { available: true }, pack: { title: "Tools" } })) };
+  };
+  mountSkillPicks({ project, card: () => assert.fail("The link does not change usage") });
+  doc.dispatchEvent(new FakeEvent("molis:skill-pick-open", { detail: { reply: "r", consumer: "assistant",
+    picks: [{ ref, name: "Review", picked: "auto" }], index: 0, box: { x: 0, y: 0, width: 0, height: 0 } } }));
+  await flush();
+  const view = doc.querySelectorAll("[data-skill-why-action]").find(item => item.textContent.includes("View this Skill in Settings"));
+  assert.ok(view);
+  view.click();
+  await flush();
+  assert.deepEqual(paths, ["/projects/" + project + "/api/skills/list"]);
+  assert.deepEqual(ui.selected, [{ ref, project }]);
+  assert.deepEqual(ui.pages, [(project === "p" ? ui.address : ui.kit + "?install=host%3Ateam&skill=review") + "&embed=1"]);
+  assert.equal(ui.root().querySelector("[data-kit-act=pack][aria-current=true]")!.dataset.kitV,
+    project === "p" ? "plugin:shared" : "system:builtin");
+});
+
+for (const issue of ["missing", "repeated", "ambiguous", "mixed", "source", "scope"]) test("Kit links leave the choice to the person when " + issue, async t => {
+  const ui = await linkedSkillDirectory(t, "p", issue);
+  await ui.open(issue === "missing" ? ui.kit + "?install=removed&skill=review" : ui.address +
+    (issue === "repeated" ? "&skill=missing" : issue === "mixed" ? "&role=user&owner=id" : ""));
+  assert.deepEqual(ui.selected, []);
+  assert.equal(ui.root().querySelectorAll("[data-kit-act=pack][aria-current=true]").length, 0);
+  assert.ok(ui.root().querySelector("[data-kit-notice]")!.textContent.includes("Choose a Skill from the list"));
+  ui.root().querySelector("[data-kit-act=pack]")!.click();
+  await flush();
+  ui.root().querySelector("[data-kit-act=item][data-kit-v=builtin]")!.click();
+  await flush();
+  assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
+});
+
+test("Kit links still open the requested Skill after the first catalog read fails", async t => {
+  const ui = await linkedSkillDirectory(t);
+  ui.fail();
+  await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
+  assert.deepEqual(ui.selected, []);
+  ui.root().querySelector("[data-kit-act=retry]")!.click();
+  await flush();
+  assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
 });

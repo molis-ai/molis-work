@@ -486,11 +486,11 @@ test("PR-35 P1-43 S3-3-P1-14 a drawn block reads what the page holds and takes n
     "initial surface_text grant released on dispose");
 });
 
-test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-settings-path instead of full navigation", async t => {
+for (const handled of [true, false]) test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-settings-path, handled " + handled, async t => {
   const { doc, assigned, setGlobal } = installFakeDom(t);
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const entry = {
-    ref: { install_id: "inst-1", skill_id: "skill-1" },
+    ref: { source: { kind: "plugin", plugin_id: "agent" }, install_id: handled ? "inst-1" : "host:agent", skill_id: "skill-1" },
     name: "My Skill",
     description: "Helps",
     when_to_use: "When needed",
@@ -506,7 +506,7 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
   const dispatched: FakeEvent[] = [];
   doc.addEventListener("molis-work:open-settings-path", event => {
     dispatched.push(event);
-    event.preventDefault();
+    if (handled) event.preventDefault();
   });
 
   doc.dispatchEvent(new FakeEvent("molis:skill-pick-open", {
@@ -531,8 +531,10 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
   popBody.dispatchEvent(Object.assign(new FakeEvent("click"), { target: btn }));
 
   assert.equal(dispatched.length, 1, "dispatches molis-work:open-settings-path");
-  assert.equal((dispatched[0]!.detail as { href: string }).href, "http://127.0.0.1:4321/projects/proj-1/settings/kit");
-  assert.equal(assigned.length, 0, "does not call location.assign when settings overlay handles the event");
+  const href = "http://127.0.0.1:4321/projects/proj-1/settings/kit?install=" + (handled ? "inst-1" : "host%3Aagent") + "&skill=skill-1";
+  assert.equal((dispatched[0]!.detail as { href: string }).href, href);
+  if (handled) assert.equal(assigned.length, 0, "does not call location.assign when settings overlay handles the event");
+  else assert.deepEqual(assigned, [href]);
   assert.equal(pop!.open, false, "popover closes before opening settings overlay");
 });
 

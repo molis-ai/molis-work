@@ -8014,6 +8014,7 @@
     "workbench.kit.prompt-saved-earlier": "{result} その後の編集はまだ保存されていません。",
     "workbench.kit.prompt-saved-refresh-failed": "プロンプトを更新しましたが、AI キットの一覧を更新できませんでした。",
     "workbench.kit.finish-editing": "入力内容はそのままです。編集を終えてからリンクを開いてください。",
+    "workbench.kit.skill-not-found": "リンク先のスキルを特定できませんでした。一覧からスキルを選んでください。",
     "workbench.kit.reading": "AI キットを読み込んでいます…",
     "workbench.kit.recent-days": "直近{n}日間の記録のみを集計します。",
     "workbench.kit.recent-records": "各項目は直近{n}件の記録のみ保持されるため、これは総数ではありません。",

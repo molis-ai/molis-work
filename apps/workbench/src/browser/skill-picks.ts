@@ -128,7 +128,12 @@ export function mountSkillPicks(ports: Ports): void {
           { label: uiText.text("workbench.skill-picks.turn-off"), detail: uiText.text("workbench.skill-picks.turn-off-detail"), run: () => void setState(entry, "off", false) },
           // Everything else about the Skill (its text, its files, who published it) is on the 「能力包」 page, not copied here.
           { label: uiText.text("workbench.skill-picks.details"), run: () => {
-            const href = new URL((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit", location.origin).href;
+            const target = new URL((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit", location.origin);
+            if (ports.project) {
+              target.searchParams.set("install", entry.ref.install_id);
+              target.searchParams.set("skill", entry.ref.skill_id);
+            }
+            const href = target.href;
             close();
             if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
           } }] }] : [])]);

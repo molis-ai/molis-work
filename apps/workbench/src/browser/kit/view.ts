@@ -340,6 +340,7 @@ export function skillOuter(entry: KitEntry): string {
 export interface View {
   pack?: string;
   item?: string;
+  missingSkill?: boolean;
   from?: string;
   query: string;
   kind: KitKind | "all";

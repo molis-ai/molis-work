@@ -205,7 +205,7 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     return;
   }
   const packs = packViews(rt.kit, view, pluginsHref).shown();
-  if (packs.length && !packs.some(pack => pack.pack_id === view.pack)) { view.pack = packs[0]!.pack_id; view.item = undefined; }
+  if (!view.missingSkill && packs.length && !packs.some(pack => pack.pack_id === view.pack)) { view.pack = packs[0]!.pack_id; view.item = undefined; }
   const { entry, html } = kitMarkup(rt.kit, view, pluginsHref, packs, rt.entering, writing.asking());
   const editor = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");
   const active = editor?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
@@ -298,7 +298,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const pluginsHref = `/projects/${encodeURIComponent(project || "personal")}/settings/plugins`;
   const view: View = { query: "", kind: "all", group: "all", detail: false };
   const link = (page ?? { address: () => new URL(location.href) }).address().searchParams;
-  let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
+  let followLink = Boolean(link.has("skill") || link.get("owner") && link.get("role"));
   let turn = 0;
   setSkillScenes([]);
 
@@ -317,6 +317,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     writing: null!, say, fail,
     open(pack?: string, item?: string, from?: string) {
       const nextPack = pack ?? view.pack;
+      view.missingSkill = false;
       if (nextPack !== view.pack || item !== view.item) rt.savedPrompt = undefined;
       view.pack = nextPack; view.item = item; view.from = from; view.detail = true; rt.entering = true;
     },
@@ -331,8 +332,12 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
         if (prompt && !root.contains(prompt)) return;
         if (followLink) {
           followLink = false;
-          const selected = linkedKitEntry(catalog, link);
+          const selected = linkedKitEntry(catalog, link, project);
           if (selected) rt.open(selected.pack, selected.key);
+          else if (link.has("skill")) {
+            view.missingSkill = true;
+            say(readText("workbench.kit.skill-not-found"), "danger");
+          }
           else say(readText("workbench.automation.item-changed"), "danger");
         }
       } catch (cause) {
@@ -435,7 +440,7 @@ function kitMarkup(kit: Kit, view: View, pluginsHref: string, packs: KitCatalog[
   const entry = pack && view.item && !writing ? kit.byKey.get(view.item) : undefined;
   const clear = view.query ? button(readText("workbench.chooser.clear-search"), { icon: "x", attrs: act("clear-q") }) : view.kind !== "all" ? button(readText("workbench.kit.show-all-kinds"), { attrs: act("clear-k") }) : view.group !== "all" ? button(readText("workbench.kit.show-all-states"), { attrs: act("clear-g") }) : "";
   const list = packs.length ? `<ul class="mw-items">${packs.map(packRow).join("")}</ul>` : `<p class="kit-inline-empty">${esc(readText("workbench.kit.no-matches"))}${clear}</p>`;
-  const right = writing ?? (pack ? (entry ? itemDetail(pack, entry) : packDetail(pack))
+  const right = writing ?? (pack ? (entry ? itemDetail(pack, entry) : packDetail(pack)) : view.missingSkill && packs.length ? ""
     : renderEmpty({ icon: "search", title: readText("workbench.kit.no-matches"), body: readText("workbench.kit.try-other-search"), action: clear ? `<div class="kit-chips">${clear}</div>` : "" }));
   return { entry, html: `${summary(packs)}${onlyBuiltin()}<div class="mw-list-detail" data-sticky-detail${view.detail && (pack || writing) ? " data-detail" : ""}><div class="mw-list-detail__body"><section class="mw-list-detail__list" aria-label="${esc(readText("workbench.kit.title"))}">${list}</section><section class="mw-list-detail__detail kit-detail${entering ? " is-entering" : ""}"${entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText(entry ? "workbench.kit.entry-detail" : "workbench.kit.title"))}">${right}</section></div></div>` };
 }

@@ -8758,6 +8758,7 @@
     "workbench.kit.prompt-saved-earlier": "{result} Your later edits are still unsaved.",
     "workbench.kit.prompt-saved-refresh-failed": "Prompt updated. Couldn’t refresh the AI kit list.",
     "workbench.kit.finish-editing": "Your edits are still here. Finish editing before opening the link.",
+    "workbench.kit.skill-not-found": "Couldn’t identify the linked Skill here. Choose a Skill from the list.",
     "workbench.kit.reading": "Loading AI kits…",
     "workbench.kit.recent-days": {
       "plural_arg": "n",

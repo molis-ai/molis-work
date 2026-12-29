@@ -63,11 +63,18 @@ export const note = (text: string) => `<p class="kit-note">${esc(text)}</p>`;
 export interface Kit { catalog: KitCatalog; byKey: Map<string, KitEntry> }
 export const kitOf = (catalog: KitCatalog): Kit => ({ catalog, byKey: new Map(catalog.entries.map(entry => [entry.key, entry])) });
 /** A Skill link names the installation and the Skill as they are now; a role link names the Plugin (its `plugin_uuid`) and the role. */
-export function linkedKitEntry(catalog: KitCatalog, link: URLSearchParams): KitEntry | undefined {
-  const install = link.get("install");
-  return catalog.entries.find(entry => entry.source.kind === "plugin"
-    && (entry.kind === "skill" && entry.source.install_id === install && entry.skill.ref.skill_id === link.get("skill")
-      || entry.kind === "role" && entry.ref.kind === "plugin" && entry.ref.owner_id === link.get("owner") && entry.ref.role_id === link.get("role")));
+export function linkedKitEntry(catalog: KitCatalog, link: URLSearchParams, project: string): KitEntry | undefined {
+  if (!link.has("skill")) return catalog.entries.find(entry => entry.source.kind === "plugin"
+    && entry.kind === "role" && entry.ref.kind === "plugin" && entry.ref.owner_id === link.get("owner") && entry.ref.role_id === link.get("role"));
+  const install = link.get("install"), skill = link.get("skill");
+  if (!install || !skill || link.getAll("install").length !== 1 || link.getAll("skill").length !== 1 || link.has("owner") || link.has("role")) return;
+  const matches = catalog.entries.filter(entry => entry.kind === "skill" && entry.skill.ref.install_id === install && entry.skill.ref.skill_id === skill);
+  const entry = matches[0];
+  if (matches.length !== 1 || entry?.kind !== "skill" || entry.scope !== entry.skill.pack.scope || (!project && entry.scope === "project")) return;
+  const { source } = entry, owner = entry.skill.ref.source.plugin_id;
+  if (owner !== entry.skill.pack.plugin_id || !catalog.packs.some(pack => pack.pack_id === entry.pack && pack.skills.includes(entry.key))) return;
+  if (source.kind === "plugin" && source.install_id === install && source.plugin_id === owner) return entry;
+  if (source.kind === "system" && source.module === owner) return entry;
 }
 
 export const entriesOf = (kit: Kit, keys: readonly string[]) => keys.map(key => kit.byKey.get(key)).filter((entry): entry is KitEntry => Boolean(entry));

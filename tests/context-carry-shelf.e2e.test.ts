@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -15,7 +16,9 @@ async function withShelf(t: Parameters<typeof sideBySide>[0], items: readonly ob
   for (const item of items) await evaluate(`molisWorkRequest('/api/platform/shelf/${"entries" in item ? "folders" : "items"}', { body: ${JSON.stringify(item)} }).then(() => true)`);
   // The desktop app's way to its shell, in the window's own page; what it is asked is kept.
   if (desktop) await evaluate("(() => { globalThis.invoked = []; globalThis.__TAURI__ = { core: { invoke: (name, input) => { invoked.push([name, input]); return Promise.resolve(null); } } }; return true; })()");
-  await evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\"system.shelf\"]').click()");
+  const shelfKey = await evaluate<string>(`document.querySelector('[data-side-tools] [data-side-plugin^="system.shelf"]').dataset.sideTool`);
+  const openShelf = () => pressSideTool(b, shelfKey);
+  await openShelf();
   const side = await pluginFrameBrowser(t, b, undefined, OWNER), row = (name: string) => `[...document.querySelectorAll('[data-shelf-entry]')].find(item => item.dataset.shelfName === ${JSON.stringify(name)})`;
   await side.waitFor(`document.querySelectorAll('[data-shelf-entry]').length >= ${items.length}`);
   const inWindow = async (at: { x: number; y: number }) => {
@@ -36,12 +39,12 @@ async function withShelf(t: Parameters<typeof sideBySide>[0], items: readonly ob
     await side.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
     await side.click(selector);
   };
-  return { ...b, side, row, inWindow, press, strip, pick: pressed, click };
+  return { ...b, side, row, inWindow, press, strip, pick: pressed, click, openShelf };
 }
 const file = (filename: string, text: string) => ({ filename, bytes_base64: Buffer.from(text).toString("base64"), mime: "text/markdown" });
 const picture = { filename: "平面图.png", bytes_base64: PNG, mime: "image/png" };
 
-test("IM-09 a selected sentence in the open Shelf can be dragged to the discussion above it without sending", { timeout: 150_000 }, async t => {
+test("IM-09 selected words go to an open discussion and from the Shelf to the same draft without sending", { timeout: 150_000 }, async t => {
   const b = await withShelf(t, [file("复测.md", "第一轮通过。\n\n仅引用这一句。\n\n其他说明。")]);
   if (!b) return;
   const { evaluate, waitFor, side, mouse, carry } = b;
@@ -51,6 +54,31 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
     input.value = 'Lee'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }`);
   const input = "document.querySelector('[data-discussion-input]')", draft = "[data-discussion-form] .mw-disc-excerpt";
   await waitFor(`document.querySelector('[data-discussion-name-gate]').hidden && ${input}?.checkVisibility()`);
+  const undo = async () => {
+    await waitFor("document.querySelector('.placement-toast button')");
+    await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
+    await waitFor(`!document.querySelector('${draft}')`);
+    assert.equal(await evaluate("document.querySelectorAll('[data-discussion-messages] [data-message]').length"), 0);
+  };
+
+  // The main pane and the discussion are both visible. Drop directly on the actual input.
+  const selected = b.title.slice(0, 4);
+  const direct = await b.take(selected);
+  const finish = await evaluate<{ x: number; y: number }>(`(() => {
+    const r = ${input}.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await carry(direct, finish);
+  await waitFor(`${input}.hasAttribute('data-dropping')`);
+  assert.equal(await evaluate(`document.querySelectorAll('${draft}').length`), 0);
+  await mouse("mouseReleased", finish.x, finish.y);
+  await waitFor(`document.querySelector('${draft} p')?.checkVisibility()`);
+  assert.deepEqual(await evaluate(`[document.querySelector('${draft} p').textContent, ${input}.value]`), [selected, ""]);
+  await undo();
+
+  // The Shelf takes over that same rail. Its frame must stay visible for the duration of the drag.
+  await b.openShelf();
+  await waitFor(`document.querySelector('${OWNER}')?.checkVisibility() && !${input}.checkVisibility()`);
   await side.click("[data-shelf-list=materials] [data-shelf-entry] .shelf-name");
   const line = "[...document.querySelectorAll('[data-shelf-preview] p')].find(p => p.textContent.trim() === '仅引用这一句。')";
   await side.waitFor(`${line}?.getClientRects().length`);
@@ -65,21 +93,18 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
   await waitFor(`document.querySelector('${OWNER}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
   assert.equal(await side.evaluate("getSelection().toString()"), "仅引用这一句。");
   const start = await b.inWindow(point);
-  const finish = await evaluate<{ x: number; y: number }>(`(() => {
-    const r = ${input}.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  await mouse("mousePressed", start.x, start.y);
-  await carry(start, finish);
-  await waitFor(`${input}.hasAttribute('data-dropping')`);
+  await b.pressWords(start);
+  await carry(start, b.box);
+  const target = await b.place("discussion");
+  await carry(b.box, target);
+  await waitFor("document.querySelector('[data-carry-place=discussion][data-dropping]')?.checkVisibility()");
+  assert.ok(await evaluate(`document.querySelector('${OWNER}').checkVisibility()`));
   assert.equal(await evaluate(`document.querySelectorAll('${draft}').length`), 0);
-  await mouse("mouseReleased", finish.x, finish.y);
+  await mouse("mouseReleased", target.x, target.y);
+  await waitFor(`${input}.checkVisibility() && !document.querySelector('${OWNER}')?.checkVisibility()`);
   await waitFor(`document.querySelector('${draft} .mw-disc-excerpt-from')?.textContent.includes('复测.md')`);
   assert.deepEqual(await evaluate(`[document.querySelector('${draft} p').textContent, ${input}.value]`), ["仅引用这一句。", ""]);
-  await waitFor("document.querySelector('.placement-toast button')");
-  await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
-  await waitFor(`!document.querySelector('${draft}')`);
-  assert.equal(await evaluate("document.querySelectorAll('[data-discussion-messages] [data-message]').length"), 0);
+  await undo();
 });
 
 test("a picture and several rows of the Shelf go into the message box as files, by a drag, a button or a key; a folder says why it cannot", { timeout: 180_000 }, async t => {

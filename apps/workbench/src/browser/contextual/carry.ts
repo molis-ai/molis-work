@@ -99,6 +99,25 @@ const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: Carry
 const withoutText = (why: string | undefined): Choice[] => why ? [{ title: globalThis.t.text("workbench.carry.way-in", { title: globalThis.t.text("workbench.carry.as-text"), way: why }), refused: true, run: () => undefined }] : [];
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
+/** The preview and the discussion share one rail. Keep the source visible until the person actually drops the passage. */
+function discussionBehind(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): LightPlace[] {
+  if (focus.activity !== "selecting" || !focus.selection_text || whole(focus) || !from?.closest("[data-side-block]")) return [];
+  const room = globalThis.molisWorkDiscussion, block = document.querySelector<HTMLElement>("[data-side-block=discussion][hidden]");
+  if (!block || !room?.intake.state.member || room.intake.state.note) return [];
+  const box = discussionBox(focus, ports), key = room.intake.drafts.draftKey(), text = globalThis.t.text;
+  return [{
+    id: ASIDE, face: glyph("message"), title: box.title, said: text("workbench.carry.to-receiver", { name: box.name }),
+    put() {
+      const unavailable = () => ports.refused(text("workbench.carry.nowhere"), "");
+      if (!block.isConnected || room !== globalThis.molisWorkDiscussion || !room.intake.state.member
+        || room.intake.state.note || room.intake.drafts.draftKey() !== key) return unavailable();
+      if (block.hidden) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
+      if (!box.current() || !block.querySelector("[data-discussion-input]")?.checkVisibility()) return unavailable();
+      return box.put();
+    },
+  }];
+}
+
 function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, picture?: Promise<File>) {
   style();
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
@@ -115,7 +134,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
   const changed = (box: LightPlace) => { if (!held) return; row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
   const boxes = theBox(carried, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
   const row = picture ? placesRow(filePlaces(ports, boxes.places()), pluginFilePlaces(ports), ports, choose)
-    : placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
+    : placesRow([...boxes.places(), ...discussionBehind(focus, from, ports), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
   let aside: ReturnType<typeof theBox> | null = null;
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]"), dock = hit?.closest<HTMLElement>(DOCK);

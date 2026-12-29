@@ -1010,11 +1010,16 @@ const refuseA = (id: string, method: string) => id === "A" && method === "POST" 
 
 test("a save that is refused does not hold the person in the document: they stay, take the words along or give them up, and are asked once", async t => {
   const documents = stored("A", "B"), stage = await openStage(t, documents, { refuse: refuseA });
+  // The frame's reload check includes typed fields even after their editor is hidden.
+  let titleKept: boolean | undefined;
+  Object.assign(stage.title, { toggleAttribute(name: string, kept: boolean) { if (name === "data-draft-kept") titleKept = kept; } });
   await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.typeTitle("A report");
   stage.write("A edited");
   await stage.press("button[data-page-id]", { pageId: "B" });
   assert.deepEqual(stage.questions, ["正文太大"], "the reason is in the question");
   assert.equal(stage.body(), "A edited", "staying keeps the draft in the editor");
+  assert.equal(titleKept, false, "staying still warns before reload");
 
   stage.options.confirm = "discard";
   await stage.press("[data-pages-new]");
@@ -1023,12 +1028,14 @@ test("a save that is refused does not hold the person in the document: they stay
   assert.equal(documents.get("A")?.body, "A stored");
 
   await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.typeTitle("A report");
   stage.write("A again");
   stage.options.confirm = "ok";
   await stage.press("[data-pages-back]");
   assert.equal(stage.part("[data-pages-stage-workspace]").hidden, true, "back to the list");
-  assert.equal(stage.downloads[0]?.name, "A.md");
+  assert.equal(stage.downloads[0]?.name, "A report.md");
   assert.match(await stage.downloads[0]!.blob.text(), /A again/u);
+  assert.equal(titleKept, true, "after taking the file home the closed editor no longer warns");
 });
 
 test("a document deleted elsewhere is kept as a new one, and its failure is never put on the document being opened", async t => {

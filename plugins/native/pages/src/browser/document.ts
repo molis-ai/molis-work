@@ -440,6 +440,7 @@ export function closeEditor(page: PagesPage) {
   clearTimeout(page.saveTimer);
   unwatchSave(page);
   page.sel = null; page.editorEpoch += 1;
+  setDraftKept(page, true);
   delete page.unconfirmed;
   page.pendingGoalId = undefined;
   syncEditorChrome(page);

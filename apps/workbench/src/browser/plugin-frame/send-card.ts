@@ -101,9 +101,12 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
   scope.own(() => close());
   const keyOf = ({ target }: Entry) => JSON.stringify([route("/"), target.action, target.request_id]);
   const keep = (own: Entry) => {
-    const { content, from } = own, key = keyOf(own);
+    const { content, from } = own;
+    // Closing before a successful read says nothing about the edits left on this card.
+    if (!content || from === undefined) return;
+    const key = keyOf(own);
     putOff.delete(key);
-    if (!content || from === undefined || JSON.stringify(content.input) === JSON.stringify(from)) return;
+    if (JSON.stringify(content.input) === JSON.stringify(from)) return;
     putOff.set(key, { from, input: content.input });
     if (putOff.size > MOST_PUT_OFF) putOff.delete(putOff.keys().next().value!);
   };

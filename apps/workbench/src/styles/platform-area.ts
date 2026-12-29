@@ -258,6 +258,8 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
     @media (max-width: 760px) {
       --mw-page-width: 100%; --home-column: 100%;
       padding-inline: max(0px, var(--phone-input-inset) - (100vw - 100%) / 2);
+      /* Wide enough for two side by side, it needs the margin their grips stand in. */
+      @media (min-width: 560px) { padding-inline: 30px; }
     }
   }
   /* The margin's holder is not a box of its own: what the view writes into it stands on the page's grid. */
@@ -302,10 +304,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-groups.is-editing > :is(.home-cell, .home-add), .home-groups.is-editing :is(button, input, select, textarea) { scroll-margin-block-end: 24px; }
   .home-cell > .home-cell__body { container-type: inline-size; min-inline-size: 0; }
   .home-cell .mw-first-page__section, .home-cell .mw-first-page__facts, .home-cell .mw-first-page__lede, .home-cell .mw-first-page__section > h2 { margin-block-start: 0; }
-  .home-cell .mw-first-page__section > h2 { white-space: nowrap; }
+  .home-cell .mw-first-page__section > h2 { box-sizing: border-box; min-block-size: 32px; padding-block: 4px; line-height: 24px; overflow-wrap: anywhere; }
   /* The tint is under what the block holds. Its name stands over it, where the names of the others are. */
-  .home-cell.is-tinted > .home-cell__body { position: relative; z-index: 0; padding: 16px 18px; &::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 14px; background: var(--surface-soft); } }
-  .home-cell.is-tinted:not(.is-untitled, .is-editing) > .home-cell__body:has(> .mw-first-page__section) { padding-block-start: 0; &::before { inset-block-start: 36px; } > .mw-first-page__section > h2 { margin: 0 -18px 20px; } }
+  .home-cell.is-tinted > .home-cell__body { padding: 16px 18px; border-radius: 14px; background: var(--surface-soft); }
+  .home-cell.is-tinted:not(.is-untitled, .is-editing) > .home-cell__body:has(> .mw-first-page__section) { padding: 0; border-radius: 0; background: none; > .mw-first-page__section { display: grid; grid-template-columns: minmax(0, 1fr);
+    &::before { content: ""; grid-area: 2 / 1 / span 5; border-radius: 14px; background: var(--surface-soft); }
+    > :not(h2) { grid-column: 1; margin-inline: 18px; } > h2 { grid-area: 1 / 1; } > :nth-child(2) { grid-row: 2; margin-block-start: 16px; } > :nth-child(3) { grid-row: 3; } > :nth-child(4) { grid-row: 4; } > :nth-child(5) { grid-row: 5; } > :last-child { margin-block-end: 16px; } } }
   .home-cell:is(.is-untitled, .is-editing) .mw-first-page__section > h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .home-bar { flex: 1; min-inline-size: 0; &[hidden] { display: none; } }
   /* The page's own line becomes the one that says it is being customized, and stays in sight: nothing under it moves. */
@@ -355,14 +359,13 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell__away { flex: none; margin-inline-end: -8px; color: var(--muted); }
   /* The grip stands in the margin beside the name, and the edge between two blocks in the space between them. Both come with the pointer and are
      never in the way of the words; while the page is customized they stay. */
-  .home-cell__grip { position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-start: -28px; display: grid; place-items: center; inline-size: 22px; block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 16px; block-size: 16px; } }
-  .home-cell__resize { position: absolute; z-index: 1; inset-block: 40px 0; inset-inline-end: -22px; inline-size: 12px; min-block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
-    &::after { content: ""; position: absolute; inset-inline-start: 4px; inset-block: max(0px, 50% - 28px); inline-size: 4px; border-radius: 2px; background: var(--line-strong); transition: background-color var(--dur-hover) var(--ease-quint); }
+  .home-cell__grip { position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-start: -28px; display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 16px; block-size: 16px; } }
+  .home-cell__resize { position: absolute; z-index: 1; inset-block: 40px 0; inset-inline-end: -22px; inline-size: 22px; min-block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
+    &::after { content: ""; position: absolute; inset-inline-end: 4px; inset-block: max(0px, 50% - 28px); inline-size: 4px; border-radius: 2px; background: var(--line-strong); transition: background-color var(--dur-hover) var(--ease-quint); }
     &:is(:hover, :focus-visible, .is-held)::after { background: var(--accent); } }
   .home-cell:hover > :is(.home-cell__grip, .home-cell__resize), .home-cell.is-editing > .home-cell__grip, :is(.home-cell__grip, .home-cell__resize):is(:focus-visible, .is-held) { opacity: 1; }
   /* What puts a block away comes with the pointer too: one at a time, not one on every block. */
   @media (hover: hover) and (pointer: fine) { .home-cell__away { opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); } .home-cell:is(:hover, .is-open) .home-cell__away, .home-cell__away:focus-visible { opacity: 1; } }
-  .home-groups:not(.is-editing) .home-cell:not(:hover) > .home-cell__resize { pointer-events: none; }
   /* What would be taken along, shown under the pointer before it is. */
   .home-cell::before { content: ""; position: absolute; z-index: -1; inset: -10px -14px; border-radius: 16px; background: var(--surface-soft); opacity: 0; pointer-events: none; transition: opacity var(--dur-hover) var(--ease-quint); }
   .home-cell:has(> .home-cell__grip:is(:hover, :focus-visible))::before { opacity: 1; }

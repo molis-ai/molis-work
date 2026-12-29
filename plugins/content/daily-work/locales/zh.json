@@ -4,14 +4,14 @@
   "locale": "zh",
   "messages": {
     "daily-work.directory.name": "日报与工作接续",
-    "daily-work.directory.summary": "撰写日报、周报和阶段回顾，梳理进行中工作的当前进度与优先事项。仅基于可查证的变动撰写，无法读取的部分会明确说明。",
+    "daily-work.directory.summary": "写日报、周报和阶段回顾，说明进展、期限和等待项。需要时可请助理推荐先做哪件事。",
     "daily-work.skill.work-report.name": "日报与周报",
-    "daily-work.skill.work-report.description": "将一段时间内的实际进展整理为简报：涵盖已产出的结果、已确认的决定、未完成或等待中的事项，以及建议的下一步。适用于日报、周报、月报、阶段回顾或近期汇总，范围可为单个项目或个人空间。",
+    "daily-work.skill.work-report.description": "按你的关注点整理已核实的变化、决定和待办，注明来源及缺失信息。可以总结经验、提出建议，由你决定轻重缓急。",
     "daily-work.skill.work-report.when-to-use": "需要撰写日报、周报或简报、回顾最近几小时或几天的工作、做阶段回顾，或与上一周期对比时。",
     "daily-work.skill.work-report.when-not-to-use": "只需要查看某一项具体工作的状态、撰写会议纪要、制定新工作计划，或决定当下先做哪件事时。",
     "daily-work.skill.work-report.argument-hint": "时间范围、项目范围或目标读者（均可选）",
     "daily-work.skill.resume-work.name": "继续未完工作",
-    "daily-work.skill.resume-work.description": "根据当前实际状态，梳理所有未完成事项的进度，推荐最值得优先继续的一项并说明理由。确认继续后，将从最新版本衔接推进。",
+    "daily-work.skill.resume-work.description": "查看各项工作的进度、期限和正在等什么。问先做哪件时，助理会推荐一项并说明理由。指定要继续的事项后，从最新版本接着做。",
     "daily-work.skill.resume-work.when-to-use": "询问「上次做到哪了」「现在先做什么」、接续昨天的工作、间隔一段时间后回到项目，或同时有多项待办不知先处理哪一项时。",
     "daily-work.skill.resume-work.when-not-to-use": "需要某段时间的周期总结报告、拆解全新目标，或已明确具体任务且不属于既有工作延续时。",
     "daily-work.skill.resume-work.argument-hint": "想继续的事项或可用时间（可选）"

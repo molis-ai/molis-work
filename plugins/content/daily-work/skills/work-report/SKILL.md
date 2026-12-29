@@ -24,14 +24,14 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 4. Read each source you picked, then stop looking and write. An empty result is evidence. A refusal leaves that part unknown. Correct invalid inputs and use the approval path offered by the tool when available. State any gaps that remain. Do not search other places for what a picked source has answered.
 5. Include work the person did themselves, not just work done by the assistant. Count one result once, however many sources mention it. When something happened earlier and only arrived now, say when it happened.
 
-## Weigh
+## Organize the evidence
 
-- Lead with outcomes: what can now be used, what was decided, what is different. Tell finished, partly finished and prepared but not yet accepted apart. Numbers of messages, edits or calls are background, not results.
+- Follow the person's stated focus and order. Otherwise group changes by topic or time. Open with verified outcomes and decisions. Distinguish work that is ready to use, partly finished or awaiting acceptance. Activity counts alone cannot establish progress or importance.
+- Preserve priorities the person has set. Only rank changes or single one out as most important if the person asks you to.
 - Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these.
 - Compare with a plan or an earlier period only when that baseline exists. If the periods differ in length or this one is still running, say so beside the comparison.
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
-- In a weekly or longer report, name what repeated facts show about a method that worked or work that was redone. Suggest changing a Skill only when they support it.
-- Keep what the sources show apart from why you think it happened.
+- Offer lessons and practical suggestions when the evidence supports them. For example, explain a recurring cause of rework and suggest a way to prevent it. Distinguish observed facts, interpretations and suggestions. Suggest changing a Skill only when repeated evidence supports it.
 
 ## Write
 
@@ -54,4 +54,4 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 - The period and scope are stated, and every figure belongs to them.
 - Each important statement can be traced to a source that was read this time.
 - Every unread source is visible where its content is missing.
-- Someone who reads only the opening knows the most important change.
+- The opening explains what changed in the requested scope. Any lessons or suggestions have a clear basis and remain distinct from decisions.

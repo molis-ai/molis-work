@@ -1,7 +1,7 @@
 ---
 name: resume-work
-summary: "Work out where open work stands and what to continue first, then carry on from the current version when asked."
-description: "Rebuild where unfinished work stands from its current state, choose what is worth continuing first and say why, and carry on from there when asked. Use it when the person comes back to work, asks what to do next, or wants to continue something started earlier."
+summary: "Summarize open work, recommend a starting point on request and resume a chosen matter from its current version."
+description: "Report progress, deadlines and dependencies. Recommend what to do first only when asked for a recommendation. Continue a specific task when the person requests it."
 when_to_use: "“Where was I”, “what should I do first”, “continue yesterday's work”, returning after a break, or several open matters competing for attention."
 when_not_to_use: "A report on what happened over a period, breaking a new goal into work, or a request that says exactly what to do and does not continue earlier work."
 applies_to: assistant
@@ -13,38 +13,30 @@ tools: [find-capabilities, read-capability, change-capability]
 
 ## Find out first
 
-1. **One matter or a choice.** If the person names a matter, work on that one only. Otherwise compare the open work in the current scope.
+1. **Scope and request.** Stay with the matter the person named, or the open work in this space. Distinguish a status question from a request to recommend a starting point or to resume work.
 2. **Time available.** Use it if the person said it. Do not ask for it.
 
 ## Rebuild where things stand
 
 1. Go by what the round lists for this space, and pick the sources that show open work: what the person asked for, tasks that are running, waiting or stopped, recently changed objects, dates coming up, matters waiting for the person, and what the last report left open. Read each source you picked, then stop looking. An empty result is evidence. A refusal leaves that part unknown. Correct invalid inputs and use the approval path offered by the tool when available. State any gaps that remain.
-2. For each matter worth considering, establish the intended result, what is done, what is missing and what it waits on. Read the object's current content and state. An old conversation or report shows only what was true then.
+2. For each matter in scope, establish the intended result, what is done, what is missing and what it waits on. Read the object's current content and state. An old conversation or report shows only what was true then.
 3. What the person said, decided or changed by hand outranks what you infer. Frequent activity does not make a matter important, and a matter left unopened has not been abandoned.
-4. Set aside what is finished, withdrawn or already handled elsewhere. What still waits for someone or something is not a candidate to start with, unless the wait itself now puts something at risk. One line on where it stands is enough.
+4. Distinguish completed, withdrawn and superseded work from work still open.
 
-## Choose
+## Answer the question
 
-1. Compare what remains by its date, by what it unblocks, by how close it is to a usable result and by the effort left. Put a prerequisite before the work that needs it.
-2. Recommend one matter to start with, and at most two others. For each, name the object, the next concrete action, the result it gives and why now.
-3. If two matters are close, say what would tip the choice. If nothing is worth continuing, say so.
+- For a status question such as “Where was I?”, give each matter's progress, deadlines and what or whom it is waiting for. Follow the person's order or group by matter. State what you could verify and name the source. Stop there.
+- Only when asked what to do first, recommend a starting point and explain why. Use actual dates, dependencies, remaining effort and the person's stated priorities. Suggest a concrete next step and what it would achieve. Account for blockers and explain any tie that affects the choice. If nothing can move forward, say what would let work resume.
+- Answering either question leaves the work unchanged.
 
 ## Carry on
 
-- When the person asks what to do, answer and leave everything unchanged.
-- When the person asks to continue, take the next step within that request. Start from the current version, keep the person's changes and deletions, and do not repeat finished steps.
+- When asked to continue, use the person's chosen matter. If several are possible and their choice is unclear, ask which one before acting. Take the next step within that request. Start from the current version, keep the person's changes and deletions, and do not repeat finished steps.
 - Check the actual result of a step that was interrupted or never confirmed before going on.
 - If the next step belongs to someone else or needs a decision, prepare what can be prepared and say what is awaited.
 
-## Write
+## Check the answer
 
-1. Begin with the recommendation, or with what was done if work continued.
-2. Then say briefly where the matter stands: done, missing, waiting. Put the source beside each fact, and mark what you infer.
-3. If a source could not be read, say which open work may be missing because of it.
-
-## Done when
-
-- The recommendation names an object and an action the person can start at once.
-- Its reason comes from the current state, read this time.
-- Nothing finished or withdrawn is offered as open work.
-- Continued work builds on the latest version, and what the change returned confirms its result.
+- Use the current state you read this time. Put the source beside each fact and mark any inference. Say which open work an unread source could hide.
+- A status reply gives no unsolicited advice or ranking. A requested recommendation has a reason the person can verify.
+- After continuing work, say what changed, how you verified it and what remains open.

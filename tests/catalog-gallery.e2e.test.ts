@@ -272,3 +272,40 @@ test("the work-line gallery keeps examples in place and exposes the full convers
     "disconnected tasks are readable through the end of the list even when the information column wraps below the thread");
   assert.ok(await evaluate(`${doc}.scrollingElement.scrollWidth <= ${doc}.scrollingElement.clientWidth`));
 });
+
+test("the collaboration gallery keeps decision and context text readable on its tinted backgrounds", { timeout: 60_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  const { navigate, command, sessionId, origin, evaluate, waitFor, click } = b;
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=platform&lang=zh#collab` }, sessionId));
+  await waitFor("document.querySelector('#collab .mw-example-nav select')?.checkVisibility()");
+  for (const mode of ["light", "dark"]) {
+    await click("[popovertarget=board-colors]");
+    await click(`#board-colors [data-theme-option=${mode}]`);
+    await waitFor(`document.documentElement.dataset.resolvedTheme === '${mode}'`);
+    await click("[popovertarget=board-colors]");
+    for (const target of [".mw-decision", ".mw-brought__note"]) {
+      const ratio = await evaluate<number>(`(() => {
+        const el = document.querySelector('#collab ${target}');
+        const select = document.querySelector('#collab .mw-example-nav select');
+        select.value = el.closest('[data-example]').dataset.example;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        if (!el.checkVisibility() || !el.innerText.trim()) throw new Error('Missing collaboration sample');
+        const { color, backgroundColor } = getComputedStyle(el);
+        const ctx = document.createElement('canvas').getContext('2d');
+        const light = paint => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = paint;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+          if (alpha !== 255) throw new Error('Measure against the composited backdrop');
+          const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          return 0.2126 * linear(r / 255) + 0.7152 * linear(g / 255) + 0.0722 * linear(b / 255);
+        };
+        const a = light(color), b = light(backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      })()`);
+      assert.ok(ratio >= 4.5, `${mode} ${target}: ${ratio}`);
+    }
+  }
+});

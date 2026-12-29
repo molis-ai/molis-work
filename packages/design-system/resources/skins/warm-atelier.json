@@ -104,6 +104,7 @@
     "popover": "#fffdf8"
   },
   "dark": {
+    "surface-shadow": {"shadow": [{"x": 0, "y": 0, "blur": 0, "spread": 0.5, "color": {"rgba": [255, 255, 255, 0.07]}}, {"x": 0, "y": 4, "blur": 10, "spread": -2, "color": {"rgba": [0, 0, 0, 0.3]}}, {"x": 0, "y": 24, "blur": 48, "spread": -12, "color": {"rgba": [0, 0, 0, 0.5]}}]},
     "shadow-color": "#000000",
     "hue-gray": "#b3b8c2",
     "hue-gray-fill": "#95a2b3",

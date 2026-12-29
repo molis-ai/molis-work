@@ -35,13 +35,14 @@ test("repeat uses the latest fields and first real date, and a lost reply can be
   const { call, reopen } = calendar(t);
   const { item } = await call.invoke(a.createItem, { item: { title: "复诊", start_date: start, completed: true, notes: "挂号" } });
   const save = { request_id: "one", id: item.id, patch: { title: "复查" }, rule: { unit: "week" as const, every: 1, weekdays: [1], count: 2 } };
-  await call.invoke(a.updateItem, { id: item.id, patch: { notes: "挂号后带片子" } });
+  await call.invoke(a.updateItem, { id: item.id, patch: { notes: "挂号后带片子", time_zone: "Europe/Paris" } });
   await call.invoke(a.repeatItem, save);
   assert.deepEqual((await reopen()).map(row => [row.start_date, row.title, row.notes, row.completed_at]), [
     [monday, "复查", "挂号后带片子", item.completed_at], ["2027-07-12", "复查", "挂号后带片子", null],
   ]);
   const retry = await call.invoke(a.repeatItem, save);
   assert.equal(retry.series.id, item.id);
+  assert.equal(retry.series.time_zone, "Europe/Paris");
   assert.equal((await reopen()).length, 2);
   await assert.rejects(call.invoke(a.repeatItem, { ...save, patch: { title: "其他" } }), { code: "actions.request_reused" });
 });
@@ -65,6 +66,14 @@ async function stop(t: TestContext, date = monday) {
   assert.equal(item.notes, "带工牌");
   return { call, reopen, input, item, undo, series };
 }
+
+test("only resuming the series can use a stop receipt, and refusing a discard leaves the receipt usable", async t => {
+  const { call, reopen, item, undo, series } = await stop(t);
+  await assert.rejects(call.invoke(a.discardItem, { id: item.id, creation_token: undo.creation_token }), { code: "jelly.not_found" });
+  assert.deepEqual((await reopen()).map(row => row.id), [series.id + "@" + start, item.id]);
+  await call.invoke(a.resumeSeries, undo);
+  assert.deepEqual((await reopen()).map(row => row.series_id), [series.id, series.id, series.id]);
+});
 
 test("undo after an earlier edit leaves both the earlier change and the single event intact", async t => {
   const { call, reopen, item, undo, series } = await stop(t);

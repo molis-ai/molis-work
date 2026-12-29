@@ -78,7 +78,7 @@
     "jelly.cap.item-repeat.title": "设为重复日程",
     "jelly.cap.series-stop.description": "保留这一次和之前的日程，移除之后的重复日程。",
     "jelly.cap.series-stop.title": "停止重复",
-    "jelly.cap.series-resume.description": "恢复原来的重复日程，保留其他位置的修改。",
+    "jelly.cap.series-resume.description": "停止后，只有保留的日程和原系列都未被修改，才能恢复重复。",
     "jelly.cap.series-resume.title": "撤销停止重复",
     "jelly.cap.series-create.description": "新建按天、周、月、季或年重复的日程。",
     "jelly.cap.series-create.title": "新建重复日程",

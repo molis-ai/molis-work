@@ -370,7 +370,7 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
   return [
     bindActionHandler(jellyActions.createItem, ({ item: input }) => write((store, now) => {
       const created = store.insert("item", { ...newEntryBase(input, now), completed_at: input.completed ? now : null });
-      return { item: created, creation_token: store.keepCreation(created) };
+      return { item: created, creation_token: store.keepCreation("item.create", created) };
     })),
     bindActionHandler(jellyActions.updateItem, (input) => write((store, now) => {
       const before = store.require("item", input.id);
@@ -380,15 +380,15 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       return { item: store.replace("item", updated, before.revision) };
     })),
     bindActionHandler(jellyActions.discardItem, (input) => write(store => {
-      store.discardCreated("item", input.id, input.creation_token);
+      store.discardCreated("item.create", input.id, input.creation_token);
       return { ok: true as const };
     })),
     bindActionHandler(jellyActions.createNote, ({ body, day }) => write((store, now) => {
       const note = store.insert("note", { ...newNote(now), body, day });
-      return { note, creation_token: store.keepCreation(note) };
+      return { note, creation_token: store.keepCreation("note.create", note) };
     })),
     bindActionHandler(jellyActions.discardNote, (input) => write(store => {
-      store.discardCreated("note", input.id, input.creation_token);
+      store.discardCreated("note.create", input.id, input.creation_token);
       return { ok: true as const };
     })),
     bindActionHandler(jellyActions.fragmentOffers, input => ({ offers: prepareJellyFragmentOffers(input) })),
@@ -420,7 +420,7 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
         const fields = pickOccurrence(input.patch);
         const item = store.insert("item", { ...current, ...fields, ...shiftEnd(current, fields),
           id: randomUUID(), revision: 1, created_at: now, updated_at: now });
-        undo = { request_id, id: item.id, creation_token: store.keepCreation(item), series: before };
+        undo = { request_id, id: item.id, creation_token: store.keepCreation("series.stop", item), series: before };
         return { id: item.id, before: rowDigest(before), after: change.series ? rowDigest(change.series) : null };
       });
       return { item: store.require("item", value.id), ...(undo ? { undo } : {}) };
@@ -431,7 +431,7 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       const remaining = store.get("series", series.id);
       jellyAssert((remaining ? rowDigest(remaining) : null) === stop.after, "jelly.error.entry-changed-elsewhere", jellyErrors.conflict);
       // Both writes and the single-use token share this transaction, including any refusal on restore.
-      store.discardCreated("item", id, creation_token);
+      store.discardCreated("series.stop", id, creation_token);
       const restored = { ...series, revision: (remaining ?? series).revision + 1 };
       return { series: remaining ? store.replace("series", restored, remaining.revision) : store.insert("series", restored) };
     })),

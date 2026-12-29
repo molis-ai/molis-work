@@ -29,7 +29,7 @@ function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
     start_time: entry ? clockLabel(entry.start_time) || "09:00" : "09:00",
     end_time: entry ? clockLabel(entry.end_time) || "10:00" : "10:00",
     reminder_minutes: entry?.reminder_minutes == null ? "" : String(entry.reminder_minutes),
-    rule: null, zone: entry?.series_id ? entry.time_zone : null, editingRepeat: false,
+    rule: null, zone: entry?.time_zone ?? null, editingRepeat: false,
     category_id: entry?.category_id ?? "uncategorized", notes: entry?.notes ?? "",
     conflict: false, error: null, busy: false, opened: "",
   };
@@ -330,10 +330,9 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
   ctx.paintPanel();
   try {
     let created: string | undefined;
-    const zoned = { ...fields, time_zone: entry?.time_zone ?? homeZone() };
     if (!entry) {
       if (draft.rule) await call(host, "jelly.series.create", { series: { ...fields, rule: draft.rule, time_zone: draft.zone } });
-      else created = (await call<{ item?: JellyItem }>(host, "jelly.item.create", { item: zoned })).item?.id;
+      else created = (await call<{ item?: JellyItem }>(host, "jelly.item.create", { item: { ...fields, time_zone: homeZone() } })).item?.id;
     } else if (entry.series_id && !draft.rule) {
       await stopRepeating(ctx, entry, patch, repeatRequest(draft));
     } else if (entry.series_id) {
@@ -341,7 +340,7 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
       if (Object.keys(patch).length) await call(host, "jelly.series.update", { id: entry.series_id, original_date: entry.original_date, scope, patch });
     } else if (draft.rule) {
       await call(host, "jelly.item.repeat", { id: entry.id, patch, rule: draft.rule, request_id: repeatRequest(draft),
-        ...(draft.zone === null ? {} : { time_zone: draft.zone }) });
+        ...(draft.zone === entry.time_zone ? {} : { time_zone: draft.zone }) });
     } else if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
     state.draft = null;
     if (!state.dayNote.dirty && !state.dayNote.saving) state.selected = draft.start_date;
@@ -545,7 +544,7 @@ function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState
       const draft = state.draft;
       if (!draft?.editingRepeat || (outcome === "done" && !editor?.usable())) return;
       if (outcome === "done") { const value = editor!.value(); draft.rule = value.rule; draft.zone = value.time_zone; }
-      if (outcome === "stop") { draft.rule = null; draft.zone = null; }
+      if (outcome === "stop") { draft.rule = null; draft.zone = draft.occurrence?.time_zone ?? null; }
       life?.abort();
       editor = undefined;
       draft.editingRepeat = false;

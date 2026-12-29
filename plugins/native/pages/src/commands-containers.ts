@@ -71,13 +71,25 @@ export function addColumn(state: EditorState, pos: number) {
   return tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1)));
 }
 
+/** Like a quote or toggle, a removed column frame leaves its note with the first remaining block. */
+function unwrappedColumns(layout: Node, emptyIndex?: number): Node[] | null {
+  const blocks: Node[] = [];
+  layout.forEach((column, _pos, index) => {
+    if (index !== emptyIndex) column.forEach(child => blocks.push(child));
+  });
+  if (!blocks.length) return null;
+  const first = withNote(blocks[0], layout.attrs.note);
+  if (!first) return null;
+  blocks[0] = first;
+  return blocks;
+}
+
 /** Drop the column frame and leave each column's blocks in order. */
 export function unwrapColumns(state: EditorState, pos: number) {
   const node = pos >= 0 && pos <= state.doc.content.size ? state.doc.nodeAt(pos) : null;
   if (node?.type !== pagesSchema.nodes.column_list) return null;
-  const blocks: Node[] = [];
-  node.forEach((column) => column.forEach((child) => blocks.push(child)));
-  if (!blocks.length) return null;
+  const blocks = unwrappedColumns(node);
+  if (!blocks) return null;
   const $pos = state.doc.resolve(pos);
   if (!$pos.parent.canReplace($pos.index(), $pos.index() + 1, Fragment.from(blocks))) return null;
   const tr = state.tr.replaceWith(pos, pos + node.nodeSize, blocks);
@@ -159,9 +171,8 @@ export const collapseEmptyColumn: Command = (state, dispatch) => {
   const columnIndex = $from.index(frame.listDepth);
   if (!dispatch) return true;
   if (list.childCount === 2) {
-    const other = list.child(columnIndex === 0 ? 1 : 0);
-    const blocks: Node[] = [];
-    other.forEach((child) => blocks.push(child));
+    const blocks = unwrappedColumns(list, columnIndex);
+    if (!blocks) return false;
     const listFrom = $from.before(frame.listDepth);
     const $list = state.doc.resolve(listFrom);
     if (!$list.parent.canReplace($list.index(), $list.index() + 1, Fragment.from(blocks))) return false;

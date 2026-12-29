@@ -221,6 +221,7 @@ const nodes = {
   column_list: {
     group: "block",
     content: "column column+",
+    attrs: noted(),
     parseDOM: [{ tag: "div[data-pages-columns]" }],
     toDOM: (node) => ["div", domAttrs(node, {
       class: "pages-columns",

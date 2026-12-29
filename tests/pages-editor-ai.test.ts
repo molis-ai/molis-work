@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { absorbBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
@@ -8,10 +11,11 @@ import { pagesSchema as s } from "../plugins/native/pages/src/schema.js";
 import { applyProofreadToTransaction, proofreadSourceText } from "../plugins/native/pages/src/proofread.js";
 import { publishContext, reportFocus } from "../plugins/native/pages/src/browser/context.js";
 import * as pagesBrowserDom from "../plugins/native/pages/src/browser/dom.js";
-import { createEditorAi } from "../plugins/native/pages/src/editor-popup.js";
-import { pagesFocusPlugin, readPagesFocus } from "../plugins/native/pages/src/focus.js";
+import { createBlockForms, createEditorAi } from "../plugins/native/pages/src/editor-popup.js";
+import { freezePagesFocus, pagesFocusPlugin, readPagesFocus, resolvePagesFrozen } from "../plugins/native/pages/src/focus.js";
+import { getDoc, toMarkdown } from "../plugins/native/pages/src/editor-browser.js";
 import { bindComments } from "../plugins/native/pages/src/comment-editor-client.js";
-import { PAGES_PLUGIN_ID } from "../plugins/native/pages/src/contract.js";
+import { PAGES_PLUGIN_ID, type PagesBody } from "../plugins/native/pages/src/contract.js";
 import { mountPagesLanding } from "../plugins/native/pages/src/landing-editor.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -261,7 +265,7 @@ function candidateEditor(t: TestContext, doc: EditorState["doc"]) {
   let accept: Button["primary"];
   Reflect.set(globalThis, "document", {
     createElement: () => ({
-      className: "", textContent: "", dataset: {},
+      className: "", textContent: "", dataset: {}, focus() {},
       append(...nodes: unknown[]) { children.push(...nodes); },
       querySelector() { return children.at(-1); },
       addEventListener(event: string, handler: Button["primary"]) {
@@ -316,6 +320,48 @@ function commentReply(doc: EditorState["doc"], kind: string) {
     command: { kind, request_id: "request" } });
   return reply;
 }
+
+test("saving a note from the columns menu survives reopening, side panel extraction and internal copy", async t => {
+  const { openPagesStore } = await import("./fixtures/plugin-home-stores.js");
+  const home = await mkdtemp(join(tmpdir(), "pages-columns-"));
+  let store = openPagesStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const column = (text: string) => s.node("column", null, s.node("paragraph", null, s.text(text)));
+  const body = s.node("doc", null, s.node("column_list", null, [column("甲"), column("乙")]));
+  const page = store.create({ title: "两栏", body: body.toJSON() });
+  const { view, popup, shown, accept } = candidateEditor(t, s.nodeFromJSON(page.body));
+  const id = view.state.doc.child(0).attrs.id;
+  const before = { window: globalThis.window, getComputedStyle: globalThis.getComputedStyle };
+  t.after(() => { Object.assign(globalThis, before); });
+  Object.assign(globalThis, { window: { innerWidth: 900, innerHeight: 600 }, getComputedStyle: () => ({}) });
+  Object.assign(popup.pop, { style: {}, closest: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 180 }) });
+  const { openNote } = createBlockForms({
+    ...popup, reclaimPop() {},
+    anchorPop(from: number, to: number) {
+      freezePagesFocus(view as never, "note", { from, to }, true);
+      return () => resolvePagesFrozen(view as never, "note");
+    },
+  } as never, { translate: key => key });
+  openNote(view as never, 0);
+  const note = "原样保留 🗒️\n\n  空格和換行";
+  (shown[0] as HTMLTextAreaElement).value = note;
+  await accept();
+  store.update(page.id, { body: getDoc({ view } as never) as PagesBody, read_version: page.version, edited_blocks: [id] });
+  store.close();
+  store = openPagesStore(home, "a");
+  const saved = store.get(page.id);
+  const reopened = s.nodeFromJSON(saved.body), columns = reopened.child(0);
+  assert.equal(columns.attrs.note, note);
+  assert.equal(saved.version, page.version + 1);
+  assert.ok(columns.content.eq(body.child(0).content));
+  const notes = commentReply(reopened, "notes").notes as { blockId: string; index: number; note: string }[];
+  assert.deepEqual(notes.map(row => [row.blockId, row.index, row.note]), [[id, 0, note]]);
+  const [, attrs] = columns.type.spec.toDOM!(columns) as [string, Record<string, string>];
+  const parsed = columns.type.spec.parseDOM![0]!.getAttrs!({ getAttribute: (key: string) => attrs[key] ?? null } as never);
+  assert.ok(parsed && parsed.note === note);
+  assert.equal(toMarkdown(saved.body), "甲\n\n乙\n");
+  assert.equal(s.nodeFromJSON(store.templateDraft(page.id, "模板").body).child(0).attrs.note, "");
+});
 
 const mention = (page_id: string) => s.node("page_mention", { page_id, title: "计划" });
 const hardBreak = s.node("hard_break");

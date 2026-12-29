@@ -8,7 +8,7 @@ import { convertedBlocks, convertedNodes } from "@molis-ai/molis-work-plugin-pag
 import {
   applyHeading, applyListSelection, deleteRow, deleteSpan, duplicateRow, duplicateSpan, linkAt, outdentListItem,
   nudgeColumnShare, outdentFromContainer, replaceAllFindHits, replaceFindHit, setLink,
-  turnBlockInto, turnRowInto, turnSpanInto, unwrapAtStart,
+  turnBlockInto, turnRowInto, turnSpanInto, unwrapAtStart, unwrapColumns, collapseEmptyColumn,
 } from "@molis-ai/molis-work-plugin-pages";
 
 const localRequire = createRequire(new URL("../plugins/native/pages/package.json", import.meta.url));
@@ -83,6 +83,21 @@ test("converting a middle numbered item does not restart the tail", () => {
     ["ordered_list", 7], ["heading", undefined], ["ordered_list", 9],
   ]);
   roundTrip(before, after);
+});
+
+test("removing columns keeps both the layout note and the first remaining block's note, including across undo", () => {
+  const column = (text: string, note = "") => s.node("column", null, p(text, [], note));
+  const layout = (...columns: Node[]) => docOf(s.node("column_list", { note: "分栏\n  说明" }, columns));
+  const doc = layout(column("甲", "内层"), column("乙", "下段"));
+  const before = stateAt(doc, "甲");
+  const after = changed(before, unwrapColumns(before, 0));
+  assert.deepEqual(after.doc.toJSON(), docOf(p("甲", [], "分栏\n  说明\n内层"), p("乙", [], "下段")).toJSON());
+  roundTrip(before, after);
+  const collapsed = layout(column(""), column("甲", "内层"));
+  const start = EditorState.create({ doc: collapsed, plugins: [history()] });
+  const result = run(start, collapseEmptyColumn);
+  assert.deepEqual(result.doc.toJSON(), docOf(p("甲", [], "分栏\n  说明\n内层")).toJSON());
+  roundTrip(start, result);
 });
 
 test("column resizing respects both column bounds while keeping the total", () => {

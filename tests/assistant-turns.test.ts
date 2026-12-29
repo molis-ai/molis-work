@@ -4,7 +4,7 @@ import test from "node:test";
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { compactionActivityWords, presentActivity, roundDiagnostics, spokenTurns } from "../apps/local-host/src/assistant/assistant-present.js";
+import { compactionActivityWords, presentActivity, roundDiagnostics, spokenTurns } from "../horizontal/assistant/dist/assistant-present.js";
 import { runDevelopmentText, runWithLocale, textScope } from "@molis-ai/molis-work-host-base";
 import { drawRound } from "./fixtures/coding-round.js";
 import { createCodingExecutionReport } from "../plugins/native/coding/src/report.js";

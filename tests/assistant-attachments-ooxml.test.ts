@@ -11,7 +11,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore, assistantAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { extractOoxmlText, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "@molis-ai/molis-work-service-materials/testing";
-import { AssistantMaterialAccess, ATTACHMENT_CHUNK_CHARS, splitAttachmentChunks } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { AssistantMaterialAccess, ATTACHMENT_CHUNK_CHARS, splitAttachmentChunks } from "../horizontal/assistant/dist/assistant-attachments.js";
 import { biff, bytesOf, compoundFile, office97 } from "./fixtures/office-97.js";
 import { odp, ods, odt, pptx as fixturePptx, rtf, xlsx as fixtureXlsx } from "./fixtures/office-files.js";
 

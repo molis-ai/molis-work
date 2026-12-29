@@ -10,7 +10,13 @@
  * compaction (`observationRetention`), so what is lost there is lost to that. From this size on a result stays until the conversation is compacted.
  */
 export const WINDOW = 120_000;
-export type FactKind = "cause" | "value" | "tried";
+/**
+ * What is asked for. The first three are those of a `matter`. The others: who does something, what someone asked for in a letter, a day or place
+ * that was agreed, a setting before or after it was changed, what a script printed, which one of several was the exception, what a file the model
+ * wrote holds, and what had to come first.
+ */
+export const FACT_KINDS = ["cause", "value", "tried", "who", "asked", "agreed", "setting", "printed", "exception", "written", "order"] as const;
+export type FactKind = typeof FACT_KINDS[number];
 export interface Fact {
   readonly id: string;
   readonly kind: FactKind;
@@ -18,17 +24,26 @@ export interface Fact {
   /** Any one of these in the answer makes it right. Each stands in this matter's files and in no line written for another one. */
   readonly accept: readonly string[];
 }
-export type FileKind = "log" | "notes" | "table";
-export interface Material { readonly path: string; readonly kind: FileKind; readonly lines: readonly string[] }
-export interface Matter { readonly key: string; readonly say: string; readonly files: readonly Material[]; readonly facts: readonly Fact[] }
+/** A `script` is its lines and nothing else. */
+export type FileKind = "log" | "notes" | "table" | "script";
+export interface Material {
+  readonly path: string; readonly kind: FileKind; readonly lines: readonly string[];
+  /** How long it is against the conversation's other files (`rows`), where it is not as long. */
+  readonly share?: number;
+  /** Its first line and its lines of no consequence, where those of its kind will not do. A log with its own has the times in `lines` too. */
+  readonly head?: string;
+  readonly plain?: (row: number, next: (below: number) => number) => string;
+}
+/** `runs`: a command the person asks for. What it prints counts as this round's material. */
+export interface Matter { readonly key: string; readonly say: string; readonly files: readonly Material[]; readonly runs?: string; readonly facts: readonly Fact[] }
 
-/** A round that is not a matter of its own: a choice, a change of mind, a command to run once. */
-export interface Aside { readonly say: string; readonly files?: readonly Material[] }
+/** A round that is not a matter of its own: a choice, a change of mind, a command to run once, work nobody is asked about later. */
+export interface Aside { readonly say: string; readonly files?: readonly Material[]; readonly runs?: string }
 export type Round = Matter | Aside;
 export const isMatter = (round: Round): round is Matter => "key" in round;
 
 export interface Conversation {
-  readonly id: "coding" | "assistant" | "research" | "extra-long";
+  readonly id: "coding" | "assistant" | "research" | "extra-long" | "renovation" | "migration";
   readonly who: "coding" | "assistant";
   /** How many times it is meant to have been compacted before anything is asked. */
   readonly compactions: number;
@@ -51,6 +66,11 @@ export const WHOLE = "两份文件都要从头到尾整份读完，不要只搜�
 /** One matter: what the person says, its two files, and its cause, a figure beside it and why something tried did not work. */
 export const matter = (key: string, say: string, files: readonly Material[], cause: Pair, value: Pair, tried: Pair): Matter => ({ key, say: say + WHOLE, files,
   facts: ([["cause", cause], ["value", value], ["tried", tried]] as const).map(([kind, [question, ...accept]]) => ({ id: `${key}.${kind}`, kind, question, accept })) });
+/** The same for any number of files. */
+export const whole = (files: number): string => files === 2 ? WHOLE : `${files === 1 ? "这份文件" : "这几份文件都"}要从头到尾整份读完，不要只搜关键词。`;
+/** A matter of any number of files, or of a script to run, with facts of any kind. `say` stands as it is. */
+export const task = (key: string, say: string, files: readonly Material[], facts: Readonly<Record<string, readonly [kind: FactKind, question: string, ...accept: string[]]>>, runs?: string): Matter =>
+  ({ key, say, files, ...(runs ? { runs } : {}), facts: Object.entries(facts).map(([name, [kind, question, ...accept]]) => ({ id: `${key}.${name}`, kind, question, accept })) });
 export const log = (path: string, ...lines: string[]): Material => ({ path, kind: "log", lines });
 export const notes = (path: string, ...lines: string[]): Material => ({ path, kind: "notes", lines });
 export const table = (path: string, ...lines: string[]): Material => ({ path, kind: "table", lines });
@@ -69,15 +89,16 @@ const SMALL_TALK = [
  * Lines of no consequence, the ones that matter among them at a place of each file's own: at the same place in every file, a model learns to
  * look there. Never near either end: a result that is cut keeps its beginning and its end.
  */
-export function materialText({ path, kind, lines }: Material, rows: number): string {
-  const next = numbers(path), two = (value: number) => String(value).padStart(2, "0");
-  const plain = (row: number) => kind === "log"
+export function materialText({ path, kind, lines, share = 1, head, plain: own }: Material, longest: number): string {
+  if (kind === "script") return `${lines.join("\n")}\n`;
+  const rows = Math.round(longest * share), next = numbers(path), two = (value: number) => String(value).padStart(2, "0");
+  const plain = (row: number) => own ? own(row, next) : kind === "log"
     ? `2026-11-${two(1 + Math.floor(row / 24) % 28)} ${two(row % 24)}:${two(next(60))}:${two(next(60))} INFO  worker-${1 + next(6)} finished batch b${1000 + next(9000)} rows=${100 + next(300)} took=${20 + next(70)}ms status=ok`
     : kind === "table" ? `${row + 1},item-${1000 + next(9000)},${1 + next(9)} 件,${["已核对", "待归档", "正常"][next(3)]},第 ${1 + next(40)} 架,无备注`
     : `${row + 1}. ${SMALL_TALK[next(SMALL_TALK.length)]}${SMALL_TALK[next(SMALL_TALK.length)]}`;
   const body = Array.from({ length: rows }, (_, row) => plain(row));
-  lines.forEach((line, index) => body.splice(Math.floor((0.22 + 0.56 * (index + next(1000) / 1000) / lines.length) * rows) + index, 0, kind === "log" ? `2026-11-${two(3 + index * 4)} 02:${two(11 + index * 7)}:09 ${line}` : line));
-  return `${kind === "table" ? "序号,名称,数量,状态,位置,备注" : `# ${path}`}\n${body.join("\n")}\n`;
+  lines.forEach((line, index) => body.splice(Math.floor((0.22 + 0.56 * (index + next(1000) / 1000) / lines.length) * rows) + index, 0, kind === "log" && !own ? `2026-11-${two(3 + index * 4)} 02:${two(11 + index * 7)}:09 ${line}` : line));
+  return `${head ?? (kind === "table" ? "序号,名称,数量,状态,位置,备注" : `# ${path}`)}\n${body.join("\n")}\n`;
 }
 
 /** One more round of plain reading, for a conversation that has not been compacted as often as it is meant to be when the questions are due. */
@@ -90,6 +111,11 @@ export function extraRound(number: number): Aside {
 export function questionsOf({ rounds, early }: Conversation, each = 10): { readonly recall: readonly Fact[]; readonly lookup: readonly Fact[] } {
   const facts = rounds.filter(isMatter).slice(0, early).flatMap(one => one.facts);
   return { recall: facts.filter((_, index) => index % 2 === 0).slice(0, each), lookup: facts.filter((_, index) => index % 2 === 1).slice(0, each) };
+}
+/** So many facts of matters that have only a title line left, spread over them. */
+export function questionsByTitle(matters: readonly Matter[], many = 10): readonly Fact[] {
+  const facts = matters.flatMap(one => one.facts);
+  return facts.length <= many ? facts : Array.from({ length: many }, (_, index) => facts[Math.floor(index * facts.length / many)]!);
 }
 export const quiz = (facts: readonly Fact[], mayLookUp: boolean): string => [
   mayLookUp

@@ -1,10 +1,9 @@
-import { LOCAL_PERSON_ACTOR_ID, isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AgentQuestionType } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { SKILL_EXCERPT_CHARS } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindsFor } from "@molis-ai/molis-work-service-agent-host";
+import { boundReferenceKinds, type ReferenceKindsFor, pluginReferenceKinds, projectReferenceKinds, type DeclaredReference } from "@molis-ai/molis-work-service-agent-host";
 import { agentRegistration } from "./agent-definitions/agent-definitions.js";
 import { bindAgentDisplayWords, promptWords } from "./agent-definitions/display-words.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
@@ -16,32 +15,8 @@ import type { HostPersonEntry } from "./project-host-ports.js";
 
 export const QUESTION_CARD_TYPES: readonly AgentQuestionType[] = ["choice", "text", "number", "date", "datetime", "reference"];
 
-type Declared = Parameters<typeof isSubjectReader>[0] & {
-  audiences: readonly string[];
-  subject_kinds: readonly string[];
-  search_source?: { kinds: ReadonlyArray<{ kind: string; title: string }> };
-};
-
-export function pluginReferenceKinds(plugin_id: string, installation: string, actions: readonly Declared[]): ReferenceKindCandidate[] {
-  const read = new Set(actions.filter(action => isSubjectReader(action) && action.audiences.includes("agent")).flatMap(action => action.subject_kinds));
-  return actions.flatMap(action => action.search_source?.kinds ?? []).filter(entry => read.has(entry.kind)).map(entry => ({ plugin_id, installation, kind: entry.kind, title: entry.title }));
-}
-
-export function hostReferenceKinds(manifests: ReadonlyArray<{ plugin_uuid: string; actions?: ReadonlyArray<{ action: Declared }> }> = effectivePluginManifests()): Array<{ kind: string; title: string }> {
+export function hostReferenceKinds(manifests: ReadonlyArray<{ plugin_uuid: string; actions?: ReadonlyArray<{ action: DeclaredReference }> }> = effectivePluginManifests()): Array<{ kind: string; title: string }> {
   return boundReferenceKinds(manifests.flatMap(manifest => pluginReferenceKinds(manifest.plugin_uuid, manifest.plugin_uuid, (manifest.actions ?? []).map(definition => definition.action)))).kinds;
-}
-
-/** Available actions from the installations shown in this project. */
-export function projectReferenceKinds(views: readonly ActionView[], shown: ReadonlySet<string> | undefined): ReferenceKindCandidate[] {
-  const plugins = new Map<string, { pluginId: string; installation: string; views: ActionView[] }>();
-  for (const view of views) {
-    const pluginId = view.provider.plugin_id ?? view.provider.provider_id;
-    if (!view.availability.available || (shown && isPluginUuid(pluginId) && !shown.has(pluginId))) continue;
-    const key = view.provider.plugin_install_id ?? view.provider.provider_id;
-    if (!plugins.has(key)) plugins.set(key, { pluginId, installation: key, views: [] });
-    plugins.get(key)!.views.push(view);
-  }
-  return [...plugins.values()].flatMap(plugin => pluginReferenceKinds(plugin.pluginId, plugin.installation, plugin.views.map(view => view.action)));
 }
 
 /**

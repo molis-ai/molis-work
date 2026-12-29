@@ -50,7 +50,7 @@ import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
-import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../horizontal/assistant/dist/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/dist/adapters/prologue-model-switch.js";

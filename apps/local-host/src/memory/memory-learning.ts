@@ -2,68 +2,21 @@ import { isDeepStrictEqual } from "node:util";
 import { isNonEmptyString } from "@molis-ai/molis-work-contracts/platform/json";
 import { requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type {
-  AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult,
-  AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentOriginalInputRef, AgentRuntimeAdapter,
-  AgentScheduledTask, AgentSessionWriteObservation,
-} from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceRef, AgentRuntimeAdapter, AgentScheduledTask, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   memoryLearningActions, type MemoryLearningOwnedSource,
   type MemoryLearningRequest as PluginMemoryLearningRequest, type MemoryLearningTaskRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MemoryLearningRequest } from "@molis-ai/molis-work-service-memory";
 import { verifiedCaller } from "../plugin-callers.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { runningPluginPlatform } from "../project-plugin-state.js";
 import { controlledMemoryService, prologueMemoryBackend } from "./memory-effect.js";
-import { memoryInputSnapshots, readMemoryInputSource, saidAt } from "./memory-plugin-scene.js";
 
-export const sessionGone = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "agent.session_unknown";
 
-/** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */
-export interface AssistantMemorySourceRef {
-  run_id: string;
-  input_id: string | null;
-  /** @record-revision Initial revision of immutable source input. */
-  version: "1";
-  original?: AgentOriginalInputRef;
-}
-
-/** Only references cross the durable learning queue. Their bodies stay with the original owners. */
-export interface AssistantMemoryLearningRequest {
-  actor_id: string;
-  work_id: string;
-  session_id: string;
-  run_id: string;
-  sources: AssistantMemorySourceRef[];
-}
-
-export type AssistantMemorySourceWork = (actorId: string, sessionId: string, explicit?: boolean) => { project_id: string } | undefined;
-
-/** Narrow port supplying Assistant work ownership and original inputs to Memory without importing assistant/. */
-export interface AssistantMemorySourcePort {
-  sourceWork: AssistantMemorySourceWork;
-  wordsFor(actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]>;
-  /** Settles once no message of the person's is on its way to a round there, or `over` says to stop waiting. */
-  messageTaken(actorId: string, sessionId: string, over: () => boolean): Promise<void>;
-  /** Waits for such a message first. What it returns, and `current`, never waits. */
-  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, over: () => boolean): Promise<{
-    source: AssistantMemoryLearningRequest;
-    request: MemoryLearningRequest;
-    current(): Promise<boolean>;
-  } | null>;
-}
-
-export interface MemoryLearningRequest {
-  caller: MemoryCaller;
-  said: string[];
-  sources?: readonly AgentMemorySourceSnapshot[];
-  /** What the person said before in the same conversation: read for what the new messages mean, and drawn on already. */
-  earlier?: readonly AgentMemorySourceSnapshot[];
-}
 export interface MemoryLearningResult {
   ran: boolean;
   reason: string;

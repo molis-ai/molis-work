@@ -60,14 +60,16 @@ export type ShowMoreOptions = {
  * the one place fresh text starts, and its styles.
  */
 export type StreamTextOptions = {
-  /** Whether text that arrived with this update is shown arriving. Only a reply still being written; never a restore, a redraw or history. */
+  /** Treat the entire string as literal text, preserving line breaks and markup characters without HTML parsing. */
+  plain?: boolean;
+  /** Pace and reveal new words in a live AI reply. Omit for history, restores and the final frame to settle immediately. */
   reveal?: boolean;
   /** For one wrapped reply, only reparse HTML after a sealed prefix of complete
    * blocks. `open` ends the wrapper's opening tag, `from` ends the prefix and
    * `keep` counts its direct child nodes. Offsets are UTF-16 code units.
    * Supply only when those blocks are already on screen. */
   stable?: { open: number; from: number; keep: number };
-  /** Coalesce burst mid-stream updates to at most one DOM patch per animation frame; final (`reveal: false`) flushes immediately. */
+  /** Also defer the DOM patch to coalesce updates within one frame. The visual pacing of `reveal` works either way. */
   pace?: boolean;
   /**
    * A block with the same tag that changed and would otherwise be put in again whole (a code block the page has coloured and
@@ -568,7 +570,7 @@ declare global {
     /** `window.molisShowMore(list, options)`: keeps a long list's first items in sight and the rest behind one button. */
     molisShowMore?: (list: HTMLElement, options: ShowMoreOptions) => void;
     molisFollow?: (scroller: HTMLElement, options?: { onChange?: (state: FollowState) => void }) => ScrollFollower;
-    /** `window.molisStreamText(container, html, options)`: put a streamed reply's latest HTML in, keeping the blocks that did not change. */
+    /** Render a live reply from sanitized HTML or, with `plain: true`, literal text. Keep unchanged blocks in place. */
     molisStreamText?: (container: HTMLElement, html: string, options?: StreamTextOptions) => StreamTextResult;
     /** `window.molisCopy(button, text, labels)`: writes the text and answers on the button; resolves whether the clipboard took it. */
     molisCopy?: (button: HTMLElement, source: string | (() => string | Promise<string>), labels?: CopyLabels) => Promise<boolean>;

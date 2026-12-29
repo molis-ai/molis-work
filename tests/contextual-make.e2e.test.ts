@@ -193,6 +193,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await waitFor(`${lead}?.value === ${JSON.stringify(LINES[1])} && ${PANEL}.innerText.includes(${JSON.stringify(pageText("zh")("workbench.make.move-progress", { made: 1, left: 1 }))})`);
   assert.deepEqual(todos().map(item => item.title).sort(), [initial, LINES[0]].sort());
   await clean("one left to create on a move");
+  assert.equal(await evaluate(`${PANEL}.querySelector('[data-make=make]').textContent.trim()`), pageText("zh")("workbench.make.again"));
   await act("make");
   await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`);
   assert.deepEqual(await evaluate("window.__attempts"), [LINES, [LINES[1]]]);

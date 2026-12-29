@@ -139,6 +139,7 @@ test("moving a split waits for every originally checked row and retries only out
   assert.deepEqual([...p.lives], [p.original, "甲"]);
   assert.deepEqual(p.undos, []);
   assert.ok(p.root.innerHTML.includes(p.text("workbench.make.move-progress", { made: 1, left: 2 })));
+  assert.ok(p.root.innerHTML.includes(p.text("workbench.make.retry-n", { n: 2 })));
   assert.ok(!p.root.innerHTML.includes("不选择"));
   p.keep(1, false);
   p.state.offline = true;

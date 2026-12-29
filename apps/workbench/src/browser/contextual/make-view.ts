@@ -276,7 +276,10 @@ export function renderMakeFoot(view: MakeViewSnapshot): string {
   const chosen = rows.filter(row => row.keep), current = destinations.find(item => item.key === choice);
   // While the model is still reading, a press makes it from the words as they are; so does one after it could not.
   const plain = rows.every(row => row.draft.basis !== "model") && (drafting || Boolean(fallback));
-  const label = rows.length > 1 ? uiText.text("workbench.make.make-n", { n: chosen.length }) : uiText.text(plain ? "workbench.make.make-plain" : "workbench.make.make");
+  const retry = view.moveMade !== undefined;
+  const label = rows.length > 1
+    ? uiText.text(retry ? "workbench.make.retry-n" : "workbench.make.make-n", { n: chosen.length })
+    : uiText.text(retry ? "workbench.make.again" : plain ? "workbench.make.make-plain" : "workbench.make.make");
   return `${button("make", label, "primary", { disabled: saving || !chosen.length || chosen.some(incomplete) })}${
     several ? button("one", uiText.text("workbench.make.as-one")) : Boolean(current?.multiple || rows[0]?.draft.multiple) ? button("split", uiText.text("workbench.make.split")) : ""}${
     focus && !several ? button("attach", uiText.text("workbench.make.attach")) : ""}`;

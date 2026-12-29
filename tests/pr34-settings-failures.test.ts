@@ -1887,7 +1887,8 @@ for (const changed of [true, false]) test("project guidance edited while disable
 });
 
 async function guidanceProposal(t: import("node:test").TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
-  const { db, guidance, added, guidance_id, path, page, requests, mount, undo, notice } = await guidancePage(t, locale);
+  const { db, guidance, added, guidance_id, path, page, requests, reads, mount, undo, notice } = await guidancePage(t, locale);
+  const interrupted = when === "in-flight" && locale === "en";
   const { proposal } = guidance.propose("p1", "assistant", {
     action: "edit", guidance_id, kind: "constraint", content: "Proposed", source_refs: ["source:2"], idempotency_key: "proposal",
   });
@@ -1903,7 +1904,7 @@ async function guidanceProposal(t: import("node:test").TestContext, locale: stri
     }
     await gate.promise;
     return guidance.update("p1", "me", { ...body, guidance_id });
-  });
+  }, () => { if (interrupted && reads.length === 2) throw new Error("Failed to read the revision"); });
   await clickAndWait(page.querySelector('[data-guidance-proposal-decide="accept"]')!);
   if (when !== "before-read") {
     assert.equal(undo().hidden, false);
@@ -1913,6 +1914,16 @@ async function guidanceProposal(t: import("node:test").TestContext, locale: stri
     if (when === "in-flight") later();
     if (when === "damaged") db.prepare("UPDATE guidance_revisions SET source_refs_json = '{' WHERE revision_id = ?").run(added.revision_id!);
     await respond(gate, undefined);
+    if (interrupted) {
+      const { get, click } = settingsControls(page);
+      assert.ok(get("[data-guidance-receipt]").textContent.includes("Failed to read the revision"));
+      await click("[data-guidance-edit]");
+      assert.equal(get("[data-guidance-editor]").hidden, true);
+      await click("[data-guidance-action=deactivate]");
+      await click("[data-guidance-receipt] button");
+      assert.equal(requests.length, 2, "only the proposal and its undo may write");
+      assert.deepEqual(reads, Array(3).fill("/projects/p1/settings/guidance"));
+    }
   } else assert.deepEqual(requests.map(call => call.path), [path + "proposals/" + proposal.proposal_id]);
   assert.equal(undo().hidden, true);
   const current = guidance.read("p1").entries.map(e => [e.kind, e.content, e.source_refs, e.revision]);

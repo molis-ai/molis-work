@@ -382,9 +382,7 @@ export function mount(scope: SettingsContainer, options: { search?: string; page
           problem.setAttribute("role", "alert");
           molisWorkRequest.show(problem.querySelector<HTMLElement>("[data-guidance-receipt-text]") || problem, error);
         }
-        if (notice) {
-          try { await ctx.remember(notice, null); } catch { /* The receipt above still explains why nothing changed. */ }
-        }
+        if (notice) return ctx.remember(notice, null);
         ctx.saving = false;
         button.disabled = false;
       }

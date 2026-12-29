@@ -129,19 +129,19 @@ function renderRow(row: AgentCheckRow, screen: ChecksScreen): string {
     action: row.problem || row.was ? "" : renderSwitch({ checked: row.on, disabled: screen.busy, attrs: { "data-checks-switch": row.check_id, "aria-label": row.display_name } }), body: editing ? renderForm(screen) : renderDetail(row, screen) });
 }
 
-const asked = (row: AgentCheckRow, scripts: string | undefined, before = "", after = "") => `<li>${before}<div class="checks-asked"><b>${escapeHtml(row.display_name)}</b><span>${escapeHtml(whenWords(row))}</span>${seeScripts(row, scripts === row.check_id)}</div>${command(row.command)}${scripts === row.check_id ? scriptsOf(row) : ""}${after}</li>`;
+const asked = (row: AgentCheckRow, scripts: string | undefined, before = "", after = "") => `<li>${before}<div class="checks-asked"><b>${escapeHtml(row.display_name)}</b><span>${escapeHtml(whenWords(row))}</span><i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>${command(row.command)}${scripts === row.check_id ? scriptsOf(row) : ""}${after}</li>`;
 
 /** The one question about a repository's checks, in the settings and in a conversation: every command in full, and nothing runs until it is answered. */
 export function renderRepositoryAsk(input: { readonly rows: readonly AgentCheckRow[]; readonly scripts?: string; readonly busy: boolean; readonly refused?: string }): string {
   const { rows, scripts, busy } = input, changed = rows.filter(row => row.was !== undefined), fresh = rows.filter(row => row.was === undefined), only = !fresh.length;
   const title = only ? changed.length === 1 ? word("workbench.checks.ask.changed-one", { name: changed[0]!.display_name }) : word("workbench.checks.ask.changed", { count: changed.length }) : word("workbench.checks.ask.new", { count: rows.length });
-  const difference = (row: AgentCheckRow) => row.was === undefined ? asked(row, scripts) : `<li><div class="checks-asked"><b>${escapeHtml(row.display_name)}</b><span>${escapeHtml(whenWords(row))}</span>${seeScripts(row, scripts === row.check_id)}</div>
+  const difference = (row: AgentCheckRow) => row.was === undefined ? asked(row, scripts) : `<li><div class="checks-asked"><b>${escapeHtml(row.display_name)}</b><span>${escapeHtml(whenWords(row))}</span><i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>
     <div class="checks-code" translate="no"><del>${escapeHtml(row.was)}</del><ins>${escapeHtml(row.command)}</ins></div>${scripts === row.check_id ? scriptsOf(row) : ""}</li>`;
   return `<section class="checks-ask" data-checks-ask aria-labelledby="checks-ask-title"><header data-framed-area-head><h3 id="checks-ask-title">${escapeHtml(title)}</h3><p>${text(only ? "workbench.checks.ask.changed-note" : "workbench.checks.ask.new-note")}</p></header>
     <ul data-framed-scroll tabindex="-1">${[...changed, ...fresh].map(difference).join("")}</ul>${input.refused ? `<p class="mw-field__error" role="alert">${escapeHtml(input.refused)}</p>` : ""}
     <div class="checks-actions" data-framed-area-foot>${renderButton({ label: word(only ? "workbench.checks.ask.run-new" : rows.length === 1 ? "workbench.checks.ask.on-one" : "workbench.checks.ask.on-all"), variant: "primary", disabled: busy, attrs: { ...act("decide", "all"), "data-framed-control": "decide:all" } })}
-      ${only ? "" : renderButton({ label: word("workbench.checks.ask.look"), variant: "secondary", disabled: busy, attrs: { ...act("decide", "some"), "data-framed-control": "decide:some" } })}
-      ${renderButton({ label: word(only ? "workbench.checks.ask.stay-off" : "workbench.checks.ask.not-now"), variant: "ghost", disabled: busy, attrs: { ...act("decide", "none"), "data-framed-control": "decide:none" } })}</div></section>`;
+      ${only || rows.length === 1 ? "" : renderButton({ label: word("workbench.checks.ask.look"), variant: "secondary", disabled: busy, attrs: { ...act("decide", "some"), "data-framed-control": "decide:some" } })}
+      <span class="checks-gap"></span>${renderButton({ label: word(only ? "workbench.checks.ask.stay-off" : "workbench.checks.ask.not-now"), variant: "ghost", disabled: busy, attrs: { ...act("decide", "none"), "data-framed-control": "decide:none" } })}</div></section>`;
 }
 
 /** A step one of the person's own checks could not judge, in a conversation: it stays undone until they say how to go on. */
@@ -159,7 +159,7 @@ function renderImport(screen: ChecksScreen): string {
   return `<section class="checks-ask" aria-labelledby="checks-import-title"><h3 id="checks-import-title">${text("workbench.checks.import.title")}</h3><p>${text("workbench.checks.import.note")}</p>
     <ul>${rows.map(row => asked(row, screen.scripts, row.problem ? "" : renderCheckbox({ label: word("workbench.checks.import.take", { name: row.display_name }), checked: screen.picked.has(row.check_id), attrs: { "data-checks-pick": row.check_id } }),
       row.problem ? renderNote({ text: word(row.problem.key, row.problem.args), tone: "warning" }) : "")).join("")}</ul>
-    <div class="checks-actions">${renderButton({ label: word("workbench.checks.import.bring", { count: chosen }), variant: "primary", disabled: screen.busy || !chosen, attrs: act("take", "picked") })}${renderButton({ label: word("workbench.checks.import.leave"), variant: "ghost", disabled: screen.busy, attrs: act("take", "none") })}</div></section>`;
+    <div class="checks-actions">${renderButton({ label: word("workbench.checks.import.bring", { count: chosen }), variant: "primary", disabled: screen.busy || !chosen, attrs: act("take", "picked") })}<span class="checks-gap"></span>${renderButton({ label: word("workbench.checks.import.leave"), variant: "ghost", disabled: screen.busy, attrs: act("take", "none") })}</div></section>`;
 }
 
 /** The whole list of one folder. */
@@ -174,7 +174,7 @@ export function renderChecksList(screen: ChecksScreen): string {
     ${unseen.length ? renderRepositoryAsk({ rows: unseen, busy: screen.busy, ...(screen.scripts ? { scripts: screen.scripts } : {}) }) : ""}${view.importable?.length ? renderImport(screen) : ""}
     ${screen.editing === "new" ? renderForm(screen) : ""}
     ${nothing ? renderEmpty({ title: word("workbench.checks.empty"), body: word("workbench.checks.empty-note") }) : group("workbench.checks.mine", own) + group("workbench.checks.repository", settled)}
-    ${view.suggested?.length && screen.editing !== "new" ? `<h3 class="mw-settings-subhead">${text("workbench.checks.suggested")}</h3>${view.suggested.map(one => renderSettingRow({ name: word(WORDS.suggest[one.kind]), detail: command(one.command), control: renderButton({ label: word("workbench.checks.add"), variant: "secondary", disabled: screen.busy, attrs: act("suggest", one.command) }) })).join("")}` : ""}`;
+    ${view.suggested?.length && screen.editing !== "new" ? `<h3 class="mw-settings-subhead">${text("workbench.checks.suggested")}</h3>${view.suggested.map(one => renderSettingRow({ name: word(WORDS.suggest[one.kind]), detail: `<span class="checks-mono" translate="no">${escapeHtml(one.command)}</span> · ${escapeHtml(whenWords({ display_name: "", when: "after-changes", command: one.command }))}`, control: renderButton({ label: word("workbench.checks.add"), variant: "secondary", disabled: screen.busy, attrs: act("suggest", one.command) }) })).join("")}` : ""}`;
 }
 
 export const checksAddButton = (hidden: boolean) => hidden ? "" : `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-checks-act="new">${icon("plus")}<span data-slot="button-label">${text("workbench.checks.new")}</span></button>`;

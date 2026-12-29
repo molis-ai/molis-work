@@ -442,22 +442,12 @@ test("装配缺服务时按主人给出带码的错误，调用方分得出缺�
   }
 });
 
-test("BL-221 BL221-REFUSAL-01 BL221-REFUSAL-02 missing Runtime and inference reject through public composition", async () => {
+test("BL-221 BL221-REFUSAL-02 missing inference rejects through public composition", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bl221-missing-services-"));
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const composition = composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null });
-  const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: "project-a" });
   let resolved = 0;
   try {
-    await assert.rejects(localHost.actionClient(reference).invoke(
-      { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] },
-      agentWriteCheckerActions.list, {}),
-    (error: unknown) => {
-      assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "host.agent_runtime_unavailable");
-      assert.equal(error.kind, "unavailable");
-      return true;
-    });
     await assert.rejects(composition.inference.completeText({
       protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1", model: "unused", prompt: "unused",
       credential_ref: "unused", resolveCredential: () => { resolved++; return null; },

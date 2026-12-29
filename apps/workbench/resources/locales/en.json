@@ -4944,6 +4944,7 @@
     "workbench.checks.problem.tools": "Can't be used: it is for {matcher}. Only changing files and running commands are covered here.",
     "workbench.checks.problem.only-files": "Can't be used: it is for {matcher}. Checks after changes only look at changed files.",
     "workbench.checks.refusal.moment": "There is no such moment.",
+    "workbench.checks.refusal.no-folder": "This project has no folder available right now.",
     "workbench.checks.refusal.no-command": "Write a command first.",
     "workbench.checks.refusal.command-long": "A command can have at most {limit} characters. Put a longer one in a script.",
     "workbench.checks.refusal.name-long": "A name can have at most {limit} characters.",

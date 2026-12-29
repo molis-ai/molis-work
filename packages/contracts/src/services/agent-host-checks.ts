@@ -70,11 +70,14 @@ export interface AgentCheckRun {
   readonly changed?: readonly string[];
   /** The round changed the file that says what this command does (`package.json`), so passing says less than it seems. */
   readonly loosened_by?: readonly string[];
-  /** The tool call whose result carries this run's answer to the model. */
+  /** The tool call whose result carries this run's answer to the model; for a check before a step, that step. None: run by the person's hand. */
   readonly call_id?: string;
   readonly at: string;
   readonly ms?: number;
 }
+
+/** The receipt of a check's own command, among the commands of a round: it is told by its check, and is none of the AI's. */
+export const isCheckReceipt = (callId: string): boolean => /:checks:\d+$/u.test(callId);
 
 /** What a round has to say about checks beside the runs themselves. */
 export interface AgentRoundChecks {

@@ -272,7 +272,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     const add = (check: AgentCheck, looked: readonly string[], file?: string) => {
       const held = hold(place, check, { files: looked, batch, ...(runsPackageScript(check.command) && manifests.length ? { loosened_by: manifests } : {}) });
       const command = commandOf(held, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: looked.map(one => join(place.folder, one)) }, file);
-      batch.held.push(Object.assign(held, { call_id: about.receiptKeyOf(commands.length) }));
+      batch.held.push(Object.assign(held, { call_id: about.receiptKeyOf(commands.length).replace(/:checks:\d+$/u, "") }));
       commands.push(command);
     };
     for (const check of checks) {

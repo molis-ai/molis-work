@@ -4571,6 +4571,7 @@
     "workbench.checks.problem.tools": "使えません：対象は {matcher} ですが、ここではファイル変更とコマンド実行のみです。",
     "workbench.checks.problem.only-files": "使えません：対象は {matcher} ですが、変更後のチェックはファイルの変更だけを見ます。",
     "workbench.checks.refusal.moment": "そのタイミングはありません。",
+    "workbench.checks.refusal.no-folder": "このプロジェクトには現在使えるフォルダがありません。",
     "workbench.checks.refusal.no-command": "先にコマンドを入力してください。",
     "workbench.checks.refusal.command-long": "コマンドは {limit} 文字までです。長い場合はスクリプトにしてください。",
     "workbench.checks.refusal.name-long": "名前は {limit} 文字までです。",

@@ -148,15 +148,16 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       ...(one.state === "failed" ? { unpassed: one.exit_code === undefined ? uiText.text("coding.checks.failed-short") : endWords(one.exit_code) } : {}), ...(one.state === "not-run" ? { reason: checkReasonText(one.reason) } : {}),
       ...(output ? { detail: `<pre class="mw-process__tail coding-step-output" translate="no" tabindex="0">${escapeHtml([...all.slice(0, SHOWN_LINES), ...(all.length > SHOWN_LINES ? [uiText.text("coding.timeline.more-lines", { count: all.length - SHOWN_LINES })] : [])].join("\n"))}</pre>` } : {}) };
   };
-  /** Each run after the last step that was under way before it. */
-  const withChecks = (steps: readonly { readonly at: string | null | undefined; readonly step: ReadingStep }[], run: ReadRun): ReadingStep[] => {
-    const out: { readonly at: string | null | undefined; readonly step: ReadingStep }[] = [...steps];
+  /** Each run after the step whose result told of it; one with no such step, run by the person's hand or beside the round, by the time it had. */
+  const withChecks = (steps: readonly { readonly call?: string; readonly at: string | null | undefined; readonly step: ReadingStep }[], run: ReadRun): ReadingStep[] => {
+    const out: { readonly call?: string; readonly at: string | null | undefined; readonly step: ReadingStep }[] = [...steps];
     for (const one of run.checks?.runs ?? []) {
       // What stopped a step, or could not say, is told by that step.
       if (one.when === "before-step" || one.when !== "after-changes" && one.state !== "failed" && one.state !== "not-run") continue;
       let after = out.length;
-      while (after > 0 && !((out[after - 1]!.at ?? "~") <= one.at)) after--;
-      out.splice(after, 0, { at: one.at, step: checkStep(one) });
+      const told = one.call_id !== undefined && out.some(({ call }) => call === one.call_id);
+      while (after > 0 && (told ? out[after - 1]!.call !== one.call_id : !((out[after - 1]!.at ?? "~") <= one.at))) after--;
+      out.splice(after, 0, { at: one.at, ...(told ? { call: one.call_id! } : {}), step: checkStep(one) });
     }
     return out.map(({ step }) => step);
   };
@@ -263,7 +264,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const given = run.memory_recalled, own = (given?.injected ?? []).filter(one => !run.memory_carried?.includes(one.memory_id));
     const memories = new Set([...own, ...given?.answered ?? []].map(one => one.memory_id)).size;
     // Looking them up is one thing with what came of it.
-    const steps = [...(memories ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...withChecks(tools.filter(item => !(memories && item.name === "list-memories" && item.state === "completed")).map(item => ({ at: item.at, step: stepOf(item, run, context, over, said) })), run)];
+    const steps = [...(memories ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...withChecks(tools.filter(item => !(memories && item.name === "list-memories" && item.state === "completed")).map(item => ({ call: item.call_id, at: item.at, step: stepOf(item, run, context, over, said) })), run)];
     const now = over ? undefined : between(run);
     return { id: run.ref.run_id, phase, steps, writing: context.writing, ...(end && run.started_at ? { seconds: (Date.parse(end) - Date.parse(run.started_at)) / 1000 } : {}),
       ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),

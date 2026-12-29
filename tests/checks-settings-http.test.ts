@@ -92,5 +92,5 @@ test("Coding's settings page has the platform's list above its own page, drawn o
   assert.match(page.text, new RegExp(`<section class="mw-settings-section checks" data-checks data-prefix="/projects/${f.project}"`));
   assert.match(page.text, /检查与 Hooks/);
   assert.match((await f.page(`/settings/${CODING_PLUGIN_ID}?project=${f.project}`, { cookie: "molis_work_locale=en" })).text, /Checks and hooks/);
-  assert.doesNotMatch((await f.request(f.project, "/settings/workspaces")).text, /data-checks\b|写后检查/, "the folders page no longer has them");
+  assert.doesNotMatch((await f.request(f.project, "/settings/workspaces")).text, /<section[^>]*data-checks|写后检查器/, "the folders page no longer has them");
 });

@@ -3,6 +3,7 @@ export const CHECKS_STYLES = `
 .checks [data-checks-list]>[role=status]{margin:0;padding:12px 0;color:var(--muted);font-size:13px}
 .checks-folder{margin:0 0 12px}
 .checks-folder .mw-select{max-width:100%}
+.checks [data-checks-list]>.checks-form{padding-top:16px}
 .checks-code{display:block;box-sizing:border-box;width:100%;margin:0;padding:9px 13px;border-radius:10px;background:var(--control-fill);font:13px/1.65 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);white-space:pre-wrap;overflow-wrap:anywhere}
 .checks-code[data-tone=danger]{color:var(--danger)}
 .checks-code :is(del,ins){display:block;text-decoration:none}

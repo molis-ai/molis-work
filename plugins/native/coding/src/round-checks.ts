@@ -8,7 +8,7 @@ import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
  * order decides: only what ran since its first change speaks for the change.
  */
 
-type Step = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "file_number" | "command_end" | "sequence"> & { readonly state: string; readonly at?: string | null };
+type Step = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "file_number" | "command_end" | "sequence"> & { readonly state: string };
 
 export interface WriteRun {
   readonly activity: readonly Step[];
@@ -187,8 +187,10 @@ export const delegated = (run: { readonly activity: readonly Step[] }): boolean 
 export const namesItsObject = (target: string): boolean => target !== "" && !target.endsWith("…");
 
 /** The person's checks after changes, by the newest run over each thing one looked at. */
-function ownChecks(run: WriteRun, wrote: string | undefined): OwnCheck[] {
-  const newest = new Map<string, Map<string, AgentCheckRun>>();
+function ownChecks(run: WriteRun, wrote: number): OwnCheck[] {
+  const newest = new Map<string, Map<string, AgentCheckRun>>(), calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
+  // It is known by the reply it looked at, not by the clock: the results of a reply are told only once its checks are over.
+  const since = (one: AgentCheckRun) => one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity;
   for (const one of run.checks?.runs ?? []) {
     if (one.when !== "after-changes") continue;
     const kept = newest.get(one.check_id) ?? new Map<string, AgentCheckRun>();
@@ -199,7 +201,7 @@ function ownChecks(run: WriteRun, wrote: string | undefined): OwnCheck[] {
   }
   return [...newest].map(([check_id, runs]) => {
     const all = [...runs.values()], said = (["running", "failed", "not-run"] as const).map(state => all.find(one => one.state === state)).find(Boolean) ?? all.at(-1)!;
-    return { check_id, name: said.display_name, state: said.state === "stopped-step" ? "failed" : said.state, run: said, stale: wrote !== undefined && all.every(one => one.at < wrote) };
+    return { check_id, name: said.display_name, state: said.state === "stopped-step" ? "failed" : said.state, run: said, stale: all.every(one => since(one) < wrote) };
   });
 }
 
@@ -209,7 +211,7 @@ export function roundChecks(run: WriteRun): RoundChecks {
   const newest = [...new Map(ran.map(one => [one.key, one])).values()].filter(one => one.at > first).sort((a, b) => a.at - b.at);
   const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
   const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
-  const own = ownChecks(run, writes.at(-1)?.item.at ?? undefined);
+  const own = ownChecks(run, last);
   return { edited: pathsOf(writes), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own,
     none: writes.length > 0 && !own.length && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }

@@ -332,18 +332,17 @@
     "code": "actions.missing",
     "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
-  "GET <project>/api/project-settings/write-checkers": {
-    "status": 200,
+  "GET <project>/api/agent/checks": {
+    "status": 404,
     "type": "application/json",
-    "keys": [
-      "lists"
-    ]
+    "code": "actions.missing",
+    "text_key": "workbench.checks.refusal.no-folder"
   },
-  "POST <project>/api/project-settings/write-checkers": {
-    "status": 400,
+  "POST <project>/api/agent/checks": {
+    "status": 404,
     "type": "application/json",
-    "code": "actions.input_invalid",
-    "error": "请填写「workspace_id」。"
+    "code": "actions.missing",
+    "text_key": "workbench.checks.refusal.no-folder"
   },
   "GET <project>/side/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-view (page)": {
     "status": 404,

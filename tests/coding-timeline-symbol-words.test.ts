@@ -59,7 +59,7 @@ test("CUI-25: the execution report says the person declined a step, not that it 
 
 test("the execution report says of the person's checks what the conversation says, and denies none that ran", () => {
   withPageText("zh", ["coding"], () => {
-    const receipt = { call_id: "w:diagnostics", output: { ref: { run_id: "r1", call_id: "w:diagnostics" }, command: "bash -c pnpm typecheck", exit_code: 0, stdout: "", stderr: "", truncated: false, timed_out: false, cancelled: false } };
+    const receipt = { call_id: "w:checks:1", output: { ref: { run_id: "r1", call_id: "w:checks:1" }, command: "bash -c pnpm typecheck", exit_code: 0, stdout: "", stderr: "", truncated: false, timed_out: false, cancelled: false } };
     const ran = (state: string, more: object = {}) => ({ run_id: "k1", check_id: "types", display_name: "类型检查", when: "after-changes", origin: "own", files: ["a.ts"], state, at: "2026-09-21T00:00:30Z", ...more });
     const said = (runs: readonly object[], commands: readonly object[], more: object = {}) => createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: commands as never,
       run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity: [{ call_id: "w", name: "write", activity_kind: "file-change", state: "completed", target: "a.ts", summary: "", at: null }], awaiting_input: [], command_outputs: [],

@@ -4576,6 +4576,7 @@
     "workbench.checks.problem.tools": "用不了：它管的是 {matcher}，这里只管改文件和跑命令。",
     "workbench.checks.problem.only-files": "用不了：它管的是 {matcher}，改完后的检查只看文件改动。",
     "workbench.checks.refusal.moment": "没有这个时机。",
+    "workbench.checks.refusal.no-folder": "这个项目现在没有可用的文件夹。",
     "workbench.checks.refusal.no-command": "先写一条命令。",
     "workbench.checks.refusal.command-long": "命令最多 {limit} 个字符。长的写成脚本再调用。",
     "workbench.checks.refusal.name-long": "名称最多 {limit} 个字符。",

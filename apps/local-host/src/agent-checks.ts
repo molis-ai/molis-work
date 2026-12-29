@@ -103,7 +103,7 @@ export async function handleAgentChecksHttp(request: IncomingMessage, response: 
       ({ workspace_id, name: display_name, read_only, at: { project_id: ports.projectId, workspace_id, folder: canonical_path, read_only } }));
     const worked = session === undefined ? undefined : await workedIn(ports, session, page?.plugin_id);
     const wanted = url.searchParams.get("workspace") ?? undefined, chosen = folders.find(folder => worked ? worked === folder.at.folder : wanted === undefined || folder.workspace_id === wanted) ?? (worked ? folders[0] : undefined);
-    if (!chosen) throw new ActionError("actions.missing", "The folder is not in this project", { text_key: "common.error.not-found" });
+    if (!chosen) throw new ActionError("actions.missing", "The folder is not in this project", { text_key: folders.length ? "common.error.not-found" : "workbench.checks.refusal.no-folder" });
     const entry: ChecksEntry = { desk, folders, chosen, ...(page ? { page } : {}) };
     const call = { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
     const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;

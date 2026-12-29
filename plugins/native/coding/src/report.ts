@@ -1,7 +1,7 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
-import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isCheckReceipt, capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
 import { checkWords, delegated, ownCheckLines, roundChecks, uncheckedLines } from "./round-checks.js";
 import { activeLeafSteps } from "./active-steps.js";
@@ -129,7 +129,7 @@ export function createCodingExecutionReport(input: {
   const changedFiles = checks.edited;
   const writeLines = [...ownCheckLines(checks.own), ...uncheckedLines(run.checks)].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
   const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`).concat(writeLines);
-  const shellCommands = input.commands.filter(({ call_id }) => !call_id.endsWith(":diagnostics"));
+  const shellCommands = input.commands.filter(({ call_id }) => !isCheckReceipt(call_id));
   const unknownCmdCount = shellCommands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;
   const cancelledCmdCount = shellCommands.filter(({ output }) => Boolean(output && !output.timed_out && output.cancelled)).length;
   const failedCmdCount = shellCommands.filter(({ output }) => Boolean(output && (output.timed_out || (!output.cancelled && output.exit_code !== null && output.exit_code !== 0)))).length;

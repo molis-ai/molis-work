@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { asideReply } from "./fixtures/background-calls.js";
+import { CODING_OPEN } from "./fixtures/coding-composer.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const LINT = "file=$(node -p 'JSON.parse(require(\"fs\").readFileSync(0)).tool_input.file_path'); grep -q TODO \"$file\" && { echo \"$file: leaves a TODO\" >&2; exit 1; }; exit 0";
+const hooks = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", name: "Page rules", command: LINT }] }] } });
+
+// 115-3: what a conversation says of the person's checks. The card that asks about the repository's is the shell's own, over a place Coding keeps:
+// the framed page names the round and hears what was decided; it holds no command and no switch (S-42).
+test("115-3: a repository's checks are asked about after the round and looked at once turned on; a step a broken check held goes on by the person's word", { timeout: 300_000, skip: process.platform !== "darwin" && !(process.platform === "linux" && process.env.CI) && "no system sandbox on this platform" }, async t => {
+  const steps = [{ name: "write", input: { path: "src/cap.ts", text: "export const cap = 50; // TODO full\n" } }, "The cap is 50 now.",
+    { name: "write", input: { path: "src/full.ts", text: "export const full = 'Full';\n" } }, "Said so on the button.",
+    { name: "write", input: { path: "deploy/prod.yml", text: "version: 2\n" } }, "The release config waits.",
+    { name: "write", input: { path: "deploy/prod.yml", text: "version: 2\n" } }, "The release config is updated."];
+  const home = await codingProductHost(t, request => {
+    const aside = asideReply(JSON.stringify(request));
+    if (aside) return cogniaModelResponse(aside);
+    const step = steps.shift() ?? "Nothing left.";
+    return typeof step === "string" ? cogniaModelResponse(step) : cogniaScriptedResponse(step);
+  }, { memoryExtractAside: true });
+  const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID, checks = `/projects/${project}/api/agent/checks`;
+  await mkdir(join(home.directory, ".molis"), { recursive: true });
+  await writeFile(join(home.directory, ".molis/hooks.json"), hooks);
+  const { session } = await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title: "Signup cap" });
+  const adapter = ensureSystemAgentService(home.host, home.home).agentHost.adapter("prologue");
+  const list = () => adapter.checks!.read({ project_id: project, workspace_id: home.workspaceId, folder: home.directory, read_only: false });
+  const round = async (task: string) => {
+    const started = await home.call<{ run: { ref: AgentRunRef } }>(project, api + "/sessions/" + session.session_id + "/runs", { task, intent: "execute", workspace_id: home.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    assert.equal((await home.ended(started.body.run.ref)).phase, "completed");
+    return started.body.run.ref;
+  };
+  const first = await round("Cap signups at 50.");
+
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    const shot = async (name: string) => {
+      if (!shouldSaveReviewScreenshots()) return;
+      for (const theme of ["dark", "light"]) {
+        await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] });
+        await page.wait(`getComputedStyle(document.body).colorScheme.includes(${JSON.stringify(theme)})`);
+        await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `115-3-${name}-${theme}.png`));
+      }
+    };
+    await page.viewport(1280, 860);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    const host = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID), lang = process.env.MOLIS_WORK_SHOT_LANG ?? "en";
+    await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent("/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID) });
+    const link = '[data-coding-session="' + session.session_id + '"]';
+    await frame.waitFor(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`, 90_000);
+    await frame.click(link);
+    await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
+
+    // Nothing of the repository's ran, the round says so, and the platform asks under it with the whole command.
+    const area = ".checks-area", control = (name: string) => `${area} [data-framed-control="${name}"]`;
+    await page.wait(`!!document.querySelector('${area}')?.checkVisibility()`, { timeoutMs: 30_000 });
+    assert.equal(await page.evaluate(`document.querySelector('${area} code').textContent`), LINT);
+    assert.equal(await frame.evaluate("document.querySelector('[data-coding-checks]').childElementCount"), 0, "the page holds only the empty place");
+    assert.deepEqual((await adapter.read(first)).checks, { runs: [], unseen: 1 });
+    await shot("asked");
+    // A script cannot press it for the person: only a real press on the whole card, once it has been there to be read, turns anything on.
+    await page.evaluate(`document.querySelector('${control("decide:all")}').click()`);
+    assert.deepEqual((await list()).checks.map(row => row.on), [false]);
+    await page.wait(`!document.querySelector('${control("decide:all")}').matches('[aria-disabled=true]')`);
+    await new Promise(resolve => setTimeout(resolve, 900));
+    await page.click(control("decide:all"));
+    await frame.waitFor("!document.querySelector('[data-coding-checks]') && /Page rules/.test(document.querySelector('[data-reading-key^=\"own-check:\"]')?.textContent ?? '')", 60_000);
+    const caught = (await adapter.read(first)).checks!;
+    assert.deepEqual([caught.unseen, caught.runs.map(run => [run.display_name, run.state, run.files])], [undefined, [["Page rules", "failed", ["src/cap.ts"]]]]);
+    await shot("caught-up");
+
+    // The person's own check that cannot run holds the step; the card says why, and turning it off there lets the AI go on.
+    await home.web.post(checks, { save: { display_name: "Release guard", when: "before-step", steps: "edit", command: "no-such-guard" }, shared: false });
+    await home.web.post(checks, { turn: (await list()).checks.find(row => row.display_name === "Release guard")!.check_id, on: false });
+    await round("Say when it is full.");
+    await home.web.post(checks, { turn: (await list()).checks.find(row => row.display_name === "Release guard")!.check_id, on: true });
+    await round("Ship it.");
+    await page.wait(`!!document.querySelector('${control("skip")}')?.checkVisibility()`, { timeoutMs: 60_000 });
+    await shot("held");
+    await new Promise(resolve => setTimeout(resolve, 900));
+    await page.click(control("skip"));
+    const written = async () => (await readFile(join(home.directory, "deploy/prod.yml"), "utf8").catch(() => "")) === "version: 2\n";
+    for (let wait = 0; !(await written()); wait += 1) { assert.ok(wait < 300, "the step went on"); await new Promise(resolve => setTimeout(resolve, 100)); }
+    assert.deepEqual((await list()).checks.map(row => [row.display_name, row.on]).sort(), [["Page rules", true], ["Release guard", false]]);
+    await shot("went-on");
+  } finally { await browser.close(); }
+});

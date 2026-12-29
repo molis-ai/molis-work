@@ -14,7 +14,9 @@ const HEIGHTS = { least: 72, most: 480 } as const;
 interface Entry {
   readonly id: number; readonly target: UiChecksCardTarget; readonly heights: { narrow: number; wide: number };
   area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver;
-  rows: readonly AgentCheckRow[]; held?: AgentCheckRow; scripts?: string; busy: boolean; catching?: true; refused?: string; arrives: boolean;
+  rows: readonly AgentCheckRow[]; held?: AgentCheckRow; scripts?: string; busy: boolean; catching?: true; refused?: string;
+  /** Its height is known and the page has not brought it into view yet. */
+  arrives?: boolean;
 }
 
 function roundOf(value: unknown): UiChecksCardTarget | null {
@@ -33,10 +35,13 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
     molisWorkRequest<T>(route(`/api/agent/checks?${new URLSearchParams({ session: own.target.session_id })}`), { ...(body ? { body } : {}), headers: { "x-molis-context-page": pageId }, scope });
   const htmlOf = (own: Entry) => own.catching ? renderCatchingUp() : own.held ? renderHeldStep(own.held, own) : renderRepositoryAsk(own);
   const fit = (own: Entry) => {
-    const surface = own.area?.surface, body = surface?.querySelector<HTMLElement>("[data-framed-scroll]");
-    if (!surface) return;
-    const whole = surface.firstElementChild!.getBoundingClientRect().height;
-    const height = Math.min(HEIGHTS.most, Math.max(HEIGHTS.least, Math.ceil(body ? whole - body.clientHeight + body.scrollHeight : surface.firstElementChild!.scrollHeight)));
+    const card = own.area?.surface?.firstElementChild as HTMLElement | null | undefined;
+    if (!card) return;
+    // What it would take with nothing scrolled: read once, and put back before anything is drawn.
+    card.style.height = "max-content";
+    const height = Math.min(HEIGHTS.most, Math.max(HEIGHTS.least, Math.ceil(card.getBoundingClientRect().height)));
+    card.style.height = "";
+    own.arrives ??= true;
     if (height === own.heights.wide) return;
     own.heights.narrow = own.heights.wide = height;
     own.area!.layout(own.box);
@@ -94,7 +99,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
     const target = roundOf(value);
     if (!target || !scope.visible) { send("done", id, { error: UNAVAILABLE }); return; }
     close("AbortError");
-    const own: Entry = entry = { id, target, heights: { narrow: HEIGHTS.least, wide: HEIGHTS.least }, box: null, rows: [], busy: false, arrives: true };
+    const own: Entry = entry = { id, target, heights: { narrow: HEIGHTS.least, wide: HEIGHTS.least }, box: null, rows: [], busy: false };
     try {
       const view = await ask<AgentChecksView>(own);
       if (entry !== own) return;

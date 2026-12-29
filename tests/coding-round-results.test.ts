@@ -235,14 +235,14 @@ test("the person's checks read by their newest run: what did not pass is a row o
   assert.deepEqual(said({ runs: [each("a.ts", "failed", "1"), each("b.ts", "passed", "2"), each("a.ts", "passed", "3")] }).map(([name]) => name), ["检查都过了"]);
   assert.deepEqual(said({ runs: [ran("passed", { loosened_by: ["package.json"] })] }), [["检查都过了", "类型检查 · AI 这一轮改过 package.json，这个「通过」要打折扣", "done", false]]);
   assert.deepEqual(said({ runs: [], unseen: 3, blind: true }), [["仓库的 3 条检查没跑", "等你看过", "idle", false], ["命令改的文件没查", "文件夹不是 Git 仓库，认不出改了哪些", "idle", false]]);
-  const stale = ended([{ ...wrote("w"), at: "2026-09-21T00:05:00Z" }, { ...wrote("w2"), at: "2026-09-21T00:20:00Z" }] as never, { checks: { runs: [ran("passed")] } });
+  const stale = ended([wrote("w"), wrote("w2")], { checks: { runs: [ran("passed", { call_id: "w" })] } });
   assert.deepEqual(readRound(stale).results.filter(row => row.mark === "stale").map(row => [row.name, row.meta]), [["类型检查", "已通过，之后文件有改动"]]);
 });
 
-test("each check is told among the steps where it ran, with what it found; a step one stopped says which and why", () => {
+test("each check is told among the steps by the reply it looked at, whose results come after it by the clock, with what it found; a step one stopped says which and why", () => {
   const at = (item: object, time: string) => ({ ...item, at: `2026-09-21T00:0${time}:00Z` }) as never;
   const run = ended([at(wrote("w1"), "1"), at(wrote("w2", "b.ts"), "5"), at(step("w3", "write", "deploy/prod.yml", "failed", { error_code: "HOOK_DENIED" }), "6"), at(step("c1", "run-command", "make", "failed", { error_code: "HOOK_DENIED" }), "7")],
-    { checks: { runs: [ran("failed", { run_id: "1", at: "2026-09-21T00:02:00Z", exit_code: 1, output: "a.ts:3 wrong <type>" }), ran("passed", { run_id: "2", at: "2026-09-21T00:05:30Z" }),
+    { checks: { runs: [ran("failed", { run_id: "1", call_id: "w1", at: "2026-09-21T00:00:30Z", exit_code: 1, output: "a.ts:3 wrong <type>" }), ran("passed", { run_id: "2", at: "2026-09-21T00:05:30Z" }),
       ran("stopped-step", { run_id: "3", check_id: "guard", display_name: "不碰发布配置", when: "before-step", call_id: "w3", output: "发布配置要走评审" }), ran("not-run", { run_id: "4", check_id: "guard", display_name: "不碰发布配置", when: "before-step", call_id: "c1", reason: "program-missing" })] } });
   const { process, after } = drawRound(run), text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const order = ["a.ts", "类型检查没过", "a.ts:3 wrong &lt;type&gt;", "b.ts", "类型检查通过"].map(part => text(process).indexOf(part));

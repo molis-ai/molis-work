@@ -51,7 +51,6 @@ export const CODING_ARTIFACT_TYPES = [
   CODING_TEXT_EXCERPT_TYPE,
 ] as const;
 
-export type CodingArtifactType = (typeof CODING_ARTIFACT_TYPES)[number];
 
 export interface CodingReport {
   title: string;

@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { canonicalJsonText, isRecord as isObject, parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord as isObject, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import {
   SIGNAL_CONTENT_REPLICA_ID,
   type SignalDraft,
@@ -17,13 +18,12 @@ import type { FeedSql } from "./sql.js";
 const signalErrors = defineErrorCodes("signals", { not_found: "invalid" });
 const replicaErrors = defineErrorCodes("feed", { signal_invalid_draft: "invalid", signal_replica_invalid: "invalid" });
 
-const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 const stableSignalJson = (value: unknown): string => canonicalJsonText(value, "literal")!;
 
 function assertSignalDraft(draft: SignalDraft): void {
   const required = [draft.project_id, draft.source_id, draft.provider_dedupe_id, draft.kind, draft.observed_at, draft.raw_event_id, draft.adapter.plugin_id];
   if (required.some(value => typeof value !== "string" || !value.trim())
-    || (draft.occurred_at !== null && (typeof draft.occurred_at !== "string" || !Number.isFinite(Date.parse(draft.occurred_at))))
+    || (draft.occurred_at !== null && !isIsoTimestamp(draft.occurred_at))
     || !Number.isFinite(Date.parse(draft.observed_at)) || !isObject(draft.payload) || !isObject(draft.provenance)) {
     throw replicaErrors.signal_invalid_draft("Signal draft has invalid identity, timestamps or payload", { key: "common.error.invalid" });
   }
@@ -32,7 +32,7 @@ function assertSignalDraft(draft: SignalDraft): void {
 /** What the event says. Which pull brought it (`listener_operation_id`, `raw_event_id`) is this device's own record: the same mail pulled on two devices is one content. */
 function signalContentHash(draft: SignalDraft): string {
   const { listener_operation_id: _pull, raw_event_id: _raw, ...provenance } = draft.provenance;
-  return sha256(stableSignalJson({
+  return sha256Hex(stableSignalJson({
     kind: draft.kind,
     occurred_at: draft.occurred_at,
     payload: draft.payload,
@@ -160,7 +160,7 @@ export class SignalsModule implements SignalsApi {
         return { signal: this.get(normalized.project_id, existing.signal_id), created: false, changed: true, deduped: false };
       }
 
-      const signalId = `signal-${sha256(`${normalized.project_id}\u0000${normalized.source_id}\u0000${normalized.provider_dedupe_id}`).slice(0, 32)}`;
+      const signalId = `signal-${sha256Hex(`${normalized.project_id}\u0000${normalized.source_id}\u0000${normalized.provider_dedupe_id}`).slice(0, 32)}`;
       this.db.run(`
         INSERT INTO signals (
           signal_id, source_id, provider_dedupe_id, kind,
@@ -225,15 +225,14 @@ function mapSignal(row: Row, projectId: string): SignalRecord {
 }
 
 const SIGNAL_FIELDS = "signal_id source_id provider_dedupe_id kind occurred_at observed_at payload_json content_refs_json raw_event_id adapter_plugin_id provenance_json revision content_hash created_at updated_at".split(" ");
-const isReplicaDate = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
 const isReplicaId = (v: unknown) => typeof v === "string" && !!v.trim();
 const isRevision = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 1;
 function invalidSignalReplica(): never {
   throw replicaErrors.signal_replica_invalid("Invalid replicated signal identity, version, digest or history", { key: "common.error.invalid" });
 }
 function replicaObject(v: unknown): Record<string, unknown> {
-  if (!v || typeof v !== "object" || Array.isArray(v)) invalidSignalReplica();
-  return v as Record<string, unknown>;
+  if (!isObject(v)) invalidSignalReplica();
+  return v;
 }
 function parseSignalDraft(input: unknown, projectId: string): SignalDraft {
   const value = replicaObject(JSON.parse(String(input)));
@@ -263,9 +262,9 @@ function validateSignalsReplica(rows: ProjectReplicaRows, projectId: string): vo
   const current = new Map<string, ProjectReplicaRow>(), history = new Map<string, Map<number, SignalDraft>>(), dedupe = new Set<string>();
   for (const row of rows.signals!) {
     const draft = signalDraftFromRow(row, projectId);
-    const expected = `signal-${sha256(`${projectId}\0${draft.source_id}\0${draft.provider_dedupe_id}`).slice(0, 32)}`;
+    const expected = `signal-${sha256Hex(`${projectId}\0${draft.source_id}\0${draft.provider_dedupe_id}`).slice(0, 32)}`;
     if (row.signal_id !== expected || current.has(expected) || !isRevision(row.revision)
-      || !isReplicaDate(row.created_at) || !isReplicaDate(row.updated_at)
+      || !isIsoTimestamp(row.created_at) || !isIsoTimestamp(row.updated_at)
       || row.content_hash !== signalContentHash(draft)) invalidSignalReplica();
     const key = JSON.stringify([draft.source_id, draft.provider_dedupe_id]);
     if (dedupe.has(key)) invalidSignalReplica();
@@ -273,7 +272,7 @@ function validateSignalsReplica(rows: ProjectReplicaRows, projectId: string): vo
     current.set(expected, row);
   }
   for (const row of rows.signal_revisions!) {
-    if (!isReplicaId(row.signal_id) || !isRevision(row.revision) || !isReplicaDate(row.accepted_at)) invalidSignalReplica();
+    if (!isReplicaId(row.signal_id) || !isRevision(row.revision) || !isIsoTimestamp(row.accepted_at)) invalidSignalReplica();
     const head = current.get(String(row.signal_id));
     if (!head || Number(row.revision) > Number(head.revision)) invalidSignalReplica();
     const draft = parseSignalDraft(row.draft_json, projectId);
@@ -291,7 +290,7 @@ function validateSignalsReplica(rows: ProjectReplicaRows, projectId: string): vo
   for (const row of rows.signal_events!) {
     const head = current.get(String(row.signal_id));
     if (!isReplicaId(row.event_id) || !head || row.source_id !== head.source_id || !isRevision(row.revision)
-      || !history.get(String(row.signal_id))?.has(Number(row.revision)) || !isReplicaDate(row.at)
+      || !history.get(String(row.signal_id))?.has(Number(row.revision)) || !isIsoTimestamp(row.at)
       || row.type !== (row.revision === 1 ? "signal.accepted" : "signal.changed")) invalidSignalReplica();
   }
 }

@@ -352,6 +352,9 @@ function createWaitingLog(
   return [waiting, goWaiting] as const;
 }
 
+/** A relation between two matters is no object of a plugin: the matters draw it themselves. */
+const RELATION = "relation", bears = () => globalThis.molisWorkMatters?.relations;
+
 export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const dom = queryWorkBarDom();
   if (!dom) return undefined;
@@ -395,7 +398,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     closeFloat: () => tasks.close(), parkedChanged: () => cards.sideChanged(),
     carry: (from, change) => (craft()?.carry ?? ((_from: Element, run: () => unknown) => run()))(from, change),
   });
-  const isChecking = () => line.hasAttribute("data-checking");
+  const isChecking = () => line.hasAttribute("data-checking"); let heard = false;
   /** What the open conversation is about is said there, not a second time in the list over it. */
   const notInFront = (event: WorkLineEvent) => dialog.hidden || keyOf(event.subject) !== focused;
   const [getAsOf, checking] = createCheckingLabel(line, () => cardStack.paint());
@@ -418,8 +421,17 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
         { id: "done", n: wing("done").length, items: [], rows: list.rows("done") },
       ];
     },
+    opened() {
+      const relations = bears();
+      if (!heard && relations) { heard = true; relations.changed(() => cardStack.paint()); }
+      relations?.read();
+    },
+    relation() {
+      const one = bears()?.next();
+      return one && { id: `relation:${one.id}`, title: one.title, subject: { kind: RELATION, id: one.id }, draw: open => renderStackItem({ id: `relation:${one.id}`, title: one.title, owner: { name: "", glyph: "sparkles", hue: "" }, open, from: one.from, stays: true }) };
+    },
     // The same card of the owner's as the event's own page shows, read through the same door.
-    object: (slot, subject) => host.positions?.()?.mount(slot, ((body, signal) => host.positionRead!("/api/mainline/event/surfaces", body, signal)) as Parameters<PositionViews["mount"]>[1], { source: () => ({ subject }), visibilityRoot: pop }),
+    object: (slot, subject) => subject.kind === RELATION ? bears()?.mount(slot, subject.id, "circle") : host.positions?.()?.mount(slot, ((body, signal) => host.positionRead!("/api/mainline/event/surfaces", body, signal)) as Parameters<PositionViews["mount"]>[1], { source: () => ({ subject }), visibilityRoot: pop }),
     records: () => host.records?.(),
   });
 

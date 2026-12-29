@@ -10,7 +10,8 @@ import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
 import { memoryAck } from "./memory-ack.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
-import { answeredSince } from "./work-objects.js";
+import { answeredSince, goOnRequest } from "./work-objects.js";
+import { createRoundRelations } from "./round-relations.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
@@ -583,6 +584,8 @@ export function createConversation(options: Options) {
   const { pageCard: ofPage, placeCard, renderCards, renderCard } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
   const workCards = createWorkCards({ session, api, host, readText, renderCard, render: options.render, fold: options.fold, showWorkError, inPartition: options.inPartition, objects: options.objects });
   const pageCard = (card: Card) => !workCards.holds(card) && ofPage(card);
+  // It stopped for the person to say so: their press is what it goes on with.
+  const relations = createRoundRelations(words => { const id = session.curId; void api("/send", "POST", goOnRequest(session, words)).then(() => { if (session.curId === id) return options.reload(); }, error => { if (session.curId === id) host.showToast?.(error, true); }); });
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);
@@ -649,7 +652,7 @@ export function createConversation(options: Options) {
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
     const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
     if (taken) put(taken);
-    slot("after", parts.after); slot("memory", memoryAck(run, session.view, session.project?.title));
+    slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", memoryAck(run, session.view, session.project?.title));
     const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;
     slot("not-handed", missed?.length ? `<p class="assistant-muted">${escapeHtml(globalThis.t.text("workbench.assistant-name.not-handed", { who: globalThis.format.list.text(missed.map(one => one.title)) }))}</p>` : "");
     putQuestions(node, work, round.awaiting_input, () => round.run_id, put);
@@ -661,5 +664,5 @@ export function createConversation(options: Options) {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); relations.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

@@ -59,6 +59,7 @@ import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-bridge.js";
 import { assistantRoundActions, mayBeGiven } from "./assistant-round-actions.js";
+import { assertNotInTheWay } from "../relation-gate.js";
 import { registerWorkAuthority } from "../agent-continuation-starts.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
@@ -248,7 +249,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
       assistantWorkConnections(ports.homeDirectory, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files },
-      (card, find, signal) => service.offers.recordWorkCard(work, card, find, () => signal?.throwIfAborted())),
+      (card, find, signal) => service.offers.recordWorkCard(work, card, find, () => signal?.throwIfAborted()),
+      // A part of a larger work goes by the word its own conversation got; one nobody opened has nobody to ask.
+      work.delegated_by || origin?.source === "host" ? undefined : (caller, view, input, step) => assertNotInTheWay(ports.homeDirectory, caller, view, input, id => store.relateInRound(work.work_id, step?.run_id, id))),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
       openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),

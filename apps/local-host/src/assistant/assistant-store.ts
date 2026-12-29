@@ -148,6 +148,8 @@ export interface StoredRound {
   made?: StoredRoundResult[];
   /** What was settled or noted for the person's line of matters while it ran, oldest first. Kept with the round, so it goes when that does. */
   path?: StoredPathNote[];
+  /** The relations between matters it told the person of (`AssistantRound.relations`). */
+  relations?: string[];
 }
 
 /** `person`: what they answered (`said`) or decided about what they were asked (`text`: for a decision the words of the request, read in the language of whoever looks). `assistant`: one thing nothing else shows, in its words. */
@@ -548,8 +550,19 @@ export class AssistantStore extends AssistantStoreEntries {
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    const joined = this.joining.get(round.run_id), added = this.adding.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId); this.joining.delete(round.run_id); this.adding.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
-    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(added ? { added } : {}), ...(made ? { made } : {}), ...(path ? { path } : {}) })));
+    const joined = this.joining.get(round.run_id), added = this.adding.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId), relations = this.relating.get(workId); this.relating.delete(workId); this.joining.delete(round.run_id); this.adding.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
+    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(added ? { added } : {}), ...(made ? { made } : {}), ...(path ? { path } : {}), ...(relations ? { relations } : {}) })));
+    this.emitChange(workId, "round");
+  }
+
+  private readonly relating = new Map<string, string[]>();
+  /** A relation between two matters that a round told the person of: shown under its reply. Without its number it is the conversation's latest round's. */
+  relateInRound(workId: string, runId: string | undefined, relation_id: string): void {
+    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), told = round ? round.relations ?? [] : this.relating.get(workId) ?? [];
+    if (told.includes(relation_id)) return;
+    // As with what a round made: it can say so a moment before it is recorded.
+    if (!round) { this.relating.set(workId, [...told, relation_id]); return; }
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, relations: [...told, relation_id] }), workId, round.run_id);
     this.emitChange(workId, "round");
   }
 

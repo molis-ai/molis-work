@@ -374,7 +374,7 @@ function projectRoundView(
       return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
     }),
     phase: view?.phase ?? "unknown", turns, activity: withLateAnswers(presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials), round.run_id, late),
-    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), awaiting_input: view?.awaiting_input ?? [],
+    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), ...(round.relations?.length ? { relations: round.relations } : {}), awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}), ...(view?.stop_category === "no-progress" ? { stuck: true as const } : {}),
     ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,

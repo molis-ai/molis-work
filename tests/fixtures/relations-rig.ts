@@ -4,7 +4,7 @@ import { type ActionCallContext, type ActionExecutionContext, type ActionSubject
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { RelationsFindRequest, RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { decideRelation, findRelations, suggestRelation, undoRelation, withdrawRelation } from "@molis-ai/molis-work-service-mainline";
+import { decideRelation, findRelations, inTheWay, suggestRelation, undoRelation, withdrawRelation } from "@molis-ai/molis-work-service-mainline";
 import { ASSISTANT_HOME_TABLES } from "../../apps/local-host/dist/assistant/assistant-store.js";
 import { relationCheck, type RelationCheckPorts } from "../../apps/local-host/dist/relation-check.js";
 import { relationPorts } from "../../apps/local-host/dist/relation-ports.js";
@@ -40,6 +40,8 @@ export async function relationsRig(t: TestContext) {
     decide: (input: Parameters<typeof decideRelation>[4]) => decideRelation(running(person), client, items, relations, input),
     undo: (relation_id: string) => undoRelation(running(person), items, { relation_id }),
     suggest: (request: RelationSuggestRequest, caller = agent("s-1")) => suggestRelation(running(caller), client, items, request),
+    /** What stands in the way of this conversation changing the thing. */
+    asks: (session: string, subject: ActionSubject) => inTheWay(running(agent(session)), client, items, relations, subject),
     withdraw: (relation_id: string, caller = agent("s-1")) => withdrawRelation(running(caller), items, { relation_id }),
     /** `answer`: what the model says when it is given the matters. `generation`: another model than that. */
     check: (answer: (prompt: string) => unknown, { keptFromAi = () => false, generation, ...call }: Partial<Pick<RelationCheckPorts, "keptFromAi">> & { generation?: Parameters<typeof relationCheck>[1] } & Partial<ActionCallContext> = {}) => relationCheck({ home: rig.home, items, relations, keptFromAi },

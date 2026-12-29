@@ -20,6 +20,15 @@ export interface MatterLinks {
   changed(run: () => void): () => void;
   choose(subject: ActionSubject, from: HTMLElement): void;
   open(id: string, face?: "line" | "all"): void;
+  /** How two of them bear on each other, for the places that draw it small (122-3 ⑥). Nothing is loaded for it before one of them asks. */
+  readonly relations: {
+    /** The one for the person to settle now, as last read. */
+    next(): { readonly id: string; readonly title: string; readonly from: string } | undefined;
+    read(): void;
+    changed(run: () => void): () => void;
+    /** Draws one, with what the person can do about it. `goOn`: they let the conversation that stopped for it go on, in these words. */
+    mount(slot: HTMLElement, id: string, place: "circle" | "reply", goOn?: (words: string) => void): { update(): void; destroy(): void };
+  };
 }
 declare global { var molisWorkMatters: MatterLinks | undefined; }
 
@@ -41,8 +50,22 @@ export function installMatters(host: MattersHost) {
     // A tab behind another in its pane is open and not in view.
     void program().then(matters => { matters.show(root, root.checkVisibility()); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(failed);
   });
-  let opening = 0;
+  let opening = 0, ready: Matters | undefined;
+  const relationListeners = new Set<() => void>(), told = () => { for (const run of relationListeners) run(); };
+  const relating = () => program().then(matters => { if (ready !== matters) { ready = matters; matters.relations.changed(told); } return matters.relations; });
+  /** One matter has nothing to do with another. */
+  const several = () => { const { groups, orders } = host.view.read().mainline; return orders.length > 0 || groups.reduce((sum, group) => sum + group.items.length, 0) > 1; };
   globalThis.molisWorkMatters = {
+    relations: {
+      next: () => ready?.relations.next(),
+      read() { void (host.view.state() === "idle" ? host.view.refresh() : Promise.resolve()).then(() => several() ? relating().then(relations => relations.read()) : undefined).catch(failed); },
+      changed(run) { relationListeners.add(run); return () => { relationListeners.delete(run); }; },
+      mount(slot, id, place, goOn) {
+        let card: { update(): void; destroy(): void } | undefined, over = false;
+        void relating().then(relations => { if (over) return; card = relations.mount(slot, id, place, goOn); void relations.read(); }).catch(failed);
+        return { update: () => card?.update(), destroy: () => { over = true; card?.destroy(); } };
+      },
+    },
     of(subject) { const { subject_items, mainline, resolved } = host.view.read(), id = subject_items[`${subject.kind}:${subject.id}`]; return id ? { id, name: itemDisplayTitle(resolved[id], mainline.items.find(item => item.item_id === id)?.name) } : undefined; },
     ready() { if (host.view.state() === "idle") void host.view.refresh(); },
     changed: host.view.changed,

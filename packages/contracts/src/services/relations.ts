@@ -21,10 +21,10 @@ export type RelationReasonCode = (typeof RELATION_REASONS)[number];
 
 export interface RelationMatter { item_id: string; title: string }
 /**
- * Who did what to the thing, for which matter. `conversation`: an AI's, whichever it was; `matter`: the thing is simply in it. `by`: that conversation, with
+ * Who did what to the thing, for which matter. `wants`: it was about to change it and stopped, for the person to say which goes first. `conversation`: an AI's, whichever it was; `matter`: the thing is simply in it. `by`: that conversation, with
  * the name it has now; left out where whoever asks may not read it.
  */
-export interface RelationEvidence { who: "person" | "conversation" | "matter"; item_id: string; did: "changed" | "used" | "holds" | "waits"; at?: string; by?: ActionSubject & { title: string } }
+export interface RelationEvidence { who: "person" | "conversation" | "matter"; item_id: string; did: "changed" | "used" | "holds" | "waits" | "wants"; at?: string; by?: ActionSubject & { title: string } }
 
 /** What stands in one of the two, word for word: `quote` is a sentence of the thing, `mark` the few words in it to hold against the other's. */
 export interface RelationPart { item_id: string; subject: ActionSubject & { title: string }; quote: string; mark: string; open?: { surface: string; id: string } }
@@ -105,7 +105,7 @@ const named = { ...ACTION_SUBJECT_SCHEMA, properties: { ...ACTION_SUBJECT_SCHEMA
 const RELATION_SCHEMA = { type: "object", properties: { relation_id: id, kind: { enum: RELATION_KINDS }, a: matter, b: matter,
   reason: { type: "object", properties: { code: { enum: RELATION_REASONS }, subject: named, words: { type: "string" } }, required: ["code"] },
   read: { type: "object", properties: { at, parts: { type: "array", minItems: 2, maxItems: 2, items: { type: "object", properties: { item_id: id, subject: named, quote: { type: "string" }, mark: { type: "string" }, open: { type: "object", properties: { surface: id, id: { type: "string" } }, required: ["surface", "id"] } }, required: ["item_id", "subject", "quote", "mark"] } } }, required: ["at", "parts"] },
-  evidence: { type: "array", items: { type: "object", properties: { who: { enum: ["person", "conversation", "matter"] }, item_id: id, did: { enum: ["changed", "used", "holds", "waits"] }, at, by: named }, required: ["who", "item_id", "did"] } },
+  evidence: { type: "array", items: { type: "object", properties: { who: { enum: ["person", "conversation", "matter"] }, item_id: id, did: { enum: ["changed", "used", "holds", "waits", "wants"] }, at, by: named }, required: ["who", "item_id", "did"] } },
   found_by: { enum: ["platform", "assistant"] }, state: { enum: ["fact", "open", "linked"] }, first_done: { const: true } },
   required: ["relation_id", "kind", "a", "b", "reason", "evidence", "found_by", "state"] } as const;
 

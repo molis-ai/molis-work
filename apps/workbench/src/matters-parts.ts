@@ -251,6 +251,29 @@ export const renderAwayGroups = (groups: readonly AwayGroupView[]): string => gr
 /** The end of either face in the personal space: which projects are on it, and the way to choose them. */
 export const renderAwayFoot = (joined: string, notes: readonly string[]): string => `${awayNotes(notes)}<div class="mt-away">${joined ? `<span>${e(joined)}</span>` : ""}<button type="button" data-mt-away aria-expanded="false">${e(t.text(joined ? "workbench.matters.away-change" : "workbench.matters.away-open"))}</button></div>`;
 
+/**
+ * The two matters of a relation, small: under the circle and under a reply. Each name leads to what it says or did; `order`: the first one's goes on to
+ * the other. `settled`: the person's answer, in place of what can be done.
+ */
+export interface MatterCardView {
+  readonly pair: readonly { readonly name: string; readonly mark: string; readonly source: string }[];
+  readonly order: boolean;
+  readonly actions?: string;
+  readonly settled?: { readonly words: string; readonly undo?: { readonly label: string; readonly do: string } };
+}
+const CARD_THREADS = 7;
+/** The same threads as between the two on the page, standing still: towards each other and apart again, or on from the first to the other. */
+function cardThreads(order: boolean): string {
+  const rows = [10, 66] as const, near = (value: number) => Math.round(value * 10) / 10;
+  const bundle = (from: number, to: number, weight: number) => Array.from({ length: CARD_THREADS }, (_, at) => {
+    const off = at / (CARD_THREADS - 1) - .5, wave = Math.sin(at * 1.7 + from) * 3, middle = (rows[from]! + rows[to]!) / 2 + (order ? 0 : from ? -14 : 14) - off * 11 + wave;
+    return `<path stroke-width="${at % 3 === 1 ? .9 : .55}" opacity="${(weight * (.5 + .5 * Math.cos(at * 1.1) ** 2)).toFixed(2)}" d="M8 ${near(rows[from]! + off * 2)}C28 ${near(rows[from]! + off * 13 + wave)} 30 ${near(middle)} 42 ${near(middle)}S64 ${near(rows[to]! + off * 2)} 76 ${near(rows[to]! + off * 1.4)}"/>`;
+  }).join("");
+  return `<svg viewBox="0 0 84 100" preserveAspectRatio="none" aria-hidden="true">${order ? bundle(0, 0, .22) + bundle(0, 1, .75) + bundle(1, 1, .22) : bundle(0, 0, .7) + bundle(1, 1, .7)}</svg>`;
+}
+export const renderMatterCard = ({ pair, order, actions, settled }: MatterCardView): string => `<div class="mt-card">${cardThreads(order)}${pair.map(({ name, mark, source }) => `<span>${e(name)}</span><div><b>${e(mark)}</b>${source ? `<small title="${e(source)}">${e(source)}</small>` : ""}</div>`).join("")}</div>`
+  + (settled ? `<p class="mt-card-over" role="status">${e(settled.words)}${settled.undo ? `<button type="button" data-mt-scene="${e(settled.undo.do)}">${e(settled.undo.label)}</button>` : ""}</p>` : `<div class="mt-scene-acts">${actions ?? ""}</div>`);
+
 /** The end of either face: how the person has their matters read and compared, what that is at, or what came of it. */
 export interface MatterCheckView { readonly words: string; readonly name?: string; readonly action?: { readonly do: "check" | "stop"; readonly label: string }; readonly state: "idle" | "going" | "done" }
 export const renderMatterCheck = ({ words, name, action, state }: MatterCheckView): string => {

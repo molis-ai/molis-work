@@ -26,6 +26,7 @@ import type { MattersHost } from "./ports.js";
 import { createAway, isAway } from "./away.js";
 import { createAwayScene, type AwayScene } from "./away-scene.js";
 import { createMatterCheck } from "./check.js";
+import { createLinkCards } from "./link-card.js";
 import { createLinkScene, type LinkScene } from "./link-scene.js";
 import { boardWait, createRelationReader, type Linked, linkedNow, matterKin, otherOf, sceneView } from "./relations.js";
 
@@ -510,7 +511,9 @@ export function createMatters(host: MattersHost) {
     shown: false, beside: null, rail: null, strip: null, forgetting: "", wanted: "", opens: false, passed: undefined,
   };
   let projects: AwayScene | undefined;
-  const relations = createRelationReader(host, () => state.shown || state.menu !== null, () => unpressed(() => draw()));
+  /** Whoever draws a relation outside of the page: they hear of every change, too. */
+  const relationsChanged = new Set<() => void>();
+  const relations = createRelationReader(host, () => state.shown || state.menu !== null || cards.any(), () => { cards.changed(); for (const run of relationsChanged) run(); unpressed(() => draw()); });
   const active = () => state.menu ?? state.page;
   const viewing = () => Boolean(state.shown || state.beside || state.menu);
   const syncCalm = () => {
@@ -543,6 +546,8 @@ export function createMatters(host: MattersHost) {
     linked: drawn(), ...(away.personal ? { away } : {}) });
   const linked = () => linkedNow(relations.read().found, view(), state.wanted, state.passed);
   const answers = relationAnswers(host, state, relations, path, () => draw());
+  const cards = createLinkCards({ relations, nameOf: id => itemName(view(), id), order: (relation, first) => answers.order({ relation, a: relation.a.item_id, b: relation.b.item_id }, first), pass: relation => answers.pass({ relation, a: relation.a.item_id, b: relation.b.item_id }),
+    undo: answers.undo, open: subject => void host.openObject({ kind: subject.kind, id: subject.id }, true), page: id => ctrl.link(id) });
   /** Only the page has them, from when it is first drawn. */
   let links: LinkScene | undefined;
   const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, id => itemName(view(), id)), order: answers.order, unset: answers.unset, pass: answers.pass, thing: answers.thing,
@@ -781,6 +786,7 @@ export function createMatters(host: MattersHost) {
     front(): void { if (state.beside) leave(); },
     beside: () => { if (state.beside) drawBeside(); },
     choose,
+    relations: { next: cards.next, read: relations.now, mount: cards.mount, changed(run: () => void) { relationsChanged.add(run); } },
     openItem: showItem,
   };
 }

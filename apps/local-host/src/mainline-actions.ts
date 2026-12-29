@@ -32,6 +32,7 @@ import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { relationCheck } from "./relation-check.js";
+import { bindRelationGate } from "./relation-gate.js";
 import { relationPorts } from "./relation-ports.js";
 import { kitPluginWords, scopeInstallations, scopeInstallationsFor } from "./scope-installations.js";
 
@@ -112,6 +113,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(relationActions.withdraw, (input, caller) => withdrawRelation(caller, items, input)),
     { ...bindActionHandler(relationActions.check, (_input, caller) => checks.run(caller, clientFor(caller))), availability: checks.availability },
   ] : [];
+  if (host && items && relations) bindRelationGate(host.homeDirectory, clientFor, items, relations);
   const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability }] : [];
   const automaticHandlers = host ? [
     bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),

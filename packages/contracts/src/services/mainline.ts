@@ -178,6 +178,10 @@ export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
   source_unavailable: "unavailable",
   /** The relation no longer stands as it was shown, or the answer is none it can be given. */
   relation_changed: "conflict",
+  /** What an assistant says stands in a thing does not, word for word. */
+  quote_missing: "invalid",
+  /** Another conversation of the person's is changing the thing for another matter, and they have not said that this one may as well. */
+  subject_in_use: "conflict",
   /** Put before it, a matter would in the end wait for itself. */
   relation_circular: "conflict",
 });

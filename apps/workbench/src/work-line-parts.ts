@@ -183,13 +183,13 @@ export function workState(waiting: number, running: number, checking = ""): { st
  * What stands under what waits: what is under way and what comes next, each thing a row that opens where it is, and what is done, folded
  * behind its count until asked for. A group with none is left out; `alone`: nothing waits either, so an empty list says so.
  */
-export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly alone: boolean; readonly done: boolean; readonly later?: string }): string {
+export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly alone: boolean; readonly done: boolean; readonly later?: string; readonly relation?: string }): string {
   const shown = groups.filter(group => group.rows);
-  const later = under.later ?? "";
-  return `${under.issues}${shown.map(({ id, n, rows }) => id === "done"
+  const later = under.later ?? "", relation = under.relation ? `<section class="work-pop-group" data-work-relation><h3>${uiText("workbench.work-line.relation")}</h3>${under.relation}</section>` : "";
+  return `${under.issues}${relation}${shown.map(({ id, n, rows }) => id === "done"
     ? `<section class="work-pop-group"><button type="button" class="work-pop-all" data-work-overview-open aria-expanded="${under.done}">${escapeHtml(workListName(id))}<small>${n}</small>${icon("chevron-right")}</button>${under.done ? `<div class="work-list">${rows}</div>` : ""}</section>`
     : `<section class="work-pop-group"><h3>${escapeHtml(workListName(id))}</h3>${rows}</section>`).join("")}${later}${
-    shown.length || later || !under.alone ? "" : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
+    shown.length || later || relation || !under.alone ? "" : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
 }
 
 /** What the person put off from the stack, with when each comes back; pressing one brings it back now. */

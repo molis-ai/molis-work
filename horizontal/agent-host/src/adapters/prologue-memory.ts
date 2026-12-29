@@ -1,5 +1,5 @@
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { formationInput, formationView, mostRecalled, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
+import { formationInput, formationView, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
@@ -354,10 +354,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
       assertCurrent();
       // The ActionService still validates its original body-bearing output before this tool-only projection.
       const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: (Identity & { text: string })[]; directory?: MemoryListResponse["directory"] };
-      // Asked for no card and no words, the answer is the directory: what the cards are called and when to look, no memory's text.
+      // Asked for nothing in particular, the answer is the directory: what the cards are called and when to look, no memory's text.
       const { items, directory } = result;
       if (directory && !items.length) return { directory };
-      const receipt = await expand(definition === memoryActions.recall ? mostRecalled(items.map(one => one.text)).map(at => items[at]!) : items, signal);
+      const receipt = await expand(items, signal);
       return { ...(directory ? { directory } : {}), receiptId: receipt.receiptId, outcome: receipt.outcome, tokens: receipt.tokens, basis: receipt.basis, remainingTokens: receipt.remainingTokens,
         ...(receipt.errorCode ? { errorCode: receipt.errorCode } : {}) };
     },

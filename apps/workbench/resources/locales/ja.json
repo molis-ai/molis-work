@@ -1272,7 +1272,7 @@
     "workbench.capability-library.system-mainline--mainline-holds-create.title": "新規ワーク項目を作成して関連付ける",
     "workbench.capability-library.system-mainline--mainline-holds-create.description": "新しい項目を作成し、元のオブジェクトを移動せずに追加します。",
     "workbench.capability-library.system-memory--memory-recall.title": "状況に応じて関連するメモリを参照",
-    "workbench.capability-library.system-memory--memory-recall.description": "この場面で利用できる有効なメモリを、出典や分類とともに確認します。",
+    "workbench.capability-library.system-memory--memory-recall.description": "どのメモリカードがあるかを確認し、必要なカードを開きます。開いているプラグインや対象に当てはまる有効なメモリを、出典や分類とともに取り出すこともできます。",
     "workbench.capability-library.system-memory--memory-list.title": "メモリ一覧を表示",
     "workbench.capability-library.system-memory--memory-list.description": "ここで読めるメモリを確認し、適用範囲、分類、出典、状態で絞り込めます。",
     "workbench.capability-library.system-memory--memory-write.title": "メモリを追加または提案",

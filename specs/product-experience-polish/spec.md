@@ -15,7 +15,7 @@
 
 ## 2026-12-29 订阅列表与原文（第一项插件适配）
 
-同日复验发现，在窄窗且目录可见时，隐藏「返回列表」文字的选择器会扩大浏览器需要检查的范围。给这段文字单独的类名，两处窄窗规则只选它，保持图标、按钮的可访问名称和返回行为。用 `tests/style-has-scope.test.ts` 与 `tests/feed-source-menu-refresh.e2e.test.ts` 验证。
+按 VUX-36，只让局部变化影响相关元素。窄窗显示目录时，给「返回列表」文字单独的类名，两处窄窗规则只隐藏它，保留图标、标题、按钮的可访问名称和返回行为。用 `tests/style-has-scope.test.ts` 与 `tests/feed-source-menu-refresh.e2e.test.ts` 验证。
 
 一骏确认订阅样稿后开工。只改 `plugins/native/feed` 的消息列表、阅读和对应测试。全局目录、来源设置、捕捉规则的实现、其他插件和工作台不动。保留原有授权和[附件读取决定](../post-anticorruption-roadmap/reference/batches/124.md#batch-124-5-attachments)。
 

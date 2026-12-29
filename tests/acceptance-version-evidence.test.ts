@@ -1,20 +1,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { ACCEPTANCE_SCHEMA_SQL, openAcceptance, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 
+const caller = { project_id: "p", actor_id: "owner", person: true, session: null };
+const subject = { provider_id: "test", subject: { kind: "task", id: "work" } };
+function device(t: TestContext) {
+  const db = openSqliteConnection(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p')");
+  db.exec(ACCEPTANCE_SCHEMA_SQL);
+  return { service: openAcceptance(db, "p"), replica: acceptanceReplica(db, "p", "space", () => {}) };
+}
+
 test("a withdrawal must refer to the exact evidence originally attached, even when the other version exists", async t => {
-  const caller = { project_id: "p", actor_id: "owner", person: true, session: null };
-  const subject = { provider_id: "test", subject: { kind: "task", id: "work" } };
-  const device = () => {
-    const db = openSqliteConnection(":memory:");
-    t.after(() => db.close());
-    db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p')");
-    db.exec(ACCEPTANCE_SCHEMA_SQL);
-    return { service: openAcceptance(db, "p"), replica: acceptanceReplica(db, "p", "space", () => {}) };
-  };
-  const source = device(), ports = { artifactReadable: async () => true, stopped: () => false, checkRun: async () => "none" as const };
+  const source = device(t), ports = { artifactReadable: async () => true, stopped: () => false, checkRun: async () => "none" as const };
   const evidence_id = randomUUID(), version_uuid = randomUUID();
   const list = (statement: string) => source.service.set(caller, { subject, requirements: [
     { id: "one", statement, requires_person: true }, { id: "two", statement: "Two", requires_person: false },
@@ -27,40 +28,27 @@ test("a withdrawal must refer to the exact evidence originally attached, even wh
   source.service.withdraw(caller, { subject, evidence_id });
   source.service.decide(caller, { subject, version: "v2", accepts: [{ id: "two", version: 1 }], returns: [] }, "approve");
   const change = source.replica.next()!;
-  for (const patch of [{ requirement_id: "two" }, { requirement_version: 2 }, { round: 2 }, { version_uuid: randomUUID() }, { title: "Other" }]) {
-    const receiver = device();
-    const value = structuredClone(change.value as { evidence: Record<string, unknown>[] });
-    Object.assign(value.evidence.find(row => row.withdrawn === 1)!, patch);
+  for (const [table, patches] of [
+    ["evidence", [{ requirement_id: "two" }, { requirement_version: 2 }, { round: 2 }, { version_uuid: randomUUID() }, { title: "Other" }]],
+    ["decisions", [{ stands_round: 2 }, { version: "v2" }, { origin_ref: "another" }]],
+  ] as const) for (const patch of patches) {
+    const receiver = device(t);
+    const value = structuredClone(change.value as Record<typeof table, Record<string, unknown>[]>);
+    const row = table === "evidence" ? value.evidence.find(item => item.withdrawn === 1) : value.decisions[0];
+    assert.ok(row);
+    Object.assign(row, patch);
     receiver.replica.receive({ ...change, value, revision: 1 });
     assert.deepEqual(receiver.replica.conflicts().map(conflict => conflict.key), [change.key], JSON.stringify(patch));
     assert.throws(() => receiver.replica.resolve(change.key, "remote"), { code: "actions.input_invalid" });
     assert.equal(receiver.service.read(caller, { subjects: [subject] }).views[0]!.round, 0);
   }
-  for (const patch of [{ stands_round: 2 }, { version: "v2" }, { origin_ref: "another" }]) {
-    const receiver = device();
-    const value = structuredClone(change.value as { decisions: Record<string, unknown>[] });
-    Object.assign(value.decisions[0]!, patch);
-    receiver.replica.receive({ ...change, value, revision: 1 });
-    assert.deepEqual(receiver.replica.conflicts().map(conflict => conflict.key), [change.key], JSON.stringify(patch));
-    assert.throws(() => receiver.replica.resolve(change.key, "remote"), { code: "actions.input_invalid" });
-    assert.equal(receiver.service.read(caller, { subjects: [subject] }).views[0]!.round, 0);
-  }
-  const other = device();
+  const other = device(t);
   other.replica.receive({ ...change, revision: 1 });
   assert.deepEqual(other.replica.conflicts(), [], "withdrawing a matching old attachment remains valid");
 });
 
 test("one report resolves each distinct version UUID once and replicates the same evidence and gaps", async t => {
-  const caller = { project_id: "p", actor_id: "owner", person: true, session: null };
-  const subject = { provider_id: "test", subject: { kind: "task", id: "work" } };
-  const device = () => {
-    const db = openSqliteConnection(":memory:");
-    t.after(() => db.close());
-    db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p')");
-    db.exec(ACCEPTANCE_SCHEMA_SQL);
-    return { service: openAcceptance(db, "p"), replica: acceptanceReplica(db, "p", "space", () => {}) };
-  };
-  const source = device(), receiver = device();
+  const source = device(t), receiver = device(t);
   const readable = randomUUID(), missing = randomUUID(), lookups: string[] = [];
   const ports = {
     artifactReadable: async ({ version_uuid }: { version_uuid: string }) => { lookups.push(version_uuid); return version_uuid === readable; },

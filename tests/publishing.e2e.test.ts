@@ -82,7 +82,15 @@ test("what is put aside is published from its circle, and the project looks befo
   await click("[data-directory-reference]");
   await waitFor("document.querySelector('[data-reference-text]')");
   assert.match(await text("[data-reference-text]"), /Turn the sound up/u, "it stays on the version it had");
+  await evaluate(`(() => { const real = window.fetch; window.restoreReference = () => { window.fetch = real; };
+    window.fetch = (url, ...rest) => String(url).endsWith("/api/publishing/open")
+      ? Promise.resolve(new Response("offline", { status: 503 })) : real(url, ...rest);
+  })()`);
   await click("[data-reference=look]");
+  await waitFor("document.querySelector('[data-reference-problem]')");
+  assert.equal(await evaluate("document.querySelector('[data-reference=switch]').disabled"), true);
+  await evaluate("window.restoreReference()");
+  await click("[data-reference=again]");
   await waitFor("document.querySelector('[data-reference-text] ins')");
   assert.match(await text("[data-reference-text]"), /Bring the canopy/u);
   await click("[data-reference=switch]");

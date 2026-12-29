@@ -20,6 +20,9 @@ import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 const zh = pageText("zh"), say = (key: string, args?: Record<string, string>) => zh(`workbench.memory-page.${key}`, args as never);
 const TALK = "system.assistant/conversation", NOTICES = `${TALK}/notices`;
 
+/** Written by the page a moment after it is pressed. */
+async function assertLater(holds: () => Promise<boolean>): Promise<void> { for (let tries = 0; tries < 50; tries++) { if (await holds()) return; await new Promise(resolve => setTimeout(resolve, 100)); } assert.ok(await holds()); }
+
 let shared: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
 after(async () => { const one = await shared?.catch(() => undefined); if (one) try { await one.harness.close(); } finally { await rm(one.dir, { recursive: true, force: true }); } });
 
@@ -474,6 +477,41 @@ test("past its day a memory is offered nothing but another day", { timeout: 120_
   let now = (await f.stored())[0]!;
   for (const end = Date.now() + 15_000; Date.now() < end && !(now.state === "active" && now.expires_at === null); now = (await f.stored())[0]!) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual([now.state, now.expires_at], ["active", null]);
+});
+
+test("what an AI noted and nobody looked at for two weeks folds into one line, not the person's own nor one given every time, and is moved back from there", { timeout: 120_000 }, async t => {
+  const f = await opened(t), take = async (name: string) => { if (!process.env.MOLIS_TURN_SHOTS) return; const { data } = await f.page.command<{ data: string }>("Page.captureScreenshot", { format: "png" }); await writeFile(join(process.env.MOLIS_TURN_SHOTS, name + ".png"), Buffer.from(data, "base64")); };
+  await f.write("自己写的，不折叠");
+  // The page reads which of them an AI noted from the board; here two of three are said to be, and made three weeks ago.
+  const always = await f.write("动线上数据前先问我"), idle = await f.write("海报用横版");
+  await f.own.invoke(memoryActions.change, { memory_id: always.memory_id, action: "always", always: true });
+  const noted = JSON.stringify([always.memory_id, idle.memory_id]);
+  await f.page.command("Page.enable");
+  await f.page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{ const real = window.fetch, ids = ${noted}, made = ${JSON.stringify(new Date().toISOString())};
+    window.fetch = async (...asked) => {
+      const answer = await real(...asked);
+      if (!new URL(answer.url).pathname.endsWith("/api/memory/board")) return answer;
+      const board = await answer.json();
+      for (const row of board.rows) if (ids.includes(row.memory_id)) { row.source = "auto"; if (row.looked_at <= made) row.looked_at = new Date(Date.parse(row.looked_at) - 20 * 86400000).toISOString(); }
+      return new Response(JSON.stringify(board), { status: answer.status, headers: { "content-type": "application/json" } });
+    }; }` });
+  await f.open();
+  const card = `[data-memory-card="${NOTICES}"]`, fold = card + ' [data-memory-act="open-away"]', rows = `[...document.querySelectorAll(${JSON.stringify(card + " .memory-row__words")})].map(one => one.textContent).sort()`;
+  await f.until(`${f.at(fold)}?.textContent.includes(${JSON.stringify(say("idle-n", { count: "1" }))})`);
+  assert.deepEqual(await f.page.evaluate(rows), ["动线上数据前先问我", "自己写的，不折叠"].sort());
+  await take("memory-idle-folded");
+  await f.page.click(fold); await f.until(`${f.at(f.row(idle.memory_id))}?.checkVisibility()`);
+  assert.equal(await f.page.evaluate(`${f.at(card)}.textContent.includes(${JSON.stringify(say("idle-hint"))})`), true);
+  await take("memory-idle-open");
+  const before = (await f.stored()).find(one => one.memory_id === idle.memory_id)!.looked_at!;
+  await f.page.click(f.row(idle.memory_id) + ' [data-memory-act="move-back"]');
+  await f.until(`!${f.at(card + ' [data-memory-act="move-back"]')} && ${f.at(f.row(idle.memory_id))}?.checkVisibility()`);
+  await assertLater(async () => (await f.stored()).find(one => one.memory_id === idle.memory_id)!.looked_at! > before);
+  await f.show(always.memory_id);
+  assert.equal(await f.page.evaluate(`${f.at('[data-side-memory] [data-memory-switch="always"]')}.checked`), true);
+  await take("memory-always-side");
+  await f.page.evaluate(`${f.at('[data-side-memory] [data-memory-switch="always"]')}.click()`);
+  await assertLater(async () => !(await f.stored()).find(one => one.memory_id === always.memory_id)!.always);
 });
 
 test("what waits is asked one at a time, on a new card when none fits; what was tidied is listed with its way back", { timeout: 120_000 }, async t => {

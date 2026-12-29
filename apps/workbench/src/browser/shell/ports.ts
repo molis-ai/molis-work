@@ -670,6 +670,15 @@ export function stripDuplicateIds(rootNode: HTMLElement) {
   rootNode.querySelectorAll<HTMLElement>("[id]").forEach((el) => el.removeAttribute("id"));
 }
 
+/** A missing version needs its explanation and way back, but cannot satisfy an embed. */
+export function showArtifactDetail(shell: HTMLElement | null, detail: HTMLElement) {
+  const selected = Boolean(detail.querySelector("[data-artifact-id]"));
+  const expanded = selected || Boolean(detail.querySelector("[data-artifact-missing]"));
+  shell?.setAttribute("data-expanded", String(expanded));
+  if (detail.parentElement) detail.parentElement.hidden = !expanded;
+  return selected;
+}
+
 export async function loadArtifactCloneView(
   host: Pick<TabHost, "route">,
   requests: WeakMap<HTMLElement, AbortController>,
@@ -714,11 +723,7 @@ export async function loadArtifactCloneView(
       stripDuplicateIds(detail);
     }
     detail.dataset.artifactFragmentPath = path;
-    const selected = Boolean(detail.querySelector<HTMLElement>("[data-artifact-id]"));
-    const shellNode = surface.querySelector<HTMLElement>("[data-artifact-stage-shell]") || surface;
-    shellNode.setAttribute("data-expanded", String(selected));
-    if (detail.parentElement) detail.parentElement.hidden = !selected;
-    return selected;
+    return showArtifactDetail(surface.querySelector<HTMLElement>("[data-artifact-stage-shell]") || surface, detail);
   } catch (error) {
     if (requests.get(surface) !== controller || !surface.isConnected) return false;
     if (controller.signal.aborted || isAbortError(error)) return false;

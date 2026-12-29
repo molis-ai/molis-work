@@ -55,7 +55,18 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   await click("[data-artifact-attach-target] summary");
   const target = JSON.stringify({ kind: "goal", id: "V1" });
   await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`, 20_000);
-  await evaluate(`document.querySelector('[data-artifact-attach-target] select').value = ${JSON.stringify(target)}`);
+  const picker = "[data-artifact-attach-target] select";
+  assert.equal(await evaluate(`document.querySelector("${picker}").value`), "");
+  await evaluate(`(() => {
+    const select = document.querySelector("${picker}");
+    select.value = ${JSON.stringify(target)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    window.firstInputTarget = select.selectedOptions[0];
+  })()`);
+  await click("[data-artifact-attach-target] summary");
+  await waitFor("!document.querySelector('[data-artifact-attach-target]').open");
+  await click("[data-artifact-attach-target] summary");
+  await waitFor(`!window.firstInputTarget.isConnected && document.querySelector("${picker}").value === ${JSON.stringify(target)}`);
   await click("[data-artifact-attach-target-form] button[type=submit]");
   await waitFor(`Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin="${builtinPluginUuid("goals")}"][data-workbench-item-id="V1"]'))`);
   // A fixed input is listed with the Goal's other inputs (artifact-positioning 五.1, one entry), opening its exact version.

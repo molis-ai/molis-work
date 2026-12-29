@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pageText } from "./fixtures/page-text.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
 test("An artifact fragment fails once in place, retries and copies the exact version in a narrow pane", { timeout: 90_000 }, async t => {
@@ -29,6 +30,13 @@ test("An artifact fragment fails once in place, retries and copies the exact ver
   await waitFor("Boolean(window.copied)");
   assert.deepEqual(JSON.parse(await evaluate<string>("window.copied")), { version_uuid });
   assert.equal(await evaluate("['[data-artifact-detail]', '.artifact-detail-content'].every(selector => { const node = document.querySelector(selector); return node.clientWidth > 0 && node.scrollWidth <= node.clientWidth; })"), true);
+  const missing = "/artifacts/versions/" + crypto.randomUUID();
+  await navigate(() => command("Page.navigate", { url: b.origin + prefix + "/?openPlugin=artifacts&openItem=" + encodeURIComponent(missing) }, sessionId));
+  await waitFor("document.querySelector('[data-artifact-missing] a')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-artifact-missing] h1').innerText"), pageText("zh")("common.artifact.artifact-version-not-found"));
+  await click("[data-artifact-missing] a");
+  await waitFor(`document.querySelector('[data-artifact-directory] [data-frame-asset-id="${version_uuid}"]')?.checkVisibility()`);
+  assert.equal(await evaluate("!!document.querySelector('[data-artifact-missing]')?.checkVisibility()"), false);
 });
 
 test("An artifact's file is saved with the button waiting, a failure offers the same save again, and its picture opens larger", { timeout: 90_000 }, async t => {

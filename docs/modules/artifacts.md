@@ -24,24 +24,28 @@ SDK 的动作输入从 schema 推导。写入时，schema 校验过程项的外�
 
 **当前实现：** 成果库（`visibility = 'library'`，人要留存、引用的固定版本）与过程项（`visibility = 'internal'`，插件之间交接的数据）合表存于 `artifacts` / `artifact_versions`（D2-01），共用同一套版本/owner/digest/scope 校验与 `visibility` 隔离；类型由 manifest 的 `artifacts.produces` 与 `process_items.produces` 声明，宿主拒绝未声明的写入（`S-81`）。成果类型与链接种类均按 `(plugin_uuid, id)` 归属隔离（`S-82`，用户 2026-12-08 拍板对齐决定 70），不同 UUID 插件可声明同名类型/链接种类而互不串扰；过程项类型同样可由多个插件共同声明，每一份记着平台写下的生产插件，接收方按类型取全部有权读取的，或按 `producer_plugin_id` 只取某一家。过程项不进成果库、侧栏文件和搜索。旧代码的字符串引用不会被猜测回填；其浏览、下载和明确转换归平台成果界面。
 
-**文档导入：** 平台成果库可将 Notion、飞书/Lark docx、Google Docs 或本地 Markdown/TXT/HTML 转成 `io.molis.work.document` v1 的个人正文快照。读取外部 API 由官方 catalog integration 负责，凭据与 HTTP 由 Local Host 注入；本 Module 继续只保存通用 Artifact 事实，不理解文档供应商、不抓取外部内容、不承担同步。从成果目录选择「导入文档」，选择已有连接或本地文件，再保存正文快照；在线内容变化时新增版本，旧版本与精确引用保留。HTML 在可终止 worker 中解析，原文件及正文均受 2 MiB 限制。取消、撤权或提供方撤下不新增版本。真实在线账号联调与本人验收仍未建立。
+**文档导入** 由平台成果库保存 `io.molis.work.document` v1 的个人快照。在线来源由当前项目可用的连接提供。Local Host 在读取前和保存时核对账号及授权，本模块负责版本和原件。
 
-## 从文档工具导入
+## 从资料导入
 
-在项目的 Artifacts 目录点击「导入文档」，选择来源、粘贴文档链接或选择文件，然后点击导入。成功后可打开精确版本阅读正文、查看来源并导出版本 JSON。在线来源复用「设置 › 外部连接」中的凭据，不需要在导入页粘贴密钥。
+打开右栏「资料」，点「导入资料」。本地文件可以多选、选择文件夹或拖入。导入在线文档时选择来源和有读取权限的账号，粘贴 HTTPS 文档链接。可用来源和账号取决于当前项目的连接。已有连接在「设置 › 外部连接」管理。点「导入」才开始保存。
+
+本地文件逐个处理。「停止后续导入」会等当前文件处理完，把未开始的文件留待下次提交。重试保留失败项，跳过已完成的文件。未读完的路径需重新选择。收起在线导入窗口时，已经开始的请求会继续。
+
+在成果库打开保存的版本，可查看来源、提取到的正文和导入说明，按版本下载原件或文本，或导出版本 JSON。找不到指定版本时可返回列表。把可用版本记为输入时，选择要关联的对象，再点「记为输入」。同一详情收起再打开时保留仍可用的选择。
 
 | 来源 | 支持内容 | 连接要求 |
 | --- | --- | --- |
 | Notion | 单个页面的 Markdown 正文 | Notion 连接有读取权限，且页面已共享给该连接 |
 | 飞书 / Lark | 新版 docx 文档、指向 docx 的知识库节点，纯文本正文 | 各自区域的自建应用 `app_id:app_secret`；文档读取及共享权限；知识库另需节点读取权限 |
 | Google Docs | 单个 Google 文档，纯文本正文 | Google Drive 访问令牌，含 `drive.readonly` 或适用于该文件的 `drive.file` 权限 |
-| 本地文件 | 任何文件；`.md`/`.markdown`/`.txt`/`.html`/`.htm` 读出正文（UTF-8，最多 2 MB），其他文件保存原件：6 MB 以内放在正文里，更大的另存为成果库自己的一份资产 | 无需连接 |
+| 本地文件 | UTF-8 文本和 HTML 保存正文。PDF、Office 文档等保留原件并尝试提取文字。扫描件和图片的文字识别取决于设备能力。音视频仅保存原件 | 无需连接 |
 
-每次导入都是当前正文的个人快照。在线同源文档内容变化时新增版本，旧版本和精确引用保留；相同快照复用当前可用版本。本地文件按文件名和内容标识，同名但内容不同的文件保存成独立 Artifact，避免误覆盖。HTML 提取为 Markdown 文本，同时在版本数据中保留原 HTML。
+在线同源文档内容变化时新增版本，旧版本和精确引用保留。相同快照复用当前可用版本。本地文件按文件名和内容标识，同名而内容不同的文件独立保存。HTML 提取正文，同时在版本数据中保留原 HTML。随版本保存的原件不超过 6 MB 时放在正文记录里，更大的原件另存为成果库的资产。
 
-当前不递归导入整个空间、数据库、子页面或附件文件，不自动同步和回写。Google Docs / 飞书 / Lark 的排版、图片、附件、评论及嵌入内容不承诺保留；Notion 的附件链接可能到期。非文本类的本地文件（如 PDF、DOCX、ZIP）只保存原件、不读出正文，可读预览由 `artifacts.documents.preview` 提供。空正文、超限、权限错误和 Notion 明确返回的截断结果不会产生成功 Artifact。
+没有读到完整正文时，先看该版本的导入说明。保存了原件的文件可能只有文件名可供查找，文字识别结果应对照原件核实。空白文本文档、无效的文本编码和在线读取授权失败会显示导入错误。
 
-实现分工：本模块（平台成果模块 `modules/artifacts`）编排导入并通过 `ArtifactsApplicationApi` 注册 `io.molis.work.document` v1；官方 catalog integration 只读取文档工具 API；Local Host 读取凭据、校验本地控制请求并注入端口。没有新增存储表、后台同步任务或跨插件私有存储。
+在线导入只保存当次文档快照。不会递归导入整个空间、数据库、子页面或附件，也不会自动同步或回写。Google Docs、飞书和 Lark 的排版、图片、附件、评论及嵌入内容可能缺失。Notion 的附件链接可能到期。真实在线账号联调和本人验收仍待完成。
 
 官方接口依据：[Notion 页面 Markdown](https://developers.notion.com/reference/retrieve-page-markdown)、[飞书获取文档纯文本](https://open.feishu.cn/document/server-docs/docs/docs/docx-v1/document/raw_content)、[Google Drive 文档导出](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export)。
 

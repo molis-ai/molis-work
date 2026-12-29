@@ -175,7 +175,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   if (embedded && !artifact && view.requested) return `<article class="artifact-embed artifact-missing" role="status">
     <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${uiText("common.artifact.artifact-version-not-found")}</a></h3>
     <p>${uiText("common.artifact.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
-  if (!artifact) return `<section class="artifact-empty"${view.requested ? ' role="status"' : ""}>
+  if (!artifact) return `<section class="artifact-empty"${view.requested ? ' role="status" data-artifact-missing' : ""}>
     <h1>${uiText(view.requested ? "common.artifact.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</h1>
     ${view.requested ? `<p>${uiText("workbench.browser-ui.may-belong-another-project-version-has-not-been")}</p><a href="${p.escape(routePrefix + "/artifacts")}">${uiText("workbench.browser-ui.back-artifact-list")}</a>` : ""}</section>`;
   const href = routePrefix + artifactVersionPath(artifact);

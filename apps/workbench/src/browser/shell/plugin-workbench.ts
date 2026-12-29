@@ -12,7 +12,7 @@ import {
   renderArtifactFileHandlers,
 } from "./plugin-event-recovery.js";
 import { paintMarketUpdateCount, syncMarketProjectMenu } from "./plugin-membership.js";
-import type { MarketHost } from "./ports.js";
+import { type MarketHost, showArtifactDetail } from "./ports.js";
 
 interface MarketProject {
   project_id: string;
@@ -621,9 +621,7 @@ function createArtifactController(host: MarketHost) {
     };
   };
   const showArtifacts = () => {
-    const selected = Boolean(detail.querySelector<HTMLElement>("[data-artifact-id]"));
-    shell?.setAttribute("data-expanded", String(selected));
-    if (workspace) workspace.hidden = !selected;
+    showArtifactDetail(shell, detail);
     void loadArtifactWorks();
     showHandoff();
     renderArtifactFileHandlers(detail);

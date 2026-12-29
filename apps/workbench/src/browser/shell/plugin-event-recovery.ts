@@ -411,6 +411,9 @@ export function renderArtifactFileHandlers(detail: HTMLElement | null | undefine
 export async function continueFromArtifact(button: HTMLButtonElement, host: MarketHost) {
   if (button.disabled) return;
   button.disabled = true;
+  const { artifactReference, artifactContinue } = button.dataset;
+  const current = () => button.isConnected && button.checkVisibility({ visibilityProperty: true }) &&
+    button.dataset.artifactReference === artifactReference && button.dataset.artifactContinue === artifactContinue;
   let status = button.parentElement!.querySelector<HTMLElement>("[data-artifact-continue-status]");
   if (!status) {
     status = document.createElement("span");
@@ -423,14 +426,20 @@ export async function continueFromArtifact(button: HTMLButtonElement, host: Mark
     const payload = await molisWorkRequest<{ open?: { surface: string; id: string; title: string } }>(
       host.route("/api/artifacts/continue"),
       {
-        body: { reference: JSON.parse(button.dataset.artifactReference!), plugin_id: button.dataset.artifactContinue },
+        body: { reference: JSON.parse(artifactReference!), plugin_id: artifactContinue },
         fallback: globalThis.t.text("workbench.plugin-workbench.could-not-continue-version"),
       },
     );
     if (!payload?.open?.id) throw new Error(globalThis.t.text("workbench.plugin-workbench.could-not-continue-version"));
-    host.openTabItem?.(payload.open.surface, payload.open.id, payload.open.title);
+    const { surface, id, title } = payload.open;
+    const open = () => host.openTabItem(surface, id, title);
+    if (current()) open();
+    else window.molisToast?.(globalThis.t.text("workbench.home.created"), {
+      action: { label: globalThis.t.text("common.control.open"), onClick: open },
+    });
   } catch (error) {
-    molisWorkRequest.show(status, error);
+    if (current()) molisWorkRequest.show(status, error);
+    else toastFailure(error, globalThis.t.text("workbench.plugin-workbench.could-not-continue-version"));
   } finally {
     button.disabled = false;
   }

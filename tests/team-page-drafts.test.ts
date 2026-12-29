@@ -638,6 +638,8 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
 
   // 1) Goals KeptForm (single + repeated controls + untouched team prefill + remount) AND Goals plan:* JSON string
   const goalsOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'goals', install_id: 'inst-g', project_id: 'proj-1' };
+  // Goal, event, template, template version, request and answer version identify a draft.
+  const agreementDraft = 'form:["goal-1","agreement",null,null,null,null]';
   const makeGoalsDom = (doc: ReturnType<typeof makeDocument>) => {
     const root = new StubElement('div');
     root.ownerDocument = doc;
@@ -701,9 +703,9 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
     await settled();
 
     assert.deepEqual(recoverByPlugin('goals'), [
-      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', '\0["field_name",1]']), ' mine'],
-      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'outcome']), 'Tuesday'],
-      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'reason']), 'My own reason'],
+      [JSON.stringify(['inst-g', agreementDraft, '\0["field_name",1]']), ' mine'],
+      [JSON.stringify(['inst-g', agreementDraft, 'outcome']), 'Tuesday'],
+      [JSON.stringify(['inst-g', agreementDraft, 'reason']), 'My own reason'],
       [JSON.stringify(['inst-g', 'plan:prop-1', null]), 'approve with caveats'],
       [JSON.stringify(['inst-g', 'plan:prop-quoted', null]), '"quoted note"'],
       [JSON.stringify(['inst-g', 'raw-note:1', null]), '"literal quotes"'],
@@ -730,9 +732,9 @@ test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-dr
     await settled();
 
     assert.deepEqual(recoverByPlugin('goals'), [
-      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', '\0["field_name",1]']), ' mine'],
-      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'outcome']), 'Tuesday evening'],
-      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'reason']), 'My own reason'],
+      [JSON.stringify(['inst-g', agreementDraft, '\0["field_name",1]']), ' mine'],
+      [JSON.stringify(['inst-g', agreementDraft, 'outcome']), 'Tuesday evening'],
+      [JSON.stringify(['inst-g', agreementDraft, 'reason']), 'My own reason'],
       [JSON.stringify(['inst-g', 'plan:prop-1', null]), 'approve with caveats please'],
       [JSON.stringify(['inst-g', 'plan:prop-quoted', null]), '"quoted note"'],
       [JSON.stringify(['inst-g', 'raw-note:1', null]), '"literal quotes"'],

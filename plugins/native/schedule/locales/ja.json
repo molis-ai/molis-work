@@ -112,6 +112,7 @@
     "schedule.actions.times-wake.title": "予定の時刻に実行",
     "schedule.actions.times-wake.description": "設定した時刻になると起動され、その時刻の予定を実行します。",
     "schedule.actions.search-entries.title": "検索用にスケジュール実行を一覧表示",
+    "schedule.search.task-kind": "スケジュール実行",
     "schedule.actions.search-entries.description": "現在のスペースのアシスタントの定時タスクを分けて読み取り、検索インデックスの更新に使います。データは変更しません。",
     "schedule.actions.subject-read.title": "スケジュール実行の内容を読み取る",
     "schedule.actions.subject-read.description": "参照のため、タスク名、実行日時、アシスタントへの指示またはプラグイン名を読み取ります。",

@@ -174,7 +174,7 @@ test("AC-28-1: the ask-user schema names the Home's readable kinds, and a questi
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: guessed }) : cogniaModelResponse("这类对象没有，我换一种问法。");
   });
   const kinds = hostReferenceKinds();
-  assert.ok(kinds.some(entry => entry.kind === "goal" && entry.title === "目标") && kinds.some(entry => entry.kind === "cognia_material"), "the kinds come from the plugins' search sources");
+  assert.ok(kinds.some(entry => entry.kind === "goal" && entry.title === "Goal") && kinds.some(entry => entry.kind === "cognia_material"), "the kinds come from the plugins' search sources");
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "fb85ff39-d255-4f20-bcce-39b79424f933", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: kinds, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),

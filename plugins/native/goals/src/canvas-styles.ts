@@ -399,7 +399,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-empty.mw-empty {
     position: absolute; inset: 0; z-index: 1; pointer-events: none;
     display: grid; place-content: center; justify-items: center; align-content: center;
-    gap: 8px; padding: 72px 32px 88px; text-align: center; background: transparent;
+    gap: 8px; padding-block: 72px 88px; padding-inline: var(--mw-empty-insets, 32px); text-align: center; background: transparent;
   }
   .goal-canvas-empty svg { stroke-width: 1.6; }
   .goal-canvas-empty.mw-empty strong { font-size: 15px; font-weight: var(--weight-control, 500); letter-spacing: -.018em; line-height: 1.35; color: var(--ink); }

@@ -14,7 +14,7 @@ type Body = AssistantSendInput & { submission_id: string; materials: AssistantMa
 type Stored = { partition: string; edit?: string; page?: string; id: string; submission_id: string; target: string; route: string; work: string | null };
 export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
-  workspace_id?: string; edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
+  workspace_id?: string; hand_to?: AssistantSendInput["hand_to"]; edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
   context?: AssistantSendInput["context"]; executor?: string | null;
   /** The matter this new conversation belongs to, when it is not the one in hand. */
@@ -65,7 +65,7 @@ function buildSendBody(
     return { body, character: undefined, partition };
   }
   const pageSend = extra.written_by === "page";
-  const body: Body = { text, ...(extra.workspace_id ? { workspace_id: extra.workspace_id } : {}), request_id: requestId, submission_id: submission,
+  const body: Body = { text, ...(extra.workspace_id ? { workspace_id: extra.workspace_id } : {}), ...(extra.hand_to?.length ? { hand_to: extra.hand_to } : {}), request_id: requestId, submission_id: submission,
     ...(pageSend ? { written_by: extra.written_by, context: extra.context, materials: extra.materials ?? [] }
       : { context: materials.pageContext(), materials: [...materials.sendMaterials(), ...(extra.materials ?? [])] }) };
   const character = pageSend ? undefined : session.curId ? targeting.pendingChar : targeting.nextChar;

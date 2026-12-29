@@ -10881,7 +10881,7 @@
     "workbench.settings-web-service.persistent-service-action-failed": "常驻服务操作失败",
     "workbench.settings-web-service.remove": "移除",
     "workbench.settings-web-service.restart": "重启",
-    "workbench.settings-web-service.restart-has-not-been-verified-refresh-diagnostics-check": "尚未确认常驻服务是否重启成功。请刷新诊断页查看状态，避免重复重启。",
+    "workbench.settings-web-service.restart-has-not-been-verified-refresh-diagnostics-check": "无法确认常驻服务是否重启成功。请刷新诊断页查看状态，避免重复重启。",
     "workbench.settings-web-service.restarting-service-waiting-new-process": "正在重启常驻服务…",
     "workbench.settings-web-service.service-restarted-connection-restored": "常驻服务已重启，连接已恢复",
     "workbench.settings-web-service.start": "启动",

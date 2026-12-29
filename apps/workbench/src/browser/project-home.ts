@@ -509,7 +509,7 @@ export function mountHome(host: HomeHost) {
     holdingText = null; unsaved = null; base = null; needsCheck = false; conflict = null; choices.clear(); notice = "";
   }
   function denied() {
-    asking.cancelAll(); clearDraft(); waiting.length = 0; later.length = 0; drop();
+    reloadAfterDrawing = false; asking.cancelAll(); clearDraft(); waiting.length = 0; later.length = 0; drop();
   }
   function drop() {
     figures.clear(); disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
@@ -566,11 +566,13 @@ export function mountHome(host: HomeHost) {
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
 
-  let drawingWrite: HomeLayoutSave["replacing"], drawingRevision = 0;
+  let drawingWrite: HomeLayoutSave["replacing"], drawingRevision = 0, reloadAfterDrawing = false;
   async function sync(invalidate = false) {
     needsRead = true;
     if (!visible()) return;
     if (invalidate) cancel(true);
+    // A plugin refresh has retired the entire view. Wait for the save before reading it again.
+    if (drawingWrite && !shared[0]) { reloadAfterDrawing = true; return; }
     abortSlices(); shared[1]?.abort();
     const request = shared[1] = new AbortController(), revision = drawingRevision;
     if (!shared[0]) caption("workbench.home.loading");
@@ -650,6 +652,7 @@ export function mountHome(host: HomeHost) {
       },
     });
     drawingWrite = undefined;
+    if (reloadAfterDrawing) { reloadAfterDrawing = false; await sync(); }
     if (layoutMoved && !shared[3]) await rereadLayout();
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.

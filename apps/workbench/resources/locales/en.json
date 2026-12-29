@@ -17192,7 +17192,13 @@
     "workbench.matters.check-run": "Check relations",
     "workbench.matters.check-about": "The assistant reads what is in {n} work items",
     "workbench.matters.across-about": "The assistant reads what is in the open work items of your personal space and {projects}",
-    "workbench.matters.across-count": "{n} projects",
+    "workbench.matters.across-count": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} project",
+        "other": "{n} projects"
+      }
+    },
     "workbench.matters.across-left": "Not open, so not read: {projects}.",
     "workbench.matters.across-asleep-then": "Not open, so not read: {projects}. You can check again once open.",
     "workbench.matters.across-refused": "Didn’t answer, so not read: {projects}.",

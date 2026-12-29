@@ -30,7 +30,7 @@ function openStore(t: TestContext) {
 }
 
 test("rows are read a page at a time in table order, forward, back and from the end, and a filter pages through its matches", t => {
-  const { store, id, name } = openStore(t);
+  const { store, id, name, table } = openStore(t);
   const names = (page: { items: readonly { cells: Readonly<Record<string, string>> }[] }) => page.items.map(row => row.cells[name]);
   const first = store.rowPage(id, { page_size: 2 }), second = store.rowPage(id, { page_size: 2, cursor: first.next_cursor }), last = store.rowPage(id, { page_size: 4, last: true });
   assert.deepEqual([names(first), first.start, first.row_count, first.previous_cursor], [["小组", "周宁"], 0, 6, null]);
@@ -42,6 +42,9 @@ test("rows are read a page at a time in table order, forward, back and from the 
   const found = store.rowPage(id, { page_size: 2, query: " 夜场 " });
   assert.deepEqual([names(found), found.row_count, found.dataset.row_count], [["小组", "林夏"], 3, 6]);
   assert.deepEqual(names(store.rowPage(id, { page_size: 2, query: "夜场", cursor: found.next_cursor })), ["高远"]);
+  const { rows } = table;
+  const checked = store.rowPage(id, { page_size: 2, query: "夜场", check_ids: [rows[4]!.id, rows[1]!.id, rows[2]!.id, rows[1]!.id, "absent"] });
+  assert.deepEqual(checked, { ...found, outside: [rows[1], rows[4]] }, "check only the named rows without changing the filter, counts or cursors");
   store.append(id, { rows: [{ cells: { 姓名: "MIRA é" } }] });
   assert.deepEqual(names(store.rowPage(id, { query: "mira É" })), ["MIRA é"]);
   assert.throws(() => store.rowPage(id, { cursor: "bad" }), { code: "dataset.invalid", text_key: "common.error.invalid" });
@@ -235,32 +238,12 @@ test("rows are appended by column name, each keyed item once, also after a rollb
   assert.throws(() => store.append(id, { rows: [{ cells: { 同名: "1" } }] }), { code: "dataset.invalid", text_key: "dataset.error.same-name-columns" });
 });
 
-test("a table of more than ten thousand rows reaches another device whole, and one edited cell follows", t => {
-  const root = mkdtempSync(join(tmpdir(), "dataset-rows-sync-")), homes = [join(root, "a"), join(root, "b")] as const;
+function twoDevices(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "dataset-edits-")), homes = [join(root, "a"), join(root, "b")] as const;
   const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
   for (const home of homes) ensureStorageSpace(home, space);
   const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
-  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
-  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
-  const from = a.replica(context), to = b.replica(context);
-  let revision = 0;
-  const send = () => { for (let mutation = from.next(); mutation; mutation = from.next()) { const event = { ...mutation, revision: ++revision }; from.receive(event); to.receive(event); } };
-  const table = a.importCsv(a.create({ title: "大表" }).id, "n\n" + Array.from({ length: 10_001 }, (_, i) => i).join("\n"));
-  send();
-  assert.deepEqual([to.conflicts(), b.table(table.id).row_count], [[], 10_001]);
-  const row = table.rows[10_000]!, column = table.columns[0]!.id;
-  a.edit(table.id, { read_version: table.version, rows: [{ id: row.id, cells: { [column]: "改" } }] });
-  send();
-  assert.deepEqual(b.rowPage(table.id, { last: true, page_size: 1 }).items.map(item => item.cells[column]), ["改"]);
-  assert.equal(from.next(), null);
-});
-
-test("DPRV-02 editing after a round trip keeps the other device's cell and column regardless of its version counter", t => {
-  const root = mkdtempSync(join(tmpdir(), "dataset-edits-")), homes = [join(root, "a"), join(root, "b")];
-  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
-  for (const home of homes) ensureStorageSpace(home, space);
-  const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
-  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
+  const a = openDatasetStore(homes[0], "project"), b = openDatasetStore(homes[1], "project");
   t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
   const left = a.replica(context), right = b.replica(context);
   let revision = 0;
@@ -272,6 +255,23 @@ test("DPRV-02 editing after a round trip keeps the other device's cell and colum
     }
     assert.deepEqual([source.conflicts(), other.conflicts()], [[], []]);
   };
+  return { a, b, left, right, send };
+}
+
+test("a table of more than ten thousand rows reaches another device whole, and one edited cell follows", t => {
+  const { a, b, left, right, send } = twoDevices(t);
+  const table = a.importCsv(a.create({ title: "大表" }).id, "n\n" + Array.from({ length: 10_001 }, (_, i) => i).join("\n"));
+  send(left, right);
+  assert.equal(b.table(table.id).row_count, 10_001);
+  const row = table.rows[10_000]!, column = table.columns[0]!.id;
+  a.edit(table.id, { read_version: table.version, rows: [{ id: row.id, cells: { [column]: "改" } }] });
+  send(left, right);
+  assert.deepEqual(b.rowPage(table.id, { last: true, page_size: 1 }).items.map(item => item.cells[column]), ["改"]);
+  assert.equal(left.next(), null);
+});
+
+test("DPRV-02 editing after a round trip keeps the other device's cell and column regardless of its version counter", t => {
+  const { a, b, left, right, send } = twoDevices(t);
   const { id } = a.importCsv(a.create({}).id, "姓名,日期,备注\nMoon,周二,待定");
   for (const title of ["排班", "下周排班", "下周排班安排"]) a.update(id, { title });
   send(left, right);
@@ -311,13 +311,7 @@ test("restore rejects blank ids at schema and deduplicates keys while keeping sy
     restore: { columns: [], rows: [{ id: "r1", order: 0, cells: {}, source_item_key: "  " }] },
   }), { code: "actions.input_invalid" });
 
-  const root = mkdtempSync(join(tmpdir(), "dataset-restore-valid-")), homes = [join(root, "a"), join(root, "b")] as const;
-  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
-  for (const home of homes) ensureStorageSpace(home, space);
-  const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
-  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
-  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
-  const from = a.replica(context), to = b.replica(context);
+  const { a, b, left, right, send } = twoDevices(t);
   const table = a.importCsv(a.create({ title: "恢复校验" }).id, "姓名\n甲");
   const col = table.columns[0]!.id;
   a.edit(table.id, {
@@ -339,13 +333,7 @@ test("restore rejects blank ids at schema and deduplicates keys while keeping sy
   assert.equal(got.rows.length, 4, "blank id and duplicate id are skipped; rows with colliding item keys keep row data without colliding");
   const keys = got.rows.map(r => r.source_item_key).filter((k): k is string => k !== undefined);
   assert.deepEqual(keys, ["k-1"], "blank source_item_key is stripped and duplicate source_item_key is assigned once");
-  let revision = 0;
-  for (let mutation = from.next(); mutation; mutation = from.next()) {
-    const event = { ...mutation, revision: ++revision };
-    from.receive(event);
-    to.receive(event);
-  }
-  assert.deepEqual(to.conflicts(), []);
+  send(left, right);
   assert.equal(b.table(table.id).row_count, 4);
 });
 

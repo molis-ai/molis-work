@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-26: Dataset public actions, availability and actual stored data after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,10 +5,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
+import { MiniElement } from "./fixtures/mini-element.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { holdPageRequest, pageRequest } from "./fixtures/page-request.js";
-import { createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { type DatasetActionPorts, createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent, type DatasetRow, type DatasetRowsPage, type DatasetTable } from "@molis-ai/molis-work-plugin-dataset/contract";
@@ -27,24 +28,29 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
-import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: {
     completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
   }, catalogPolicy: true });
-  const { reference: ref } = await createProject("Dataset actions", [builtinPluginUuid("dataset")]);
+  const { reference: ref } = await createProject("Dataset actions", [DATASET_PLUGIN_ID]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
   const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
 }
 
-test("untitled tables keep their identity across pages and take their display name from the open UI", async t => {
-  const home = await mkdtemp(join(tmpdir(), "dataset-untitled-"));
+async function openLocalTableStore(t: test.TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "dataset-"));
   const store = openDatasetStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  return { home, store };
+}
+
+test("untitled tables keep their identity across pages and take their display name from the open UI", async t => {
+  const { store } = await openLocalTableStore(t);
   const named = store.create({ title: "未命名数据表" });
   const blank = store.create({});
   const cleared = store.update(named.id, { title: " " });
@@ -73,9 +79,7 @@ test("a project with no table yet has a home: the overview says there is none an
 });
 
 test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every snapshot can be restored", async t => {
-  const home = await mkdtemp(join(tmpdir(), "dataset-pages-"));
-  const store = openDatasetStore(home, "a");
-  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const { home, store } = await openLocalTableStore(t);
   const ids = ["A", "a", "B", "C"].map(title => store.create({ title }).id);
   const db = openPartitionLibraryDatabase(home, "a", DATASET_PLUGIN_ID);
   try { db.prepare("UPDATE datasets SET updated_at = ?").run("2026-01-01T12:00:00.000Z"); } finally { db.close(); }
@@ -322,7 +326,7 @@ function modelRequestFailed(error: unknown) {
   return true;
 }
 
-for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Dataset explicit AI ${mode} preserves current data and permissions`, async t => {
+for (const mode of ["missing", "failure", "cancel", "edit", "delete", "success"] as const) test(`Dataset explicit AI ${mode} preserves current data and permissions`, async t => {
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>(); let calls = 0;
   const f = await fixture(t, mode === "missing" ? null : async (prompt, options) => {
     calls++;
@@ -330,8 +334,9 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     assert.equal(prompt, "计划截止日期");
     assert.equal(options?.text_materials, undefined);
     if (mode === "failure") throw new Error("Fixture failure");
-    if (mode === "empty") return JSON.stringify({ name: " " });
-    if (mode !== "success") { entered.resolve(); await released.promise; }
+    if (mode === "success") return JSON.stringify({ name: calls === 1 ? "🟢".repeat(81) : " " });
+    entered.resolve();
+    await released.promise;
     return JSON.stringify({ name: "截止日期" });
   });
   const { dataset } = await f.bound.invoke(actions.create, {});
@@ -342,22 +347,22 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const pending = f.client.invoke({ ...f.caller, signal: abort.signal }, actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
   if (mode === "success") {
     const added = (await pending).dataset;
-    assert.equal(added.columns.at(-1)!.name, "截止日期");
+    assert.deepEqual(added.columns.map(column => column.name), ["原列", "🟢".repeat(81)], "add the full name once");
     assert.equal(calls, 1);
+    await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" }), emptyColumnName);
+    assert.equal(calls, 2);
     assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, added);
     return;
   }
   const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" }
-    : mode === "failure" ? modelRequestFailed : mode === "empty" ? emptyColumnName
+    : mode === "failure" ? modelRequestFailed
     : mode === "cancel" ? { name: "AbortError" } : { code: "dataset.not_found", text_key: "dataset.error.not-found" });
   if (mode === "edit") {
     // B-D1: the column name is paid for; a table edited while the model answered still gets it, on its latest version.
     await entered.promise;
     const edited = (await f.bound.invoke(actions.update, { id: dataset.id, title: "Concurrent edit" })).dataset;
     released.resolve();
-    const resolved = await pending;
-    assert.ok("dataset" in resolved);
-    const done = resolved.dataset;
+    const { dataset: done } = await pending;
     assert.deepEqual([done.title, done.columns.length, done.columns.at(-1)!.name, done.version], ["Concurrent edit", 2, "截止日期", edited.version + 1]);
     return;
   }
@@ -405,32 +410,6 @@ test("B-D2: Dataset keeps a title, column name, description and note whole, and 
   assert.equal(exported.csv.split("\n").length, 2002, "the whole table exports");
 });
 
-test("B-D2: an AI column name of any length is the model's answer and is added; an empty one adds nothing", async t => {
-  let reply = JSON.stringify({ name: "🟢".repeat(81) });
-  const f = await fixture(t, async () => reply);
-  const { dataset } = await f.bound.invoke(actions.create, {});
-  const addedResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" });
-  assert.ok("dataset" in addedResult);
-  const added = addedResult.dataset;
-  assert.equal(added.columns.at(-1)!.name, "🟢".repeat(81));
-  reply = JSON.stringify({ name: " " });
-  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), emptyColumnName);
-  assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
-});
-
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
 async function modelTable(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
@@ -444,7 +423,7 @@ async function modelTable(t: test.TestContext, answer: Parameters<typeof recordi
 
 for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an invalid column reply on ${stop} without adding a column or retrying`, async t => {
   const raw = '  {"name":"予定  日\n<未完> 🟢\n';
-  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? cut(raw) : raw);
+  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? cogniaModelResponse(raw, 10, "max_tokens") : raw);
   await assert.rejects(bound.invoke(actions.generateAi, { id: dataset.id, prompt: "Project deadline" }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "dataset.invalid");
@@ -456,33 +435,59 @@ for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an i
   assert.equal(requests.length, 1);
 });
 
-test("P1-91: Dataset surfaces truncated: true and refuses to add a column when a max_tokens reply is valid JSON", async t => {
-  const raw = JSON.stringify({ name: "截止" });
-  const home = await mkdtemp(join(tmpdir(), "dataset-truncated-"));
-  const store = openDatasetStore(home, "a");
-  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
-  const created = store.create({ title: "Project" });
-  let writes = 0;
-  const generateAi = createDatasetActionHandlers({
+// Call the column handler directly so we can tell whether the model result was checked inside the write.
+async function columnHandler(t: test.TestContext, complete: DatasetActionPorts["complete"]) {
+  const { store } = await openLocalTableStore(t);
+  const dataset = store.create({ title: "Project" });
+  let writing = false, writes = 0;
+  const handler = createDatasetActionHandlers({
     read: run => run(store),
-    write: async run => { writes++; return run(store); },
+    write: async run => {
+      writing = true;
+      writes++;
+      try { return run(store); } finally { writing = false; }
+    },
     modelAvailability: () => ({ available: true }),
-    complete: async () => ({ text: raw, value: { name: "截止" }, truncated: true }),
+    complete,
   }).find(binding => binding.capability_id === actions.generateAi.capability_id)!;
-  const caller = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", audience: "user",
-    principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS,
-    beforeEffect: async () => {},
-  } as ActionCallContext & { beforeEffect(): Promise<void> };
-  await assert.rejects(() => Promise.resolve(generateAi.handle(caller as never, { id: created.id, prompt: "Project deadline" })), (error: unknown) => {
+  const generate = async () => handler.handle({
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {},
+  }, { id: dataset.id, prompt: "Project deadline" });
+  return { generate, dataset, read: () => store.get(dataset.id), writing: () => writing, writes: () => writes };
+}
+
+test("P1-91: Dataset refuses a truncated but valid JSON answer before any write", async t => {
+  const value = { name: "截止" }, text = JSON.stringify(value);
+  const f = await columnHandler(t, async () => ({ text, value, truncated: true }));
+  await assert.rejects(f.generate(), error => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "dataset.invalid");
     assert.equal(error.text_key, "common.error.model-output-truncated");
-    assert.deepEqual(error.details, { truncated: true, text: raw });
+    assert.deepEqual(error.details, { truncated: true, text });
     return true;
   });
-  assert.equal(writes, 0);
-  assert.deepEqual(store.get(created.id), created);
+  assert.equal(f.writes(), 0);
+  assert.deepEqual(f.read(), f.dataset);
+});
+
+test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside write before adding a column", async t => {
+  let validated = 0, stale = true;
+  const f = await columnHandler(t, async () => ({
+    value: { name: "NewCol" }, text: "",
+    validateResult: () => {
+      assert.ok(f.writing(), "check inside write");
+      validated++;
+      if (stale) throw new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
+    },
+  }));
+  await assert.rejects(f.generate(), { code: "actions.configuration_changed" });
+  assert.equal(validated, 1);
+  assert.deepEqual(f.read(), f.dataset);
+  stale = false;
+  await f.generate();
+  assert.equal(validated, 2);
+  assert.deepEqual(f.read().columns.map(column => column.name), ["NewCol"]);
 });
 
 for (const mode of ["cancel", "revoke", "stop"] as const) test(`Dataset ${mode} during inference prevents a late column write`, { timeout: 30_000 }, async t => {
@@ -577,7 +582,6 @@ test("B5 (Q7): the AI column name comes only from the structured answer; prose i
   const { dataset } = await f.bound.invoke(actions.create, {});
   reply = JSON.stringify({ name: "截止日期" });
   const namedResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
-  assert.ok("dataset" in namedResult);
   assert.equal(namedResult.dataset.columns.at(-1)!.name, "截止日期");
   assert.equal((asked as { name?: string } | undefined)?.name, "column_name", "the model is asked for the structure, not for formatted text");
   // P1-20 / #3135: A model that writes prose outside the structure adds no column and preserves the paid raw text via typed ActionError details.
@@ -596,40 +600,29 @@ test("B5 (Q7): the AI column name comes only from the structured answer; prose i
   // The person moves to a Japanese table: the structured name is added as the model gave it.
   reply = JSON.stringify({ name: "締切日" });
   const jaResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "予定の締め切り日" });
-  assert.ok("dataset" in jaResult);
   assert.equal(jaResult.dataset.columns.at(-1)!.name, "締切日");
 });
 
 test("B-D2: a table received from a workflow keeps its whole title", async t => {
-  const home = await mkdtemp(join(tmpdir(), "dataset-receive-")), store = openDatasetStore(home, "a");
-  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const { store } = await openLocalTableStore(t);
   const received = store.receiveCsv("b-d2", "表" + "🟢".repeat(80), "列\n值");
   assert.equal(received.title, "表" + "🟢".repeat(80));
 });
 
-test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV payloads over HTTP without 413", async t => {
+test("F-plugins-rest-w2-08 / B2-G5-M1: import and replace large CSVs over HTTP, then save one cell", async t => {
   const importRoute = datasetManifest.routes?.find(route => route.route_id === "dataset.import");
   assert.ok((importRoute?.max_body_bytes ?? 0) >= 4_000_000, "dataset.import max_body_bytes covers 2M-char CSV JSON bodies");
   const { createProject, web } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
-  const project = await createProject("Dataset large import", [builtinPluginUuid("dataset")]);
-  const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
-  const created = await web.post<{ dataset: { id: string; version: number } }>(base, { title: "大表" });
-  const filler = "a".repeat(1_000);
-  const csv = "col\n" + Array.from({ length: 1_400 }, () => filler).join("\n");
-  assert.ok(Buffer.byteLength(csv) > 1_000_000 && Buffer.byteLength(csv) < 2_000_000);
-  const imported = await web.post<{ dataset: { rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}/import-csv`, {
-    csv,
-  });
+  const project = await createProject("Dataset large import", [DATASET_PLUGIN_ID]);
+  const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}/datasets`;
+  const { dataset } = await web.post<{ dataset: { id: string } }>(base, { title: "大表" });
+  const path = base + "/" + encodeURIComponent(dataset.id);
+  const first = "col\n" + Array(1_400).fill("a".repeat(1_000)).join("\n");
+  assert.ok(Buffer.byteLength(first) > 1_000_000 && Buffer.byteLength(first) < 2_000_000);
+  const imported = await web.post<{ dataset: { rows: unknown[] } }>(path + "/import-csv", { csv: first });
   assert.equal(imported.dataset.rows.length, 1_400);
-});
-
-test("B2-G5-M1: a CSV that fits the import is taken however long its table, and one cell of it is saved on its own", async t => {
-  const { createProject, web } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
-  const project = await createProject("Dataset oversize import", [builtinPluginUuid("dataset")]);
-  const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
-  const created = await web.post<{ dataset: { id: string; version: number } }>(base, { title: "大表", columns: [{ name: "原列" }], rows: [{ cells: {} }] });
-  // A CSV of about 3.3 MB with short cells: with an id on every row and cell the whole table is about 9.7 MB, more than one request takes.
-  const cell = "x".repeat(10), path = `${base}/${encodeURIComponent(created.dataset.id)}`;
+  // B2-G5-M1: the replacement fits as CSV, but with IDs the table is larger than one edit request.
+  const cell = "x".repeat(10);
   const csv = "a,b,c,d,e\n" + Array.from({ length: 60_000 }, () => [cell, cell, cell, cell, cell].join(",")).join("\n");
   assert.ok(Buffer.byteLength(csv) > 3_000_000 && Buffer.byteLength(csv) < 4_000_000);
   await web.post(path + "/import-csv", { csv });
@@ -642,263 +635,6 @@ test("B2-G5-M1: a CSV that fits the import is taken however long its table, and 
 
 // --- Non-Chrome harness for the shipped Dataset module (F-plugins-rest-w2-13, W2-18-DATASET-01/02) ---
 
-const DATASET_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-const kebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
-const decodeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
-
-function splitSelectorTop(input: string, sep: string): string[] {
-  const parts: string[] = [];
-  let depth = 0, quote = "", start = 0;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
-    if (quote) { if (ch === quote) quote = ""; continue; }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "(" || ch === "[") depth++;
-    else if (ch === ")" || ch === "]") depth--;
-    else if (depth === 0 && ch === sep) { parts.push(input.slice(start, i).trim()); start = i + 1; }
-  }
-  parts.push(input.slice(start).trim());
-  return parts.filter(Boolean);
-}
-
-function datasetMatchSimple(el: DatasetDomNode, simple: string): boolean {
-  let rest = simple.trim();
-  while (rest) {
-    if (rest.startsWith(":not(")) {
-      let depth = 0, end = -1;
-      for (let i = 4; i < rest.length; i++) {
-        if (rest[i] === "(") depth++;
-        else if (rest[i] === ")") { depth--; if (depth === 0) { end = i; break; } }
-      }
-      if (datasetMatchSelector(el, rest.slice(5, end))) return false;
-      rest = rest.slice(end + 1);
-    } else if (rest.startsWith("[")) {
-      const end = rest.indexOf("]"), expr = rest.slice(1, end), eq = expr.indexOf("=");
-      if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
-      else {
-        const key = expr.slice(0, eq).trim();
-        let val = expr.slice(eq + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
-        if (el.getAttribute(key) !== val) return false;
-      }
-      rest = rest.slice(end + 1);
-    } else if (rest.startsWith(".")) {
-      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (!el.classList.contains(m[1]!)) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("#")) {
-      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (el.getAttribute("id") !== m[1]) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("*")) { rest = rest.slice(1); }
-    else {
-      const m = /^([a-zA-Z0-9_-]+)/u.exec(rest);
-      if (!m || el.tagName !== m[1]!.toUpperCase()) return false;
-      rest = rest.slice(m[0].length);
-    }
-  }
-  return true;
-}
-
-function datasetMatchSelector(el: DatasetDomNode, selector: string): boolean {
-  for (const branch of splitSelectorTop(selector, ",")) {
-    const tokens: Array<{ rel: " " | ">"; part: string }> = [];
-    let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
-    for (let i = 0; i < branch.length; i++) {
-      const ch = branch[i]!;
-      if (quote) { cur += ch; if (ch === quote) quote = ""; continue; }
-      if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
-      if (ch === "(" || ch === "[") { depth++; cur += ch; continue; }
-      if (ch === ")" || ch === "]") { depth--; cur += ch; continue; }
-      if (depth === 0 && (ch === " " || ch === ">")) {
-        if (cur) { tokens.push({ rel, part: cur }); cur = ""; rel = " "; }
-        if (ch === ">") rel = ">";
-        continue;
-      }
-      cur += ch;
-    }
-    if (cur) tokens.push({ rel, part: cur });
-    const check = (node: DatasetDomNode, idx: number): boolean => {
-      if (!datasetMatchSimple(node, tokens[idx]!.part)) return false;
-      if (idx === 0) return true;
-      if (tokens[idx]!.rel === ">") return node.parentElement ? check(node.parentElement, idx - 1) : false;
-      for (let up = node.parentElement; up; up = up.parentElement) if (check(up, idx - 1)) return true;
-      return false;
-    };
-    if (tokens.length && check(el, tokens.length - 1)) return true;
-  }
-  return false;
-}
-
-class DatasetDomNode {
-  readonly tagName: string;
-  parentNode: DatasetDomNode | null = null;
-  readonly childNodes: DatasetDomNode[] = [];
-  readonly attrs = new Map<string, string>();
-  readonly listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
-  value = "";
-  checked = false;
-  type = "";
-  href = "";
-  title = "";
-  rows = 1;
-  colSpan = 1;
-  scrollTop = 0;
-  offsetWidth = 100;
-  inert = false;
-  open = false;
-  returnValue = "";
-  files: Array<{ size: number; arrayBuffer: () => Promise<ArrayBuffer> }> | null = null;
-  private _text = "";
-  readonly dataset: Record<string, string>;
-  readonly classList = {
-    add: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) if (n) set.add(n);
-      this.className = [...set].join(" ");
-    },
-    remove: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) set.delete(n);
-      this.className = [...set].join(" ");
-    },
-    toggle: (name: string, force?: boolean) => {
-      const next = force ?? !this.classList.contains(name);
-      if (next) this.classList.add(name); else this.classList.remove(name);
-      return next;
-    },
-    contains: (name: string) => this.className.split(/\s+/u).includes(name),
-  };
-
-  constructor(tag: string) {
-    this.tagName = tag.toUpperCase();
-    this.dataset = new Proxy<Record<string, string>>({}, {
-      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + kebab(prop)) : undefined,
-      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + kebab(prop), String(val)); return true; },
-      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + kebab(prop)); return true; },
-    });
-  }
-  get parentElement(): DatasetDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
-  get isConnected(): boolean { return this.tagName === "BODY" || Boolean(this.parentNode?.isConnected); }
-  get children(): DatasetDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
-  get className(): string { return this.attrs.get("class") ?? ""; }
-  set className(v: string) { this.attrs.set("class", v); }
-  get hidden(): boolean { return this.attrs.has("hidden"); }
-  set hidden(v: boolean) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
-  get disabled(): boolean { return this.attrs.has("disabled"); }
-  set disabled(v: boolean) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
-  get textContent(): string {
-    if (this.tagName === "#TEXT") return this._text;
-    return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text;
-  }
-  set textContent(v: string) {
-    for (const c of this.childNodes) c.parentNode = null;
-    this.childNodes.length = 0;
-    this._text = "";
-    const text = String(v ?? "");
-    if (text) {
-      const node = new DatasetDomNode("#TEXT");
-      node._text = text;
-      node.parentNode = this;
-      this.childNodes.push(node);
-    }
-  }
-  get innerHTML(): string { return ""; }
-  set innerHTML(html: string) { this.replaceChildren(...parseDatasetHtml(html)); }
-  setAttribute(name: string, value: string) {
-    this.attrs.set(name.toLowerCase(), String(value));
-    if (name === "value") this.value = String(value);
-  }
-  getAttribute(name: string): string | null { return this.attrs.get(name.toLowerCase()) ?? null; }
-  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
-  removeAttribute(name: string) { this.attrs.delete(name.toLowerCase()); }
-  toggleAttribute(name: string, force?: boolean): boolean {
-    const next = force ?? !this.hasAttribute(name);
-    if (next) this.setAttribute(name, ""); else this.removeAttribute(name);
-    return next;
-  }
-  append(...nodes: Array<DatasetDomNode | string>) {
-    for (const raw of nodes) {
-      if (typeof raw === "string") {
-        const text = new DatasetDomNode("#TEXT"); text._text = raw; text.parentNode = this; this.childNodes.push(text);
-      } else {
-        raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
-      }
-    }
-  }
-  replaceChildren(...nodes: Array<DatasetDomNode | string>) {
-    for (const c of this.childNodes) c.parentNode = null;
-    this.childNodes.length = 0; this._text = "";
-    this.append(...nodes);
-  }
-  remove() {
-    if (!this.parentNode) return;
-    const idx = this.parentNode.childNodes.indexOf(this);
-    if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
-    this.parentNode = null;
-  }
-  scrollIntoView() {}
-  contains(node: DatasetDomNode | null): boolean {
-    for (let at = node; at; at = at.parentNode) if (at === this) return true;
-    return false;
-  }
-  focus() {}
-  showModal() { this.open = true; }
-  close(value?: string) {
-    if (value !== undefined) this.returnValue = value;
-    this.open = false;
-    this.dispatchEvent({ type: "close", target: this });
-  }
-  matches(selector: string): boolean { return datasetMatchSelector(this, selector); }
-  closest(selector: string): DatasetDomNode | null {
-    for (let cur: DatasetDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
-    return null;
-  }
-  querySelectorAll(selector: string): DatasetDomNode[] {
-    const found: DatasetDomNode[] = [];
-    const walk = (n: DatasetDomNode) => { for (const c of n.children) { if (c.matches(selector)) found.push(c); walk(c); } };
-    walk(this);
-    return found;
-  }
-  querySelector(selector: string): DatasetDomNode | null { return this.querySelectorAll(selector)[0] ?? null; }
-  addEventListener(type: string, listener: (e: Record<string, unknown>) => void, options?: { signal?: AbortSignal }) {
-    if (options?.signal?.aborted) return;
-    this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
-    options?.signal?.addEventListener("abort", () => this.removeEventListener(type, listener), { once: true });
-  }
-  removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(l => l !== listener));
-  }
-  dispatchEvent(event: { type: string; detail?: unknown; target?: DatasetDomNode; preventDefault?: () => void }) {
-    const target = event.target ?? this;
-    for (let cur: DatasetDomNode | null = this; cur; cur = cur.parentElement) {
-      for (const l of [...cur.listeners.get(event.type) ?? []]) l({ preventDefault() {}, ...event, target, currentTarget: cur });
-    }
-    return true;
-  }
-  click() { if (!this.disabled && !this.inert) this.dispatchEvent({ type: "click", target: this }); }
-}
-
-function parseDatasetHtml(html: string): DatasetDomNode[] {
-  const root = new DatasetDomNode("#FRAGMENT"), stack = [root];
-  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
-  for (const m of html.matchAll(token)) {
-    const parent = stack.at(-1)!;
-    if (m[1]) {
-      const closing = m[1].toUpperCase();
-      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
-    } else if (m[2]) {
-      const tag = m[2].toLowerCase(), el = new DatasetDomNode(tag);
-      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
-        el.setAttribute(attr[1]!, decodeHtml(attr[2] ?? attr[3] ?? attr[4] ?? ""));
-      }
-      parent.append(el);
-      if (!m[4] && !DATASET_VOID.has(tag)) stack.push(el);
-    } else if (m[5]) parent.append(decodeHtml(m[5]));
-  }
-  return root.childNodes;
-}
-
 async function mountDatasetClient(
   t: test.TestContext,
   options: {
@@ -909,7 +645,7 @@ async function mountDatasetClient(
 ) {
   const testHome = await openTestHome(t, { host: { completeText: options.modelAnswer ? undefined : null }, catalogPolicy: true });
   if (options.modelAnswer) await recordingTextModel(t, testHome.home, options.modelAnswer, testHome.withCatalog);
-  const project = await testHome.createProject("Dataset client state", [builtinPluginUuid("dataset")]);
+  const project = await testHome.createProject("Dataset client state", [DATASET_PLUGIN_ID]);
   const store = openDatasetStore(testHome.home, project.project_id);
   const a = store.importCsv(store.create({ title: "表 A" }).id, "名称\nA 原内容");
   const b = store.importCsv(store.create({ title: "表 B" }).id, "名称\nB 原内容");
@@ -920,24 +656,15 @@ async function mountDatasetClient(
   };
   const readStored = (id: string) => elsewhere(db => db.get(id));
 
-  const body = new DatasetDomNode("body");
-  const bench = new DatasetDomNode("section");
+  const body = new MiniElement("body");
+  const bench = new MiniElement("section");
   body.append(bench);
 
-  const winListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
-  const docListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
-  const addTarget = (map: Map<string, Array<(e: Record<string, unknown>) => void>>) => ({
-    addEventListener(type: string, listener: (e: Record<string, unknown>) => void, opts?: { signal?: AbortSignal }) {
-      if (opts?.signal?.aborted) return;
-      map.set(type, [...map.get(type) ?? [], listener]);
-      opts?.signal?.addEventListener("abort", () => map.set(type, (map.get(type) ?? []).filter(l => l !== listener)), { once: true });
-    },
-    dispatchEvent(event: { type: string; detail?: unknown }) {
-      for (const l of [...map.get(event.type) ?? []]) l(event);
-      return true;
-    },
-  });
-  const winTarget = addTarget(winListeners), docTarget = addTarget(docListeners);
+  const target = () => {
+    const el = new MiniElement("#TARGET");
+    return { addEventListener: el.addEventListener.bind(el), dispatchEvent: el.dispatchEvent.bind(el) };
+  };
+  const winTarget = target(), docTarget = target();
 
   const life = new AbortController();
   let alive = true;
@@ -962,7 +689,7 @@ async function mountDatasetClient(
     token: () => testHome.controlToken,
     newKey: () => `k-${Date.now()}-${Math.random()}`,
     readText,
-  }, tag => new DatasetDomNode(tag));
+  }, tag => new MiniElement(tag));
   const molisWorkRequest = Object.assign(
     async (url: string, init: Record<string, unknown> = {}) => {
       const run = () => uiRequest(url, init as never);
@@ -973,14 +700,13 @@ async function mountDatasetClient(
 
   const fakeDocument = {
     body, documentElement: { lang: locale }, activeElement: null,
-    createElement: (tag: string) => new DatasetDomNode(tag),
-    createTextNode: (text: string) => Object.assign(new DatasetDomNode("#TEXT"), { textContent: text }),
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (text: string) => Object.assign(new MiniElement("#TEXT"), { textContent: text }),
     querySelector: (sel: string) => body.querySelector(sel),
     querySelectorAll: (sel: string) => body.querySelectorAll(sel),
     ...docTarget,
   };
-  const timers = new Map<number, () => void>();
-  let timerSeq = 0;
+  let saving: Promise<void> | undefined;
   const fakeWindow: Record<string, unknown> = {
     document: fakeDocument,
     ...winTarget,
@@ -989,23 +715,15 @@ async function mountDatasetClient(
     molisAutosave: (_line: unknown, save: () => Promise<unknown>, { onStateChange }: { onStateChange(state: string): void }) => ({
       markDirty: () => onStateChange("dirty"),
       dispose() {},
-      flush: () => save().then(() => onStateChange("saved"), () => onStateChange("error")),
+      flush: () => saving = save().then(() => onStateChange("saved"), () => onStateChange("error")),
     }),
     CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; },
     Event: class { constructor(public type: string) {} },
     CSS: { escape: (v: string) => v },
-    Option: class extends DatasetDomNode { constructor(text = "", value = text) { super("option"); this.textContent = text; this.value = value; } },
+    Option: class extends MiniElement { constructor(text = "", value = text) { super("option"); this.textContent = text; this.value = value; } },
     URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, Blob, crypto: globalThis.crypto,
     Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
-    // Keep autosave debounce fast without any >=500ms sleep.
-    setTimeout: (fn: () => void, ms?: number) => {
-      const id = ++timerSeq;
-      const run = () => { if (timers.delete(id)) fn(); };
-      timers.set(id, run);
-      globalThis.setTimeout(run, Math.min(ms ?? 0, 10));
-      return id;
-    },
-    clearTimeout: (id: number) => { timers.delete(id); },
+    setTimeout: (fn: () => void, ms = 0) => setTimeout(fn, Math.min(ms, 10)), clearTimeout,
     queueMicrotask, TextDecoder,
   };
   fakeWindow.window = fakeWindow;
@@ -1039,7 +757,7 @@ async function mountDatasetClient(
     readRefusal: () => null,
     showToast: (text: string, options?: { undo?: () => void }) => { toasts.push({ text, ...(options?.undo ? { undo: options.undo } : {}) }); },
     // The platform's box, without its looks: the answer is how it closes, after the work that goes with OK.
-    confirmBox: (dialog: DatasetDomNode, ok: DatasetDomNode, run?: () => Promise<unknown>) => new Promise<boolean>(resolve => {
+    confirmBox: (dialog: MiniElement, ok: MiniElement, run?: () => Promise<unknown>) => new Promise<boolean>(resolve => {
       const closed = async () => { dialog.removeEventListener("close", closed); const yes = dialog.returnValue === (ok.getAttribute("value") ?? "ok"); if (yes) await run?.(); resolve(yes); };
       dialog.returnValue = "cancel";
       dialog.addEventListener("close", closed);
@@ -1056,13 +774,8 @@ async function mountDatasetClient(
     }),
   });
 
-  const wait = async (predicate: () => boolean, what: string) => {
-    for (let i = 0; i < 400; i++) {
-      if (predicate()) return;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    assert.ok(predicate(), `timed out waiting for ${what}`);
-  };
+  const wait = (predicate: () => boolean, what: string) =>
+    untilPasses(() => assert.ok(predicate(), what), { timeout: 4000, interval: 10 });
   const receipts: unknown[] = [];
   winTarget.addEventListener("molis:placement-result", event => receipts.push(event.detail));
   const find = (name: string) => bench.querySelector(`[data-dataset-${name}]`)!;
@@ -1075,16 +788,20 @@ async function mountDatasetClient(
     return wait(shown, "open " + table.title);
   };
 
-  const file = (csv: string) => {
-    const input = find("import-input"), bytes = Uint8Array.from(Buffer.from(csv));
-    input.files = [{ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer }];
+  const file = (source: string | (() => Promise<Uint8Array>)) => {
+    const input = find("import-input");
+    const bytes = typeof source === "string" ? Buffer.from(source) : source;
+    input.files = [{ size: typeof bytes === "function" ? 1 : bytes.byteLength,
+      arrayBuffer: async () => Uint8Array.from(typeof bytes === "function" ? await bytes() : bytes).buffer }];
     input.dispatchEvent({ type: "change" });
   };
+  const move = () => winTarget.dispatchEvent({ type: "molis:placement-changed",
+    detail: { mode: "move", from: { kind: "dataset", id: a.id }, to: { kind: "dataset" } } });
   await wait(() => !!entry(a.id), "initial dataset list");
-  return { testHome, project, bench, a, b, readStored, elsewhere, wait, receipts, toasts, find, ready, saved, rows, entry, open, winTarget, file, words: readText };
+  return { bench, a, b, readStored, elsewhere, wait, receipts, toasts, find, ready, saved, rows, entry, open, move, file, words: readText, saving: () => saving };
 }
 
-function typeValue(field: DatasetDomNode, value: string) {
+function typeValue(field: MiniElement, value: string) {
   field.value = value;
   field.dispatchEvent({ type: "input" });
 }
@@ -1114,127 +831,59 @@ async function interruptRefresh(t: test.TestContext, write: string, read: string
 }
 
 test("P1-68: save failure does not trap the user on back, switch, new or delete", { timeout: 45_000 }, async t => {
-  const zhWords = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  let failSave = false;
-  const savePosts: string[] = [];
-  const createPosts: string[] = [];
-  const deletePosts: string[] = [];
-  let targetId = "";
-  const f = await mountDatasetClient(t, {
-    intercept: async (url, init, next) => {
+  let saves = 0, creates = 0, deletes = 0;
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    if (init.method === "POST") {
       const path = new URL(url, "http://localhost").pathname;
-      if (init.method === "POST" && path.endsWith("/datasets")) createPosts.push(path);
-      if (init.method === "POST" && targetId && path.endsWith(`/datasets/${targetId}`)) {
-        savePosts.push(path);
-        if (failSave) {
-          throw Object.assign(new Error(zhWords("dataset.error.too-large")), {
-            code: "actions.input_too_large", status: 413, callId: "dataset-save-413",
-            body: { code: "actions.input_too_large", error: zhWords("dataset.error.too-large"), call_id: "dataset-save-413" },
-          });
-        }
+      if (path.endsWith("/datasets")) creates++;
+      if (path.endsWith("/delete")) deletes++;
+      if (path.endsWith("/datasets/" + f.a.id)) {
+        saves++;
+        const message = f.words("dataset.error.too-large"), code = "actions.input_too_large", callId = "dataset-save-413";
+        throw Object.assign(new Error(message), { code, status: 413, callId, body: { code, error: message, call_id: callId } });
       }
-      if (init.method === "POST" && path.endsWith("/delete")) deletePosts.push(path);
-      return next();
-    },
-  });
-  targetId = f.a.id;
-
-  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
-  const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
-  const confirmBox = f.bench.querySelector("[data-dataset-confirm]")!;
-  const confirmText = () => confirmBox.querySelector("[data-confirm-text]")!.textContent;
-  const note = f.bench.querySelector("[data-dataset-note]")!;
-  const statusEl = f.bench.querySelector("[data-dataset-editor-status]")!;
-  const rowA = () => f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!;
-  const rowB = () => f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!;
-
-  const triggerSaveFailure = async (draft: string) => {
-    failSave = true;
-    titleInput.value = draft;
-    titleInput.dispatchEvent({ type: "input" });
-    await f.wait(() => statusEl.dataset.mwState === "failed", "save failure status");
-    savePosts.length = 0;
+    }
+    return next();
+  } });
+  const { find, ready, wait } = f;
+  const title = find("title"), workspace = find("stage-workspace"), dialog = find("confirm");
+  const answer = async (message: string, choice: "ok" | "cancel") => {
+    await wait(() => dialog.open, message);
+    assert.equal(dialog.querySelector("[data-confirm-text]")!.textContent, message);
+    dialog.close(choice);
+    await wait(ready, "dialog settled");
   };
+  const discard = f.words("dataset.dialog.discard-confirm");
+  for (const action of ["back", "switch", "new"]) {
+    await f.open();
+    const draft = "未保存标题 " + action;
+    saves = 0;
+    typeValue(title, draft);
+    await wait(() => find("editor-status").dataset.mwState === "failed", "save failed");
+    const leave = () => (action === "switch" ? f.entry(f.b.id)! : find(action)).click();
+    leave();
+    await answer(discard, "cancel");
+    assert.deepEqual([workspace.hidden, title.value, saves, creates], [false, draft, 1, 0], "cancel " + action);
+    leave();
+    await answer(discard, "ok");
+    assert.equal(saves, 1, action + " must not retry a failed save");
+    assert.equal(workspace.hidden, action === "back");
+    if (action !== "back") assert.equal(title.value, action === "switch" ? f.b.title : "");
+    assert.equal(creates, action === "new" ? 1 : 0);
+  }
 
-  // 1. Open A and trigger a 413 save failure -> back asks discard-confirm without calling save() again.
-  rowA().click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
-  await triggerSaveFailure("超长未保存标题");
-  f.bench.querySelector("[data-dataset-back]")!.click();
-  await f.wait(() => confirmBox.open, "discard confirm on back");
-  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
-  assert.equal(savePosts.length, 0, "back must not retry failed save");
-  confirmBox.close("cancel");
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel back settles");
-  assert.equal(workspace.hidden, false, "cancelling discard keeps editor open");
-  assert.equal(titleInput.value, "超长未保存标题");
-  f.bench.querySelector("[data-dataset-back]")!.click();
-  await f.wait(() => confirmBox.open, "discard confirm on second back");
-  confirmBox.close("ok");
-  await f.wait(() => workspace.hidden && f.bench.getAttribute("aria-busy") === "false", "back exits after confirm");
-  assert.equal(savePosts.length, 0);
-
-  // 2. Switching to B after save failure skips redundant save() and allows cancel or switch.
-  rowA().click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "reopen A for switch");
-  await triggerSaveFailure("切表前草稿");
-  rowB().click();
-  await f.wait(() => confirmBox.open, "discard confirm on switch");
-  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
-  assert.equal(savePosts.length, 0, "switch must not retry failed save");
-  confirmBox.close("cancel");
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel switch settles");
-  assert.equal(titleInput.value, "切表前草稿");
-  rowB().click();
-  await f.wait(() => confirmBox.open, "discard confirm on second switch");
-  confirmBox.close("ok");
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 B", "switch to B succeeds");
-  assert.equal(savePosts.length, 0);
-
-  // 3. New table after save failure skips redundant save() and allows cancel or create.
-  rowA().click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "reopen A for new");
-  await triggerSaveFailure("新建前草稿");
-  createPosts.length = 0;
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => confirmBox.open, "discard confirm on new");
-  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
-  assert.equal(savePosts.length, 0, "new must not retry failed save");
-  confirmBox.close("cancel");
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel new settles");
-  assert.equal(createPosts.length, 0);
-  assert.equal(titleInput.value, "新建前草稿");
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => confirmBox.open, "discard confirm on second new");
-  confirmBox.close("ok");
-  await f.wait(() => createPosts.length === 1 && f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "", "new table opens");
-  assert.equal(savePosts.length, 0);
-
-  // 4. First failing save triggered directly by Back shows failure note and opens discard-confirm.
-  rowA().click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "reopen A for immediate back");
-  failSave = true;
-  savePosts.length = 0;
-  titleInput.value = "立即返回触发 413";
-  titleInput.dispatchEvent({ type: "input" });
-  f.bench.querySelector("[data-dataset-back]")!.click();
-  await f.wait(() => confirmBox.open, "discard confirm after back triggers failing save");
-  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
-  assert.equal(savePosts.length, 1);
-  assert.ok(note.querySelector('[data-molis-call-id="dataset-save-413"]'), "failure note surfaces diagnostic ID");
-  confirmBox.close("cancel");
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel immediate back settles");
-
-  // 5. Delete after save failure sends POST /delete directly without calling save() first.
-  savePosts.length = 0;
-  deletePosts.length = 0;
-  f.bench.querySelector("[data-dataset-delete]")!.click();
-  await f.wait(() => confirmBox.open, "delete confirm opens");
-  assert.equal(confirmText(), zhWords("dataset.dialog.delete-confirm", { title: "立即返回触发 413" }));
-  confirmBox.close("ok");
-  await f.wait(() => deletePosts.length === 1 && workspace.hidden && f.bench.getAttribute("aria-busy") === "false", "delete completes");
-  assert.equal(savePosts.length, 0, "delete must not call save before /delete");
-  assert.equal(f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`), null);
+  // Back itself triggers the first save. Cancelling leaves the failed draft available to delete.
+  await f.open();
+  saves = 0;
+  const draft = "立即返回触发 413";
+  typeValue(title, draft);
+  find("back").click();
+  await answer(discard, "cancel");
+  assert.equal(saves, 1);
+  assert.ok(find("note").querySelector('[data-molis-call-id="dataset-save-413"]'));
+  find("delete").click();
+  await answer(f.words("dataset.dialog.delete-confirm", { title: draft }), "ok");
+  assert.deepEqual([saves, deletes, workspace.hidden, f.entry(f.a.id)], [1, 1, true, null]);
 });
 
 test("a CSV export reports the title and row count of the download when the table has changed elsewhere", { timeout: 45_000 }, async t => {
@@ -1442,67 +1091,39 @@ test("creating a table keeps edits made while its first page loads", { timeout: 
 
 test("P1-91: Dataset client renders truncated AI reply via showFailure with its diagnostic callId", { timeout: 45_000 }, async t => {
   const raw = JSON.stringify({ name: "截止" });
-  const zhWords = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  const f = await mountDatasetClient(t, { modelAnswer: () => cut(raw), acceptLanguage: "zh" });
-  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
-  const promptInput = f.bench.querySelector("[data-dataset-ai-prompt]")!;
-  const aiButton = f.bench.querySelector("[data-dataset-generate-ai]")!;
-  assert.equal(aiButton.disabled, false, "AI button is enabled when model service is configured");
-  promptInput.value = "Project deadline";
-  aiButton.click();
-  const note = f.bench.querySelector("[data-dataset-note]")!;
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && !note.hidden, "truncated AI error note");
-  assert.ok(note.textContent.startsWith(zhWords("common.error.model-output-truncated")), "uses platform truncated error text");
+  const f = await mountDatasetClient(t, { modelAnswer: () => cogniaModelResponse(raw, 10, "max_tokens") });
+  await f.open();
+  const button = f.find("generate-ai"), note = f.find("note");
+  assert.equal(button.disabled, false, "AI button is enabled when model service is configured");
+  typeValue(f.find("ai-prompt"), "Project deadline");
+  button.click();
+  await f.wait(() => f.ready() && !note.hidden, "truncated AI error note");
+  assert.ok(note.textContent.startsWith(f.words("common.error.model-output-truncated")), "uses platform truncated error text");
   assert.ok(note.querySelector("[data-molis-call-id]"), "preserves diagnostic callId button via showFailure");
   assert.equal(note.querySelector(".dataset-ai-reply")?.textContent, raw, "keeps full raw model reply visible");
   assert.deepEqual(f.readStored(f.a.id).columns, f.a.columns, "truncated reply adds no column");
 });
 
 test("F-plugins-rest-w2-13: a delayed autosave response after placement move does not resurrect the moved dataset", { timeout: 45_000 }, async t => {
-  let heldAutosave = false;
-  const releaseAutosave = Promise.withResolvers<void>();
-  const autosaveEntered = Promise.withResolvers<void>();
-  t.after(() => releaseAutosave.resolve());
-
-  let targetId = "";
-  const f = await mountDatasetClient(t, {
-    intercept: async (url, init, next) => {
-      const result = await next();
-      if (init.method === "POST" && targetId && new URL(url, "http://localhost").pathname.endsWith(`/datasets/${targetId}`) && !heldAutosave) {
-        heldAutosave = true;
-        autosaveEntered.resolve();
-        await releaseAutosave.promise;
-      }
-      return result;
-    },
-  });
-  targetId = f.a.id;
-
-  // Open dataset A and edit its title to trigger autosave.
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelector("[data-dataset-title]")!.value === "表 A", "open A");
-  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
-  titleInput.value = "移走前编辑";
-  titleInput.dispatchEvent({ type: "input" });
-  await autosaveEntered.promise;
-
-  // Placement moves A out while the autosave response is still in flight.
-  f.winTarget.dispatchEvent({ type: "molis:placement-changed", detail: { mode: "move", from: { kind: "dataset", id: f.a.id }, to: { kind: "dataset" } } });
-  const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
-  assert.equal(workspace.hidden, true, "placement move immediately closes the moved dataset editor");
-
-  // Release the delayed autosave response and verify A is not resurrected or re-selected.
-  releaseAutosave.resolve();
-  for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve));
+  const held = holdPageRequest(t);
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const result = await next();
+    if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/datasets/" + f.a.id)) await held.wait();
+    return result;
+  } });
+  await f.open();
+  typeValue(f.find("title"), "移走前编辑");
+  await f.wait(held.waiting, "save response in flight");
+  const saving = f.saving(), workspace = f.find("stage-workspace");
+  assert.ok(saving);
+  f.move();
+  assert.equal(workspace.hidden, true);
+  held.release();
+  await saving;
   assert.equal(workspace.hidden, true, "delayed autosave response must not reopen the moved dataset");
-  assert.equal(f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)?.classList.contains("is-selected") ?? false, false);
-
-  // Selecting B opens B cleanly.
-  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 B", "open B after move");
-  assert.equal(titleInput.value, "表 B");
+  assert.ok(!f.entry(f.a.id)?.classList.contains("is-selected"));
+  await f.open(f.b);
+  assert.equal(f.find("title").value, "表 B");
 });
 
 for (const acceptLanguage of ["zh", "en", "ja"] as const) {
@@ -1510,7 +1131,7 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   test(`Dataset in ${acceptLanguage} reports imported rows for pasted CSV and files after the replacement succeeds`, { timeout: 45_000 }, async t => {
     const f = await mountDatasetClient(t, { acceptLanguage });
     const { find, ready } = f;
-    const note = find("note"), input = find("import-input"), paste = find("csv");
+    const note = find("note"), paste = find("csv");
     const values = () => f.readStored(f.a.id).rows.map(row => Object.values(row.cells));
     await f.open();
     paste.value = "name\nLee\nKim";
@@ -1521,8 +1142,7 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     assert.equal(pasteMsg, words("dataset.import.done", { count: 2 }));
     assert.ok(!pasteMsg.toLowerCase().includes({ zh: "文件", en: "file", ja: "ファイル" }[acceptLanguage]),
       "a paste does not claim the person imported a file");
-    input.files = [{ size: 1, arrayBuffer: async () => { throw new Error("fixture file unreadable"); } }];
-    input.dispatchEvent({ type: "change" });
+    f.file(async () => { throw new Error("fixture file unreadable"); });
     await f.wait(() => ready() && !note.hidden, "file read error");
     assert.equal(note.textContent, words("dataset.import.read-failed"));
     assert.deepEqual(values(), [["Lee"], ["Kim"]]);
@@ -1743,98 +1363,62 @@ test("a queued CSV paste uses the text and restore choice at the press and keeps
 
 test("W2-18-DATASET-01/02: a file import finishes before the next press, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
   const csv = "名称,说明\n导入行,来自真实文件";
-  const importCalls: Array<{ path: string; csv: string }> = [];
-  let holdImportResponse = false;
-  let importResponseHeld = Promise.withResolvers<void>();
-  let releaseImportResponse = Promise.withResolvers<void>();
-  t.after(() => releaseImportResponse.resolve());
-
-  const f = await mountDatasetClient(t, {
-    intercept: async (url, init, next) => {
-      if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/import-csv")) {
-        importCalls.push({ path: url, csv: String((init.body as { csv?: string })?.csv ?? "") });
-        const result = await next();
-        if (holdImportResponse) {
-          holdImportResponse = false;
-          importResponseHeld.resolve();
-          await releaseImportResponse.promise;
-        }
-        return result;
-      }
-      return next();
-    },
-  });
-  const values = (id: string) => f.readStored(id).rows.map(row => Object.values(row.cells));
-  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
-  const descInput = f.bench.querySelector("[data-dataset-description]")!;
-  const importInput = f.bench.querySelector("[data-dataset-import-input]")!;
-  const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
+  const read = holdPageRequest(t), response = holdPageRequest(t);
+  const imports: string[] = [];
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (init.method !== "POST" || !path.endsWith("/import-csv")) return next();
+    imports.push(path);
+    const result = await next();
+    if (imports.length === 2) await response.wait();
+    return result;
+  } });
+  const { ready, find, wait } = f;
+  const description = find("description"), workspace = find("stage-workspace");
+  const values = () => f.readStored(f.a.id).rows.map(row => Object.values(row.cells));
+  await f.open();
   let reads = 0;
-  const file = (bytes: () => Promise<Uint8Array>) => { importInput.files = [{ size: csv.length, arrayBuffer: async () => { reads++; return Uint8Array.from(await bytes()).buffer; } }]; importInput.dispatchEvent({ type: "change" }); };
-  const encoded = Buffer.from(csv);
+  f.file(async () => { reads++; return Buffer.from("82b182f182c982bf82cd", "hex"); });
+  await wait(() => reads === 1 && ready(), "unknown encoding settles");
+  assert.equal(find("note").textContent, f.words("dataset.import.encoding"));
+  assert.equal(imports.length, 0);
+  assert.deepEqual(values(), [["A 原内容"]]);
 
-  // Open A.
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
+  typeValue(description, "保留我的说明");
+  f.file(async () => { reads++; throw new Error("fixture file unreadable"); });
+  await wait(() => reads === 2 && ready(), "failed read settles");
+  assert.equal(find("note").textContent, f.words("dataset.import.read-failed"));
+  assert.equal(description.value, "保留我的说明");
+  assert.equal(imports.length, 0);
 
-  // 1. R-04: a file whose text cannot be told is refused with why, and the table stays as it was.
-  file(async () => Buffer.from("82b182f182c982bf82cd", "hex"));
-  await f.wait(() => reads === 1 && f.bench.getAttribute("aria-busy") === "false", "unknown encoding settles");
-  assert.equal(f.bench.querySelector("[data-dataset-note]")!.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.encoding"));
-  assert.equal(importCalls.length, 0);
-  assert.deepEqual(values(f.a.id), [["A 原内容"]]);
-
-  // 2. Failed file read preserves unsaved edits and allows retry.
-  descInput.value = "保留我的说明";
-  descInput.dispatchEvent({ type: "input" });
-  file(async () => { throw new Error("fixture file unreadable"); });
-  await f.wait(() => reads === 2 && f.bench.getAttribute("aria-busy") === "false", "failed read settles");
-  assert.equal(f.bench.querySelector("[data-dataset-note]")!.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.read-failed"));
-  assert.equal(descInput.value, "保留我的说明");
-  assert.equal(importCalls.length, 0);
-
-  // 3. During file read: the table takes no typing and leaving waits its turn, an external concurrent write lands on A, and the whole-table import replaces A while B stays untouched.
-  const readEntered = Promise.withResolvers<void>();
-  const releaseRead = Promise.withResolvers<void>();
-  t.after(() => releaseRead.resolve());
-  file(async () => { readEntered.resolve(); await releaseRead.promise; return encoded; });
-  await readEntered.promise;
-  assert.deepEqual(f.bench.querySelectorAll("[data-dataset-kept]").map(box => box.inert), [true, true], "what the import replaces takes no typing meanwhile");
+  // Back waits for the import. A concurrent edit becomes the version Undo will restore.
+  f.file(async () => { await read.wait(); return Buffer.from(csv); });
+  await wait(read.waiting, "reading file");
+  assert.deepEqual(f.bench.querySelectorAll("[data-dataset-kept]").map(box => box.inert), [true, true]);
   assert.ok(!workspace.inert, "the rest of the page stays usable");
-  // Going back waits for the import instead of being lost.
-  f.bench.querySelector("[data-dataset-back]")!.click();
+  find("back").click();
   assert.equal(workspace.hidden, false);
-  assert.equal(titleInput.value, "表 A");
-  // Concurrent external write updates A while the file is still being read.
-  const external = openDatasetStore(f.testHome.home, f.project.project_id);
-  try { external.importCsv(f.a.id, "名称\n其他客户端内容"); } finally { external.close(); }
-  releaseRead.resolve();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && importInput.value === "", "import completes after external write");
+  assert.equal(find("title").value, "表 A");
+  f.elsewhere(db => db.importCsv(f.a.id, "名称\n其他客户端内容"));
+  read.release();
+  await wait(() => ready() && find("import-input").value === "", "import completes after external write");
   assert.equal(workspace.hidden, true, "the list opens once the import is in");
-  assert.deepEqual(values(f.a.id), [["导入行", "来自真实文件"]], "explicit whole-table import replaces the latest table");
-  assert.equal(f.readStored(f.a.id).description, "保留我的说明", "unsaved description saved before import stays intact");
-  assert.deepEqual(f.readStored(f.b.id), f.b, "sibling table B stays untouched");
-  assert.equal(importCalls.length, 1);
-  assert.ok(new URL(importCalls[0]!.path, "http://localhost").pathname.endsWith(`/datasets/${f.a.id}/import-csv`));
+  assert.deepEqual(values(), [["导入行", "来自真实文件"]]);
+  assert.equal(f.readStored(f.a.id).description, "保留我的说明");
+  assert.deepEqual(f.readStored(f.b.id), f.b);
+  assert.equal(imports.length, 1);
+  assert.ok(imports[0]!.endsWith(`/datasets/${f.a.id}/import-csv`));
+  f.toasts.at(-1)!.undo!();
+  await wait(() => values()[0]?.[0] === "其他客户端内容", "one press has the replaced table back");
+  assert.deepEqual(values(), [["其他客户端内容"]]);
 
-  // What it replaced, the other writer's rows, comes back with one press.
-  const { undo } = f.toasts.at(-1)!;
-  undo!();
-  await f.wait(() => values(f.a.id)[0]?.[0] === "其他客户端内容", "one press has the replaced table back");
-  assert.deepEqual(values(f.a.id), [["其他客户端内容"]]);
-
-  // 4. Placement move during held import response does not reopen the closed editor.
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && !workspace.hidden, "open A again");
-  holdImportResponse = true;
-  importResponseHeld = Promise.withResolvers<void>();
-  releaseImportResponse = Promise.withResolvers<void>();
-  file(async () => encoded);
-  await importResponseHeld.promise;
-  f.winTarget.dispatchEvent({ type: "molis:placement-changed", detail: { mode: "move", from: { kind: "dataset", id: f.a.id }, to: { kind: "dataset" } } });
+  await f.open(f.a, () => ready() && !workspace.hidden);
+  f.file(csv);
+  await wait(response.waiting, "second import committed");
+  f.move();
   assert.equal(workspace.hidden, true);
-  releaseImportResponse.resolve();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "held response finishes");
+  response.release();
+  await wait(ready, "held response finishes");
   assert.equal(workspace.hidden, true, "editor invalidation during import response must not reopen stale table");
   assert.deepEqual(f.readStored(f.b.id), f.b);
 });
@@ -1875,23 +1459,21 @@ test("DPRV-05 the pager follows the rows for the filter in the field", async t =
 for (const [count, index] of [[2, 1], [2, 0], [1, 0]] as const) {
   test(`DPRV-06 undo column ${index + 1} of ${count} keeps the row typed just before deletion`, async t => {
     const f = await mountDatasetClient(t);
-    const db = openDatasetStore(f.testHome.home, f.project.project_id);
-    t.after(() => db.close());
-    const original = db.importCsv(f.a.id, count === 2 ? "Name,Note\nFirst,Remember" : "Name\nFirst");
+    const original = f.elsewhere(db => db.importCsv(f.a.id, count === 2 ? "Name,Note\nFirst,Remember" : "Name\nFirst"));
     const column = original.columns[index]!.id;
     const { rows } = f;
     await f.open(f.a, () => f.ready() && rows().length === 1);
-    db.edit(f.a.id, { read_version: original.version, rows: [{ id: original.rows[0]!.id, cells: { [column]: "别处填入" } }] });
+    f.elsewhere(db => db.edit(f.a.id, { read_version: original.version, rows: [{ id: original.rows[0]!.id, cells: { [column]: "别处填入" } }] }));
     f.find("add-row").click();
     const row = rows()[1]!, values = ["Second", "New note\n第二行"].slice(0, count);
     row.querySelectorAll("[data-cell]").forEach((cell, i) => typeValue(cell, values[i]!));
     f.bench.querySelectorAll("[data-column-remove]")[index]!.click();
-    await f.wait(() => f.saved() && db.get(f.a.id).columns.length === count - 1, "row and deletion saved together");
-    const removed = db.get(f.a.id);
+    await f.wait(() => f.saved() && f.readStored(f.a.id).columns.length === count - 1, "row and deletion saved together");
+    const removed = f.readStored(f.a.id);
     assert.deepEqual(removed.rows.map(item => item.id), [original.rows[0]!.id, row.dataset.rowId]);
     f.toasts.at(-1)!.undo!();
     await f.wait(() => f.bench.querySelectorAll("[data-column-name]").length === count, "undo shown");
-    const restored = db.get(f.a.id);
+    const restored = f.readStored(f.a.id);
     assert.deepEqual(restored.columns.map(item => item.id), original.columns.map(item => item.id));
     assert.equal(restored.rows[0]!.cells[column], "别处填入");
     assert.deepEqual(restored.columns.map(item => restored.rows[1]!.cells[item.id]), values);
@@ -1914,9 +1496,7 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
       }
       return answer;
     } });
-    const db = openDatasetStore(f.testHome.home, f.project.project_id);
-    t.after(() => db.close());
-    const original = db.importCsv(f.a.id, "Name,Note\nFirst,Remember");
+    const original = f.elsewhere(db => db.importCsv(f.a.id, "Name,Note\nFirst,Remember"));
     const { rows } = f;
     const note = (index: number) => rows()[index]!.querySelectorAll("[data-cell]")[1]!;
     await f.open(f.a, () => f.ready() && rows().length === 1);
@@ -1927,20 +1507,22 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
     typeValue(note(0), "Changed");
     typeValue(note(1), "To clear");
     await f.wait(first.waiting, "first receipt held");
-    assert.equal(toCsv(db.get(f.a.id)), `Name,${remove ? "Note" : "Editing"}\nFirst,Changed\nSecond,To clear`);
+    assert.equal(toCsv(f.readStored(f.a.id)), `Name,${remove ? "Note" : "Editing"}\nFirst,Changed\nSecond,To clear`);
     typeValue(note(0), "Remember");
     typeValue(note(1), "");
     if (!remove) {
       const fields = [original.title, original.description, "Note"];
       names().forEach((field, i) => typeValue(field, fields[i]!));
       const name = original.columns[0]!.id;
-      db.edit(f.a.id, { read_version: original.version, rows: [{ id: original.rows[0]!.id, cells: { [name]: "Elsewhere" } }] });
-      assert.equal(toCsv(db.get(f.a.id)), "Name,Editing\nElsewhere,Changed\nSecond,To clear");
+      f.elsewhere(db => db.edit(f.a.id, { read_version: original.version, rows: [{ id: original.rows[0]!.id, cells: { [name]: "Elsewhere" } }] }));
+      assert.equal(toCsv(f.readStored(f.a.id)), "Name,Editing\nElsewhere,Changed\nSecond,To clear");
       first.release();
       await f.wait(f.saved, "saving the latest edits");
-      const stored = db.get(f.a.id);
+      const stored = f.readStored(f.a.id);
       assert.equal(toCsv(stored), "Name,Note\nElsewhere,Remember\nSecond,");
       assert.deepEqual([stored.title, stored.description], fields.slice(0, 2));
+      await f.open(f.b);
+      await f.open();
       assert.deepEqual(names().map(field => field.value), fields);
       assert.deepEqual(f.bench.querySelectorAll("[data-cell]").map(el => el.value), ["Elsewhere", "Remember", "Second", ""]);
       return;
@@ -1949,7 +1531,7 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
     f.toasts.at(-1)!.undo!();
     first.release();
     await f.wait(() => restores === 1 && f.bench.querySelectorAll("[data-cell]").length === 4, "undo after save");
-    assert.equal(toCsv(db.get(f.a.id)), "Name,Note\nFirst,Remember\nSecond,");
+    assert.equal(toCsv(f.readStored(f.a.id)), "Name,Note\nFirst,Remember\nSecond,");
     assert.deepEqual([note(0).value, note(1).value], ["Remember", ""]);
   });
 }
@@ -1979,12 +1561,12 @@ for (const change of ["saved", "delete", "revert", "confirmed"] as const) {
     await f.open();
     typeValue(f.find("filter"), "North");
     await f.wait(() => f.rows().length === 1, "filtered row");
-    const field = f.rows()[0]!.querySelector("[data-cell]")!;
+    const cells = () => f.bench.querySelectorAll(`[data-row-id="${row.id}"] [data-cell]`);
     if (change === "confirmed") otherEdit({ [note]: "New" });
     if (change === "delete") f.bench.querySelector("[data-row-remove]")!.click();
-    else typeValue(field, "South");
+    else typeValue(cells()[0]!, "South");
     await f.wait(first.waiting, "first save held");
-    if (change === "confirmed") typeValue(field, "North");
+    if (change === "confirmed") typeValue(cells()[0]!, "North");
     else otherEdit({ ...(change === "delete" ? { [city]: "South" } : {}), [note]: "New" });
     first.release();
     if (change !== "confirmed") {
@@ -1993,21 +1575,22 @@ for (const change of ["saved", "delete", "revert", "confirmed"] as const) {
       if (change === "saved") {
         check()!.click();
         await f.wait(() => failedCheck && !!check(), "check can be retried");
-        assert.equal(field.value, "South");
+        assert.equal(cells()[0]!.value, "South");
         assert.equal(saves, 1);
       }
-      if (change === "revert") typeValue(field, "North");
+      if (change === "revert") typeValue(cells()[0]!, "North");
       else check()!.click();
     }
     await f.wait(f.saved, "save confirmed");
     const expected = change === "delete" ? [] : [change === "saved" ? "South" : "North", "New"];
     const stored = f.readStored(table.id);
     assert.deepEqual(stored.rows.filter(item => item.id === row.id).flatMap(item => Object.values(item.cells)), expected);
+    assert.deepEqual(cells().map(item => item.value), change === "saved" ? [] : expected);
     assert.equal(saves, change === "saved" ? 1 : 2);
     assert.deepEqual(stored.rows.slice(expected.length ? 1 : 0), table.rows.slice(1));
     await f.open(f.b);
     await f.open();
-    assert.deepEqual(f.bench.querySelectorAll(`[data-row-id="${row.id}"] [data-cell]`).map(item => item.value), expected);
+    assert.deepEqual(cells().map(item => item.value), expected);
   });
 }
 
@@ -2069,14 +1652,12 @@ test("DPRV-02 a save in flight keeps incoming cells and columns while a person e
     }
     return answer;
   } });
-  const db = openDatasetStore(f.testHome.home, f.project.project_id);
-  t.after(() => db.close());
-  const before = db.importCsv(f.a.id, "姓名,日期,备注\nMoon,周二,待定");
+  const before = f.elsewhere(db => db.importCsv(f.a.id, "姓名,日期,备注\nMoon,周二,待定"));
   const [name, day, note] = before.columns.map(column => column.id) as [string, string, string];
   const row = before.rows[0]!;
   await f.open(f.a, () => f.ready() && f.bench.querySelectorAll("[data-cell]").length === 3);
-  db.update(f.a.id, { columns: [...before.columns, { id: "city", name: "地点" }],
-    rows: [{ id: row.id, cells: { ...row.cells, [name]: "May", city: "东京" } }] });
+  f.elsewhere(db => db.update(f.a.id, { columns: [...before.columns, { id: "city", name: "地点" }],
+    rows: [{ id: row.id, cells: { ...row.cells, [name]: "May", city: "东京" } }] }));
   typeValue(f.find("title"), "排班");
   await f.wait(refresh.waiting, "second writer's rows are in transit");
   typeValue(f.bench.querySelector(`[data-cell][data-column-id="${day}"]`)!, "周三");
@@ -2112,46 +1693,4 @@ test("123-2: a save that finds another writer's change takes away only the row t
   assert.deepEqual(saves.flatMap(save => save.removed_rows ?? []), [table.rows[0]!.id]);
   assert.equal(f.rows().at(-1)!.dataset.rowId, table.rows[50]!.id, "the row that moved up is on the page");
   assert.match(f.find("range").textContent, /59/u, "the pager counts what is there now");
-});
-
-test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside write before adding a column", async t => {
-  const home = await mkdtemp(join(tmpdir(), "dataset-pr41-"));
-  const store = openDatasetStore(home, "p1");
-  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
-  const read = <T>(fn: (s: typeof store) => T) => fn(store);
-  const write = async <T>(fn: (s: typeof store) => T): Promise<T> => fn(store);
-  const { dataset } = { dataset: store.create({ title: "T" }) };
-  const initialColumns = dataset.columns.length;
-  let validated = 0;
-  let stale = true;
-  const handlers = createDatasetActionHandlers({
-    read,
-    write,
-    modelAvailability: () => ({ available: true }),
-    complete: async () => ({
-      value: { name: "NewCol" },
-      text: "",
-      validateResult: () => {
-        validated += 1;
-        if (stale) throw new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
-      },
-    }),
-  });
-  const generateAi = handlers.find(h => h.capability_id === actions.generateAi.capability_id)!;
-  await assert.rejects(
-    async () => generateAi.handle(
-      { actor_id: "alice", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {} },
-      { id: dataset.id, prompt: "col" },
-    ),
-    { code: "actions.configuration_changed" },
-  );
-  assert.equal(validated, 1);
-  assert.equal(store.get(dataset.id)!.columns.length, initialColumns);
-  stale = false;
-  await generateAi.handle(
-    { actor_id: "alice", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {} },
-    { id: dataset.id, prompt: "col" },
-  );
-  assert.equal(validated, 2);
-  assert.equal(store.get(dataset.id)!.columns.length, initialColumns + 1);
 });

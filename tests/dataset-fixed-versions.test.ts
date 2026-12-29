@@ -14,8 +14,7 @@ import { DATASET_ARTIFACT_TYPE_ID } from "@molis-ai/molis-work-plugin-dataset/co
 
 const content = { title: "", description: "  原文\n  ", columns: [{ name: "值", type: "text" }, { name: "值", type: "number" }], rows: [["A, B", "001"]] };
 
-/** The fixed version is served at the plugin boundary. The Dataset action, its receipt and its transaction are real. */
-function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
+function tableStore(t: TestContext) {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(DATASET_DATABASE.schema);
@@ -24,6 +23,12 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),
   }, "project", run => db.transaction(run).immediate());
+  return { db, store };
+}
+
+/** The fixed version is served at the plugin boundary. The Dataset action, its receipt and its transaction are real. */
+function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
+  const { db, store } = tableStore(t);
   const service = new ActionService();
   const action = datasetActions.artifactContinue;
   const { stores, within } = callStores<DatasetStore>(run => run(store));
@@ -95,14 +100,7 @@ test("Dataset edits one cell of a wide copy without sending or touching the rest
 });
 
 test("P1-23 promoting an untitled dataset stores empty title '' instead of localized placeholder while preview still formats display title", async t => {
-  const db = openTestSqlite(":memory:");
-  t.after(() => { db.close(); });
-  db.exec(DATASET_DATABASE.schema);
-  const store = new DatasetStore({ requests: requestsOver(db),
-    get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
-    all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
-    run: (sql, params = []) => db.prepare(sql).run(...params),
-  }, "project", run => db.transaction(run).immediate());
+  const { store } = tableStore(t);
   const fixedCalls: Array<{ title: string; content: unknown }> = [];
   const versionUuid = randomUUID();
   const service = new ActionService();

@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,13 +29,12 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const stop = async () => { await web?.close(); await host?.close(); web = undefined; host = undefined; };
   t.after(async () => { await stop(); await rm(home, { recursive: true, force: true }); });
   await start();
-  const a = await web!.createProject("MCP Dataset a", [builtinPluginUuid("dataset")]), b = await web!.createProject("MCP Dataset b", [builtinPluginUuid("dataset")]);
+  const a = await web!.createProject("MCP Dataset a", [DATASET_PLUGIN_ID]), b = await web!.createProject("MCP Dataset b", [DATASET_PLUGIN_ID]);
 
   // What each tool may do is what the person granted it: the writers every Dataset action, the reader the ones that only read.
   const datasetViews = async (clientId: string, projectId: string) => (await web!.inspect(clientId, projectId)).filter(view => view.capability_id.startsWith("dataset."));
   const readsOnly = (view: ActionView) => view.action.permissions.every(permission => permission === "dataset:read");
   await web!.grant("writer", a.project_id, await datasetViews("writer", a.project_id));
-  await web!.grant("second-writer", a.project_id, await datasetViews("second-writer", a.project_id));
   const readerViews = await datasetViews("reader", a.project_id);
   await web!.grant("reader", a.project_id, readerViews.filter(readsOnly));
   await web!.revoke("reader", a.project_id, readerViews.filter(view => !readsOnly(view)));
@@ -78,6 +76,11 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const imported = (await call(writer, "import", { id: scoped.id, csv: raw })).dataset;
   assert.deepEqual(imported.columns.map((column: { name: string }) => column.name), ["=Total", "'=Total"]);
   assert.deepEqual(Object.values(imported.rows[0].cells), ["@team", "'@team"]);
+  const check = { id: scoped.id, query: "absent", check_ids: [imported.rows[0].id] };
+  const checked = await call(reader, "rows.list", check);
+  assert.deepEqual([checked.items, checked.row_count, checked.outside], [[], 0, imported.rows]);
+  assert.deepEqual((await call(reader, "rows.list", { ...check, id: dataset.id })).outside, []);
+  assert.equal((await answer(other(), "rows.list", check)).isError, true);
   const download = (await call(reader, "export", { id: scoped.id })).csv;
   assert.equal(download, guarded);
   const restore = { id: scoped.id, csv: download, restore_export_quotes: true };

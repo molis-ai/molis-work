@@ -325,9 +325,9 @@ export const CHART_STYLES = `
 
   .mw-figure {
     display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; color: var(--ink); font-size: 13px; line-height: 20px;
-    > strong { font-size: 56px; line-height: 56px; font-weight: var(--weight-title, 600); letter-spacing: -.045em; }
     > span { font-weight: var(--weight-control, 500); }
   }
+  .mw-figure > strong { font-size: 56px; line-height: 56px; font-weight: var(--weight-title, 600); letter-spacing: -.045em; }
   .mw-figure__change { color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400) !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mw-figure__change i { margin-inline-end: 2px; font-style: normal; font-weight: var(--weight-title, 600); }
   .mw-figure__change[data-good="true"] i { color: var(--green); }
@@ -349,7 +349,7 @@ export const CHART_STYLES = `
   .mw-columns__value {
     position: absolute; inset-block-end: calc(100% + 6px); inset-inline-start: 50%; translate: -50% 0; display: grid; justify-items: center;
     color: var(--ink); font-size: 12px; line-height: 16px; font-style: normal; font-weight: var(--weight-title, 600); white-space: nowrap;
-    opacity: 0; transition: opacity var(--dur-reveal, 90ms) var(--ease-reveal, ease-out);
+    opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
     small { display: none; color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); }
   }
   .mw-columns__plot > li:is([data-current="true"], [data-peak="true"], :hover, :focus-visible) .mw-columns__value { opacity: 1; }
@@ -400,6 +400,7 @@ export const CHART_STYLES = `
   .mw-figure--block { column-gap: 6px; }
   .mw-figure--block > strong { font-size: 40px; line-height: 44px; }
   .mw-block__progress { margin: 0; font-size: 20px; line-height: 28px; font-weight: var(--weight-title, 600); }
+  .mw-block--titled .mw-columns__plot { margin-block-start: 26px; }
   .mw-block .mw-columns__label { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; padding-inline: 2px; }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__bar { background: none; }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__value { color: var(--muted); font-weight: var(--weight-body, 400); }

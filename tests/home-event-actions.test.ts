@@ -8,10 +8,11 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkEventsAction } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -130,6 +131,15 @@ test("native event providers project original Feed, Inbox and source state", asy
     const client = host.actionClient(reference);
     for (const capability_id of ["feed.events", "inbox.events"]) {
       await assert.rejects(client.invoke(owner, { capability_id }, { ...range, to: range.from }), { code: "actions.input_invalid" });
+    }
+    for (const locale of ["zh", "en"] as const) {
+      const words = pageText(locale, "feed", "inbox");
+      const sourceTitle = async (capability_id: string) => {
+        const events = await runWithLocale(locale, () => client.invoke(owner, { capability_id }, range)) as WorkEventCollection;
+        return events.source.title;
+      };
+      assert.deepEqual([await sourceTitle("feed.events"), await sourceTitle("inbox.events")],
+        [words("feed.directory.name"), words("inbox.directory.name")]);
     }
     const result = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
     assert.deepEqual(result.issues, []);

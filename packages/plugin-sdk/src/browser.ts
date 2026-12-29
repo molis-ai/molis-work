@@ -67,6 +67,8 @@ export {
   type PluginRequestOptions,
 } from "./browser/content-and-dom.js";
 
+export { createRecordList, showListFailure, showModelReason, type RecordListOptions, type RecordListRow } from "./browser/record-list.js";
+
 export {
   INTERACTION_CLAIM_PREFIX,
   INTERACTION_CREDENTIAL_TTL_MS,

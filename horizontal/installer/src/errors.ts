@@ -157,8 +157,3 @@ export async function canExecute(filePath: string): Promise<boolean> {
     return false;
   }
 }
-
-export function isInside(root: string, candidate: string): boolean {
-  const relative = path.relative(path.resolve(root), path.resolve(candidate));
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-}

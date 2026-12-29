@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { type ActionAudience, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionInvokeTransport, type ActionNamedSkills, type ActionReference, bindActionClient, type HostOfferedOriginalFile, type HostOfferedOriginalInput, requireSynchronous, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -517,7 +518,7 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     const roleRefs: ActionReference[] = own?.action.required_roles?.length
       ? (await options.client.discover({ actor_id: options.caller.actor_id, project_id: request.project_id, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), audience: "user", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal }))
         .filter(candidate => own.action.required_roles!.some(role => candidate.action.input_type === role.input_type && candidate.action.output_type === role.output_type))
-        .map(candidate => ({ capability_id: candidate.capability_id, provider_id: candidate.provider.provider_id }))
+        .map(candidate => actionReferenceOf(candidate))
       : [];
     const caller: ActionCallContext = { actor_id: options.caller.actor_id, project_id: request.project_id, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
       // The page is the plugin's own script, so the Host cannot prove a person clicked: the principal is always the plugin (113 W1-e).

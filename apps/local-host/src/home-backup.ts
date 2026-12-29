@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from "node:fs";
+import { chmodSync, constants, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from "node:fs";
 import { rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import path, { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import path, { dirname, isAbsolute, join, resolve } from "node:path";
 import { cliText } from "./cli-protocol.js";
 import { ActionError, asActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -11,8 +11,8 @@ import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTI
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ASSET_BLOBS_DIRECTORY, ATOMIC_WRITE_STAGING_NAME, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
-  inspectSealedSecretsSnapshot, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
-  snapshotFileDigest, type StorageOwner,
+  inspectSealedSecretsSnapshot, isPathWithin, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
+  snapshotFileDigest, syncPath, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
@@ -168,15 +168,8 @@ function existingHome(requested?: string): string {
   if (!info?.isDirectory() || info.isSymbolicLink()) throw homeSnapshotErrors.invalid("Snapshot source is not a regular directory", { key: "workbench.home-backup.error.data-directory" });
   return realpathSync(dir);
 }
-const inside = (parent: string, child: string) => {
-  const distance = relative(fold(parent), fold(child));
-  return distance !== ".." && !distance.startsWith(".." + path.sep) && !isAbsolute(distance);
-};
+const inside = (parent: string, child: string) => isPathWithin(fold(parent), fold(child));
 const spaceId = (home: string): string | null => readStorageSpace(home)?.spaceId ?? null;
-function syncPath(targetPath: string): void {
-  const descriptor = openSync(targetPath, "r");
-  try { fsyncSync(descriptor); } finally { closeSync(descriptor); }
-}
 function isSidecar(home: string, rel: string): boolean {
   const base = /^(.*)-(?:wal|shm|journal)$/u.exec(rel)?.[1];
   if (!base) return false;

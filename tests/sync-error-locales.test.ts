@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { SYNC_ERROR_TEXT_KEYS, SYNC_RESPONSE_ERROR_TEXT_KEYS, syncErrorTextKey } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { expandPluginSyncSelection } from '@molis-ai/molis-work-plugin-sdk';
+import { parsePluginSyncDeclaration } from '@molis-ai/molis-work-plugin-sdk';
 import { parseSpaceSyncPolicy, parseSyncRound, PersonalSync, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
@@ -104,7 +104,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
   // An unrecognized owner error can contain private content, even in the request language.
   t.mock.method(service, 'restoreRecovery', async () => { throw new ActionError('fixture.sync_invalid', '私有插件诊断', { text_key: "" }); });
   t.mock.method(service, 'resolve', async () => {
-    expandPluginSyncSelection({protocol_version:1, collections:[{id:'notes', title:'Notes', schema_version:1, requires:[]}]}, ['missing']);
+    parsePluginSyncDeclaration({protocol_version:1, collections:[{id:'notes', title:'Notes', schema_version:1, requires:['missing']}]});
   });
   const payload = {namespace:syncNamespace(selection), key:'one', id:'one', choice:'remote', revision:1, state:'0'.repeat(64)};
   const send = (route: string, locale: string) => fetch(origin + '/api/sync/' + route, {

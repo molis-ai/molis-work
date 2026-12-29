@@ -6,7 +6,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWork
 import { judgmentRecommendationKeys, subjectOfferChoices, subjectOfferMismatch, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
@@ -131,7 +131,6 @@ export function homeEventWindow(now: Date): WorkEventWindow {
   return { from: new Date(now.getTime() - 14 * day).toISOString(), to: new Date(now.getTime() + 7 * day).toISOString(), now: now.toISOString() };
 }
 
-const sameActionRef = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 const isWorkEventSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
 
 /** The browser selects one installation on a slice refresh and retains ownership of each displayed answer. */
@@ -149,7 +148,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
       || (!pinned && !!recommendations && definition.capability_id === recommendations.capability_id));
     const display = typeof recentOnly === "object" ? recentOnly : undefined;
     const sources = directory.filter(view => isWorkEventSource(view) && (!recentOnly || !!view.action.recent_event_kinds?.length)
-      && (!display || display.select(view)) && (!pinned || sameActionRef(pinned, { ...view, provider_id: view.provider.provider_id })));
+      && (!display || display.select(view)) && (!pinned || isExactAction(view, pinned)));
     if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "Original home event source unavailable", { text_key: "workbench.home.error.source-changed" });
     const events: HomeEventView[] = [], issues: string[] = [];
     // A source that failed while reading is not reported again as withdrawn: the same reference is one line, by its exact identity.
@@ -216,7 +215,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     for (const source of withdrawn) if (!reported.has(sourceKey(source))) {
       issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title, value: uiText.text("workbench.home-event-actions.source-unavailable") }));
     }
-    return { events: events.filter(event => !withdrawn.some(source => sameActionRef(event.source, { ...source, provider_id: source.provider.provider_id }))), issues };
+    return { events: events.filter(event => !withdrawn.some(source => isExactAction(source, event.source))), issues };
   };
 }
 
@@ -228,7 +227,7 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
       const event = (await collect(caller, input.window, input.source)).events.find(item => item.event_id === input.event_id);
       if (!event?.open || !isDeepStrictEqual(event.open, input.target)) throw new ActionError("actions.event_changed", "Home event or open target changed", { text_key: "workbench.home.error.item-changed" });
       await caller.validate_authority?.(input.source);
-      if (!(await matchingActions(client, caller, isWorkEventSource)).some(view => sameActionRef(input.source, { ...view, provider_id: view.provider.provider_id }) && view.availability.available)) {
+      if (!(await matchingActions(client, caller, isWorkEventSource)).some(view => isExactAction(view, input.source) && view.availability.available)) {
         throw new ActionError("actions.event_source_changed", "Original home event source unavailable", { text_key: "workbench.home.error.source-changed" });
       }
       return { target: event.open };
@@ -321,8 +320,7 @@ const offerRevision = (offers: HomeActionOffer[]) => createHash("sha256").update
   .sort((a, b) => compareCodeUnits(a.recommendation_key!, b.recommendation_key!)))!).digest("hex");
 
 const referenceAvailable = (directory: readonly ActionView[], reference: ActionReference) => directory.some(action =>
-  action.capability_id === reference.capability_id
-  && action.provider.provider_id === reference.provider_id && action.availability.available);
+  isExactAction(action, reference) && action.availability.available);
 
 /** The home page's slot with its rule chosen: what a judgment is made under. */
 type ChosenSlot = JudgmentSlot & { readonly rule: ExactActionReference; readonly revision: string };
@@ -450,7 +448,7 @@ async function readHomeDockRecommendations(dock: HomeDockRuntime, caller: Action
   }
   const directory = await dock.services.actions.discover(caller);
   // With no model to ask again, what was judged before still stands.
-  const rule = directory.find(action => sameActionRef(slot.rule, { ...action, provider_id: action.provider.provider_id }));
+  const rule = directory.find(action => isExactAction(action, slot.rule));
   if (!rule || !rule.availability.available && rule.availability.code !== "actions.model_required") return { judgments: [] };
   if (subjectOfferMismatch(rule, directory)) return { judgments: [] };
   if (!sameSlotRule(dock.slot(), slot.rule) || dock.slot()?.revision !== slot.revision) return { judgments: [] };
@@ -483,9 +481,9 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     const { context, reader } = await resolveActionSubject(services.actions, caller, subject);
     // Pin both original reader identity and the actual content. The owner revision
     // can include related objects and must not stand in for provider identity.
-    const revision = createHash("sha256").update(JSON.stringify([reader.capability_id, reader.provider_id,
+    const revision = sha256Json([reader.capability_id, reader.provider_id,
       context.subject.kind, context.subject.id, context.revision, context.title, context.content, context.truncated,
-      (context.attached_to ?? []).map(item => JSON.stringify([item.kind, item.id])).sort()])).digest("hex");
+      (context.attached_to ?? []).map(item => JSON.stringify([item.kind, item.id])).sort()]);
     return { ...subject, content: [context.title, context.content].filter(Boolean).join("\n"), revision, reader };
   };
   const assertSubjectFits = async (subject: HomeSubject, caller: ActionCallContext) => {
@@ -515,7 +513,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       bindActionHandler(homeActions.readJudgment, async (_input, caller) => {
         const usable = (await judgments.rules(caller, declaredDock)).filter(rule => rule.fits), directory = await services.actions.discover(caller);
         const capabilities = usable.flatMap(rule => {
-          const view = directory.find(item => sameActionRef(rule.reference, { ...item, provider_id: item.provider.provider_id }));
+          const view = directory.find(item => isExactAction(item, rule.reference));
           return view ? [judgmentViewForCaller(caller, view)] : [];
         });
         const current = slot();

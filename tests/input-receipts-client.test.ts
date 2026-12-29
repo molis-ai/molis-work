@@ -218,6 +218,27 @@ test("RCPT-324: a correction is the person's own words, filled from a few phrase
   assert.equal(calls.at(-1)![3], "key-2", "RCPT-324 new words are a new correction");
 });
 
+for (const locale of ["zh", "en", "ja"]) test("RCPT-324: preserve typed words even when they match a starter in " + locale, async () => {
+  const { ui } = receipts(locale), { act, calls } = actions();
+  const t = pageText(locale);
+  const root = ui.line(here, supplement({ state: "read" }), { run_id: "first" }, act)!;
+  root.button(t("common.input-receipts.correct")).click();
+  const form = root.find(node => node.tag === "form")!, area = form.find(node => node.tag === "textarea")!;
+  const first = t("common.input-receipts.one-more-thing"), next = t("common.input-receipts.about");
+  form.button(first).click();
+  area.value = first + "x";
+  area.fire("input");
+  area.value = first;
+  area.fire("input");
+  form.button(next).click();
+  assert.equal(area.value, first + "\n" + next);
+  area.value = next;
+  area.fire("input");
+  form.fire("submit");
+  await settled();
+  assert.deepEqual(calls, [["correct", "steer-1", next.trim(), "key-1"]]);
+});
+
 test("CUI-18: a correction with a lost receipt only checks its key, preserves later edits and releases the old surface", async () => {
   const { ui, said } = receipts();
   const checks: string[] = [], posted: string[][] = [];

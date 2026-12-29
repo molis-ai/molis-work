@@ -303,8 +303,8 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
     const choices = make("div", "mw-receipt__acts"), submit = readText("common.input-receipts.send-correction");
     const send = make("button", "mw-btn mw-btn--sm mw-btn--primary", submit);
     const tell = (words: string, problem = false) => { status.textContent = words; status.hidden = false; status.className = problem ? "mw-receipt__problem" : "mw-receipt__note"; };
-    let edited = false;
-    area.addEventListener("input", () => { edited = true; });
+    let edited = false, untouched: string | undefined;
+    area.addEventListener("input", () => { edited = true; untouched = undefined; });
     const pending = () => {
       send.textContent = readText("common.input-receipts.check");
       tell(readText("common.input-receipts.pending"), true);
@@ -312,7 +312,10 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
     if (entry.fix?.checkSend) { area.value = entry.fix.text; pending(); }
     for (const phrase of phrases) choices.append(button("mw-btn--secondary", phrase, () => {
       edited = true;
-      area.value = !area.value.trim() || phrases.includes(area.value) ? phrase : area.value + "\n" + phrase; area.focus(); area.selectionStart = area.value.length;
+      const replace = !area.value.trim() || area.value === untouched;
+      untouched = replace ? phrase : undefined;
+      area.value = replace ? phrase : area.value + "\n" + phrase;
+      area.focus(); area.selectionStart = area.value.length;
     }));
     const close = () => {
       imeTail?.reset();
@@ -338,7 +341,7 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
       if (send.disabled || entry.form !== form || !entry.act) return;
       const text = area.value.trim();
       if (!entry.fix?.checkSend) {
-        if (!text || phrases.includes(area.value)) { tell(readText("common.input-receipts.write-what-should-change"), true); return; }
+        if (!text || area.value === untouched) { tell(readText("common.input-receipts.write-what-should-change"), true); return; }
         if (entry.fix?.text !== text) entry.fix = { key: crypto.randomUUID(), text };
       }
       const fix = entry.fix;

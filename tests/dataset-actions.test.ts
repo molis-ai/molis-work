@@ -8,8 +8,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { pageRequest } from "./fixtures/page-request.js";
 import { createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -915,10 +914,11 @@ async function mountDatasetClient(
   const a = store.importCsv(store.create({ title: "表 A" }).id, "名称\nA 原内容");
   const b = store.importCsv(store.create({ title: "表 B" }).id, "名称\nB 原内容");
   store.close();
-  const readStored = (id: string) => {
+  const elsewhere = <T,>(use: (db: typeof store) => T): T => {
     const db = openDatasetStore(testHome.home, project.project_id);
-    try { return db.get(id)!; } finally { db.close(); }
+    try { return use(db); } finally { db.close(); }
   };
+  const readStored = (id: string) => elsewhere(db => db.get(id));
 
   const body = new DatasetDomNode("body");
   const bench = new DatasetDomNode("section");
@@ -956,22 +956,19 @@ async function mountDatasetClient(
     if (options.acceptLanguage) headers.set("accept-language", options.acceptLanguage);
     return fetch(url, { ...init, headers });
   };
-  const uiRequest = createUiRequest({
+  const uiRequest = pageRequest({
     fetch: (url, init) => authedFetch(url, init as RequestInit),
     origin: testHome.origin,
     token: () => testHome.controlToken,
     newKey: () => `k-${Date.now()}-${Math.random()}`,
     readText,
-  }, UI_HOST_CLIENT_CODES);
-  // The page's helper is the request call with the shared failure view on it.
-  const view = createUiFailureView({ createElement: tag => new DatasetDomNode(tag) as never, copy: async () => {}, readText,
-    setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
+  }, tag => new DatasetDomNode(tag));
   const molisWorkRequest = Object.assign(
     async (url: string, init: Record<string, unknown> = {}) => {
       const run = () => uiRequest(url, init as never);
       return options.intercept ? options.intercept(url, init, run) : run();
     },
-    uiRequest, { text: view.text, show: view.show, toast: view.toast },
+    uiRequest,
   );
 
   const fakeDocument = {
@@ -1061,8 +1058,61 @@ async function mountDatasetClient(
     }
     assert.ok(predicate(), `timed out waiting for ${what}`);
   };
-  await wait(() => Boolean(bench.querySelector(`[data-dataset-id="${a.id}"]`)), "initial dataset list");
-  return { testHome, project, prefix, bench, a, b, readStored, wait, winTarget, docTarget, toasts };
+  const receipts: unknown[] = [];
+  winTarget.addEventListener("molis:placement-result", event => receipts.push(event.detail));
+  const find = (name: string) => bench.querySelector(`[data-dataset-${name}]`)!;
+  const ready = () => bench.getAttribute("aria-busy") === "false";
+  const saved = () => find("editor-status").dataset.mwState === "saved";
+  const rows = () => bench.querySelectorAll("[data-dataset-row]");
+  const entry = (id: string) => bench.querySelector(`[data-dataset-id="${id}"]`);
+  const open = (table = a, shown = () => ready() && find("title").value === table.title) => {
+    entry(table.id)!.click();
+    return wait(shown, "open " + table.title);
+  };
+
+  const file = (csv: string) => {
+    const input = find("import-input"), bytes = Uint8Array.from(Buffer.from(csv));
+    input.files = [{ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer }];
+    input.dispatchEvent({ type: "change" });
+  };
+  await wait(() => !!entry(a.id), "initial dataset list");
+  return { testHome, project, bench, a, b, readStored, elsewhere, wait, receipts, toasts, find, ready, saved, rows, entry, open, winTarget, file, words: readText };
+}
+
+function typeValue(field: DatasetDomNode, value: string) {
+  field.value = value;
+  field.dispatchEvent({ type: "input" });
+}
+
+function hold(t: test.TestContext) {
+  const release = Promise.withResolvers<void>();
+  let entered = false;
+  t.after(() => release.resolve());
+  return { waiting: () => entered, pause() { entered = true; return release.promise; }, release: release.resolve };
+}
+
+/** Interrupt the first matching read after each real write, never the retry. */
+async function interruptRefresh(t: test.TestContext, write: string, read: string | string[], callId: string, delay?: ReturnType<typeof hold>) {
+  const writes: unknown[] = [];
+  const reads = [read].flat();
+  let failures = 0, refused = "";
+  const page = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (init.method === "POST" && path.endsWith(write)) {
+      if (refused) throw Object.assign(new Error("write failed"), { callId: refused });
+      const reply = await next();
+      writes.push(reply);
+      if (delay) await delay.pause();
+      return reply;
+    }
+    const target = reads[failures];
+    if (target && writes.length > failures && init.method !== "POST" && path.endsWith(target)) {
+      failures++;
+      throw Object.assign(new Error("read failed"), { callId });
+    }
+    return next();
+  } });
+  return { ...page, writes, failed: () => failures > 0 && page.ready(), refuse(id: string) { refused = id; } };
 }
 
 test("P1-68: save failure does not trap the user on back, switch, new or delete", { timeout: 45_000 }, async t => {
@@ -1191,183 +1241,125 @@ test("P1-68: save failure does not trap the user on back, switch, new or delete"
 
 test("a CSV export reports the title and row count of the download when the table has changed elsewhere", { timeout: 45_000 }, async t => {
   const f = await mountDatasetClient(t);
-  const receipts: unknown[] = [];
-  f.winTarget.addEventListener("molis:placement-result", event => receipts.push(event.detail));
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => f.bench.querySelector("[data-dataset-title]")!.value === f.a.title && f.bench.getAttribute("aria-busy") === "false", "open A");
-  const db = openDatasetStore(f.testHome.home, f.project.project_id);
-  try {
+  const { receipts } = f;
+  await f.open();
+  f.elsewhere(db => {
     db.update(f.a.id, { title: "报价表" });
     db.append(f.a.id, { rows: [{ cells: { 名称: "新内容" } }] });
-  } finally { db.close(); }
-  f.bench.querySelector("[data-dataset-export-csv]")!.click();
+  });
+  f.find("export-csv").click();
   await f.wait(() => receipts.length === 1, "export receipt");
-  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  assert.deepEqual(structuredClone(receipts[0]), { verb: "exported", title: "报价表", file: { name: "报价表.csv", format: words("dataset.export.csv-format", { count: 2 }) } });
+  assert.deepEqual(structuredClone(receipts[0]), { verb: "exported", title: "报价表", file: { name: "报价表.csv", format: f.words("dataset.export.csv-format", { count: 2 }) } });
 });
 
 test("unsubmitted CSV, column requests and version notes follow their table, including a late model reply", { timeout: 45_000 }, async t => {
-  const release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  let held = false;
+  const replyHeld = hold(t);
   const f = await mountDatasetClient(t, {
     modelAnswer: () => cogniaScriptedResponse({ name: "submit_answer", input: { name: "付款日期" } }),
     intercept: async (url, _init, next) => {
       const reply = await next();
-      if (url.includes("/generate-ai-column")) { held = true; await release.promise; }
+      if (url.includes("/generate-ai-column")) await replyHeld.pause();
       return reply;
     },
   });
-  const field = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  const { find: field } = f;
   const fields = [field("csv"), field("ai-prompt"), field("version-note")];
   const values = () => fields.map(input => input.value);
-  const type = (text: string[]) => fields.forEach((input, i) => { input.value = text[i]!; input.dispatchEvent({ type: "input" }); });
-  const open = async (table: typeof f.a) => {
-    f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
-    await f.wait(() => field("title").value === table.title, table.title);
-  };
-  await open(f.a);
+  const type = (text: string[]) => fields.forEach((input, i) => typeValue(input, text[i]!));
+  await f.open();
   type(["甲\n1", "付款时间", "甲的备注"]);
   field("generate-ai").click();
-  await f.wait(() => held, "delayed response for A");
-  await open(f.b);
+  await f.wait(replyHeld.waiting, "column generated");
+  await f.open(f.b, () => field("title").value === f.b.title);
   assert.deepEqual(values(), ["", "", ""]);
   const draftB = ["乙\n2", "付款时间", "乙的备注"];
   type(draftB);
-  release.resolve();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "AI response settled");
+  replyHeld.release();
+  await f.wait(f.ready, "AI response settled");
   assert.deepEqual(values(), draftB);
-  await open(f.a);
+  await f.open();
   assert.deepEqual(values(), ["甲\n1", "", "甲的备注"]);
   assert.equal(f.readStored(f.a.id).columns.at(-1)!.name, "付款日期");
   field("back").click();
   await f.wait(() => field("stage-workspace").hidden, "back to list");
-  await open(f.b);
+  await f.open(f.b);
   assert.deepEqual(values(), draftB);
   assert.deepEqual(f.readStored(f.b.id), f.b);
 });
 
 test("DPRV-04 a version stays saved when its history refresh fails, and the next note stays in the editor", async t => {
-  const release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  let writes = 0, failed = false, refuse = false;
-  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
-    if (!new URL(url, "http://localhost").pathname.endsWith("/versions")) return next();
-    if (init.method === "POST") {
-      if (refuse) throw Object.assign(new Error("write failed"), { callId: "snapshot-write" });
-      const answer = await next();
-      writes++;
-      await release.promise;
-      return answer;
-    }
-    if (writes && !failed) {
-      failed = true;
-      throw Object.assign(new Error("read failed"), { callId: "history-read" });
-    }
-    return next();
-  } });
-  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
-  const ready = () => f.bench.getAttribute("aria-busy") === "false";
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => ready() && find("title").value === f.a.title, "open table");
+  const snapshot = hold(t);
+  const f = await interruptRefresh(t, "/versions", "/versions", "history-read", snapshot);
+  const { find, ready } = f;
+  await f.open();
   const input = find("version-note");
-  const type = (value: string) => { input.value = value; input.dispatchEvent({ type: "input" }); };
-  type("初稿");
+  typeValue(input, "初稿");
   find("snapshot").click();
-  await f.wait(() => writes === 1, "snapshot committed");
-  type("下一稿");
-  release.resolve();
-  await f.wait(() => ready() && failed, "history read failed");
+  await f.wait(snapshot.waiting, "snapshot request");
+  typeValue(input, "下一稿");
+  snapshot.release();
+  await f.wait(f.failed, "history read failed");
   assert.equal(input.value, "下一稿");
   assert.ok(find("note").querySelector('[data-molis-call-id="history-read"]'));
-  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  assert.ok(find("note").textContent.startsWith(words("dataset.version.refresh-failed")));
+  assert.ok(find("note").textContent.startsWith(f.words("dataset.version.refresh-failed")));
   find("reload").click();
   await f.wait(() => ready() && !!find("rollback"), "history read again");
   assert.deepEqual(f.bench.querySelectorAll(".dataset-version-note").map(node => node.textContent), ["初稿"]);
-  assert.equal(writes, 1);
+  assert.equal(f.writes.length, 1);
   assert.equal(input.value, "下一稿");
-  refuse = true;
+  f.refuse("snapshot-write");
   find("snapshot").click();
   await f.wait(() => ready() && !!find("note").querySelector('[data-molis-call-id="snapshot-write"]'), "snapshot refused");
-  assert.ok(!find("note").textContent.includes(words("dataset.version.refresh-failed")));
+  assert.ok(!find("note").textContent.includes(f.words("dataset.version.refresh-failed")));
   assert.equal(input.value, "下一稿");
 });
 
 for (const failedRead of ["/datasets", "/rows", "/versions"]) {
   test("DPRV-04 creating a table survives a failure refreshing " + failedRead, async t => {
-    let id = "", writes = 0, failed = false;
-    const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
-      const path = new URL(url, "http://localhost").pathname;
-      if (init.method === "POST" && path.endsWith("/datasets")) {
-        const answer = await next() as { dataset: DatasetTable };
-        id = answer.dataset.id;
-        writes++;
-        return answer;
-      }
-      if (id && !failed && path.endsWith(failedRead)) {
-        failed = true;
-        throw Object.assign(new Error("read failed"), { callId: "new-table-read" });
-      }
-      return next();
-    } });
-    const created: unknown[] = [];
-    f.winTarget.addEventListener("molis:placement-result", event => created.push(event.detail));
-    const ready = () => f.bench.getAttribute("aria-busy") === "false";
-    f.bench.querySelector("[data-dataset-new]")!.click();
-    await f.wait(() => ready() && failed, "new table refresh failed");
+    const f = await interruptRefresh(t, "/datasets", failedRead, "new-table-read");
+    f.find("new").click();
+    await f.wait(f.failed, "new table refresh failed");
+    const { dataset: { id } } = f.writes[0] as { dataset: DatasetTable };
+    const created = f.receipts;
     assert.equal(f.readStored(id).title, "");
     assert.equal((created[0] as { object?: { id?: string } })?.object?.id, id);
     assert.equal(created.length, 1);
     assert.ok(f.bench.querySelector('[data-molis-call-id="new-table-read"]'));
     if (failedRead === "/datasets") {
-      assert.equal(f.bench.querySelector("[data-dataset-stage-workspace]")!.hidden, false);
-      assert.ok(f.bench.querySelector("[data-dataset-note]")!.hidden);
+      assert.equal(f.find("stage-workspace").hidden, false);
+      assert.ok(f.find("note").hidden);
       f.bench.querySelector("[data-dataset-rows] .mw-empty > button")!.click();
-      await f.wait(() => !!f.bench.querySelector(`[data-dataset-id="${id}"]`), "directory read again");
+      await f.wait(() => !!f.entry(id), "directory read again");
     } else {
-      const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
       const message = f.bench.querySelector(failedRead === "/rows" ? "[data-dataset-open-error]" : "[data-dataset-note]")!;
-      assert.ok(message.textContent.startsWith(words("dataset.create.refresh-failed")));
+      assert.ok(message.textContent.startsWith(f.words("dataset.create.refresh-failed")));
     }
     if (failedRead === "/rows") {
-      f.bench.querySelector(`[data-dataset-id="${id}"]`)!.click();
-      await f.wait(() => ready() && !f.bench.querySelector("[data-dataset-stage-workspace]")!.hidden, "open existing table");
+      f.entry(id)!.click();
+      await f.wait(() => f.ready() && !f.find("stage-workspace").hidden, "open existing table");
     }
     assert.ok(f.bench.querySelector(`[data-dataset-id="${id}"][aria-selected="true"]`));
-    assert.equal(writes, 1);
+    assert.equal(f.writes.length, 1);
     assert.deepEqual(f.readStored(f.a.id), f.a);
   });
 }
 
 test("DPRV-04 a confirmed column survives a failed read and a later directory failure stays in the list", async t => {
-  let writes = 0, failed = false;
-  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
-    const path = new URL(url, "http://localhost").pathname;
-    if (init.method === "POST" && path.endsWith("/generate-column")) writes++;
-    if ((writes === 1 && !failed && path.endsWith("/rows")) || (writes === 2 && path.endsWith("/datasets"))) {
-      failed = true;
-      throw Object.assign(new Error("read failed"), { callId: "column-read" });
-    }
-    return next();
-  } });
-  const ready = () => f.bench.getAttribute("aria-busy") === "false";
-  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => ready() && find("title").value === f.a.title, "open table");
+  const f = await interruptRefresh(t, "/generate-column", ["/rows", "/datasets"], "column-read");
+  const { find, ready } = f;
+  await f.open();
   const input = find("ai-prompt");
   input.value = "日期";
   find("generate").click();
-  await f.wait(() => ready() && failed, "failed row read");
-  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  assert.ok(find("note").textContent.startsWith(words("dataset.column.refresh-failed")));
+  await f.wait(f.failed, "failed row read");
+  assert.ok(find("note").textContent.startsWith(f.words("dataset.column.refresh-failed")));
   assert.ok(find("note").querySelector('[data-molis-call-id="column-read"]'));
   assert.equal(input.value, "");
   find("reload").click();
   await f.wait(() => ready() && f.bench.querySelectorAll("[data-column-name]").length === 2, "column visible");
   input.value = "负责人";
   find("generate").click();
-  await f.wait(() => ready() && writes === 2, "column committed");
+  await f.wait(() => ready() && f.writes.length === 2, "column committed");
   assert.deepEqual(f.readStored(f.a.id).columns.map(column => column.name), ["名称", "日期", "负责人"]);
   assert.ok(find("note").hidden);
   assert.ok(find("rows").querySelector('[data-molis-call-id="column-read"]'));
@@ -1383,18 +1375,16 @@ test("DPRV-04 a restored row stays restored when the next read fails", async t =
     }
     return next();
   } });
-  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && find("title").value === f.a.title, "open table");
+  const { find } = f;
+  await f.open();
   f.bench.querySelector("[data-row-remove]")!.click();
-  await f.wait(() => find("editor-status").dataset.mwState === "saved" && !f.readStored(f.a.id).rows.length, "removed");
+  await f.wait(() => f.saved() && !f.readStored(f.a.id).rows.length, "removed");
   f.toasts.at(-1)!.undo!();
   await f.wait(() => !!find("note").querySelector('[data-molis-call-id="undo-read"]'), "read failed");
-  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  assert.ok(find("note").textContent.startsWith(words("dataset.undo.refresh-failed")));
+  assert.ok(find("note").textContent.startsWith(f.words("dataset.undo.refresh-failed")));
   assert.deepEqual(toCsv(f.readStored(f.a.id)), toCsv(f.a));
   find("reload").click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelector("[data-cell]")?.value === "A 原内容", "restored row visible");
+  await f.wait(() => f.ready() && f.bench.querySelector("[data-cell]")?.value === "A 原内容", "restored row visible");
   assert.equal(restores, 1);
 });
 
@@ -1410,8 +1400,7 @@ test("DPRV-04 the directory can be read again after a successful pin or delete, 
     }
     return next();
   } });
-  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
-  const ready = () => f.bench.getAttribute("aria-busy") === "false";
+  const { find, ready, receipts } = f;
   const retryList = async (n: number) => {
     await f.wait(() => ready() && readsFailed === n, "directory read failed");
     assert.ok(find("note").hidden && find("open-error").hidden);
@@ -1419,10 +1408,7 @@ test("DPRV-04 the directory can be read again after a successful pin or delete, 
     find("rows").querySelector(".mw-empty > button")!.click();
     await f.wait(() => !!find("rows").querySelector(`[data-dataset-id="${f.b.id}"]`), "directory read again");
   };
-  const receipts: unknown[] = [];
-  f.winTarget.addEventListener("molis:placement-result", event => receipts.push(event.detail));
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => ready() && find("title").value === f.a.title, "open table");
+  await f.open();
   find("artifact").click();
   await retryList(1);
   assert.equal((receipts[0] as { verb: string }).verb, "versioned");
@@ -1438,24 +1424,21 @@ test("DPRV-04 the directory can be read again after a successful pin or delete, 
 });
 
 test("creating a table keeps edits made while its first page loads", { timeout: 45_000 }, async t => {
-  const release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  let delay = false, held = false;
+  const page = hold(t);
+  let delay = false;
   const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
     const reply = await next();
-    if (delay && url.includes("/rows?")) { delay = false; held = true; await release.promise; }
+    if (delay && url.includes("/rows?")) { delay = false; await page.pause(); }
     return reply;
   } });
-  const title = f.bench.querySelector("[data-dataset-title]")!;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => title.value === f.a.title && f.bench.getAttribute("aria-busy") === "false", "open A");
+  const title = f.find("title");
+  await f.open();
   delay = true;
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => held, "first page of new table");
-  title.value = "表 A 的新标题";
-  title.dispatchEvent({ type: "input" });
-  release.resolve();
-  await f.wait(() => title.value === "" && f.bench.getAttribute("aria-busy") === "false", "opened new table");
+  f.find("new").click();
+  await f.wait(page.waiting, "first page loaded");
+  typeValue(title, "表 A 的新标题");
+  page.release();
+  await f.wait(() => title.value === "" && f.ready(), "opened new table");
   assert.equal(f.readStored(f.a.id).title, "表 A 的新标题");
 });
 
@@ -1525,15 +1508,13 @@ test("F-plugins-rest-w2-13: a delayed autosave response after placement move doe
 });
 
 for (const acceptLanguage of ["zh", "en", "ja"] as const) {
+  const words = pageTextForPacks(acceptLanguage, [shippedPagePack("dataset", acceptLanguage)]);
   test(`Dataset in ${acceptLanguage} reports imported rows for pasted CSV and files after the replacement succeeds`, { timeout: 45_000 }, async t => {
     const f = await mountDatasetClient(t, { acceptLanguage });
-    const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+    const { find, ready } = f;
     const note = find("note"), input = find("import-input"), paste = find("csv");
     const values = () => f.readStored(f.a.id).rows.map(row => Object.values(row.cells));
-    const words = pageTextForPacks(acceptLanguage, [shippedPagePack("dataset", acceptLanguage)]);
-    const ready = () => f.bench.getAttribute("aria-busy") === "false";
-    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-    await f.wait(() => ready() && find("title").value === "表 A", "open A");
+    await f.open();
     paste.value = "name\nLee\nKim";
     find("import").click();
     await f.wait(() => ready() && f.toasts.length >= 1, "paste result");
@@ -1547,10 +1528,7 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     await f.wait(() => ready() && !note.hidden, "file read error");
     assert.equal(note.textContent, words("dataset.import.read-failed"));
     assert.deepEqual(values(), [["Lee"], ["Kim"]]);
-    const csv = "name\nJo";
-    const bytes = Uint8Array.from(Buffer.from(csv));
-    input.files = [{ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer }];
-    input.dispatchEvent({ type: "change" });
+    f.file("name\nJo");
     await f.wait(() => ready() && f.toasts.length >= 2, "file result");
     assert.deepEqual(values(), [["Jo"]]);
     const fileMsg = f.toasts.at(-1)!.text;
@@ -1565,36 +1543,27 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
       assert.equal(options[0]!.checked, true);
     };
     assert.ok(options.every(option => !option.checked));
-    paste.value = "'=Total\n''@team";
-    find("import").click();
-    await f.wait(() => ready() && f.toasts.length >= 3, "external paste");
-    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["'=Total", [["''@team"]]]);
+    for (const [source, restore, title, cell] of [
+      ["paste", false, "'=Total", "''@team"], ["paste", true, "=Total", "'@team"],
+      ["file", true, "'=Total", "@team"], ["file", false, "''=Total", "'@team"],
+    ] as const) {
+      const before = f.toasts.length;
+      if (restore) setRestore();
+      if (source === "file") f.file("\uFEFF''=Total\n'@team");
+      else {
+        paste.value = "'=Total\n''@team";
+        find("import").click();
+      }
+      await f.wait(() => ready() && f.toasts.length === before + 1, "import via " + source);
+      assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], [title, [[cell]]]);
+      assert.ok(options.every(option => !option.checked));
+    }
     setRestore();
-    paste.value = "'=Total\n''@team";
-    find("import").click();
-    await f.wait(() => ready() && f.toasts.length >= 4, "restored paste");
-    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["=Total", [["'@team"]]]);
-    assert.ok(options.every(option => !option.checked));
-    const file = Uint8Array.from(Buffer.from("\uFEFF''=Total\n'@team"));
-    input.files = [{ size: file.byteLength, arrayBuffer: async () => file.buffer }];
-    setRestore();
-    input.dispatchEvent({ type: "change" });
-    await f.wait(() => ready() && f.toasts.length >= 5, "restored file");
-    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["'=Total", [["@team"]]]);
-    assert.ok(options.every(option => !option.checked));
-    input.files = [{ size: file.byteLength, arrayBuffer: async () => file.buffer }];
-    input.dispatchEvent({ type: "change" });
-    await f.wait(() => ready() && f.toasts.length >= 6, "external file");
-    assert.deepEqual([f.readStored(f.a.id).columns[0]!.name, values()], ["''=Total", [["'@team"]]]);
-    setRestore();
-    f.bench.querySelector('[data-dataset-back]')!.click();
+    f.find("back").click();
     await f.wait(() => ready() && find("stage-workspace").hidden, "leave import options");
     assert.ok(options.every(option => !option.checked));
     assert.deepEqual(f.readStored(f.b.id), f.b, "another table is not replaced");
   });
-}
-
-for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   test("Dataset Undo in " + acceptLanguage + " keeps changes after import, including a write before the first refresh", { timeout: 45_000 }, async t => {
     let append: (() => void) | undefined;
     const f = await mountDatasetClient(t, {
@@ -1605,15 +1574,9 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
         return result;
       },
     });
-    const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
-    const ready = () => f.bench.getAttribute("aria-busy") === "false";
-    const words = pageTextForPacks(acceptLanguage, [shippedPagePack("dataset", acceptLanguage)]);
-    f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
-    await f.wait(() => ready() && find("title").value === f.a.title, "open table");
-    append = () => {
-      const store = openDatasetStore(f.testHome.home, f.project.project_id);
-      try { store.append(f.a.id, { rows: [{ cells: { Name: "Later" } }] }); } finally { store.close(); }
-    };
+    const { find, ready } = f;
+    await f.open();
+    append = () => f.elsewhere(store => store.append(f.a.id, { rows: [{ cells: { Name: "Later" } }] }));
     find("csv").value = "Name\nFirst";
     find("import").click();
     await f.wait(() => ready() && f.toasts.length === 1, "import receipt");
@@ -1628,29 +1591,22 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     find("import").click();
     await f.wait(() => ready() && f.toasts.length === 3, "second import receipt");
     const title = find("title");
-    title.value = "Edited after import";
-    title.dispatchEvent({ type: "input" });
+    typeValue(title, "Edited after import");
     f.toasts[2]!.undo!();
     await f.wait(() => ready() && f.toasts.length === 4, "Undo after typing");
     const latest = f.readStored(f.a.id);
     assert.deepEqual([latest.title, toCsv(latest)], ["Edited after import", "Name\nSecond"]);
     assert.equal(f.toasts[3]!.text, words("dataset.undo.changed", { title: latest.title }));
   });
-}
-
-for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   test("DPRV-03 Dataset " + acceptLanguage + " keeps Undo for long names and explains skipped Undo with a long title", { timeout: 45_000 }, async t => {
     const f = await mountDatasetClient(t, { acceptLanguage });
-    const words = pageTextForPacks(acceptLanguage, [shippedPagePack("dataset", acceptLanguage)]);
     const prefix = "重要📋";
     const limit = prefix + "x".repeat(4000 - words("dataset.column.removed", { name: prefix }).length);
     const title = "📝".repeat(2001), csv = "项目," + limit + "," + limit + "y\n春季,300,200";
-    const db = openDatasetStore(f.testHome.home, f.project.project_id);
-    try { db.importCsv(f.a.id, csv); db.update(f.a.id, { title }); } finally { db.close(); }
-    const ready = () => f.bench.getAttribute("aria-busy") === "false";
+    f.elsewhere(db => { db.importCsv(f.a.id, csv); db.update(f.a.id, { title }); });
+    const { ready } = f;
     const columns = () => f.bench.querySelectorAll("[data-column-name]");
-    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-    await f.wait(() => ready() && columns().length === 3, "open table");
+    await f.open(f.a, () => ready() && columns().length === 3);
     for (const index of [1, 2]) {
       const original = columns()[index]!.value;
       assert.equal(words("dataset.column.removed", { name: original }).length, 3999 + index);
@@ -1664,12 +1620,10 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
       assert.equal(toCsv(f.readStored(f.a.id)), csv);
       assert.equal(columns()[index]!.value, original);
     }
-    f.bench.querySelector("[data-dataset-csv]")!.value = "项目\n夏季";
-    f.bench.querySelector("[data-dataset-import]")!.click();
+    f.find("csv").value = "项目\n夏季";
+    f.find("import").click();
     await f.wait(() => ready() && f.toasts.length === 3, "replacement");
-    const input = f.bench.querySelector("[data-dataset-title]")!;
-    input.value = title + "a";
-    input.dispatchEvent({ type: "input" });
+    typeValue(f.find("title"), title + "a");
     f.toasts.at(-1)!.undo!();
     await f.wait(() => ready() && f.toasts.length === 4, "stale Undo");
     assert.equal(f.toasts.at(-1)!.text, words("dataset.undo.changed-table"));
@@ -1679,14 +1633,11 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
 }
 
 test("DPRV-03 an unanswered column request for a long title remains visible after switching tables", async t => {
-  const release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  let pending = false;
+  const request = hold(t);
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
     const path = new URL(url, "http://localhost").pathname;
     if (path.endsWith("/generate-ai-column")) {
-      pending = true;
-      await release.promise;
+      await request.pause();
       throw new Error("reply lost");
     }
     const result = await next();
@@ -1694,114 +1645,72 @@ test("DPRV-03 an unanswered column request for a long title remains visible afte
     return result;
   } });
   const title = "📄".repeat(2001);
-  const db = openDatasetStore(f.testHome.home, f.project.project_id);
-  try { db.update(f.a.id, { title }); } finally { db.close(); }
-  const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => find("title").value === title, "first table");
+  const { find } = f;
+  const table = f.elsewhere(db => db.update(f.a.id, { title }));
+  await f.open(table);
   find("ai-prompt").value = "日期";
   find("generate-ai").click();
-  await f.wait(() => pending, "column request");
-  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
-  await f.wait(() => find("title").value === f.b.title, "second table");
-  release.resolve();
+  await f.wait(request.waiting, "model request");
+  await f.open(f.b, () => find("title").value === f.b.title);
+  request.release();
   await f.wait(() => f.toasts.length === 1, "check original table");
-  assert.equal(f.toasts[0]!.text, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.ai.check-table"));
+  assert.equal(f.toasts[0]!.text, f.words("dataset.ai.check-table"));
   assert.equal(f.readStored(f.a.id).title, title);
   assert.deepEqual(f.readStored(f.b.id), f.b);
 });
 
 for (const failedRead of ["/rows", "/versions", "/datasets"]) {
   test("Dataset keeps the CSV receipt and Undo when a subsequent read fails at " + failedRead, { timeout: 45_000 }, async t => {
-    const release = Promise.withResolvers<void>();
-    t.after(() => release.resolve());
-    let imports = 0, failed = false;
-    const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
-      const path = new URL(url, "http://localhost").pathname;
-      if (init.method === "POST" && path.endsWith("/import-csv")) {
-        const answer = await next();
-        imports++;
-        await release.promise;
-        return answer;
-      }
-      if (imports && !failed && init.method !== "POST" && path.endsWith(failedRead)) {
-        failed = true;
-        throw Object.assign(new Error("read unavailable"), { callId: "dataset-refresh" });
-      }
-      return next();
-    } });
-    const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
-    const ready = () => f.bench.getAttribute("aria-busy") === "false";
-    const openA = () => f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
-    openA();
-    await f.wait(() => ready() && find("title").value === f.a.title, "open A");
-    const paste = find("csv"), input = find("import-input"), csv = "Name\nFirst";
-    const draft = (value: string) => { paste.value = value; paste.dispatchEvent({ type: "input" }); };
-    if (failedRead === "/datasets") {
-      const bytes = Uint8Array.from(Buffer.from(csv));
-      input.files = [{ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer }];
-      input.dispatchEvent({ type: "change" });
-    } else {
-      draft(csv);
+    const receipt = hold(t);
+    const f = await interruptRefresh(t, "/import-csv", failedRead, "dataset-refresh", receipt);
+    const { find, ready } = f;
+    await f.open();
+    const paste = find("csv"), csv = "Name\nFirst";
+    if (failedRead === "/datasets") f.file(csv);
+    else {
+      typeValue(paste, csv);
       find("import").click();
     }
-    await f.wait(() => imports === 1, "import stored");
-    if (failedRead === "/rows") draft("Name\nNext");
-    release.resolve();
-    await f.wait(() => failed && ready(), "read failure shown");
+    await f.wait(receipt.waiting, "CSV imported");
+    if (failedRead === "/rows") typeValue(paste, "Name\nNext");
+    receipt.release();
+    await f.wait(f.failed, "read failure shown");
     assert.equal(toCsv(f.readStored(f.a.id)), csv);
     assert.equal(f.toasts.length, 1);
-    const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
-    assert.equal(f.toasts[0]!.text, words("dataset.import.done", { count: 1 }));
+    assert.equal(f.toasts[0]!.text, f.words("dataset.import.done", { count: 1 }));
     assert.ok(f.bench.querySelector('[data-molis-call-id="dataset-refresh"]'));
     if (failedRead === "/rows") {
       assert.equal(find("stage-workspace").hidden, true, "do not edit the pre-import rows");
-      openA();
-      await f.wait(() => ready() && !find("stage-workspace").hidden, "reopen after failed read");
+      await f.open(f.a, () => ready() && !find("stage-workspace").hidden);
       assert.equal(paste.value, "Name\nNext");
     } else assert.equal(paste.value, "");
     f.toasts[0]!.undo!();
     await f.wait(() => ready() && toCsv(f.readStored(f.a.id)) === toCsv(f.a), "undo exactly the confirmed import");
-    assert.equal(imports, 1);
+    assert.equal(f.writes.length, 1);
     assert.deepEqual(f.readStored(f.b.id), f.b);
   });
 }
 
 for (const operation of ["restore", "undo"]) for (const failedRead of ["/rows", "/versions"]) {
   test("Dataset keeps the confirmed " + operation + " when reading " + failedRead + " fails", { timeout: 45_000 }, async t => {
-    let writes = 0, failed = false;
-    const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
-      const path = new URL(url, "http://localhost").pathname;
-      if (init.method === "POST" && path.endsWith("/rollback")) {
-        const result = await next();
-        writes++;
-        return result;
-      }
-      if (writes && !failed && init.method !== "POST" && path.endsWith(failedRead)) {
-        failed = true;
-        throw Object.assign(new Error("read unavailable"), { callId: "dataset-after-restore" });
-      }
-      return next();
-    } });
-    const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
-    const ready = () => f.bench.getAttribute("aria-busy") === "false";
-    f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
-    await f.wait(() => ready() && find("title").value === f.a.title, "open A");
+    const f = await interruptRefresh(t, "/rollback", failedRead, "dataset-after-restore");
+    const { find, ready } = f;
+    await f.open();
     const csv = "Name\nFirst";
     find("csv").value = csv;
     find("import").click();
     await f.wait(() => ready() && f.toasts.length === 1 && !!find("rollback"), "initial replacement");
     if (operation === "restore") find("rollback").click();
     else f.toasts[0]!.undo!();
-    await f.wait(() => failed && ready(), "restore succeeded but refreshing failed");
+    await f.wait(f.failed, "restore succeeded but refreshing failed");
     assert.equal(toCsv(f.readStored(f.a.id)), toCsv(f.a));
-    assert.equal(writes, 1);
-    assert.equal(f.toasts[1]?.text, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.version.rolled-back"));
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.toasts[1]?.text, f.words("dataset.version.rolled-back"));
     assert.ok(f.bench.querySelector('[data-molis-call-id="dataset-after-restore"]'));
     assert.equal(find("stage-workspace").hidden, failedRead === "/rows");
     if (operation === "restore") {
       f.toasts[1]!.undo!();
-      await f.wait(() => ready() && writes === 2, "undo the confirmed restore");
+      await f.wait(() => ready() && f.writes.length === 2, "undo the confirmed restore");
       assert.equal(toCsv(f.readStored(f.a.id)), csv);
     } else assert.equal(f.toasts[1]!.undo, undefined);
     assert.deepEqual(f.readStored(f.b.id), f.b);
@@ -1809,34 +1718,23 @@ for (const operation of ["restore", "undo"]) for (const failedRead of ["/rows", 
 }
 
 test("a queued CSV paste uses the text and restore choice at the press and keeps the next draft", { timeout: 45_000 }, async t => {
-  const release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  let waiting = false;
-  const f = await mountDatasetClient(t, {
-    intercept: async (url, init, next) => {
-      if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/versions")) {
-        waiting = true;
-        await release.promise;
-      }
-      return next();
-    },
-  });
-  const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
-  const ready = () => f.bench.getAttribute("aria-busy") === "false";
-  f.bench.querySelector('[data-dataset-id="' + f.a.id + '"]')!.click();
-  await f.wait(() => ready() && find("title").value === "表 A", "open table");
+  const snapshot = hold(t);
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/versions")) await snapshot.pause();
+    return next();
+  } });
+  const { find, ready } = f;
+  await f.open();
   find("snapshot").click();
-  await f.wait(() => waiting, "pending snapshot");
+  await f.wait(snapshot.waiting, "snapshot request");
   const paste = find("csv"), check = find("restore-quotes");
-  paste.value = "'=Total\n''@team";
-  paste.dispatchEvent({ type: "input" });
+  typeValue(paste, "'=Total\n''@team");
   check.checked = true;
   check.dispatchEvent({ type: "input" });
   find("import").click();
   assert.equal(check.checked, false);
-  paste.value = "Name\n'=Other";
-  paste.dispatchEvent({ type: "input" });
-  release.resolve();
+  typeValue(paste, "Name\n'=Other");
+  snapshot.release();
   await f.wait(() => ready() && f.toasts.length === 1, "queued import");
   assert.equal(toCsv(f.readStored(f.a.id)), "=Total\n'@team");
   assert.equal(paste.value, "Name\n'=Other");
@@ -1944,29 +1842,22 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
 });
 
 test("DPRV-05 the pager follows the rows for the filter in the field", async t => {
-  const release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  let waiting = false;
+  const result = hold(t);
   const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
     const answer = await next();
-    if (new URL(url, "http://localhost").searchParams.get("query") === "North") {
-      waiting = true;
-      await release.promise;
-    }
+    if (new URL(url, "http://localhost").searchParams.get("query") === "North") await result.pause();
     return answer;
   } });
-  const db = openDatasetStore(f.testHome.home, f.project.project_id);
-  try { db.importCsv(f.a.id, "City\nNorth" + "\nSouth".repeat(50)); } finally { db.close(); }
+  f.elsewhere(db => db.importCsv(f.a.id, "City\nNorth" + "\nSouth".repeat(50)));
   const cells = () => f.bench.querySelectorAll("[data-cell]").map(node => node.value);
-  const field = f.bench.querySelector("[data-dataset-filter]")!, next = f.bench.querySelector("[data-dataset-next]")!, prev = f.bench.querySelector("[data-dataset-previous]")!;
-  const type = (value: string) => { field.value = value; field.dispatchEvent({ type: "input" }); };
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => cells().length === 50 && !next.disabled, "first page");
+  const field = f.find("filter"), next = f.find("next"), prev = f.find("previous");
+  const type = (value: string) => typeValue(field, value);
+  await f.open(f.a, () => cells().length === 50 && !next.disabled);
   type("North");
-  await f.wait(() => waiting, "filter result in transit");
+  await f.wait(result.waiting, "filter result in transit");
   next.click();
   const blocked = next.disabled;
-  release.resolve();
+  result.release();
   await f.wait(() => cells().length === 1, "one visible row");
   assert.deepEqual([field.value, cells(), blocked], ["North", ["North"], true]);
   type("");
@@ -1983,11 +1874,6 @@ test("DPRV-05 the pager follows the rows for the filter in the field", async t =
   assert.equal(cells()[0], "North");
 });
 
-const typeCell = (cell: DatasetDomNode, value: string) => {
-  cell.value = value;
-  cell.dispatchEvent({ type: "input" });
-};
-
 for (const [count, index] of [[2, 1], [2, 0], [1, 0]] as const) {
   test(`DPRV-06 undo column ${index + 1} of ${count} keeps the row typed just before deletion`, async t => {
     const f = await mountDatasetClient(t);
@@ -1995,15 +1881,14 @@ for (const [count, index] of [[2, 1], [2, 0], [1, 0]] as const) {
     t.after(() => db.close());
     const original = db.importCsv(f.a.id, count === 2 ? "Name,Note\nFirst,Remember" : "Name\nFirst");
     const column = original.columns[index]!.id;
-    const rows = () => f.bench.querySelectorAll("[data-dataset-row]");
-    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-    await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && rows().length === 1, "open table");
+    const { rows } = f;
+    await f.open(f.a, () => f.ready() && rows().length === 1);
     db.edit(f.a.id, { read_version: original.version, rows: [{ id: original.rows[0]!.id, cells: { [column]: "别处填入" } }] });
-    f.bench.querySelector("[data-dataset-add-row]")!.click();
+    f.find("add-row").click();
     const row = rows()[1]!, values = ["Second", "New note\n第二行"].slice(0, count);
-    row.querySelectorAll("[data-cell]").forEach((cell, i) => typeCell(cell, values[i]!));
+    row.querySelectorAll("[data-cell]").forEach((cell, i) => typeValue(cell, values[i]!));
     f.bench.querySelectorAll("[data-column-remove]")[index]!.click();
-    await f.wait(() => f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved" && db.get(f.a.id).columns.length === count - 1, "row and deletion saved together");
+    await f.wait(() => f.saved() && db.get(f.a.id).columns.length === count - 1, "row and deletion saved together");
     const removed = db.get(f.a.id);
     assert.deepEqual(removed.rows.map(item => item.id), [original.rows[0]!.id, row.dataset.rowId]);
     f.toasts.at(-1)!.undo!();
@@ -2018,16 +1903,14 @@ for (const [count, index] of [[2, 1], [2, 0], [1, 0]] as const) {
 
 for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], ["column", "lost"]] as const) {
   test(`DPRV-06 undo a ${remove} after reverting or clearing cells during a save with a ${receipt} receipt`, async t => {
-    const release = Promise.withResolvers<void>();
-    t.after(() => release.resolve());
-    let waiting = false, restores = 0;
+    const first = hold(t);
+    let restores = 0;
     const f = await mountDatasetClient(t, { intercept: async (_url, init, next) => {
       const answer = await next();
       if (init.method === "POST") {
         if ((init.body as { restore?: unknown }).restore) restores++;
-        if (!waiting) {
-          waiting = true;
-          await release.promise;
+        if (!first.waiting()) {
+          await first.pause();
           if (receipt === "lost") throw Object.assign(new Error("no answer"), { recovery: "check_result" });
         }
       }
@@ -2036,21 +1919,20 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
     const db = openDatasetStore(f.testHome.home, f.project.project_id);
     t.after(() => db.close());
     db.importCsv(f.a.id, "Name,Note\nFirst,Remember");
-    const rows = () => f.bench.querySelectorAll("[data-dataset-row]");
+    const { rows } = f;
     const note = (index: number) => rows()[index]!.querySelectorAll("[data-cell]")[1]!;
-    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-    await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && rows().length === 1, "open table");
-    f.bench.querySelector("[data-dataset-add-row]")!.click();
-    typeCell(rows()[1]!.querySelector("[data-cell]")!, "Second");
-    typeCell(note(0), "Changed");
-    typeCell(note(1), "To clear");
-    await f.wait(() => waiting, "first receipt held");
+    await f.open(f.a, () => f.ready() && rows().length === 1);
+    f.find("add-row").click();
+    typeValue(rows()[1]!.querySelector("[data-cell]")!, "Second");
+    typeValue(note(0), "Changed");
+    typeValue(note(1), "To clear");
+    await f.wait(first.waiting, "first receipt held");
     assert.equal(toCsv(db.get(f.a.id)), "Name,Note\nFirst,Changed\nSecond,To clear");
-    typeCell(note(0), "Remember");
-    typeCell(note(1), "");
+    typeValue(note(0), "Remember");
+    typeValue(note(1), "");
     f.bench.querySelectorAll(`[data-${remove}-remove]`)[1]!.click();
     f.toasts.at(-1)!.undo!();
-    release.resolve();
+    first.release();
     await f.wait(() => restores === 1 && f.bench.querySelectorAll("[data-cell]").length === 4, "undo after save");
     assert.equal(toCsv(db.get(f.a.id)), "Name,Note\nFirst,Remember\nSecond,");
     assert.deepEqual([note(0).value, note(1).value], ["Remember", ""]);
@@ -2059,27 +1941,20 @@ for (const [remove, receipt] of [["column", "confirmed"], ["row", "confirmed"], 
 
 async function openWithSharedRowAndColumnId(t: test.TestContext) {
   const f = await mountDatasetClient(t);
-  const elsewhere = <T,>(write: (store: ReturnType<typeof openDatasetStore>) => T) => {
-    const store = openDatasetStore(f.testHome.home, f.project.project_id);
-    try { return write(store); } finally { store.close(); }
-  };
+  const { elsewhere } = f;
   const table = elsewhere(store => store.update(f.a.id, {
     columns: [{ id: "same", name: "Name", type: "text" }, { id: "other", name: "Notes", type: "text" }],
     rows: Array.from({ length: 51 }, (_, i) => ({ id: i ? "r" + i : "same", cells: { same: "Name " + i, other: "Notes " + i } })),
   }));
-  f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelectorAll("[data-dataset-row]").length === 50, "first page");
-  const saved = () => f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved";
+  await f.open(table, () => f.ready() && f.rows().length === 50);
   const changeRow = () => elsewhere(store => store.edit(table.id, { read_version: table.version, rows: [{ id: "same", cells: { other: "Concurrent" } }] }));
-  return { ...f, saved, changeRow, read: () => f.readStored(table.id) };
+  return { ...f, changeRow, read: () => f.readStored(table.id) };
 }
 
 test("a column rename keeps a concurrent edit in the row with the same id", async t => {
   const f = await openWithSharedRowAndColumnId(t);
   f.changeRow();
-  const name = f.bench.querySelector("[data-column-name]")!;
-  name.value = "Updated";
-  name.dispatchEvent({ type: "input" });
+  typeValue(f.bench.querySelector("[data-column-name]")!, "Updated");
   await f.wait(() => f.saved() && f.read().columns[0]?.name === "Updated", "column rename");
   assert.equal(f.read().rows[0]!.cells.other, "Concurrent");
   assert.equal(f.bench.querySelector('[data-cell][data-column-id="other"]')!.value, "Concurrent");
@@ -2106,17 +1981,14 @@ test("Undo restores the actual row removed even when a column has the same id", 
 });
 
 test("DPRV-02 a save in flight keeps incoming cells and columns while a person edits another cell and removes a column", { timeout: 45_000 }, async t => {
-  const release = Promise.withResolvers<void>();
-  t.after(() => release.resolve());
-  let held = false;
+  const refresh = hold(t);
   const saves: { removed_columns?: string[]; edited_cells?: unknown[] }[] = [];
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
     const path = new URL(url, "http://localhost").pathname;
     if (init.method === "POST") saves.push(init.body as typeof saves[number]);
     const answer = await next();
-    if (saves.length && !held && path.endsWith("/rows")) {
-      held = true;
-      await release.promise;
+    if (saves.length && !refresh.waiting() && path.endsWith("/rows")) {
+      await refresh.pause();
       // The remote writer started with a lower counter than this page, as in the two-library test.
       const reply = answer as { dataset: DatasetTable; items: DatasetRow[] };
       const remote = { added_at_version: 1, changed_at_version: 1 };
@@ -2130,21 +2002,15 @@ test("DPRV-02 a save in flight keeps incoming cells and columns while a person e
   const before = db.importCsv(f.a.id, "姓名,日期,备注\nMoon,周二,待定");
   const [name, day, note] = before.columns.map(column => column.id) as [string, string, string];
   const row = before.rows[0]!;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelectorAll("[data-cell]").length === 3, "open table");
+  await f.open(f.a, () => f.ready() && f.bench.querySelectorAll("[data-cell]").length === 3);
   db.update(f.a.id, { columns: [...before.columns, { id: "city", name: "地点" }],
     rows: [{ id: row.id, cells: { ...row.cells, [name]: "May", city: "东京" } }] });
-  const type = (selector: string, text: string) => {
-    const input = f.bench.querySelector(selector)!;
-    input.value = text;
-    input.dispatchEvent({ type: "input" });
-  };
-  type("[data-dataset-title]", "排班");
-  await f.wait(() => held, "second writer's rows are in transit");
-  type(`[data-cell][data-column-id="${day}"]`, "周三");
+  typeValue(f.find("title"), "排班");
+  await f.wait(refresh.waiting, "second writer's rows are in transit");
+  typeValue(f.bench.querySelector(`[data-cell][data-column-id="${day}"]`)!, "周三");
   f.bench.querySelectorAll("[data-column-remove]")[2]!.click();
-  release.resolve();
-  await f.wait(() => saves.length >= 2 && f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved", "second save");
+  refresh.release();
+  await f.wait(() => saves.length >= 2 && f.saved(), "second save");
   assert.equal(toCsv(f.readStored(f.a.id)), "姓名,日期,地点\nMay,周三,东京");
   assert.deepEqual(f.bench.querySelectorAll("[data-cell]").map(node => node.value), ["May", "周三", "东京"]);
   assert.deepEqual(structuredClone(saves[1]!.removed_columns), [note]);

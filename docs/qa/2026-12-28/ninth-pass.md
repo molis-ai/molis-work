@@ -34,7 +34,11 @@
 
 **图片完成后的刷新。** 在 `1e151f85fe1` 上，先打开空图片墙，再让本机测试服务交付图片。任务已成功，首页仍显示空白。原用例把异步查询当成同步条件，任务运行期间就停止等待。现让图片插件在提交任务变化后通知首页。用 [home-arranging.e2e](../../../tests/home-arranging.e2e.test.ts) 固定先后顺序，核对任务从运行到成功，随后点击新出现的缩略图，检查打开的是对应的生成记录。测试图片由本机服务返回，未调用收费模型。
 
-最终隔离包 `9dbaa983e4d` 与上版基于同一主线，包含图片墙修复。核对包内预装图片插件与构建产物一致。启动后再次通过登录、修改首页、从设置返回三组打包服务检查。另用同版本隔离浏览器重走以上十组专项检查和图片墙的延迟完成场景。
+隔离包 `9dbaa983e4d` 与上版基于同一主线，包含图片墙修复。核对包内预装图片插件与构建产物一致。启动后再次通过登录、修改首页、从设置返回三组打包服务检查。另用同版本隔离浏览器重走以上十组专项检查和图片墙的延迟完成场景。
+
+在 `3c0c5a2b6ba` 的隔离版复测 14 组场景，另有 12 个浏览器文件通过。503 页在窄窗先加载文档、后加载样式期间，重试链接的高度由 17 像素变为 44 像素。现在等页面加载完再核对宽度、高度及点击重试的结果。同步主线后两个资源组超限，调整了打包时对重复内建名称的处理。6 组 107 个资源通过原限额。
+
+订阅页的窄窗样式现只选中返回文字。风险记录在 `b387be74931` 的测试里关联一条风险和一条待办，删掉待办后，宿主只在这一处报告无法读取。另用只读身份尝试保存，再以有权编辑的身份交错保存，相互独立的字段都保留。
 
 ### 项目休眠和打开速度
 
@@ -75,7 +79,7 @@
 | 16 | [BL-b108-acceptance](../../../specs/backlog/BL-b108-acceptance.md) · 个人空间和项目之间的数据隔离 | 检查跨空间开关、快速记录的实际存放位置，以及图片任务中断后根据现有记录恢复的路径。 | 跨项目提醒、日报、图片服务中断和各项目总览组合。 | [images-job-recovery-paths](../../../tests/images-job-recovery-paths.test.ts)、[personal-cross-space](../../../tests/personal-cross-space.test.ts)、[personal-space-jot.e2e](../../../tests/personal-space-jot.e2e.test.ts) |
 | 17 | [BL-b119-2-acceptance](../../../specs/backlog/BL-b119-2-acceptance.md) · 从选区或自然语言创建待办和日程 | 分别从文字选区发起新建和调用待办、灵光的创建动作，核对预填原文和取消路径。 | 用自然语言实际生成标题、到期日，检查排序和补充信息。 | [contextual-make.e2e](../../../tests/contextual-make.e2e.test.ts)、[contextual-create](../../../tests/contextual-create.test.ts) |
 | 18 | [BL-b127-2-acceptance](../../../specs/backlog/BL-b127-2-acceptance.md) · 语言切换和多轮改写 | 检查回复语言指令与 Coding 的请求语言，保留模型消息原文，区分路由选择和成文质量。 | 真实多轮改写及不同入口的语言纠偏。 | [reply-language](../../../tests/reply-language.test.ts)、[coding-route-locale](../../../tests/coding-route-locale.test.ts) |
-| 19 | [BL-b17-risk-acceptance](../../../specs/backlog/BL-b17-risk-acceptance.md) · 风险侧栏与来源 | 在没有安装「目标」的项目记录海关延误，侧栏修改处置方案，展开整页核对后返回总览，安排复查、刷新简报并在首页查看引用。关闭后不能编辑，重新打开可编辑。核对前后插件清单、英文和深浅色。 | 仍缺未获修改授权、部分关联不可读、冲突与复查结果展示的组合验证。安排复查只证明已排期。 | [risk-plugin.e2e](../../../tests/risk-plugin.e2e.test.ts)、[risk-directory-list](../../../tests/risk-directory-list.test.ts)、[work-brief-plugin](../../../tests/work-brief-plugin.test.ts) |
+| 19 | [BL-b17-risk-acceptance](../../../specs/backlog/BL-b17-risk-acceptance.md) · 风险侧栏与来源 | 在没有安装「目标」的项目记录海关延误，侧栏修改处置方案，展开整页核对后返回总览，安排复查、刷新简报并在首页查看引用。关闭后不能编辑，重新打开可编辑。核对前后插件清单、英文和深浅色。只读调用无法改写记录。删除关联待办后，该项提示无法读取，相邻风险仍可读。交错修改处置时，后一次保存生效，另一方填写的负责人保留。 | 复查已排期，仍需检查实际产出的结果。仅展示最后一轮、没有历史和采纳按钮的取舍还需体验确认。 | [risk-plugin.e2e](../../../tests/risk-plugin.e2e.test.ts)、[risk-directory-list](../../../tests/risk-directory-list.test.ts)、[work-brief-plugin](../../../tests/work-brief-plugin.test.ts) |
 | 20 | [BL-b19-work-brief-acceptance](../../../specs/backlog/BL-b19-work-brief-acceptance.md) · 工作简报与引用来源 | 在简报中切章节、切版本、返回草稿。首页第二版单独核对句子、来源编号和版本选择。 | 真实来源逐句核对、改写和提案采纳。 | [work-brief.e2e](../../../tests/work-brief.e2e.test.ts)、[project-line](../../../tests/project-line.test.ts) |
 | 21 | [BL-b32-acceptance](../../../specs/backlog/BL-b32-acceptance.md) · 事项、工作台与交办 | 调整侧栏宽度并切换拥挤的标签，检查输入回执对应到哪次操作。另从事项页进入事件并返回原草稿。 | 在不同入口交办同一事项，完成后检查结果回流与逐项认可。 | [work-line-titlebar.e2e](../../../tests/work-line-titlebar.e2e.test.ts)、[input-receipts-client](../../../tests/input-receipts-client.test.ts) |
 | 22 | [BL-b35-acceptance](../../../specs/backlog/BL-b35-acceptance.md) · 首次导入外部会话 | 检查只导入选中的外部历史、会话适配器和工作台的只读详情。 | 真实工具历史的新旧项目首次导入、增量续读、权限变化和初始化。 | [context-onboarding-sessions](../../../tests/context-onboarding-sessions.test.ts)、[sessions-workbench.e2e](../../../tests/sessions-workbench.e2e.test.ts)、[sessions-adapters](../../../tests/sessions-adapters.test.ts) |

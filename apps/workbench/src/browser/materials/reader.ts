@@ -151,7 +151,6 @@ function openPassageListbox(
   windows: TextWindow[],
   onPick: (item: Passage) => void,
 ): void {
-  tools.querySelector("[data-" + name + "-passages]")?.remove();
   const list = passages(windows);
   if (!list.length) return;
   const box = document.createElement("ul");
@@ -495,7 +494,8 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
   };
   const act = async (action: string | null, button: HTMLButtonElement) => {
     if (!state || saving || button.getAttribute("aria-disabled") === "true") return;
-    if (action !== "quote" && tools.querySelector("[data-" + name + "-passages]")) return;
+    const choices = tools.querySelector("[data-" + name + "-passages]");
+    if (choices && action !== "quote") return;
     say(null);
     if (action === "next") {
       const target = state;
@@ -515,6 +515,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     if (action === "drop") { state.quote = state.pinned = null; paintHeld(); return; }
     if (action === "quote") {
       const range = selected(body, name, state);
+      choices?.remove();
       if (range === "split") { say(new Error(readText("workbench.materials-reader.split-selection"))); return; }
       if (range) await quote(range);
       else openPassageListbox(name, tools, button, state.windows, (item) => { void quote(item); });

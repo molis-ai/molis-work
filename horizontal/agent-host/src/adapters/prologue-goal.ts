@@ -88,8 +88,8 @@ export async function boardGoal(objective: Objective | undefined, board: Board, 
 }
 
 /**
- * The conversation ended with steps its goal still needed: they were cancelled with it, by nobody's word on the work. What is left on the
- * board would read as reached, so the goal is measured from here on, and the next round first compares the work with the person's words.
+ * A conversation ends with steps its goal still needs: they are cancelled with it, by nobody's word on the work. What is left on the board
+ * would read as reached, so the goal is measured from here on, and the next round first compares the work with the person's words.
  */
 export const measuredFromHere = (held: Objective): Parameters<Session["setObjective"]>[0] => ({ description: held.description, maxStalledTurns: held.maxStalledTurns,
   conditions: held.conditions.map(one => one.kind === "verifier" && one.verifierId === GOAL_VERIFIER ? { ...one, params: { ...one.params as object, set_at: new Date().toISOString() } } : one) });

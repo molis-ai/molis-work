@@ -78,6 +78,8 @@ export const WORKBENCH_UI_SLOTS = {
   settings: { slot_id: "workbench.settings", accepts: ["declarative-html"] },
   /** One tab of the side panel (specs/archive/side-panel D13): served in its own document, sized and placed by the Host. */
   side: { slot_id: "workbench.side", accepts: ["declarative-html"] },
+  /** One block on the person's home page (decision 132): served in its own document, placed and sized by the person. */
+  home: { slot_id: "workbench.home", accepts: ["declarative-html"] },
 } as const satisfies Record<string, UiSlotDescriptor>;
 
 function renderAttributes(attributes: WorkbenchDocumentRenderRequest["body_attributes"]): string {

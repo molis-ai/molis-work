@@ -4,7 +4,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
 import { commitRound } from "./workspace.js";
-import { showHome } from "./home.js";
+import { renderHome, showHome } from "./home.js";
 import { wayOfRole } from "../../words.js";
 import type { ClickRule } from "./helpers.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
@@ -13,9 +13,9 @@ import { shut } from "./helpers.js";
 import { controls, followMemory, sessionSending } from "./helpers.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
-import type { RoundSelection } from "./shapes.js";
+import type { RoundSelection, SessionRecord } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
-import { readCurrent } from "./read.js";
+import { readCurrent, tellAssistant } from "./read.js";
 import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
 import { sendBeside } from "./composer-mount.js";
@@ -94,7 +94,7 @@ async function archive(page: Page, target: HTMLButtonElement) {
 function rename(page: Page, button: HTMLButtonElement) {
   const { host, lifetime, q, s } = page, id = s.current, session = s.state.sessions.find(item => item.session_id === id);
   if (!id) return;
-  const field = document.createElement("input"), before = session?.untitled ? "" : session?.title ?? q("[data-coding-title]").textContent ?? "";
+  const field = document.createElement("input"), before = session?.untitled ? "" : session?.title ?? (s.read?.id === id ? s.read.title : "");
   field.className = "mw-input coding-title-field";
   field.value = before;
   field.setAttribute("aria-label", uiText.text("coding.session.name"));
@@ -105,16 +105,29 @@ function rename(page: Page, button: HTMLButtonElement) {
     if (!open) return;
     close();
     if (!title || title === before) return;
-    const show = (text: string) => { if (s.current === id) q("[data-coding-title]").textContent = text; };
-    show(title);
+    const shown = q("[data-coding-title]");
+    if (s.current === id) shown.textContent = title;
+    let saved = false;
     try {
-      const named = sessionTitle((await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title })).session);
-      show(named);
-      if (s.current === id && s.sessionOnShow) host.openItem(CODING_PLUGIN_ID, id, named);
+      const { session: written } = await api<{ session: SessionRecord }>(page, sessionPath(id), "PATCH", { title });
+      if (!lifetime.alive) return;
+      saved = true;
+      const known = s.state.sessions.find(item => item.session_id === id);
+      if (known && known.updated_at > written.updated_at) return;
+      const named = sessionTitle(written);
+      s.state.sessions = s.state.sessions.map(item => item.session_id === id
+        ? { ...item, title: written.title, untitled: written.untitled, updated_at: written.updated_at } : item);
+      if (s.current === id) {
+        shown.textContent = named;
+        if (s.read?.id === id) { s.read = { ...s.read, title: named }; tellAssistant(page); }
+        if (s.sessionOnShow) host.openItem(CODING_PLUGIN_ID, id, named);
+      }
+      renderHome(page);
       await refreshState(page);
     } catch (error) {
-      show(session ? sessionTitle(session) : before);
-      if (lifetime.alive && s.current === id) status(page, { error, context: uiText.text("coding.session.name-unsaved", { title }) });
+      if (!lifetime.alive || s.current !== id) return;
+      if (!saved && shown.textContent === title) shown.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === id)) || before;
+      status(page, { error, context: saved ? uiText.text("coding.session.name-refresh-failed") : uiText.text("coding.session.name-unsaved", { title }) });
     }
   };
   const ime = createImeGuard();

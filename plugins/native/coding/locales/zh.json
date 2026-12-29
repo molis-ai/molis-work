@@ -2064,6 +2064,7 @@
     "coding.intent.look-only-as": "只看不改 · {way}",
     "coding.palette.plan-hint": "不修改文件，先为你生成修改计划",
     "coding.palette.review-hint": "不修改文件，审查改动并排查问题",
+    "coding.session.name-refresh-failed": "对话名称已保存，列表未能刷新。",
     "coding.session.name-unsaved": "未能保存名称「{title}」：",
     "coding.welcome.lede-reading": "「{folder}」当前为只读模式，将先为你提供建议。如需直接修改文件，请在项目文件夹设置中开启写入权限。",
     "coding.welcome.no-folder": "请先关联一个项目文件夹，再开始编码。",

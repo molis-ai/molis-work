@@ -2376,6 +2376,7 @@
     "coding.intent.look-only-as": "Read-only · {way}",
     "coding.palette.plan-hint": "Writes a plan for you to review without editing files",
     "coding.palette.review-hint": "Checks changes for issues without editing files",
+    "coding.session.name-refresh-failed": "The session name was saved. The list couldn’t be refreshed.",
     "coding.session.name-unsaved": "Couldn’t save the name “{title}”:",
     "coding.welcome.lede-reading": "“{folder}” is currently read-only, so you’ll receive suggestions first. To allow direct file edits, enable write access in the project’s folder settings.",
     "coding.welcome.no-folder": "Link a project folder first to get started.",

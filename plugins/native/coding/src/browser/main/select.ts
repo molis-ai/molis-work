@@ -6,6 +6,7 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
+import { drawGoal } from "./goals.js";
 import { stopLive, readCurrent, renderPriority, renderQueued, tellAssistant } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
@@ -100,6 +101,10 @@ export async function load(page: Page, id: string) {
   q("[data-coding-outcomes]").hidden = true;
   leaveSession(page);
   s.current = id;
+  const listed = s.state.sessions.find(session => session.session_id === id);
+  q("[data-coding-title]").textContent = sessionTitle(listed) || uiText.text("coding.session.untitled");
+  drawGoal(page, listed?.goal_id, listed?.goal_title);
+  page.host.showNetwork(q("[data-coding-network]"), null);
   draft.release();
   s.generation++;
   s.loading = false;

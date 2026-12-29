@@ -2219,6 +2219,7 @@
     "coding.intent.look-only-as": "閲覧のみ · {way}",
     "coding.palette.plan-hint": "ファイルを変更せず、まず計画を作成して提示します",
     "coding.palette.review-hint": "ファイルを変更せず、変更点の問題を確認します",
+    "coding.session.name-refresh-failed": "セッション名を保存しました。一覧を更新できませんでした。",
     "coding.session.name-unsaved": "「{title}」という名前を保存できませんでした：",
     "coding.welcome.lede-reading": "「{folder}」は現在読み取り専用のため、まず提案を行います。直接編集できるようにするには、プロジェクトのフォルダー設定で書き込みを許可してください。",
     "coding.welcome.no-folder": "作業を始めるには、先にフォルダーを追加してください。",

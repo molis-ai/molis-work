@@ -33,6 +33,10 @@ class Node extends EventTarget {
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   removeAttribute() {}
   focus() {}
+  after(node: Node) { this.next = node; }
+  next?: Node;
+  select() {}
+  remove() {}
 }
 
 function view() {
@@ -174,7 +178,7 @@ function switching() {
   };
   const noop = () => {};
   const s = {
-    generation: 1, itemTicket: 0, state: { sessions: [] }, sessionOnShow: true, drawn: "s", follow: { state: "following" }, offsets: new Map(),
+    generation: 1, itemTicket: 0, state: { sessions: [{ session_id: "s", title: "Original" }, { session_id: "next", title: "Next title" }] }, sessionOnShow: true, drawn: "s", follow: { state: "following" }, offsets: new Map(),
     get current() { return page.current(); }, set current(id: string) { page.select(id); },
     choiceDialogs: [], freshRuns: new Set(), freshSentText: new Set(), records: [],
     lastData: { session: { session_id: "s" } }, read: { id: "s", title: "Old" }, windowRuns: [],
@@ -385,4 +389,73 @@ test("a priority request with a lost reply checks the mark without repeating the
   page.earlier.reject(new Error("read unavailable"));
   await setImmediate();
   assert.equal(page.writes.length, 1);
+});
+
+function titles() {
+  const page = headerPage(), { scope, ctx, onClick, q } = page;
+  const changes: string[] = [], tabs: string[] = [], reply = Promise.withResolvers<object>();
+  const ask = ctx.molisWorkRequest;
+  ctx.molisWorkRequest = Object.assign((path: string, options: { method: string; body: { title: string } }) => {
+    if (options.method !== "PATCH") return ask(path, options);
+    changes.push(options.body.title);
+    return reply.promise;
+  }, ask);
+  Object.assign(scope.host, { openItem: (_plugin: string, id: string, name: string) => tabs.push(id + ": " + name) });
+  const title = q("[data-coding-title]"), status = q("[data-coding-status]");
+  title.textContent = "Original";
+  const button = q("[data-coding-rename]");
+  Object.assign(button, { closest: () => button, matches: (selector: string) => selector === "[data-coding-rename]" });
+  const editTitle = async () => {
+    await onClick(scope, { target: button });
+    return button.next!;
+  };
+  const rename = async () => {
+    const input = await editTitle();
+    input.value = "New title 🦊";
+    input.dispatchEvent(new Event("blur"));
+  };
+  const saved = () => reply.resolve({ session: { session_id: "s", title: "New title 🦊", untitled: false } });
+  return { ...page, changes, tabs, rename, title, status, editTitle, saved, failed: () => reply.reject(new Error("save failed")) };
+}
+
+test("a saved session name survives a failed list refresh and reopening the editor", async () => {
+  const page = titles();
+  page.edit("Unsent assessment");
+  await page.rename();
+  page.saved();
+  await setImmediate();
+  assert.deepEqual(page.changes, ["New title 🦊"]);
+  assert.equal(page.failures.length, 1);
+  assert.equal(page.title.textContent, "New title 🦊");
+  assert.equal(page.s.read.title, "New title 🦊");
+  assert.equal((await page.editTitle()).value, "New title 🦊");
+  assert.equal(page.field().value, "Unsent assessment");
+  assert.deepEqual(page.tabs, ["s: New title 🦊"]);
+});
+
+test("a failed name write restores the original name and reports the words that did not save", async () => {
+  const page = titles();
+  await page.rename();
+  page.failed();
+  await setImmediate();
+  assert.deepEqual(page.changes, ["New title 🦊"]);
+  assert.equal(page.title.textContent, "Original");
+  assert.ok(page.status.textContent.includes("New title 🦊"));
+  assert.equal((await page.editTitle()).value, "Original");
+  assert.equal(page.tabs.length, 0);
+});
+
+test("a late save never relabels another session, even if its first read fails", async () => {
+  const page = titles();
+  await page.rename();
+  const pending = page.start("next");
+  assert.equal(page.title.textContent, "Next title");
+  page.saved();
+  await setImmediate();
+  assert.equal(page.title.textContent, "Next title");
+  assert.equal(page.tabs.length, 0);
+  assert.equal(page.failures.length, 0);
+  page.block.reject(new Error("new session unavailable"));
+  await pending;
+  assert.equal(page.title.textContent, "Next title");
 });

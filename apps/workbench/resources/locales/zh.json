@@ -2443,7 +2443,7 @@
     "workbench.projects.error.directory-required": "请选择一个项目文件夹。",
     "workbench.projects.error.directory-read-only": "这个文件夹是只读的。写入文件或运行任务需要可读写的文件夹。",
     "workbench.local-collab.error.conclusion-too-many-sources": "最多可选 {max} 条消息作为依据。请减少所选消息后再保存。",
-    "workbench.local-collab.error.session-unavailable": "本机讨论尚未连接或连接已失效，请重新连接。",
+    "workbench.local-collab.error.session-unavailable": "本机讨论未连接或连接已失效，请重新连接。",
     "workbench.local-collab.error.name-required": "请填写你的名字。",
     "workbench.local-collab.error.device-name-required": "请为这台设备命名。",
     "workbench.local-collab.error.code-required": "请输入配对码或邀请码。",

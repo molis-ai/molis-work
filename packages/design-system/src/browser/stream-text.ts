@@ -88,6 +88,24 @@ function appendTail(container: HTMLElement, parent: Node, incoming: Node[], fres
   return true;
 }
 
+/** Closing inline Markdown removes delimiters from the previous text. Walk
+ * the letters already on screen in order, skipping those delimiters. A link
+ * consumes its old destination too. An unrelated rewrite has no prefix. */
+function inlinePrefix(current: ChildNode[], incoming: Node[]) {
+  const previous = current.map(node => node instanceof Text ? node.data : sources.get(node)?.text).join("");
+  let from = 0, read = 0;
+  for (const node of incoming) {
+    for (const letter of node.textContent ?? "") {
+      const at = previous.indexOf(letter, from);
+      if (at < 0) return read || undefined;
+      from = at + letter.length;
+      read += letter.length;
+    }
+    if (node instanceof Element && node.matches("a")) break;
+  }
+  return read;
+}
+
 function patch(container: HTMLElement, parent: Node, incoming: Node[], fresh: Fresh | undefined, result: StreamTextResult, grow?: StreamTextOptions["grow"], inside = 0, skip = 0) {
   if (fresh && !skip && appendTail(container, parent, incoming, fresh, result)) return;
   finishInk(container, parent, true);
@@ -132,26 +150,23 @@ function patch(container: HTMLElement, parent: Node, incoming: Node[], fresh: Fr
       same += 1;
     }
   }
-  // A delimiter closed inside a paragraph. Never replay the letters just
-  // because one text node became a link, emphasis or inline code.
-  const rewritten = old instanceof Text && incoming.slice(first).some(node => node instanceof Element);
-  for (const node of current.slice(same)) {
+  const removed = current.slice(same), added = incoming.slice(same);
+  const inline = fresh && same === first && old instanceof Text && added.some(node => node instanceof Element);
+  let read = inline ? inlinePrefix(removed, added) : 0;
+  for (const node of removed) {
     finishInk(container, node);
     node.remove();
   }
-  incoming.slice(same).forEach((node, offset) => {
+  added.forEach((node, offset) => {
     remember(node);
     parent.appendChild(node);
     result.replaced += 1;
-    if (!fresh || rewritten) {
-      return;
-    }
-    // The first node that differs grew if its text only went on; any later one is new from its first character.
-    const before = offset === 0 && same === first && was ? was.text : "";
-    if (before && !node.textContent?.startsWith(before)) {
-      return;
-    }
-    collect(fresh, node, freshStart(node.textContent ?? "", before.length, segments));
+    if (!fresh || read === undefined) return;
+    const text = node.textContent ?? "";
+    const before = !inline && offset === 0 && same === first && was ? was.text : "";
+    if (before && !text.startsWith(before)) return;
+    collect(fresh, node, freshStart(text, read + before.length, segments));
+    read = Math.max(0, read - text.length);
   });
 }
 

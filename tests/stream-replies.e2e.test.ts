@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { build } from "esbuild";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 
@@ -49,6 +50,28 @@ test("CUI-03: one glyph has a moving edge, and only new assistant text in an ope
       root.remove();
     }
   })()`), [true, true, true, true, true, true, true]);
+
+  // A single packet may close earlier markup and contain the next word.
+  // Compare the actual text under the moving edge, including partial words.
+  const render = (text: string) => renderRichText(text, { link: (_target, label) => `<a>${label}</a>` });
+  for (const [before, delta, expected] of [
+    ["先**审核", "**水", "水"],
+    ["先", "看**水**", "看水"],
+    ["**审", "核**水", "核水"],
+    ["看 `code", "`后", "后"],
+    ["先[打开](https://example.com", ")a", "a"],
+    ["先**完成", "**🚀", "🚀"],
+  ] as const) {
+    assert.equal(await evaluate(`(() => {
+      const root = document.body.appendChild(document.createElement('div'));
+      molisStreamText(root, ${JSON.stringify(render(before))}, { reveal: true });
+      molisStreamText(root, ${JSON.stringify(render(before + delta))}, { reveal: true });
+      const visible = [...root.querySelectorAll('.mw-fresh')].map(node => node.textContent).join('');
+      molisStreamText(root, '');
+      root.remove();
+      return visible;
+    })()`), expected, before + delta);
+  }
 
   const bundle = await build({ entryPoints: ["tests/fixtures/subtask-probe.ts"], bundle: true, write: false, format: "iife", globalName: "SubtaskProbe", platform: "browser" });
   await evaluate(bundle.outputFiles[0]!.text);

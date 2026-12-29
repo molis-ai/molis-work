@@ -127,9 +127,9 @@
 先实现公共显示，再接入实时更新，最后用组件板、各入口的定向测试和 `pnpm build` 核对。验单字、突发、停顿、组合字素、减动效、选区、Markdown 闭合、前后台和停止。真实页面按项目指定测试浏览器验证，和模拟时钟与模型实测分别记录。
 
 1. **`molisStreamText` v2（`packages/design-system/src/browser/stream-text.ts`）**：
-   - **保持同步返回签名兼容**：保留 `molisStreamText(container, html, options): StreamTextResult` 同步契约不变，在此基础上提供基于 `requestAnimationFrame` 的自适应释放缓冲（`reveal` 默认启用，`pace` 可额外合并同帧绘制，最终帧以 `reveal: false` 同步收尾）：吸收网络突发大包，短队列逐词细腻释放，长队列自动加速追赶（开始显现的额外等待 `≤ 120ms`，流结束当帧收尾）。
+   - **保持同步返回签名兼容**：保留 `molisStreamText(container, html, options): StreamTextResult` 同步契约不变，在此基础上提供基于 `requestAnimationFrame` 的自适应释放缓冲（实时回复显式传 `reveal: true`，`pace` 可额外合并同帧绘制，最终帧省略 `reveal` 或传 `false` 同步收尾）。短队列逐词细腻释放，长队列自动加速追赶（开始显现的额外等待 `≤ 120ms`，流结束当帧收尾）。
    - **在途波浪动画不断裂**：保留正在播放的 `.mw-fresh` 在途片段，正常单片 `320ms`，最多 `LIVE = 6` 个片段连续落定。追加新字时不一并结束前一批动画。
-   - **首块渐显与内联闭合零重闪**：按已渲染纯文本长度对齐前缀；新生成回复首块即启用渐显与 `data-streamed`（**本条显式更新并取代 `VUX-14`／`tests/stream-text.e2e.test.ts` 中「首块不挂 `.mw-fresh`」的旧断言**；打开已完成的历史轮次仍传 `reveal: false` 不重播动画）；内联 `**粗体**`、`` `代码` ``、链接闭合导致父节点提升时，已显示过的字符不再二次模糊渐显；流式尾部悬挂控制符平滑过渡。
+   - **首块渐显与内联闭合零重闪**：按已渲染纯文本长度对齐前缀；新生成回复首块即启用渐显与 `data-streamed`（**本条显式更新并取代 `VUX-14`／`tests/stream-text.e2e.test.ts` 中「首块不挂 `.mw-fresh`」的旧断言**；打开已完成的历史轮次仍传 `reveal: false` 不重播动画）；内联 `**粗体**`、`` `代码` ``、链接闭合导致父节点提升时，已显示过的字符不再二次模糊渐显，同一包新增的正文继续渐显；流式尾部悬挂控制符平滑过渡。
 2. **恒定状态环原位过渡**：
    - 提供并统一使用不销毁状态环 DOM 的原位更新原语：运行中、审批等待、完成、失败与取消均保持同一 `20px` 槽位与节点身份，仅切换 `[data-mw-state]` 与旁侧文案节点，保留 CSS 分段收束动画与连续旋转相位。
 3. **`molisFollow` 微阻尼追底与展开联动（`packages/design-system/src/browser/scroll-follow.ts`）**：

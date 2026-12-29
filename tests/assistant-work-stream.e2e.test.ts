@@ -209,8 +209,8 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
     const selection = getSelection();
     selection.setBaseAndExtent(fresh.firstChild, 5, fresh.firstChild, 1);
     const selected = selection.toString();
-    fresh.dispatchEvent(new Event("animationend"));
-    const held = selected && selected === selection.toString() && selection.anchorOffset > selection.focusOffset;
+    molisStreamText(el, '<p>选中刚刚到达的几个字，并保留原位</p>');
+    const held = !el.querySelector('.mw-fresh') && selected && selected === selection.toString() && selection.anchorOffset > selection.focusOffset;
     selection.removeAllRanges();
     const head = '<div lang="ja">', fixed = '<p>最初の段落</p>';
     molisStreamText(el, '<div>' + fixed + '<p>次</p></div>');

@@ -138,7 +138,6 @@ export function startInk(container: HTMLElement, texts: Text[]) {
     const piece = wrap(text, inkStart(now));
     piece.received = now;
     flow.pieces.push(piece);
-    piece.span.addEventListener("animationend", () => finishInk(container, piece.span), { once: true });
   }
   // If the transport outpaces the display, keep at most one burst waiting.
   while (flow.pieces.length > LIVE_INK + MAX_GROUPS) finish(flow.pieces.shift()!.span);

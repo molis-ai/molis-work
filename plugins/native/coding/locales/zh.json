@@ -64,6 +64,7 @@
     "coding.agent-role.reviewer.name": "评审者",
     "coding.agent-role.reviewer.purpose": "评审者（可运行命令，没有改文件的工具）",
     "coding.artifacts.archived": "已归档",
+    "coding.artifacts.version-title": "v{version} · {title}",
     "coding.artifacts.changeset": "变更快照 · {count} 条记录",
     "coding.artifacts.label": "已保存的结果",
     "coding.artifacts.none-yet": "还没有已保存的成果。打开已结束的轮次，可保存执行报告或变更快照。",

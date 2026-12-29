@@ -72,10 +72,14 @@ export const archivedListHtml = (sessions: readonly HomeSession[]): string => se
 export interface SavedResult { readonly title: string; readonly kind: string; readonly version: number; readonly saved_at: string; readonly file_count?: number; readonly archived?: boolean; readonly reference: { readonly version_uuid: string } }
 
 export const savedListHtml = (results: readonly SavedResult[]): string => results.length
-  ? renderRails({ label: uiText.text("coding.artifacts.label"), groups: [{ label: uiText.text("coding.artifacts.label"), rows: results.map(item => ({
-    mark: item.kind === "changeset" ? "git-compare" as const : "file" as const, name: item.title, open: { "data-coding-artifact": item.reference.version_uuid, title: item.title }, end: when(item.saved_at),
-    fact: [item.kind === "changeset" ? uiText.text("coding.artifacts.changeset", { count: item.file_count ?? 0 }) : uiText.text("coding.report.label"), "v" + item.version, ...(item.archived ? [uiText.text("coding.artifacts.archived")] : [])].join(" · "),
-  })) }] })
+  ? renderRails({ label: uiText.text("coding.artifacts.label"), groups: [{ label: uiText.text("coding.artifacts.label"), rows: results.map(item => {
+    // At narrow widths the secondary facts disappear. The version identifies which saved result the button opens.
+    const name = uiText.text("coding.artifacts.version-title", { version: item.version, title: item.title });
+    return {
+      mark: item.kind === "changeset" ? "git-compare" as const : "file" as const, name, open: { "data-coding-artifact": item.reference.version_uuid, title: name }, end: when(item.saved_at),
+      fact: [item.kind === "changeset" ? uiText.text("coding.artifacts.changeset", { count: item.file_count ?? 0 }) : uiText.text("coding.report.label"), ...(item.archived ? [uiText.text("coding.artifacts.archived")] : [])].join(" · "),
+    };
+  }) }] })
   : `<p class="coding-home__none">${uiText("coding.artifacts.none-yet")}</p>`;
 
 /** Ways in for someone who has nothing to pick up here: each fills the box, and nothing starts by itself. */

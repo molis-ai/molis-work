@@ -106,6 +106,7 @@
     "coding.agent-role.reviewer.name": "Reviewer",
     "coding.agent-role.reviewer.purpose": "Reviewer (can run commands, has no tool that edits files)",
     "coding.artifacts.archived": "Archived",
+    "coding.artifacts.version-title": "v{version} · {title}",
     "coding.artifacts.changeset": {
       "plural_arg": "count",
       "forms": {

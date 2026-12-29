@@ -64,6 +64,7 @@
     "coding.agent-role.reviewer.name": "レビュアー",
     "coding.agent-role.reviewer.purpose": "レビュアー（コマンド実行可、ファイル編集ツールなし）",
     "coding.artifacts.archived": "アーカイブ済み",
+    "coding.artifacts.version-title": "v{version} · {title}",
     "coding.artifacts.changeset": {
       "plural_arg": "count",
       "forms": {

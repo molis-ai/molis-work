@@ -85,7 +85,13 @@ async fn serve(
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
         (Method::Get | Method::Post, "/v1/team/workbench") => {
-            super::workbench::request(req, env, team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?, writable).await
+            super::workbench::request(
+                req,
+                env,
+                team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?,
+                writable,
+            )
+            .await
         }
         (Method::Get | Method::Post, "/v1/team/projects") => {
             super::projects::sharing(req, env, team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?).await

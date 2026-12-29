@@ -23,11 +23,18 @@ extern "C" {
 }
 
 pub async fn sweep(env: &Env) -> ApiResult<()> {
-    JsFuture::from(sweep_desks(env)).await.map_err(|_| UNAVAILABLE)?;
+    JsFuture::from(sweep_desks(env))
+        .await
+        .map_err(|_| UNAVAILABLE)?;
     Ok(())
 }
 
-pub async fn request(req: &mut Request, env: &Env, team: &Team, writable: bool) -> ApiResult<Value> {
+pub async fn request(
+    req: &mut Request,
+    env: &Env,
+    team: &Team,
+    writable: bool,
+) -> ApiResult<Value> {
     let input = if req.method() == Method::Get {
         let url = req.url()?;
         let get = |name: &str| crate::http::query(&url, name);
@@ -48,7 +55,12 @@ pub async fn request(req: &mut Request, env: &Env, team: &Team, writable: bool) 
             400,
             "INVALID_ACTION",
         )?;
-        require(v["member"] == team.membership && v["workbenchEpoch"] == team.access.proof()["versions"]["membership"], DENIED.0, DENIED.1)?;
+        require(
+            v["member"] == team.membership
+                && v["workbenchEpoch"] == team.access.proof()["versions"]["membership"],
+            DENIED.0,
+            DENIED.1,
+        )?;
         v
     };
     execute(req, env, team, input).await

@@ -115,7 +115,7 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   beforeFile?(binding: { authorization_id: string; revision: string }): void;
 } = {}) {
   const binding = { available: true, revision: request.expected_revision, authorization_id: "original-grant" };
-  const models = (["gpt-image-1.5", "gemini-image"] as const).map((model_id, index): PluginImageModel => ({ provider_id: "studio", model_id, provider_name: "Studio", model_name: model_id,
+  let models = (["gpt-image-1.5", "gemini-image"] as const).map((model_id, index): PluginImageModel => ({ provider_id: "studio", model_id, provider_name: "Studio", model_name: model_id,
     api_format: index ? "gemini-images" : "openai-images", available: true, is_default: !index }));
   let writes = 0, finished: Promise<unknown> | undefined;
   const runtime = await imageRuntimeFixture(t, { ...inProcessProvider, context(context) {
@@ -143,6 +143,7 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   const ports = runtime.contexts.find(context => context.project_id === "project-a")!.services!;
   const client = runtime.client();
   return { runtime, binding, files: ports.ownerFiles!, db: { committed: () => writes },
+    pickDefault(modelId: string) { models = models.map(model => ({ ...model, is_default: model.model_id === modelId })); },
     storedJob: (id: string) => ports.database!.get("SELECT * FROM jobs WHERE id = ?", [id]),
     async start(input = request) {
       const { job } = await client.invoke(actions.start, { request_id: randomUUID(), model: input.model, prompt: input.prompt,
@@ -205,7 +206,10 @@ for (const change of ["rename", "cancel", "revoke", "rekey-before-file"] as cons
 // When an accepted POST /jobs returns malformed JSON (200 "not-json"), the shared molisWorkRequest parser raises
 // `ui_host.invalid_response`, Images retains `pending: { request_id, fingerprint }` in sessionStorage, and an explicit
 // retry sends the exact same request_id + body -> 1 persisted job, 1 provider call, and pending clears on confirmation.
-test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", async t => {
+test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", t => retryImage(t));
+test("Images: a new default model cannot replace an unconfirmed generation on refresh or reload", t => retryImage(t, true));
+
+async function retryImage(t: TestContext, changeDefault = false) {
   const send = t.mock.fn<ImageGeneration>(async () => [{ bytes: PNG, mime: "image/png" }]);
   const f = await providerFixture(t, send);
   const client = f.runtime.client();
@@ -339,18 +343,25 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     abortSignal: () => new AbortController().signal,
   };
   const mount = vm.runInContext(pageClientScript("images"), ctx) as (host: unknown) => void;
-  mount({
-    root,
-    pluginId: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
-    projectId: () => "project-a",
-    pluginRoute: (path: string) => prefix + path,
-    mountPluginClient: () => life,
-    onRefresh: () => () => {},
-    loadMedia() {},
-  });
-  for (const cb of visibleCallbacks) cb(new AbortController().signal);
-  // Wait for the first reads of the models and the jobs: the default model is picked.
-  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setImmediate(resolve));
+  let refresh!: (event: { signal: AbortSignal; trigger: "manual" }) => Promise<void>;
+  const open = async () => {
+    nodes.clear();
+    visibleCallbacks.length = 0;
+    root.listeners = {};
+    mount({
+      root,
+      pluginId: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
+      projectId: () => "project-a",
+      pluginRoute: (path: string) => prefix + path,
+      mountPluginClient: () => life,
+      onRefresh: (read: typeof refresh) => { refresh = read; return () => {}; },
+      loadMedia() {},
+    });
+    for (const cb of visibleCallbacks) cb(new AbortController().signal);
+    // Wait for the first reads of the models and the jobs: the default model is picked.
+    for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setImmediate(resolve));
+  };
+  await open();
   getNode("[data-images-prompt]").value = "同一个请求只生成一次";
   getNode("[data-images-size]").value = "1024x1024";
 
@@ -373,6 +384,19 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     "the real shared molisWorkRequest JSON parser raises ui_host.invalid_response");
   assert.equal(getNode("[data-images-generate]").disabled, false, "generate button unlocks for explicit retry");
 
+  if (changeDefault) {
+    f.pickDefault("gemini-image");
+    const read = () => refresh({ signal: life.signal, trigger: "manual" });
+    const selection = () => JSON.parse(getNode("[data-images-model]").value);
+    await read();
+    assert.deepEqual(selection(), [request.model.provider_id, request.model.model_id], "refresh keeps the original model");
+    await open();
+    assert.deepEqual(selection(), [request.model.provider_id, request.model.model_id], "the draft still names the model after reload");
+    assert.equal(getNode("[data-images-prompt]").value, posts[0]!.prompt);
+    assert.equal(getNode("[data-images-size]").value, request.size);
+    assert.equal(getNode("[data-images-pending-note]").hidden, false);
+    assert.equal(send.mock.callCount(), 1, "refresh and reload do not generate again");
+  }
   await submitForm();
   assert.equal(posts.length, 2, "the person explicitly retries once");
   assert.deepEqual(posts[1], posts[0], "the retry keeps the exact original body and request_id");
@@ -389,4 +413,8 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   assert.equal(send.mock.callCount(), 1, "the image provider was called exactly once");
   const storedAfterRetry = JSON.parse(storage.get(draftKey) ?? "{}") as { pending?: unknown };
   assert.equal(storedAfterRetry.pending, null, "confirmed success clears the pending request");
-});
+  if (changeDefault) {
+    assert.equal(getNode("[data-images-pending-note]").hidden, true);
+    assert.deepEqual(JSON.parse(getNode("[data-images-model]").value), ["studio", "gemini-image"], "a confirmed job releases the default");
+  }
+}

@@ -60,6 +60,7 @@ function mountImagesWorkbench(root: HTMLElement): void {
               attrs: { "data-images-submit-facts": true, hidden: true },
               rows: [{ tone: "warn", icon: "sparkles", text: uiText.text("images.compose.cost") }],
             })}
+            <p class="images-note" role="status" data-images-pending-note hidden>${uiText("images.compose.pending-help")}</p>
             <div class="images-submit-row" data-images-submit-row><button class="mw-btn mw-btn--primary" type="submit" data-images-generate disabled>${uiText("images.compose.generate")}</button></div>
             <p class="images-note" data-images-project-note hidden>${uiText("images.compose.project")}</p>
           </form>
@@ -75,19 +76,25 @@ async function submit(page: ImagesPage): Promise<void> {
   const model = page.pickedModel();
   if (s.submitting || !s.context || !model?.available || !el.compose.reportValidity()) return;
   const currentContext = s.context;
-  const body: Record<string, unknown> = { model: { provider_id: model.provider_id, model_id: model.model_id }, prompt: promptText(el.prompt, s.originalPrompt).trim() };
+  const selection = { provider_id: model.provider_id, model_id: model.model_id };
+  const body: Record<string, unknown> = { model: selection, prompt: promptText(el.prompt, s.originalPrompt).trim() };
   if (model.api_format === "gemini-images" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
   if (model.api_format === "openai-images" && el.size.value.trim()) body.size = el.size.value.trim();
   const fingerprint = JSON.stringify(body);
   const prior = s.pending?.fingerprint === fingerprint ? s.pending : null;
-  s.pending = prior ?? { request_id: crypto.randomUUID(), fingerprint };
+  s.pending = prior ?? { request_id: crypto.randomUUID(), fingerprint, model: selection };
   const pending = s.pending, version = s.draftVersion;
   const current = () => page.life.alive && currentContext === page.projectId() && s.submitting === pending;
+  const release = () => {
+    if (s.pending !== pending) return;
+    s.pending = null;
+    syncModel(page);
+  };
   // Keep the key until the job is known or the person can see why starting another one may cost money.
   const unavailable = () => {
     if (s.pending !== pending || s.jobId || el.compose.hidden || page.field("workspace").hidden || version !== s.draftVersion) return;
     page.say(uiText.text("images.error.generation-unavailable"), true);
-    s.pending = null;
+    release();
     page.saveDraft();
   };
   body.request_id = pending.request_id;
@@ -107,7 +114,7 @@ async function submit(page: ImagesPage): Promise<void> {
       unavailable();
       return;
     }
-    if (s.pending === pending) s.pending = null;
+    release();
     if (version === s.draftVersion) {
       s.jobId = payload.job.id;
       page.expand();

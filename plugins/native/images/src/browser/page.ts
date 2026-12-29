@@ -26,16 +26,21 @@ export interface ImagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDia
 export type ImagesRequest = <T>(method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
 
 /** A submission that may have reached the Host: its key, so a repeat of the same words reuses the same job. */
-interface Pending { request_id: string; fingerprint: string }
+interface Pending { request_id: string; fingerprint: string; model: PluginImageModelSelection }
+
+type DraftModel = { provider_id?: unknown; model_id?: unknown } | null;
+const readSelection = (model?: DraftModel): PluginImageModelSelection | null =>
+  typeof model?.provider_id === "string" && model.provider_id && typeof model.model_id === "string" && model.model_id
+    ? { provider_id: model.provider_id, model_id: model.model_id } : null;
 
 /** What the browser keeps of an unfinished composition (sessionStorage, per project). */
 export interface Draft {
   prompt?: unknown;
   size?: unknown;
   aspect_ratio?: unknown;
-  model?: { provider_id?: unknown; model_id?: unknown } | null;
+  model?: DraftModel;
   selected_id?: unknown;
-  pending?: { request_id?: unknown; fingerprint?: unknown } | null;
+  pending?: { request_id?: unknown; fingerprint?: unknown; model?: DraftModel } | null;
 }
 
 /** Elements shared by the page modules after mounting. */
@@ -92,7 +97,7 @@ export interface ImagesPage {
   projectId(): string;
   showFailure(error: unknown, fallback?: string, selector?: string, steps?: UiFailureSteps): void;
   say(message: string, isError?: boolean, selector?: string): void;
-  /** The model a picture is made with now: the person's pick here, else their default, else the first listed (which then says why it cannot be used). */
+  /** A manual choice takes priority. Until a submission is confirmed, a later default must not replace its model. */
   pickedModel(): ImageModel | undefined;
   saveDraft(): void;
   restoreDraft(): void;
@@ -196,7 +201,10 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       node.classList.add("is-error");
       molisWorkRequest.show(node, error, fallback, steps);
     },
-    pickedModel: () => s.model ? s.models.find((item) => sameModel(item, s.model!)) : s.models.find((item) => item.is_default) ?? s.models[0],
+    pickedModel() {
+      const choice = s.model ?? s.pending?.model;
+      return choice ? s.models.find(item => sameModel(item, choice)) : s.models.find(item => item.is_default) ?? s.models[0];
+    },
     saveDraft() {
       writeStoredJson(`molis-work-images-draft:${s.context}`, {
         prompt: promptText(el.prompt, s.originalPrompt), size: el.size.value, aspect_ratio: el.ratio.value, model: s.model, selected_id: s.jobId, pending: s.pending,
@@ -210,12 +218,11 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       el.prompt.value = s.originalPrompt;
       el.size.value = word(draft.size);
       el.ratio.value = word(draft.aspect_ratio);
-      const provider_id = word(draft.model?.provider_id), model_id = word(draft.model?.model_id);
-      s.model = provider_id && model_id ? { provider_id, model_id } : null;
+      s.model = readSelection(draft.model);
       s.jobId = word(draft.selected_id);
-      const pending = draft.pending;
-      s.pending = pending && typeof pending.request_id === "string" && typeof pending.fingerprint === "string"
-        ? { request_id: pending.request_id, fingerprint: pending.fingerprint } : null;
+      const pending = draft.pending, model = readSelection(pending?.model);
+      s.pending = pending && model && typeof pending.request_id === "string" && typeof pending.fingerprint === "string"
+        ? { request_id: pending.request_id, fingerprint: pending.fingerprint, model } : null;
     },
     expand() {
       root.dataset.expanded = "true";
@@ -232,6 +239,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       el.generate.disabled = !!s.submitting || !s.context || !page.pickedModel()?.available || !el.prompt.value.trim();
       el.generate.textContent = s.submitting ? uiText.text("images.compose.submitting") : uiText.text("images.compose.generate");
       field("project-note").hidden = Boolean(s.context);
+      field("pending-note").hidden = !s.pending || !!s.submitting;
     },
   };
   return page;

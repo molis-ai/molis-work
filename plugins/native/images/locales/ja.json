@@ -30,6 +30,7 @@
     "images.compose.size-placeholder": "例 1024x1024。空欄の場合は既定のサイズを使います",
     "images.compose.submitting": "送信中…",
     "images.compose.unconfirmed": "画像生成タスクが作成されたか確認できませんでした。生成履歴を更新し、タスクが作成されていないことを確認してから再送信してください。自動では再試行しません。",
+    "images.compose.pending-help": "先に生成履歴をご確認ください。同じ内容なら前回のリクエストを使います。説明、モデル、サイズを変更して送信すると、別途料金がかかる場合があります。",
     "images.compose.describe": "説明を先に書く",
     "images.directory.name": "画像",
     "images.directory.summary": "説明文から画像を生成・管理・ダウンロードできます。",

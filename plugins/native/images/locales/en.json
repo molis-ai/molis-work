@@ -31,6 +31,7 @@
     "images.compose.size-placeholder": "For example, 1024x1024. Leave blank for the default.",
     "images.compose.submitting": "Submitting…",
     "images.compose.unconfirmed": "We couldn’t confirm whether the image job was created. Refresh your generation history. Submit again only if you’ve confirmed the job wasn’t created. There’s no automatic retry.",
+    "images.compose.pending-help": "Check your generation history first. Submitting without changes reuses the previous request. Changing the prompt, model or size may result in another charge.",
     "images.compose.describe": "Draft a description",
     "images.directory.name": "Images",
     "images.directory.summary": "Generate, manage, and download images from descriptions.",

@@ -30,6 +30,7 @@
     "images.compose.size-placeholder": "例如 1024x1024，留空使用默认尺寸",
     "images.compose.submitting": "正在提交…",
     "images.compose.unconfirmed": "暂时无法确认图片生成任务是否已创建。请刷新生成记录，确认任务未创建后再提交。系统不会自动重试。",
+    "images.compose.pending-help": "请先查看生成记录。原样提交会沿用上次请求，修改描述、模型或尺寸后再提交可能另行收费。",
     "images.compose.describe": "先写描述",
     "images.directory.name": "图片",
     "images.directory.summary": "按画面描述生成、管理并下载图片。",

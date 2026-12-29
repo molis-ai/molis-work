@@ -1,6 +1,6 @@
 {
-  "revision": "a90259b1838c015143da81c3c7bf453a0cc9477c",
-  "generatedAt": "2026-12-29T16:07:34Z",
+  "revision": "e95796898c918eccdd8f2975b5003c24a0a1f3b6",
+  "generatedAt": "2026-12-29T16:18:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9069,7 +9069,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a90259b1838c015143da81c3c7bf453a0cc9477c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e95796898c918eccdd8f2975b5003c24a0a1f3b6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10130,10 +10130,6 @@
     {
       "number": 4618,
       "title": "docs(skill): 补齐历史治理 5 项通用审查原则，校准决定口径并精简 molis-code-review 重复条款"
-    },
-    {
-      "number": 4631,
-      "title": "问题记录右栏收紧录入区，标题和操作各留空间"
     },
     {
       "number": 4633,

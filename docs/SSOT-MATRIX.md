@@ -168,7 +168,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `plugins/native/risk` | 项目风险：记录、关联、进展与总览 | 风险记录、关联对象、进展时间线，列表、读取器、搜索、呈现与首页概况；复查由 Schedule 的一次性对象任务承载，到点开一段普通对话，风险不调 AI；Goal 的顾虑可引用风险。缺片：RISK-06 的历次结果与采纳（[BL-risk-review-history-adopt](../specs/backlog/BL-risk-review-history-adopt.md)）；RISK-05/06/09 的本人验收 | `experimental` | `specs/risk-plugin/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/work-brief` | 项目简报与个人简报：现在怎么样、要你处理什么、下一步 | 简报及其版本、每句的依据、人工修改、待处理的提案、下一步的处置、固定版本（发成成果）、个人事项汇总；别的插件的内容只经它们公开的概况、读取器和动作读，不存副本；首页上的开头几句话经概况的 `lede` 交给平台首页；缺片：决定卡（39-2 的受保护入口已就位，卡本身待做）、定时刷新走 Schedule、周期报告／living page／使用回顾／交互式报告页等后续片 | `experimental` | `specs/work-brief/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/schedule` | 定时：到点在后台做一件事 | 本人写给助理的定时（到点开一段普通对话，无人看着的那一轮只读）与其他插件的定时操作，每次运行一行；时间与重复规则归 `horizontal/scheduler`，对话归助理，人用的日程与提醒归 Jelly 与 Todo（第 125 批） | `slice` | [`batches/125.md`](../specs/post-anticorruption-roadmap/reference/batches/125.md) | 插件：@yijunw0212 |
-| `apps/workbench/src/judgment-rules` | 系统能力服务的判断编辑器：创建、保存生效、可选试跑 | 通过 Host 系统动作调用 modules/judgment-rules；判断模型沿用本人模型设置；用途按 `judgment_uses` 声明派生，Feed 捕捉与首页判断已真实消费；入口在「能力」 | `production` | `specs/action-architecture/spec.md`；`specs/archive/functions-independent-authoring/spec.md` | 共享核心：@yijunw0212 |
+| `apps/workbench/src/judgment-rules` | 系统能力服务的判断编辑器：创建、保存生效、可选试跑 | 通过 Host 系统动作调用 modules/judgment-rules；判断模型沿用本人模型设置；用途按 `judgment_uses` 声明派生，Feed 捕捉与首页判断已真实消费；入口在「设置 › 判断规则」，也可从「全部能力」进入 | `production` | `specs/action-architecture/spec.md`；`specs/archive/functions-independent-authoring/spec.md` | 共享核心：@yijunw0212 |
 | `plugins/native/pages` | Pages 一级入口：本机文档 | 库、ProseMirror 内核、块备注、正文批注与持久评论线程（含助理回复与引用锚点）、卡、通用放置挂接与平台转换（决定 123）；外部文件预览/批量导入与幂等收据；由宿主的按分区装配在每个启用它的分区（个人空间与项目）各起一个实例，库在分区根的 `libraries/<plugin_uuid>.db`，写作模型（经 Prologue）、成果与上传文件读取来自 Runtime 服务，材料快照与幂等生成收据归 Pages；对外只经动作目录与逐客户端授权 | `production` | `specs/archive/pages-plugin/spec.md`；`specs/archive/plugin-outbound-mcp/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/form` | Forms 一级入口：本机问卷 | 建题、预览填写、提交与结果；另有显式「AI 拟题」（经 Prologue 文字模型）；对外只经动作目录与逐客户端授权 | `production` | `specs/archive/creative-tools-plugins/spec.md`；`specs/archive/plugin-outbound-mcp/spec.md` | 插件：@yijunw0212 |
 | `plugins/native/dataset` | Dataset 一级入口：本机数据表 | 行列编辑、CSV 导入导出、版本回滚；另有显式「AI 拟列」（经 Prologue 文字模型）；对外只经动作目录与逐客户端授权 | `production` | `specs/archive/creative-tools-plugins/spec.md`；`specs/archive/plugin-outbound-mcp/spec.md` | 插件：@yijunw0212 |
@@ -222,8 +222,9 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | --- | --- | --- |
 | 技能包身份与安装状态 | Plugin Runtime / Host 包存储 | 当前安装记录（UUID 加整包摘要）与留存的包；同一 UUID 内容不同由本人确认替换；没有第二份 Skill 注册表 |
 | 技能声明和正文 | 提供技能的插件 | Manifest 的 `methods` 和已校验正文/资源（无运行期签名、无技能版本号、无 `SKILL_LIMITS` 业务条数上限，仅守 `[L5]` 物理护栏）；内置声明由原注册提供 |
-| 平台模块的场景方法 | 各平台模块（个人助理、Shelf） | 主人在 `apps/local-host/src/agent-definitions/host-methods.ts` 自己登记，正文在 `apps/local-host/methods/`、`modules/shelf/methods/`；技能目录列为宿主自带内容（`host:<owner>`，默认仅手动）；角色装配与单次指令按 `SkillRef` 引用 |
-| 当前范围的目录与读取 | apps/local-host 的 Agent definitions | `system.skills` 的目录、导入、已知答案、试用与来源动作，每次投影安装、声明与授权；manual 只认宿主冻结点名 |
+| 平台模块的场景方法 | 各平台模块（个人助理、Shelf） | 主人在 `apps/local-host/src/agent-definitions/host-methods.ts` 自己登记，正文在 `apps/local-host/methods/`、`modules/shelf/methods/`；技能目录列为宿主自带内容（`host:<owner>`，默认仅手动）；角色、场景装配与单次指令按 `SkillRef` 引用 |
+| 当前范围的目录与读取 | apps/local-host 的 Agent definitions | `system.skills` 的目录、导入、已知答案、试用与来源动作，每次投影安装、声明与授权；仅手动允许本轮点名及宿主冻结的角色、场景引用。停用和本轮禁用优先于装配 |
+| 场景选用的技能 | apps/local-host 的 Agent definitions | `home/home.db` 的 `skill_scene_bindings` 保存场景、范围、技能引用与版本。`skills.scenes.set` 校验后写入。分区可继承全局、清空或独立设置，只有当前可用的场景参与装配 |
 | 技能自动/仅手动状态、接受后的使用记录 | apps/local-host 的 Agent definitions | `<Home>/home/home.db`（`AGENT_DEFINITIONS_HOME_TABLES`，幂等建表无版本升级段）的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage`；用户 2026-12-11 裁定，推翻 R22；设置按分区（含个人空间）优先、本人 `home` 次之、包默认值最后，使用记录按调用分区记；卸载删除状态、保留历史 |
 | 随系统自带的技能包 | 宿主构建产物 | `plugins/content/<包>/pack-content.json` 写 `system.default_state`（第 113 批 SLIM-09 统一归入 `plugins/content/`）；构建产物 `apps/local-host/dist/system-skills/`；不安装，和安装包共用同一目录。`plugin-development` 包的正文由 `skills/` 经 `skill-sources.json` 在构建时生成，正文只在 `skills/` 改 |
 | 自己写的技能 | 每范围一个内容包 | 两个固定 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS.project`／`.home`，`packages/contracts/src/services/skills.ts`）；正文与声明在内容包，`skill_settings` 只存状态；认主只看 UUID，谁能修改由统一权限服务的 `asset:edit:skill:<id>` 决定（本人可以，Agent 与插件不能） |
@@ -232,7 +233,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。提示词与角色指令正文归独立横向包 `horizontal/prompts`（[决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)），系统自带技能包在 `plugins/content`；技能目录不在那里。
 
-## 能力包
+## AI 能力目录
 
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
@@ -246,10 +247,10 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 打开的页面上「什么在等你」 | `apps/workbench/src/browser/attention-store.ts` | 每次 `/api/attention` 的回答留一份，底栏、事项页、通知清单和右侧的批准卡都从这里读 |
 | 任务为哪个事件办 | 任务的主人（用 `defineTaskServesAction` 写的部分，`placement_relation` 关联 `serves`） | 主人自己的记录。带 `to` 时 `mainline.place` 只按声明找到主人并让它记下，自己不记；带 `item` 时主线库写自己的装进关系 |
 | 后台任务总表怎样读：按类型发现项目里的任务提供方、逐个现问、核对每一行；命令执行前重读提供方、只认它仍给出的那一条 | `horizontal/mainline` | 不存任何东西，每次由 `background.tasks.read` 现读；任务的事实在各提供方 |
-| 能力包怎样拼：三种包（插件安装、Molis Work 自带、你的角色）、给条目盖来源与所属的包、算包的状态 | `apps/local-host`（`src/kit-catalog.ts`） | 不存任何东西，每次由 `kit.catalog.list` 现算；不建注册表 |
+| 按安装来源、内置项和自建角色归集，计算条目归属与导出范围 | `apps/local-host`（`src/kit-catalog.ts`） | 不存任何东西，每次由 `kit.catalog.list` 现算；不建注册表 |
 | 技能、插件角色条目，提示词条目 | apps/local-host 的 Agent definitions；提示词在 `horizontal/prompts` | 上报动作读同一份登记 |
 | Character 条目 | `modules/characters` | 它自己的上报动作 |
-| 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，几个包声明同一个工具时各自列出；谁真能用由角色的工具名单决定 |
+| 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，多个来源共用一个工具时，工具目录只列一次；谁真能用由角色的工具名单决定 |
 | MCP 条目 | 项目 MCP：`horizontal/agent-host` 的 MCP 库；连接带的：连接器；对外的：对外接入 | 各自的上报动作 |
 | 包头（已安装、停用、已卸载、上次升级） | Plugin Runtime / Host 包存储 | 当前安装记录 |
 | 提示词改写的导出与导回 | `horizontal/prompts`（文件与逐条确认由 apps/local-host 装配） | 本人的改写；导出成 `molis.prompt-overrides` 文件，只给本人，逐条确认后写回同一份改写；本人可选同步该格式的改写 |

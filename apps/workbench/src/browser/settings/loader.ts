@@ -71,6 +71,7 @@ globalThis.molisWorkBindProjectManager = (container = document, address) => {
 };
 
 globalThis.molisWorkBindPluginEnableSettings();
+
 globalThis.molisWorkBindProjectIdentity();
 globalThis.molisWorkBindProjectManager();
 globalThis.molisWorkBindProjectGuidance(document);

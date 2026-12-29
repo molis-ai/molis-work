@@ -3127,6 +3127,13 @@
     "workbench.catalog.notifications.banner": "Banner",
     "workbench.catalog.notifications.later": "Snoozed with “Later”",
     "workbench.catalog.notifications.system": "Desktop app: system notifications off / follows Do Not Disturb",
-    "workbench.catalog.notifications.settings": "Settings › Notifications"
+    "workbench.catalog.notifications.settings": "Settings › Notifications",
+    "workbench.catalog-kit.all-available": "Everything in this kit is available.",
+    "workbench.catalog-kit.disabled-description": "This plugin is disabled. Its Skills, roles, and prompts won’t be used. Re-enabling it restores the previous settings.",
+    "workbench.catalog-kit.assistant-reference": "Molis Work’s built-in personal assistant (referenced here only)",
+    "workbench.catalog-kit.back-to-kit": "Back to “{p}”",
+    "workbench.catalog-kit.mcp-count": "{n} MCP entries",
+    "workbench.catalog-kit.incomplete": "Partially loaded",
+    "workbench.catalog-kit.roles-and-prompts": "Roles and their prompts"
   }
 }

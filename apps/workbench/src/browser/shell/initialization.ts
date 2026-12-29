@@ -364,6 +364,7 @@ export function mountMainlineWidgets(
     route,
     showToast,
     openHome: () => navigation.openSurfaceEntry("home"),
+    beforeSwitch: tw?.saveBeforeItemSwitch,
     menus: barMenus,
     openObject,
     ...(workLine

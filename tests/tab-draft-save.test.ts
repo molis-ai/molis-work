@@ -35,16 +35,44 @@ function setup() {
     const dispose = transition.page(node, save, () => {}, () => events.push("resume " + id));
     return { node, dispose };
   }
-  const places = browserModule("shell/tab-workspace-places", realm).createPlaces({
+  const workspace = {
     ops, state, tabHistory: new Map(), persistHistory() {}, panesEl: { querySelectorAll: () => roots.values() },
     panes: { paneById: () => pane, apply() {}, persist() { events.push("persist"); } },
     strip: { focusActiveTab: () => events.push("focus " + pane.activeTabId) },
     pluginGroups: { close: () => ops.closePluginGroup(state, pane.id, docs) },
     showToast: () => events.push("notice"),
-  });
+  };
+  const places = browserModule("shell/tab-workspace-places", realm).createPlaces(workspace);
+  const leaveItem = () => browserModule("shell/tab-draft-save", realm).beforeTabChange(workspace, null);
   const close = (id: string) => places.closeTabBack(pane.id, id);
-  return { close, ops, state, pane, events, mount, places, document: realm.document };
+  return { close, ops, state, pane, events, mount, places, leaveItem, document: realm.document };
 }
+
+test("MLN-06 switching matters saves both open drafts or leaves both pages in place", async () => {
+  const { leaveItem, ops, state, mount, events } = setup();
+  const a = ops.openItem(state, docs, "A", "Programme"), b = ops.openItem(state, docs, "B", "Travel");
+  let failed = true;
+  mount(a.id, async () => failed);
+  mount(b.id, async () => false);
+  assert.equal(await leaveItem(), false);
+  assert.deepEqual(events, ["resume " + a.id, "resume " + b.id, "notice"]);
+  failed = false;
+  assert.equal(await leaveItem(), true);
+  assert.equal(ops.focused(state).activeTabId, b.id);
+});
+
+test("MLN-06 reopening a matter restores its document and history, not a neighbour's", () => {
+  const data = new Map<string, string>(), storage = { getItem: (key: string) => data.get(key) ?? null };
+  const { loadInitialTabWorkspaceStorage: start } = browserModule("shell/ports", { localStorage: storage, sessionStorage: storage });
+  const keys = start("project", 8);
+  data.set(keys.activeItemStorageKey, "travel");
+  data.set(keys.recordsKey, JSON.stringify({ [docs]: "contract" }));
+  const history = { main: { stack: ["trains", "rooms"], index: 1 } };
+  data.set(keys.itemsStorageKey, JSON.stringify({ travel: { openRecords: { [docs]: "rooms" }, history } }));
+  const next = start("project", 8);
+  assert.equal(next.openRecords[docs], "rooms");
+  assert.deepEqual(next.tabHistory.get("main").stack.join(" "), "trains rooms");
+});
 
 test("PTG-05 close returns focus to the surviving tab after saving, unless the person moved on", async () => {
   for (const result of ["saved", "moved", "failed"]) {

@@ -10,7 +10,7 @@ import {
 import { toastFailure } from "../browser-utils.js";
 import { mountAttention } from "./attention.js";
 import type { Shell } from "./initialization.js";
-import type { Tab, TabOps, Workspace, WorkspaceState } from "./ports.js";
+import { restoreTabHistory, savedOpenRecords, type Tab, type TabOps, type Workspace, type WorkspaceState } from "./ports.js";
 import { placeLayoutMenu } from "./tab-workspace-menus.js";
 
 /** System-owned views share the tab layout without pretending to be installed plugins: the owner named by a
@@ -454,18 +454,8 @@ function restoreWorkItemLayout(
           return null;
         }
       })();
-  workspace.tabHistory.clear();
-  if (savedEntry?.history && typeof savedEntry.history === "object") {
-    for (const [pid, h] of Object.entries(savedEntry.history as Record<string, { stack: string[]; index: number }>)) {
-      if (Array.isArray(h?.stack))
-        workspace.tabHistory.set(pid, {
-          stack: h.stack.slice(-workspace.HISTORY_LIMIT),
-          index: Math.max(-1, Math.min(Number(h.index) || 0, h.stack.length - 1)),
-        });
-    }
-  }
-  workspace.openRecords =
-    savedEntry?.openRecords && typeof savedEntry.openRecords === "object" ? { ...savedEntry.openRecords } : {};
+  restoreTabHistory(workspace.tabHistory, savedEntry?.history, workspace.HISTORY_LIMIT);
+  workspace.openRecords = savedOpenRecords(savedEntry?.openRecords);
   const saved = workspace.panes.readSaved(savedState);
   if (saved) {
     workspace.state = workspace.ops.normalizeLayout(saved);

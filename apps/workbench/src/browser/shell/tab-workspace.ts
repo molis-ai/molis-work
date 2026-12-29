@@ -31,6 +31,7 @@ import {
   type Workspace,
 } from "./ports.js";
 import { createSidePane } from "./side-panel.js";
+import { beforeTabChange } from "./tab-draft-save.js";
 import { bindWorkItemLayouts, createFileHandlers, createScrollMemory, createSystemTabs } from "./system-tabs.js";
 import { bindSash, createDrag } from "./tab-workspace-drag.js";
 import { createMenus, placeLayoutMenu } from "./tab-workspace-menus.js";
@@ -69,14 +70,9 @@ function restoreWorkspaceLayout(
 ) {
   const { ops, panes, places, plugins, placeOf, setDirectory } = workspace;
   try {
-    workspace.openingSource = Boolean(
-      workspace.currentWorkItemId && workspace.readItemLayouts()[workspace.currentWorkItemId]?.openingSource,
-    );
-    const stored =
-      windowLayout?.state ??
-      (workspace.currentWorkItemId
-        ? (workspace.readItemLayouts()[workspace.currentWorkItemId]?.state ?? null)
-        : JSON.parse(localStorage.getItem(workspace.storageKey) || "null"));
+    const item = workspace.currentWorkItemId ? workspace.readItemLayouts()[workspace.currentWorkItemId] : undefined;
+    workspace.openingSource = Boolean(item?.openingSource);
+    const stored = windowLayout?.state ?? (workspace.currentWorkItemId ? item?.state : JSON.parse(localStorage.getItem(workspace.storageKey) || "null"));
     const saved = resetLayout ? null : panes.readSaved(stored);
     if (saved) {
       workspace.state = ops.normalizeLayout(saved);
@@ -534,6 +530,7 @@ function buildTabWorkspaceApi(
   const { ops, panes, places, plugins } = workspace;
   return {
     apply: panes.apply,
+    saveBeforeItemSwitch: () => beforeTabChange(workspace, null),
     returnToTab: places.returnToTab,
     recordRoot: plugins.recordRoot,
     readView: panes.readView,

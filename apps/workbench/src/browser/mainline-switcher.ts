@@ -36,6 +36,7 @@ export interface MainlineSwitcherHost {
   route(path: string): string;
   showToast(message: string | unknown, isError?: boolean): void;
   openHome(): void;
+  beforeSwitch?(): Promise<boolean> | undefined;
   /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
   readonly menus: import("./shell/bar-menus.js").BarMenus;
   openObject(subject: { kind: string; id: string }, beside?: boolean): Promise<boolean>;
@@ -353,6 +354,9 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     const mine: Promise<MainlineViewResponse | null> = readView(emit).then(read => reading && reading !== mine ? reading : read).finally(() => { if (reading === mine) reading = undefined; });
     return reading = mine;
   };
+  // Several choices can wait on the same draft save. Only the last one may switch.
+  let saving: Promise<boolean> | undefined;
+  const saveBeforeSwitch = () => saving ??= host.beforeSwitch?.()?.finally(() => { saving = undefined; });
   /** This window stays with the matter in hand, so nothing moves away from under the person. */
   const readView = async (emit: boolean): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
@@ -363,6 +367,10 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       if (generation !== readGeneration) return view;
       if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
       const firstRead = !hydrated, prev = lastCurrent ?? null, changed = prev !== next.mainline.current, stood = view;
+      if (changed && !firstRead) {
+        const ready = saveBeforeSwitch();
+        if (ready && (!await ready || generation !== readGeneration)) return null;
+      }
       take(next);
       const turned = firstRead ? [] : turnedSince(stood, view); hydrated = true; loadState = "ready"; loadError = null;
       lastCurrent = next.mainline.current;
@@ -391,6 +399,8 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       return;
     }
     try {
+      const ready = saveBeforeSwitch();
+      if (ready && (!await ready || switchToken !== switchGeneration || prev !== view.mainline.current)) return;
       const firstEntry = Boolean(itemId && !visited.has(itemId));
       await api("/api/mainline/switch", { item_id: itemId });
       if (switchToken !== switchGeneration) return;

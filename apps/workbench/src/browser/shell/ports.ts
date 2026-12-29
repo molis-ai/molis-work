@@ -585,6 +585,22 @@ export function collapseSurfaceStage(topLevelSurface: (plugin: string) => HTMLEl
   });
 }
 
+/** A restored window and an in-window switch read the same per-item records and history. */
+export function savedOpenRecords(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1]));
+}
+
+export function restoreTabHistory(history: Workspace["tabHistory"], value: unknown, limit: number) {
+  history.clear();
+  if (!isRecord(value)) return;
+  for (const [paneId, entry] of Object.entries(value)) {
+    if (!isRecord(entry) || !Array.isArray(entry.stack)) continue;
+    const stack = entry.stack.filter((id): id is string => typeof id === "string").slice(-limit);
+    if (stack.length) history.set(paneId, { stack, index: Math.max(-1, Math.min(Number(entry.index) || 0, stack.length - 1)) });
+  }
+}
+
 export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: number) {
   const storageKey = "molis-work-tab-workspace:" + (projectId || "board");
   const itemsStorageKey = storageKey + ":by-item";
@@ -621,33 +637,15 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
           return null;
         }
       })();
+  const item = currentWorkItemId ? readItemLayouts()[currentWorkItemId] : undefined;
+  const tabHistory: Workspace["tabHistory"] = new Map();
   let openRecords: Record<string, string> = {};
   try {
-    const saved = JSON.parse(localStorage.getItem(recordsKey) || "{}");
-    if (isRecord(saved))
-      openRecords = Object.fromEntries(
-        Object.entries(saved as Record<string, string>).filter(([, id]) => typeof id === "string" && id),
-      );
-  } catch {
-    /* Ignore unavailable or corrupt open-record storage. */
-  }
-  const tabHistory: Workspace["tabHistory"] = new Map();
+    openRecords = savedOpenRecords(currentWorkItemId ? item?.openRecords : JSON.parse(localStorage.getItem(recordsKey) || "{}"));
+  } catch { /* Ignore unavailable or corrupt open-record storage. */ }
   try {
-    const saved = JSON.parse(sessionStorage.getItem(historyKey) || "null") as Record<
-      string,
-      { stack: string[]; index: number }
-    >;
-    if (saved && typeof saved === "object")
-      for (const [paneId, entry] of Object.entries(saved)) {
-        const stack = Array.isArray(entry?.stack)
-          ? entry.stack.filter((id) => typeof id === "string").slice(-historyLimit)
-          : [];
-        if (stack.length)
-          tabHistory.set(paneId, { stack, index: Math.max(-1, Math.min(Number(entry.index) || 0, stack.length - 1)) });
-      }
-  } catch {
-    /* Ignore unavailable or corrupt session tab history. */
-  }
+    restoreTabHistory(tabHistory, currentWorkItemId ? item?.history : JSON.parse(sessionStorage.getItem(historyKey) || "null"), historyLimit);
+  } catch { /* Ignore unavailable or corrupt session tab history. */ }
   return {
     storageKey,
     itemsStorageKey,

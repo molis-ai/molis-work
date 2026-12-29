@@ -2517,30 +2517,78 @@ test("knowledge picker does not fake 'nothing found' on load failure and preserv
   assert.ok(list.querySelector(".knowledge-picker-empty"));
 });
 
-function mainlinePanel() {
+function mainlinePanel(beforeSwitch?: () => Promise<boolean>) {
   doc.body.innerHTML = '<div data-project-panel><div data-project-matters></div></div>';
   const slot = doc.querySelector("[data-project-matters]")!;
   const warnings: unknown[] = [];
   let openMenu!: () => void;
   const mount = () => mountMainlineSwitcher({
+    beforeSwitch,
     projectId: "p-1", route: p => p, showToast: message => warnings.push(message), openHome() {}, openObject: async () => true,
     menus: { close() {}, open() {}, on: (_name: string, handlers: { opened: () => void }) => { openMenu = handlers.opened; } } as never,
   })!;
   return { slot, mount, warnings, openMenu: () => openMenu() };
 }
 
+function launchView(current: string | null, removed = false) {
+  const items = [{ item_id: "i1", name: "Launch", source: null }, { item_id: "i2", name: "Meeting", source: null }].slice(removed ? 1 : 0);
+  return {
+    mainline: { revision: "1", current, items, groups: [{ group_id: "g1", name: "Now", items: items.map(({ item_id }) => ({ item_id, pinned: false })) }], recent: [], completed: [], completed_total: 0, orders: [] },
+    resolved: Object.fromEntries(items.map(item => [item.item_id, { state: "ok", title: item.name }])),
+    counts: { items: {}, groups: {} },
+    sources: [],
+    task_items: {}, subject_items: {},
+  };
+}
+
+test("MLN-06 a switch waits for drafts, stays on failure and keeps the last choice on retry", async () => {
+  let ready = Promise.withResolvers<boolean>(), current: string | null = null, saves = 0, removed = false;
+  const calls: unknown[] = [];
+  const { mount } = mainlinePanel(() => { saves++; return ready.promise; });
+  requestHandler = async (path, init) => {
+    if (path === "/api/mainline/switch") {
+      calls.push(init?.body);
+      current = (init?.body as { item_id: string }).item_id;
+    }
+    return launchView(current, removed);
+  };
+  const menu = mount();
+  await menu.refresh(false);
+  const first = menu.switchTo("i1");
+  assert.deepEqual(calls, []);
+  ready.resolve(false);
+  await first;
+  assert.deepEqual(calls, []);
+  assert.equal(menu.current(), null);
+  ready = Promise.withResolvers<boolean>();
+  const wait = Promise.all([menu.switchTo("i2"), menu.switchTo("i1")]);
+  ready.resolve(true);
+  await wait;
+  assert.equal(saves, 2);
+  assert.deepEqual(calls, [{ item_id: "i1" }]);
+  assert.equal(menu.current(), "i1");
+  current = "i2";
+  await menu.refresh();
+  assert.equal(menu.current(), "i1", "MLN-29 another window cannot switch this one away");
+  assert.equal(saves, 2);
+  removed = true;
+  ready = Promise.withResolvers<boolean>();
+  ready.resolve(false);
+  await menu.refresh();
+  assert.equal(menu.current(), "i1", "do not dispose an unsaved draft when the old item disappears");
+  ready = Promise.withResolvers<boolean>();
+  ready.resolve(true);
+  await menu.refresh();
+  assert.equal(menu.current(), "i2");
+  assert.equal(calls.length, 1);
+});
+
 test("mainline switcher surfaces refresh error without wiping hydrated items", async () => {
   const { slot, mount } = mainlinePanel();
   let mode: "fail" | "ok" = "fail";
   requestHandler = async () => {
     if (mode === "fail") throw makeError("mainline offline", { callId: "call-ml-1" });
-    return {
-      mainline: { revision: "1", current: null, items: [{ item_id: "i1", name: "Launch", source: null }], groups: [{ group_id: "g1", name: "Now", items: [{ item_id: "i1", pinned: false }] }], recent: [], completed: [], completed_total: 0, orders: [] },
-      resolved: { i1: { state: "ok", title: "Launch" } },
-      counts: { items: {}, groups: {} },
-      sources: [],
-      task_items: {}, subject_items: {},
-    };
+    return launchView(null);
   };
 
   const switcher = mount();

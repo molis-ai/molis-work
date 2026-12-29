@@ -39,17 +39,20 @@ export async function saveClosingPages(getState: () => Layout, roots: HTMLElemen
 
 // Preview the same pure tab operation. A move can keep a live page, drop a duplicate, or take
 // a plugin's loose tabs with it. Do not ask retained pages to write or guess which copy survives.
-export function beforeTabChange(workspace: Host, change: (state: WorkspaceState) => void, reopen?: string) {
+export function beforeTabChange(workspace: Host, change: ((state: WorkspaceState) => void) | null, reopen?: string) {
   if (!globalThis.molisWorkAccountTransition) return;
   const { state } = workspace;
-  const after = structuredClone(state);
-  change(after);
   const keys = (layout: WorkspaceState) => new Set([
     ...layout.panes.flatMap(pane => [pane.id + ":view", ...pane.tabs.map(tab => tab.id)]),
     ...layout.side.blocks.map(tab => tab.id),
   ]);
   const removed = keys(state);
-  for (const id of keys(after)) if (id !== reopen) removed.delete(id);
+  // Switching work items replaces the entire layout, including side pages.
+  if (change) {
+    const after = structuredClone(state);
+    change(after);
+    for (const id of keys(after)) if (id !== reopen) removed.delete(id);
+  }
   if (!removed.size) return;
   const roots = [...workspace.panesEl.querySelectorAll<HTMLElement>("[data-tab-pane-body] > [data-pane-tab]")]
     .filter(node => removed.has(node.dataset.paneTab!));

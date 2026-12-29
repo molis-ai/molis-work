@@ -76,7 +76,7 @@ function buildConflictRow(ctx: SyncCtx, collection: Collection, item: Conflict) 
     row.append(b);
     return row;
   }
-  row.append(ctx.dialogViews.button("workbench.settings-sync.compare-versions", () => ctx.compare(collection, item)));
+  row.append(ctx.dialogViews.button("workbench.settings-sync.compare-versions", () => ctx.compare(collection, item, row)));
   return row;
 }
 
@@ -231,22 +231,22 @@ function renderRetainedHistory(ctx: SyncCtx, data: Available) {
       node("span", "", collection.title),
       ctx.dialogViews.button("workbench.settings-sync.cloud-history", () => ctx.cloudHistory(collection)),
       ctx.dialogViews.button("workbench.settings-sync.local-history", async () => {
-        const space = ctx.page.space();
+        const current = ctx.dialogViews.beginRead(entry);
         try {
           const response = await ctx.request<{ items: SyncRecoveryRecord[] }>(
             "/recoveries?namespace=" + encodeURIComponent(namespace(collection.selection)),
           );
-          if (!ctx.root.isConnected || ctx.page.space() !== space) return;
+          if (!current()) return;
           const body = node("div", "");
           const problem = node("p", "settings-form-error", null, { role: "alert", hidden: true });
           body.append(problem);
           if (!response.items.length) body.append(node("p", "settings-muted", readText("workbench.settings-sync.no-retained-versions")));
           for (const item of response.items) {
-            body.append(node("p", "", item.key), ctx.dialogViews.button("workbench.settings-sync.view-restore", () => ctx.compare(collection, item, true, problem)));
+            body.append(node("p", "", item.key), ctx.dialogViews.button("workbench.settings-sync.view-restore", () => ctx.compare(collection, item, body, true, problem)));
           }
           ctx.dialogViews.sheet("workbench.settings-sync.local-history", body, []);
         } catch (failure) {
-          if (!ctx.root.isConnected || ctx.page.space() !== space) return;
+          if (!current()) return;
           ctx.error.hidden = false;
           molisWorkRequest.show(ctx.error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
         }

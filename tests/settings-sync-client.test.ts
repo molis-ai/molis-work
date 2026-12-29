@@ -216,6 +216,70 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   assert.equal(docListeners.get('visibilitychange')?.size ?? 0, 0);
 });
 
+function syncDialogs() {
+  const opened: Element[] = [];
+  class DialogElement extends Element {
+    constructor(readonly tag: string) { super(); }
+    showModal() { opened.push(this); }
+    close() { this.listeners.get('close')!(); }
+    remove() { this.isConnected = false; }
+    focus() {}
+    querySelectorAll(tag: string) {
+      return this.children.filter(child => child instanceof DialogElement && child.tag === tag);
+    }
+  }
+  const find = (el: Element, label: string): Element | undefined =>
+    el.textContent === label ? el : el.children.map(child => find(child, label)).find(Boolean);
+  const realm = {
+    document: { body: new Element(), createElement: (tag: string) => new DialogElement(tag), querySelector: () => null, addEventListener() {} },
+    MutationObserver: class { disconnect() {} }, crypto, numberArg, URLSearchParams,
+    molisBusy: (_button: Element, work: () => Promise<void>) => work(),
+  };
+  return { opened, find, realm };
+}
+
+test('PCSYNC-16 a late conflict comparison never covers the chosen version or reopens on cancel', async () => {
+  const text = pageText('en');
+  const selection = { plugin_uuid: 'notes', collection_id: 'items' };
+  const collection = { selection, title: 'Notes', pending: 0, decisionCount: 2, waitingCount: 0,
+    conflicts: ['A','B'].map(key => ({ key, title: key, reason: 'changed' })), nextConflict: null };
+  const status = { available: true, device: {}, policy: { spaceId: 's', revision: 1, selections: [selection] },
+    collections: [collection], unavailable: [], progress: { selected: 1, conflicts: 2 } };
+  const compare = (key: string) => ({ key, revision: 3, state: 'observed-' + key, local: 'mine ' + key, remote: 'cloud ' + key });
+  for (const action of ['confirm','cancel','failure']) {
+    const root = Object.assign(new Element(), { querySelectorAll: () => [] });
+    const { opened, find, realm } = syncDialogs();
+    const late = Promise.withResolvers<unknown>();
+    const writes: unknown[] = [];
+    const request = async (path: string, init: { method: string; body?: unknown }) => {
+      if (init.method !== 'GET') writes.push([path, structuredClone(init.body)]);
+      if (!path.startsWith('/api/sync/conflict?')) return status;
+      return new URL(path, 'http://localhost').searchParams.get('key') === 'A' ? late.promise : compare('B');
+    };
+    browserModule('settings/sync/entry', { ...realm, t: { text },
+      molisWorkRequest: Object.assign(request, { show(el: Element, error: Error) { el.textContent = error.message; } }),
+    }).mount(root);
+    await settle();
+    const rows = root.querySelector('[data-sync-conflicts]').children;
+    assert.equal(rows.length, 2);
+    for (const row of rows) find(row, text('workbench.settings-sync.compare-versions'))!.listeners.get('click')!();
+    await settle();
+    assert.ok(find(opened[0]!, 'mine B'));
+    if (action !== 'confirm') find(opened[0]!, text('common.control.cancel'))!.listeners.get('click')!();
+    if (action === 'failure') late.reject(new Error('A failed'));
+    else late.resolve(compare('A'));
+    await settle();
+    if (action === 'confirm') find(opened.at(-1)!, text('workbench.settings-sync.keep-local-version'))!.listeners.get('click')!();
+    await settle();
+    assert.deepEqual(writes, action === 'confirm' ? [['/api/sync/resolve', {
+      namespace: JSON.stringify(['notes','items']), key: 'B', choice: 'local', revision: 3, state: 'observed-B',
+    }]] : []);
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0]!.isConnected, false);
+    assert.equal(root.querySelector('[data-sync-error]').hidden, true);
+  }
+});
+
 test('PCSYNC-20 a late project list cannot reopen a dismissed trash dialog or replace the latest result', async () => {
   const root = new Element(), text = pageText('en');
   const first = Promise.withResolvers<unknown>(), second = Promise.withResolvers<unknown>();
@@ -230,19 +294,10 @@ test('PCSYNC-20 a late project list cannot reopen a dismissed trash dialog or re
     requests.push(init.method + ' ' + path);
     return replies.shift()!();
   };
-  const opened: Element[] = [];
-  class DialogElement extends Element {
-    showModal() { opened.push(this); }
-    close() { this.listeners.get('close')!(); }
-    remove() { this.isConnected = false; }
-    focus() {}
-  }
-  const find = (el: Element, label: string): Element | undefined =>
-    el.textContent === label ? el : el.children.map(child => find(child, label)).find(Boolean);
+  const { opened, find, realm } = syncDialogs();
   root.getClientRects = () => root.hidden ? [] : [{}];
   browserModule('settings/sync/entry', {
-    document: { body: new Element(), createElement: () => new DialogElement(), querySelector: () => null, addEventListener() {} },
-    MutationObserver: class { disconnect() {} }, crypto, t: { text }, numberArg, URLSearchParams,
+    ...realm, t: { text },
     molisWorkRequest: Object.assign(read, { show(el: Element, error: Error) { el.textContent = error.message; } }),
   }).mount(root);
   await settle();

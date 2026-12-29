@@ -47,7 +47,7 @@ interface Trash {
 
 export function historyViews(
   { root, space, request, act }: SyncPage,
-  { sheet, button, confirmPermanent, appendVersion }: Dialogs,
+  { sheet, button, beginRead, confirmPermanent, appendVersion }: Dialogs,
 ) {
   const readText = globalThis.t.text;
   const historyList = <T, C>(
@@ -119,7 +119,6 @@ export function historyViews(
   };
   const cloudHistory = (collection: Collection) => {
     const ns = namespace(collection.selection);
-    const spaceId = space();
     const query = "?namespace=" + encodeURIComponent(ns);
     const keys = historyList<{ key: string }, string>(
       "workbench.settings-sync-history.cloud-history",
@@ -141,9 +140,10 @@ export function historyViews(
                 row.append(
                   node("span", "", label),
                   button("workbench.settings-sync-history.details", async () => {
+                    const current = beginRead(row);
                     try {
                       const view = await request<VersionDetail>("/history/version" + query + "&key=" + encodeURIComponent(item.key) + "&revision=" + version.revision);
-                      if (!versions.isConnected || space() !== spaceId) return;
+                      if (!current()) return;
                       const body = node("div");
                       body.append(historyKey(view.key));
                       if (view.value === null) {
@@ -177,7 +177,7 @@ export function historyViews(
                       const preview = sheet("workbench.settings-sync-history.cloud-history", body, actions);
                       if (actions.length) preview.querySelector("footer button")!.classList.replace("mw-btn--secondary", "mw-btn--primary");
                     } catch (failure) {
-                      if (versions.isConnected) showSyncError(versions.querySelector<HTMLElement>("[data-sync-history-problem]")!, failure);
+                      if (current()) showSyncError(versions.querySelector<HTMLElement>("[data-sync-history-problem]")!, failure);
                     }
                   }),
                 );
@@ -249,7 +249,7 @@ export function historyViews(
 
 export function bindStorage(
   { root, error, space, request }: SyncPage,
-  { sheet }: Dialogs,
+  { sheet, beginRead }: Dialogs,
   openTrash: ReturnType<typeof historyViews>["openTrash"],
   megabytes: (bytes: number, places: number) => ReturnType<typeof globalThis.numberArg>,
   refresh: () => Promise<void>,
@@ -282,13 +282,15 @@ export function bindStorage(
     }
   });
   root.querySelector<HTMLElement>("[data-sync-trash]")!.addEventListener("click", openTrash);
-  root.querySelector<HTMLElement>("[data-sync-copy-local]")!.addEventListener("click", async () => {
+  const copy = root.querySelector<HTMLElement>("[data-sync-copy-local]")!;
+  copy.addEventListener("click", async () => {
+    const current = beginRead(copy);
     try {
       const spaceId = space();
       const title = "workbench.settings-sync.copy-local-projects";
       const { projects } = await request<{ projects: CopyProject[] }>("/copy/projects");
       const body = node("div");
-      if (!root.isConnected || space() !== spaceId) return;
+      if (!current()) return;
       if (!projects.length) {
         body.append(node("p", "settings-muted", readText("workbench.settings-sync.copy-local-empty")));
         sheet(title, body, []);
@@ -334,7 +336,7 @@ export function bindStorage(
         ],
       ]);
     } catch (failure) {
-      showSyncError(error, failure);
+      if (current()) showSyncError(error, failure);
     }
   });
   return function resetQuota() {

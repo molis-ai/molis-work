@@ -97,6 +97,13 @@ export const showSyncError = (error: HTMLElement, failure: unknown) => {
 };
 
 export function dialogs(root: HTMLElement, error: HTMLElement, space: () => string | undefined) {
+  // Only a person's latest request to open a sheet may still put one in front of them.
+  let latest = 0;
+  const beginRead = (source: HTMLElement) => {
+    const reading = ++latest;
+    const spaceId = space();
+    return () => reading === latest && space() === spaceId && root.isConnected && source.isConnected && source.getClientRects().length > 0;
+  };
   const actionButton = (label: string, run: () => unknown) => {
     const el = node("button", "mw-btn mw-btn--secondary", label, { type: "button" });
     el.addEventListener("click", () => {
@@ -111,6 +118,7 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
   };
   const button = (key: string, run: () => unknown) => actionButton(readText(key), run);
   const sheet = (title: string, body: HTMLElement, actions: Action[], progress?: HTMLElement | null) => {
+    latest++;
     const spaceId = space();
     const dialog = node("dialog", "mw-dialog mw-dialog--form");
     const shell = node("div", "mw-form mw-dialog__shell");
@@ -182,7 +190,7 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
       body.append(expand);
     }
   };
-  return { sheet, button, appendVersion, confirmPermanent };
+  return { sheet, button, beginRead, appendVersion, confirmPermanent };
 }
 export type Dialogs = ReturnType<typeof dialogs>;
 
@@ -192,12 +200,10 @@ interface Project {
   recycled: boolean;
   canChange: boolean;
 }
-export function bindProjects({ root, space, request, error }: SyncPage, { sheet, button }: Dialogs, refresh: () => Promise<void>) {
-  let latest = 0;
+export function bindProjects({ root, space, request, error }: SyncPage, { sheet, button, beginRead }: Dialogs, refresh: () => Promise<void>) {
   root.querySelector<HTMLElement>("[data-sync-projects]")!.addEventListener("click", async () => {
-    const reading = ++latest;
+    const current = beginRead(root);
     const spaceId = space();
-    const current = () => reading === latest && root.isConnected && space() === spaceId && root.getClientRects().length > 0;
     try {
       const response = await request<{ items: Project[] }>("/recycle", undefined, "GET", "/api/settings/projects");
       if (!current()) return;
@@ -475,7 +481,7 @@ function comparisonActions(view: Comparison, collection: Collection, choose: (ch
   return actions;
 }
 
-export function compareVersions({ space, request, root, act, error }: SyncPage, dialogViews: Dialogs) {
+export function compareVersions({ space, request, act, error }: SyncPage, dialogViews: Dialogs) {
   const { sheet } = dialogViews;
   const withConflictProgress = async (progress: HTMLElement, spaceId: string, work: () => Promise<State>) => {
     const control = new AbortController();
@@ -515,13 +521,14 @@ export function compareVersions({ space, request, root, act, error }: SyncPage, 
       stop();
     }
   };
-  return async (collection: Collection, item: { key: string; id?: string }, recovery = false, problem: HTMLElement = error) => {
+  return async (collection: Collection, item: { key: string; id?: string }, source: HTMLElement, recovery = false, problem: HTMLElement = error) => {
+    const current = dialogViews.beginRead(source);
     try {
       const ns = namespace(collection.selection);
       const spaceId = space();
       const path = recovery ? "/recovery?id=" + encodeURIComponent(item.id!) : "/conflict?key=" + encodeURIComponent(item.key);
       const view = await request<Comparison | null>(path + "&namespace=" + encodeURIComponent(ns));
-      if (!root.isConnected || !problem.isConnected || space() !== spaceId) return;
+      if (!current()) return;
       if (!view || view.key !== item.key || (recovery
         ? !("hasRemote" in view) || typeof view.hasRemote !== "boolean" || view.id !== item.id
         : !("state" in view))) {
@@ -550,7 +557,7 @@ export function compareVersions({ space, request, root, act, error }: SyncPage, 
         progress,
       );
     } catch (failure) {
-      if (problem.isConnected) showSyncError(problem, failure);
+      if (current()) showSyncError(problem, failure);
     }
   };
 }

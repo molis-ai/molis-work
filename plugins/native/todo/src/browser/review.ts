@@ -12,17 +12,21 @@ const fieldNames = (): Record<FieldName, string> => ({
 const fieldValue = (page: TodoPage, field: string, value: string | null | undefined): string =>
   value === null || value === undefined || value === "" ? uiText.text("todo.review.empty-value") : field.endsWith("date") ? page.dayLabel(value) : String(value);
 
+/** A copied batch keeps its candidates’ IDs. Its choices and edits belong to that copy alone. */
+export const choiceKey = (batch: TodoBatch, id: string) => JSON.stringify([batch.batch_id, id]);
+
 /** What a candidate's choice is now (made on first sight from the candidate's own preselection). */
-export function choiceFor(page: TodoPage, candidate: TodoCandidate): CandidateChoice {
-  let choice = page.state.choices.get(candidate.candidate_id);
-  if (!choice) { choice = { picked: candidate.selected, edits: {}, accept: new Set(), editing: false }; page.state.choices.set(candidate.candidate_id, choice); }
+export function choiceFor(page: TodoPage, batch: TodoBatch, candidate: TodoCandidate): CandidateChoice {
+  const key = choiceKey(batch, candidate.candidate_id);
+  let choice = page.state.choices.get(key);
+  if (!choice) { choice = { picked: candidate.selected, edits: {}, accept: new Set(), editing: false }; page.state.choices.set(key, choice); }
   return choice;
 }
 
 /** What "apply" would do for the kept candidates, in words. */
 export function applyLabel(page: TodoPage, batch: TodoBatch): string {
   const counts: Record<ApplyAction, number> = { add: 0, merge: 0, update: 0, complete: 0, reopen: 0 };
-  for (const candidate of batch.candidates) if (!candidate.decision && choiceFor(page, candidate).picked) counts[actionFor(candidate)] += 1;
+  for (const candidate of batch.candidates) if (!candidate.decision && choiceFor(page, batch, candidate).picked) counts[actionFor(candidate)] += 1;
   const parts: string[] = [];
   if (counts.add) parts.push(uiText.text("todo.review.apply-add", { count: counts.add }));
   if (counts.merge) parts.push(uiText.text("todo.review.apply-merge", { count: counts.merge }));
@@ -34,8 +38,8 @@ export function applyLabel(page: TodoPage, batch: TodoBatch): string {
 
 /** The decisions for the candidates the person kept, with their edits and accepted protected fields. */
 export function keptDecisions(page: TodoPage, batch: TodoBatch): CandidateDecision[] {
-  return batch.candidates.filter(candidate => !candidate.decision && choiceFor(page, candidate).picked).map(candidate => {
-    const choice = choiceFor(page, candidate);
+  return batch.candidates.filter(candidate => !candidate.decision && choiceFor(page, batch, candidate).picked).map(candidate => {
+    const choice = choiceFor(page, batch, candidate);
     const decision: CandidateDecision = { candidate_id: candidate.candidate_id, action: actionFor(candidate) };
     if (Object.keys(choice.edits).length) decision.edits = choice.edits;
     if (choice.accept.size) decision.accept_protected = [...choice.accept];
@@ -76,7 +80,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   const decidedAs: Record<string, string> = {
     added: uiText.text("todo.review.done-added"), merged: uiText.text("todo.review.done-merged"), updated: uiText.text("todo.review.done-updated"), ignored: uiText.text("todo.review.done-ignored"),
   };
-  const choice = choiceFor(page, candidate), row = make("article", "todo-candidate");
+  const choice = choiceFor(page, batch, candidate), row = make("article", "todo-candidate");
   row.dataset.todoCandidate = candidate.candidate_id;
   if (candidate.decision) row.setAttribute("data-dimmed", "");
   const pick = make("input", "mw-check");
@@ -193,7 +197,7 @@ function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   apply.type = "button";
   apply.dataset.todoApply = batch.batch_id;
   apply.disabled = !label;
-  const rest = batch.candidates.filter(candidate => !candidate.decision && !choiceFor(page, candidate).picked).length;
+  const rest = batch.candidates.filter(candidate => !candidate.decision && !choiceFor(page, batch, candidate).picked).length;
   const ignoreRest = make("button", "mw-btn mw-btn--ghost", uiText.text("todo.review.ignore-rest", { count: rest }));
   ignoreRest.type = "button";
   ignoreRest.dataset.todoIgnoreRest = batch.batch_id;

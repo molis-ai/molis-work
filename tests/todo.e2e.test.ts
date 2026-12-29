@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { TODO_ACTION_PERMISSIONS, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { TODO_ACTION_PERMISSIONS, TODO_BATCH_SUBJECT_KIND, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -528,6 +529,50 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   await click("[data-todo-ignore-rest]");
   await waitFor(`document.querySelector('[data-todo-review]').textContent.includes(${JSON.stringify(zh("todo.review.none-title"))})`);
   assert.equal(items().length, 2);
+});
+
+test("Copied Todo batches keep edits, choices and Ignore on the batch the person selected", { timeout: 120_000 }, async t => {
+  const answer = JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title: "Check totals",
+    owner: { who: "Lee", stated: true }, evidence: [{ material: 1, excerpt: "Check totals" }] }] });
+  const browser = await openGoalBrowser(t, "user", undefined, async () => answer, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
+  assert.ok(projectId && localHost);
+  const project = molisWorkHostProjectReference({ databasePath, projectId });
+  const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
+  const { batch } = await user.invoke(todoOrganizeActions.extract, { materials: [{ title: "Mail", text: "Check totals" }] });
+  const kind = TODO_BATCH_SUBJECT_KIND;
+  const { record } = await user.invoke(todoActions.placementExport, { subject: { kind, id: batch.batch_id } });
+  const copy = await user.invoke(todoActions.placementPut, { kind, record, request_id: "review-copy" });
+  assert.notEqual(copy.subject.id, batch.batch_id);
+
+  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
+  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
+  const open = '[data-work-surface-open="' + plugin + '"]';
+  await browser.waitFor("document.querySelector(" + JSON.stringify(open) + ")");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== plugin) await browser.click("[data-plugin-strip] " + open);
+  await waitFor("!document.querySelector('[data-todo-view=review]').hidden");
+  await click("[data-todo-view=review]");
+  await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 2");
+  // The batches have identical creation times. Use the displayed order to target the second copy.
+  const order = await evaluate<string[]>("[...document.querySelectorAll('[data-todo-batch-review]')].map(section => section.dataset.todoBatchReview)");
+  const section = (index: number) => '[data-todo-batch-review="' + order[index] + '"] ';
+  await click(section(1) + "[data-todo-pick-candidate]");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-pick-candidate]')].map(box => box.checked)"), [true, false]);
+
+  await click(section(0) + "[data-todo-candidate-edit-toggle]");
+  await waitFor("document.querySelector('[data-todo-candidate-field=title]')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-todo-candidate-field=title]').length"), 1);
+  await evaluate("(() => { const title = document.querySelector('[data-todo-candidate-field=title]'); title.value = 'Check invoices'; title.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  await click(section(1) + "[data-todo-candidate-ignore]");
+  await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 1");
+  const read = async (index: number) => (await user.invoke(todoOrganizeActions.get, { id: order[index]! })).batch.candidates[0]!.decision;
+  assert.equal((await read(1))?.action, "ignored");
+  assert.equal(await read(0), null);
+  await click(section(0) + "[data-todo-apply]");
+  await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 0");
+  const saved = await user.invoke(todoActions.get, { id: (await read(0))!.item_id! });
+  assert.equal(saved.item.title, "Check invoices");
 });
 
 // Frontend flow walk V-4: the tab strip scrolls sideways to keep the chosen view in sight, and only the strip. Opening one organize

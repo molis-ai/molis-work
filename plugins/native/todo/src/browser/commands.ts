@@ -2,13 +2,13 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { TodoBatch } from "../contract.js";
 import { laterOptions } from "./list-rows.js";
 import { arrive, closeMenu, undoOf, type ApplyPayload, type CandidateDecision, type ItemPayload, type RevertPayload, type TodoPage } from "./page.js";
-import { applyLabel, choiceFor, keptDecisions } from "./review.js";
+import { applyLabel, choiceFor, choiceKey, keptDecisions } from "./review.js";
 
 const uiText = globalThis.t;
 
 async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDecision[], text: string): Promise<void> {
   const payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions });
-  for (const decision of decisions) page.state.choices.delete(decision.candidate_id);
+  for (const decision of decisions) page.state.choices.delete(choiceKey(batch, decision.candidate_id));
   await page.load();
   page.showNote(text, { undo: { batch_id: payload.change_batch_id } });
 }
@@ -67,9 +67,9 @@ const listControls: Command = async (page, button) => {
 const reviewControls: Command = async (page, button) => {
   const { state } = page, data = button.dataset;
   const candidateId = data.todoCandidateIgnore || data.todoCandidateEditToggle || data.todoCandidateSuggest || data.candidate;
-  const owner = candidateId ? page.candidateOf(candidateId) : null;
+  const owner = candidateId ? page.candidateOf(button, candidateId) : null;
   if (owner && candidateId) {
-    const { batch, candidate } = owner, choice = choiceFor(page, candidate);
+    const { batch, candidate } = owner, choice = choiceFor(page, batch, candidate);
     if (data.todoCandidateIgnore) { await decide(page, batch, [{ candidate_id: candidateId, action: "ignore" }], uiText.text("todo.note.ignored-one", { title: candidate.title })); return true; }
     if (data.todoCandidateEditToggle) { choice.editing = !choice.editing; page.renderReview(); return true; }
     if (data.todoCandidateSuggest) { choice.edits.planned_date = candidate.suggested_date; page.renderReview(); return true; }
@@ -84,7 +84,7 @@ const reviewControls: Command = async (page, button) => {
     return true;
   }
   if (data.todoIgnoreRest) {
-    const rest = batch.candidates.filter(candidate => !candidate.decision && !choiceFor(page, candidate).picked);
+    const rest = batch.candidates.filter(candidate => !candidate.decision && !choiceFor(page, batch, candidate).picked);
     await decide(page, batch, rest.map(candidate => ({ candidate_id: candidate.candidate_id, action: "ignore" })), uiText.text("todo.note.ignored-many", { count: rest.length }));
     return true;
   }

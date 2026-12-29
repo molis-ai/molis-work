@@ -56,18 +56,18 @@ export function listen(page: TodoPage): void {
     const target = targetElement(event);
     if (!target) return;
     const pickCandidate = target.closest<HTMLInputElement>("[data-todo-pick-candidate]");
-    if (pickCandidate) { const found = page.candidateOf(pickCandidate.dataset.todoPickCandidate ?? ""); if (found) { choiceFor(page, found.candidate).picked = pickCandidate.checked; page.renderReview(); } return; }
+    if (pickCandidate) { const found = page.candidateOf(pickCandidate, pickCandidate.dataset.todoPickCandidate ?? ""); if (found) { choiceFor(page, found.batch, found.candidate).picked = pickCandidate.checked; page.renderReview(); } return; }
     const accept = target.closest<HTMLInputElement>("[data-todo-accept-protected]");
     if (accept) {
-      const found = page.candidateOf(accept.dataset.todoAcceptProtected ?? "");
-      if (found) { const choice = choiceFor(page, found.candidate); if (accept.checked) choice.accept.add(accept.dataset.field ?? ""); else choice.accept.delete(accept.dataset.field ?? ""); }
+      const found = page.candidateOf(accept, accept.dataset.todoAcceptProtected ?? "");
+      if (found) { const choice = choiceFor(page, found.batch, found.candidate); if (accept.checked) choice.accept.add(accept.dataset.field ?? ""); else choice.accept.delete(accept.dataset.field ?? ""); }
       return;
     }
     const candidateField = target.closest<HTMLInputElement>("[data-todo-candidate-field]");
     if (candidateField) {
-      const found = page.candidateOf(candidateField.dataset.candidate ?? "");
+      const found = page.candidateOf(candidateField, candidateField.dataset.candidate ?? "");
       if (found) {
-        const choice = choiceFor(page, found.candidate), name = candidateField.dataset.todoCandidateField ?? "", value = candidateField.value.trim();
+        const choice = choiceFor(page, found.batch, found.candidate), name = candidateField.dataset.todoCandidateField ?? "", value = candidateField.value.trim();
         choice.edits[name] = name === "title" ? value || undefined : value || null;
         if (choice.edits.title === undefined) delete choice.edits.title;
       }

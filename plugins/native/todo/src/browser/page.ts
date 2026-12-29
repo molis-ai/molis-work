@@ -75,7 +75,7 @@ export interface TodoPage {
   openRepeat(item: TodoItem, back: string): Promise<void>; openNudge(person: TodoWaitingPerson): Promise<void>;
   setBusy(value: boolean): void; renderQuick(): void; paintSave(): void; loadWorks(item: TodoItem, signal?: AbortSignal): Promise<void>;
   post<T = ItemPayload>(item: TodoItem, tail: string, body?: Record<string, unknown>): Promise<T>;
-  candidateOf(id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
+  candidateOf(control: Element, id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
   queueSave(name: string): void; paintOtherEdits(): void; material(item: TodoItem): { title: string; text: string };
   paintDraft(): void; closePop(focusBack?: boolean): void; popClick(target: Element): boolean;
   runBatch(change: Record<string, unknown>, doneText: (count: number) => string): Promise<void>;
@@ -235,9 +235,11 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     bench.setAttribute("data-assistant-context", JSON.stringify(context));
   };
   const request = todoRequest(host, (item) => page.tellAssistant("change", item));
-  const candidateOf = (id: string): { batch: TodoBatch; candidate: TodoCandidate } | null => {
-    for (const batch of state.batches) { const candidate = batch.candidates.find(entry => entry.candidate_id === id); if (candidate) return { batch, candidate }; }
-    return null;
+  const candidateOf: TodoPage["candidateOf"] = (control, id) => {
+    const batchId = control.closest<HTMLElement>("[data-todo-batch-review]")?.dataset.todoBatchReview;
+    const batch = state.batches.find(entry => entry.batch_id === batchId);
+    const candidate = batch?.candidates.find(entry => entry.candidate_id === id);
+    return batch && candidate ? { batch, candidate } : null;
   };
   const page = {
     settled: afterPress(target => [el.rowsEl, el.remindersBox, el.reviewEl].some(part => part.contains(target)), host.scope.signal),

@@ -8271,7 +8271,7 @@
     "workbench.knowledge-detail.reads-cannot-be-loaded-right-now": "暂时无法加载读取记录。",
     "workbench.knowledge-detail.save-card": "保存卡片",
     "workbench.knowledge-detail.saved": "已保存",
-    "workbench.knowledge-detail.saved-with-draft": "已保存提交的内容。之后的修改尚未保存。",
+    "workbench.knowledge-detail.saved-with-draft": "已保存本次提交的内容。之后的修改仍需保存。",
     "workbench.knowledge-detail.section-notes-count": "分节摘要（{count} 节）",
     "workbench.knowledge-detail.suggestion-adopted": "已采用建议。下次整理时，AI 可更新这一项。",
     "workbench.knowledge-detail.title": "标题",

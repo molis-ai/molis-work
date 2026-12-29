@@ -64,11 +64,11 @@ type EditorConfig = {
   onChange: () => void;
   onCreateFromAi(input: { title: string; text: string; request_id: string }, current: () => boolean): Promise<boolean>;
 };
-async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | Promise<boolean> = () => true) {
+async function mounted(t: TestContext, initial: Doc[], confirm: () => boolean | Promise<boolean> = () => true, project = "A") {
   const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [], templates: Record<string, unknown>[] = [];
   let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0, disposed = 0;
-  const runtime = { project: "A", beforeConfirm: async () => {} };
+  const runtime = { project, beforeConfirm: async () => {} };
   // Disposing a page must release its editor without deleting its draft.
   const lifetime = fakeLifetime({ close() { assert.fail("the page registered a closing action"); } });
   const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, window: (globalThis as { window?: unknown }).window };
@@ -602,6 +602,122 @@ test("a second press of 「新建文档」 before the first is answered makes no
     await page.write({ title: "第一次协作" }, false);
     assert.equal(page.justCreated(), false, "the shortcut disappears before autosave, even when only the title changed");
   } finally { page.restore(); }
+});
+
+async function templatePage(t: TestContext) {
+  const template = { ...existing("T", "我的模板", text("模板内容")), template_key: "tpl" };
+  const page = await mounted(t, [existing("A", "手头的稿子", text("正文")), template], undefined, "personal");
+  page.templates.push({ id: "T", template_key: "tpl", source: "saved", title: template.title, summary: "模板内容", ordinal: 0, is_default: true });
+  const dialog = Object.assign(page.parts.get("[data-pages-template-dialog]")!, { open: false });
+  const status = element(), list = element();
+  page.parts.set("[data-pages-template-list]", list);
+  dialog.querySelector = selector => selector === "[data-pages-template-status]" ? status : list;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  const open = () => page.fire(click("[data-pages-templates]"));
+  const edit = () => page.fire(click("[data-template-edit]", { templateEdit: template.id }));
+  return { ...page, template, dialog, status, list, open, edit };
+}
+
+for (const action of ["edit", "new", "created"]) {
+  test(`a delayed template ${action} leaves a later document and its unsaved typing in place`, async t => {
+    const page = await templatePage(t);
+    const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const receipts: string[] = [];
+    try {
+      if (action === "edit") await page.open();
+      const request = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const response = await request(url, init);
+        if (String(url).endsWith(action === "edit" ? "/pages/T" : action === "new" ? "/pages/templates" : "/pages")) {
+          ready.resolve(); await resume.promise;
+        }
+        return response;
+      };
+      window.addEventListener("molis:placement-result", event => { receipts.push((event as CustomEvent).detail.object.id); });
+      const pending = action === "edit" ? page.edit() : page.fire(click("[data-pages-new]"));
+      await ready.promise;
+      await page.fire(click("button[data-page-id]", { pageId: "A" }));
+      await page.write({ title: "继续写", body: text("尚未保存") }, false);
+      resume.resolve();
+      await pending;
+      assert.equal(page.context()?.object?.id, "A");
+      assert.equal(page.titleInput.value, "继续写");
+      assert.deepEqual(page.editor(), text("尚未保存"));
+      assert.equal(page.store.get("A")?.title, "手头的稿子");
+      assert.deepEqual(receipts, action === "edit" ? [] : ["N1"]);
+      assert.equal(page.store.size, action === "edit" ? 2 : 3);
+      if (action !== "edit") assert.deepEqual(page.store.get("N1")?.body, text("模板正文"));
+      await page.write({});
+      assert.deepEqual(page.store.get("A")?.body, text("尚未保存"));
+    } finally { resume.resolve(); page.restore(); }
+  });
+}
+
+test("a delayed template edit respects a return to the list, then a fresh request can open it", async t => {
+  const page = await templatePage(t);
+  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  try {
+    await page.open();
+    const request = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/pages/T")) { ready.resolve(); await resume.promise; }
+      return request(url, init);
+    };
+    const opening = page.edit();
+    await ready.promise;
+    await page.workbenchSelectsNothing(true);
+    resume.resolve();
+    await opening;
+    assert.equal(page.editorOpen(), false);
+    await page.open();
+    await page.edit();
+    assert.equal(page.context()?.object?.id, "T");
+    assert.deepEqual(page.editor(), page.template.body);
+  } finally { resume.resolve(); page.restore(); }
+});
+
+test("a delayed template edit failure does not put its error on a different document", async t => {
+  const page = await templatePage(t);
+  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  try {
+    await page.open();
+    const request = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (!String(url).endsWith("/pages/T")) return request(url, init);
+      ready.resolve(); await resume.promise;
+      return json({ error: "无法加载" }, 503);
+    };
+    const opening = page.edit();
+    await ready.promise;
+    await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    resume.resolve(); await opening;
+    assert.equal(page.context()?.object?.id, "A");
+    assert.equal(page.note.textContent, "");
+  } finally { resume.resolve(); page.restore(); }
+});
+
+for (const moved of [false, true]) test(`a delayed template warning stays with the blank document after navigation=${moved}`, async t => {
+  const page = await templatePage(t);
+  const request = globalThis.fetch, release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  const notices: string[] = [];
+  window.addEventListener("molis:placement-result", event => { notices.push((event as CustomEvent).detail.note); });
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).endsWith("/pages/templates")) return request(url, init);
+    started.resolve(); await release.promise;
+    return json({ items: [], next_cursor: null, unreadable: 1, default_missing: true });
+  };
+  try {
+    const pending = page.fire(click("[data-pages-new]"));
+    await started.promise;
+    if (moved) await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    release.resolve(); await pending;
+    const warning = zh("pages.template.unreadable-blank");
+    assert.equal(page.context()?.object?.id, moved ? "A" : "N1");
+    assert.deepEqual(page.store.get("N1")?.body, EMPTY);
+    assert.equal(page.note.textContent, moved ? "" : warning);
+    if (moved) assert.deepEqual(notices, [warning]);
+  } finally { release.resolve(); page.restore(); }
 });
 
 test("「设为默认」 pressed twice goes out once, and a refusal is said in the window, or on the page when the window was closed meanwhile", async t => {

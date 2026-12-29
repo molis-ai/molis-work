@@ -6,9 +6,8 @@ import { TEMPLATE_CARDS } from "../template-cards.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "../templates.js";
 import { readAllPages, required } from "./dom.js";
 import type { DocumentAnswer } from "./dom.js";
-import { createPage, openDocument, persist, placed } from "./document.js";
+import { beginSelection, createPage, openDocument, persist, placed } from "./document.js";
 import { pageTail } from "./page.js";
-import { showNote } from "./notes.js";
 import type { PagesPage } from "./page.js";
 
 const uiText = globalThis.t;
@@ -64,12 +63,13 @@ export async function newDocument(page: PagesPage, folderId?: string): Promise<v
   const press = `new:${folderId ?? ""}`;
   if (page.sending.has(press)) return;
   page.sending.add(press);
+  const selection = beginSelection(page), project = page.host.projectId();
   try {
     const chosen = (await loadTemplates(page)).find(template => template.is_default);
     const unread = page.defaultTemplateMissing && page.templatesUnreadable > 0;
-    const made = await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
-    // The person's default may be the one that could not be read: a blank page is said to be one, not left to look like the choice.
-    if (made && unread && !chosen) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
+    const warning = unread && !chosen ? uiText.text("pages.template.unreadable-blank") : undefined;
+    await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId },
+      () => page.host.projectId() === project, { selection, warning });
   } finally { page.sending.delete(press); }
 }
 
@@ -159,8 +159,12 @@ export async function templateClick(page: PagesPage, hit: (selector: string) => 
   const edit = hit("[data-template-edit]");
   if (edit) {
     page.templateDialog?.close();
-    const { document } = await page.api<DocumentAnswer>("GET", pageTail(edit.dataset.templateEdit!));
-    await openDocument(page, document);
+    const selection = beginSelection(page), project = page.host.projectId();
+    const current = () => project === page.host.projectId() && !page.lifetime?.signal?.aborted;
+    const result = await page.api<DocumentAnswer>("GET", pageTail(edit.dataset.templateEdit!)).catch(error => {
+      if (current() && selection === page.selectionSeq) throw error;
+    });
+    if (result && selection === page.selectionSeq) await openDocument(page, result.document, current);
     return true;
   }
   const publish = hit("[data-template-publish]");

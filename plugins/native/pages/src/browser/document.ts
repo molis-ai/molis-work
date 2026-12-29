@@ -494,10 +494,15 @@ export function showDocument(page: PagesPage, record: PagesRecord) {
   page.editRev += 1;
 }
 
+/** Reserve the selection at the person's click, before reading a document or its template. */
+export function beginSelection(page: PagesPage) {
+  page.openingId = null;
+  return ++page.selectionSeq;
+}
+
 export async function openDocument(page: PagesPage, record: PagesRecord | null | undefined, current = () => true): Promise<boolean> {
   if (!record || !current()) return false;
-  const seq = ++page.selectionSeq;
-  page.openingId = null;
+  const seq = beginSelection(page);
   if (page.sel && page.sel.id === record.id) {
     revealEditor(page);
     return true;
@@ -569,19 +574,26 @@ export async function printDocument(page: PagesPage) {
 }
 
 /** Makes a document (blank, from a template, in a folder, from a text) and opens it with its title selected. */
-export async function createPage(page: PagesPage, body?: Record<string, unknown>, current = () => true) {
-  const epoch = page.editorEpoch;
-  if (!await leaveDocument(page) || page.editorEpoch !== epoch || !current() || page.lifetime?.signal?.aborted) return false;
+export async function createPage(page: PagesPage, body?: Record<string, unknown>, current = () => true, target?: { selection: number; warning?: string }) {
+  if (!current()) return false;
+  const epoch = page.editorEpoch, requested = target?.selection ?? beginSelection(page);
+  // A later choice leaves this creation in the library without saving or leaving the newly opened draft.
+  const selected = () => page.selectionSeq === requested && page.editorEpoch === epoch;
+  if (selected() && !await leaveDocument(page)) return false;
+  if (page.editorEpoch !== epoch || !current() || page.lifetime?.signal?.aborted) return false;
   const payload = await page.api<CreatedPagesDocument>("POST", "", body || {});
-  storeDocument(page, payload.document); placed({ verb: "created", title: payload.document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: payload.document.id } });
+  storeDocument(page, payload.document);
+  placed({ verb: "created", title: payload.document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: payload.document.id },
+    ...(!selected() && target?.warning ? { note: target.warning } : {}) });
   // The create is accepted. A later list/read/save failure must not turn its receipt into a new create attempt.
   try {
     await loadList(page);
-    if (page.editorEpoch === epoch && current()) {
+    if (selected() && current()) {
       const latest = page.records.find(record => record.id === payload.document.id);
       if (!latest) return true;
       const opening = openDocument(page, latest, current), selection = page.selectionSeq;
       if (await opening && page.selectionSeq === selection) {
+        if (target?.warning) showNote(page, target.warning, true);
         if (!body?.title && !body?.body && !body?.template_id && !page.dirty &&
             page.sel?.id === payload.document.id && page.sel.version === payload.document.version && !page.sel.fixed_ordinal) {
           setCreationToken(page, payload.creation_token);

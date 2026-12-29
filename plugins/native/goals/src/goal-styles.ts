@@ -10,8 +10,7 @@ export const GOALS_DETAIL_STYLES = `
   .goal-collection-shell { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container: goal-board / inline-size; }
   .goal-collection-shell [hidden] { display: none !important; }
   .goal-collection-shell > .goal-stage-list { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 16px 32px; padding-inline: var(--mw-wide-insets, var(--goal-axis)); }
-  /* An empty archive or trash says so above its list, and how a Goal gets there. */
-  .goal-collection-empty { flex: none; padding-block: 40px 8px; padding-inline: var(--mw-wide-insets, var(--goal-axis)); }
+  .goal-collection-empty { padding: 8px 8px 12px 24px; }
   .goal-collection-empty .archive-empty { display: grid; justify-items: start; place-content: start; gap: 6px; min-height: 0; max-width: 56ch; padding: 0; text-align: left; }
   .goal-collection-empty .archive-empty > svg { width: 20px; height: 20px; color: var(--muted); }
   .goal-collection-empty .archive-empty h1 { margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); }
@@ -20,7 +19,7 @@ export const GOALS_DETAIL_STYLES = `
 
   /* An open Goal takes the page: what it opened from steps out of sight and out of the tab order, so the page needs no ground of its own. */
   body.immersive-workbench .goal-node-workspace { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container: goal-workspace / inline-size; }
-  :is(.goal-canvas-shell, .goal-collection-shell):has(> .goal-node-workspace:not([hidden])) > :is(.goal-stage-list, .goal-canvas-map, .goal-kanban, .goal-collection-empty) { visibility: hidden; }
+  :is(.goal-canvas-shell, .goal-collection-shell):has(> .goal-node-workspace:not([hidden])) > :is(.goal-stage-list, .goal-canvas-map, .goal-kanban) { visibility: hidden; }
   body.immersive-workbench .goal-node-workspace > .goal-node-toolbar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; height: 48px; padding: 0 16px 0 12px; border: 0; }
   .goal-node-toolbar > .goal-node-back { flex: none; gap: 2px; padding-inline: 6px 10px; }
   .goal-node-toolbar > .goal-node-back svg { width: 14px; height: 14px; }

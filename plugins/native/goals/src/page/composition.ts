@@ -1,6 +1,6 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderHelpDeclarationScript, renderPageHead, activeUiLocale, format, prefixLocalLinks, renderArtifactReference, renderList, renderSubjectArtifacts } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { buildGoalCollectionModel } from "../collection-model.js";
+import { buildGoalCollectionModel, type GoalCollectionModel } from "../collection-model.js";
 import { renderGoalDetailsAside, renderImmersiveGoalHeader } from "./documents.js";
 import { renderGoalFrameStage } from "./frame-stage.js";
 import type { GoalsPagePorts } from "./documents.js";
@@ -19,7 +19,12 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
   const { readText, prefixLocalLinks } = ports;
   const { goalsTreeRenderer, renderMomentumPlaceholder, renderGoalKanban } = page.goals;
   const { dataJson, renderGoalDocument, renderTrashGoalDocument, goalsDocumentRenderer, renderCreateDialog } = page.documents;
-  const renderGoalProposals = (view: TView) => page.goals.renderGoalTreeProposalList(view.snapshot.goal_tree_proposals, view);
+  // A collection refresh replaces the list alone, including the explanation when its last Goal leaves.
+  function listContent(view: TView, collection: GoalCollectionModel) {
+    if (!collection.collectionView) return { proposals: page.goals.renderGoalTreeProposalList(view.snapshot.goal_tree_proposals, view) };
+    if (collection.visibleGoals.length) return {};
+    return { empty: goalsDocumentRenderer.renderEmptyGoalCollection(collection.trashView, true) };
+  }
 
   function renderMolisWorkRefreshFragment(
     view: TView,
@@ -36,7 +41,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
         : renderGoalDocument(selected, view, true)
       : "";
     const html = `
-      ${goalsTreeRenderer.renderGoalRefreshDirectory(view, collection, renderGoalProposals(view))}
+      ${goalsTreeRenderer.renderGoalRefreshDirectory(view, collection, listContent(view, collection))}
       ${collectionOnly ? "" : `<section data-document-pane><section data-goal-surface data-work-surface="${GOALS_PLUGIN_ID}">${document}</section></section>`}
       ${renderCreateDialog(view)}
       <script id="molis-work-data" type="application/json">${dataJson(view)}</script>
@@ -62,7 +67,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
           ${renderGoalDetailsAside(goalDocument)}
         </div>
       </section>`;
-    const stageList = goalsTreeRenderer.renderGoalStageList(view, collection, renderGoalProposals(view));
+    const stageList = goalsTreeRenderer.renderGoalStageList(view, collection, listContent(view, collection));
     const goalStage = showCanvas ? `<div class="goal-canvas-shell" data-goal-canvas-shell data-surface-stage data-surface-host data-record-owner="${GOALS_PLUGIN_ID}" data-board-view="list">
       ${stageList}
       ${renderMomentumPlaceholder()}
@@ -78,7 +83,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
       </div>` })}
       ${goalWorkspace}
       ${renderHelpDeclarationScript(GOALS_UI_HELP)}
-    </div>` : `<div class="goal-collection-shell" data-goal-collection-shell data-surface-stage data-record-owner="${GOALS_PLUGIN_ID}">${collection.visibleGoals.length ? "" : `<div class="goal-collection-empty">${goalsDocumentRenderer.renderEmptyGoalCollection(trashView, true)}</div>`}${stageList}${goalWorkspace}</div>`;
+    </div>` : `<div class="goal-collection-shell" data-goal-collection-shell data-surface-stage data-record-owner="${GOALS_PLUGIN_ID}">${stageList}${goalWorkspace}</div>`;
     const frameStage = showCanvas ? renderGoalFrameStage({ readText, icon }) : "";
     return { selectedId, stage: goalStage, frame: frameStage };
   }

@@ -23,6 +23,8 @@ export {
 const treeObject = { ...goalObject, owner: GOALS_PLUGIN_ID, owner_prefix: GOALS_TEXT_PREFIX };
 const treeHue = presentationOwnerHue(GOALS_PLUGIN_ID);
 
+export interface GoalListContent { proposals?: string; empty?: string }
+
 export function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {
   const { escapeHtml, icon, renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES } = primitives;
 function quotedGoalNames(names: string[]): string {
@@ -162,6 +164,7 @@ function renderCollectionFold(
   kind: "current" | "archive" | "trash",
   items: readonly GoalsTreeItem[],
   open: boolean,
+  emptyMessage?: string,
 ): string {
   const title = kind === "current" ? uiText.text("goals.tree-ui.current") : kind === "archive" ? uiText.text("goals.tree-ui.archive") : uiText.text("goals.tree-ui.trash");
   const empty = kind === "current" ? uiText.text("goals.tree-ui.no-goals-yet") : kind === "archive" ? uiText.text("goals.tree-ui.no-archived-goals") : uiText.text("goals.tree-ui.trash-empty");
@@ -172,7 +175,9 @@ function renderCollectionFold(
   const filterEmpty = kind === "current"
     ? `<div class="tree-filter-empty" data-tree-filter-empty hidden><p>${uiText("goals.tree-ui.no-goal-matches-current-filters")}</p><button class="mw-btn mw-btn--link" type="button" data-clear-tree-filter>${uiText("goals.tree-ui.clear-all-filters")}</button></div>`
     : "";
-  const body = items.length ? `${kind === "current" ? treeColumns() : ""}${tree}${filterEmpty}` : `<p class="mw-collection-empty">${empty}</p>`;
+  const body = items.length ? `${kind === "current" ? treeColumns() : ""}${tree}${filterEmpty}`
+    : emptyMessage ? `<div class="goal-collection-empty">${emptyMessage}</div>`
+    : `<p class="mw-collection-empty">${empty}</p>`;
   return `<details class="mw-collection-fold" data-goal-collection-fold="${kind}" data-persist-open="${persist}"${open ? " open data-collection-open" : ""}>
     <summary>
       <span class="mw-collection-caret" aria-hidden="true">${icon("chevron-down")}</span>
@@ -194,11 +199,17 @@ function selectedOutsideCurrentTree(view: GoalsTreeView, selectedId: string, ite
     && selectedInCollection(selectedId, items);
 }
 
-function renderGoalList(view: GoalsTreeView, selectedId: string, archiveView: boolean, trashView: boolean): string {
+function renderGoalList(view: GoalsTreeView, collection: GoalCollectionModel<GoalsTreeItem>, content: GoalListContent): string {
+  const { selectedId, archiveView, trashView } = collection;
   const currentOpen = selectedInCollection(selectedId, view.goals) || (!archiveView && !trashView);
   const archiveOpen = archiveView || selectedOutsideCurrentTree(view, selectedId, view.archived_goals);
   const trashOpen = trashView || selectedOutsideCurrentTree(view, selectedId, view.trashed_goals);
-  return `${renderCollectionFold(view, selectedId, "current", view.goals, currentOpen)}${renderCollectionFold(view, selectedId, "archive", view.archived_goals, archiveOpen)}${renderCollectionFold(view, selectedId, "trash", view.trashed_goals, trashOpen)}`;
+  return [
+    content.proposals ?? "",
+    renderCollectionFold(view, selectedId, "current", view.goals, currentOpen),
+    renderCollectionFold(view, selectedId, "archive", view.archived_goals, archiveOpen, archiveView ? content.empty : undefined),
+    renderCollectionFold(view, selectedId, "trash", view.trashed_goals, trashOpen, trashView ? content.empty : undefined),
+  ].join("");
 }
 
 function renderTreeChrome(view: GoalsTreeView): string {
@@ -217,15 +228,13 @@ function renderTreeFooter(collection: GoalCollectionModel<GoalsTreeItem>): strin
   return `<footer class="tree-footer" data-tree-footer><span data-tree-filter-count data-tree-suffix="${escapeHtml(collectionSuffix)}">${uiText("goals.tree-ui.count-suffix-goals", { count: visibleGoals.length, suffix: collectionSuffix ? collectionSuffix + " " : "" })}</span><small>${collectionNote}</small></footer>`;
 }
 
-function renderGoalStageList(view: GoalsTreeView, collection: GoalCollectionModel<GoalsTreeItem>, proposals = ""): string {
-  const { selectedId, archiveView, trashView } = collection;
-  return `<div class="goal-stage-list" data-goal-stage-list data-tree-scroll tabindex="0" aria-label="${uiText("goals.tree-ui.goal-list")}"><div class="goal-list-view" data-goal-list-view>${archiveView || trashView ? "" : proposals}${renderGoalList(view, selectedId, archiveView, trashView)}</div></div>`;
+function renderGoalStageList(view: GoalsTreeView, collection: GoalCollectionModel<GoalsTreeItem>, content: GoalListContent = {}): string {
+  return `<div class="goal-stage-list" data-goal-stage-list data-tree-scroll tabindex="0" aria-label="${uiText("goals.tree-ui.goal-list")}"><div class="goal-list-view" data-goal-list-view>${renderGoalList(view, collection, content)}</div></div>`;
 }
 
-function renderGoalRefreshDirectory(view: GoalsTreeView, collection: GoalCollectionModel<GoalsTreeItem>, proposals = ""): string {
-  const { selectedId, archiveView, trashView } = collection;
+function renderGoalRefreshDirectory(view: GoalsTreeView, collection: GoalCollectionModel<GoalsTreeItem>, content: GoalListContent = {}): string {
   return `<div data-refresh-tree-chrome hidden>${renderTreeChrome(view)}</div>
-    <div data-tree-scroll>${archiveView || trashView ? "" : proposals}${renderGoalList(view, selectedId, archiveView, trashView)}</div>
+    <div data-tree-scroll>${renderGoalList(view, collection, content)}</div>
     ${renderTreeFooter(collection)}`;
 }
 

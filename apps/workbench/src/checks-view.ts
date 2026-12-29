@@ -130,13 +130,15 @@ function renderRow(row: AgentCheckRow, screen: ChecksScreen): string {
     action: row.problem || row.was ? "" : renderSwitch({ checked: row.on, disabled: screen.busy, attrs: { "data-checks-switch": row.check_id, "aria-label": row.display_name } }), body: editing ? renderForm(screen) : renderDetail(row, screen) });
 }
 
-const asked = (row: AgentCheckRow, scripts: string | undefined, before = "", after = "") => `<li>${before}<div class="checks-asked"><b>${escapeHtml(row.display_name)}</b><span>${escapeHtml(whenWords(row))}</span><i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>${command(row.command)}${scripts === row.check_id ? scriptsOf(row) : ""}${after}</li>`;
+/** A check that was given no name goes by its command, which stands in full right under it: it is not said twice. */
+const named = (row: AgentCheckRow) => row.display_name === row.command ? "" : `<b>${escapeHtml(row.display_name)}</b>`;
+const asked = (row: AgentCheckRow, scripts: string | undefined, head = `${named(row)}<span>${escapeHtml(whenWords(row))}</span>`, after = "") => `<li>${head || row.scripts?.length ? `<div class="checks-asked">${head}<i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>` : ""}${command(row.command)}${scripts === row.check_id ? scriptsOf(row) : ""}${after}</li>`;
 
 /** The one question about a repository's checks, in the settings and in a conversation: every command in full, and nothing runs until it is answered. */
 export function renderRepositoryAsk(input: { readonly rows: readonly AgentCheckRow[]; readonly scripts?: string; readonly busy: boolean; readonly refused?: string }): string {
   const { rows, scripts, busy } = input, changed = rows.filter(row => row.was !== undefined), fresh = rows.filter(row => row.was === undefined), only = !fresh.length;
   const title = only ? changed.length === 1 ? word("workbench.checks.ask.changed-one", { name: changed[0]!.display_name }) : word("workbench.checks.ask.changed", { count: changed.length }) : word("workbench.checks.ask.new", { count: rows.length });
-  const difference = (row: AgentCheckRow) => row.was === undefined ? asked(row, scripts) : `<li><div class="checks-asked"><b>${escapeHtml(row.display_name)}</b><span>${escapeHtml(whenWords(row))}</span><i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>
+  const difference = (row: AgentCheckRow) => row.was === undefined ? asked(row, scripts) : `<li><div class="checks-asked">${named(row)}<span>${escapeHtml(whenWords(row))}</span><i class="checks-gap"></i>${seeScripts(row, scripts === row.check_id)}</div>
     <div class="checks-code" translate="no"><del>${escapeHtml(row.was)}</del><ins>${escapeHtml(row.command)}</ins></div>${scripts === row.check_id ? scriptsOf(row) : ""}</li>`;
   return `<section class="checks-ask" data-checks-ask aria-labelledby="checks-ask-title"><header data-framed-area-head><h3 id="checks-ask-title">${escapeHtml(title)}</h3><p>${text(only ? "workbench.checks.ask.changed-note" : "workbench.checks.ask.new-note")}</p></header>
     <ul data-framed-scroll tabindex="-1">${[...changed, ...fresh].map(difference).join("")}</ul>${input.refused ? `<p class="mw-field__error" role="alert">${escapeHtml(input.refused)}</p>` : ""}
@@ -157,9 +159,10 @@ export const renderCatchingUp = (): string => `<section class="checks-ask"><p ro
 
 function renderImport(screen: ChecksScreen): string {
   const rows = screen.view.importable!, usable = rows.filter(row => !row.problem), chosen = usable.filter(row => screen.picked.has(row.check_id)).length;
-  return `<section class="checks-ask" aria-labelledby="checks-import-title"><h3 id="checks-import-title">${text("workbench.checks.import.title")}</h3><p>${text("workbench.checks.import.note")}</p>
-    <ul>${rows.map(row => asked(row, screen.scripts, row.problem ? "" : renderCheckbox({ label: word("workbench.checks.import.take", { name: row.display_name }), checked: screen.picked.has(row.check_id), attrs: { "data-checks-pick": row.check_id } }),
-      row.problem ? renderNote({ text: word(WORDS.problem[row.problem.code], row.problem.args), tone: "warning" }) : "")).join("")}</ul>
+  // One that cannot be used says why instead of when: the moment it was written for is not one of ours.
+  const head = (row: AgentCheckRow) => row.problem ? named(row) : `${renderCheckbox({ label: row.display_name === row.command ? whenWords(row) : row.display_name, checked: screen.picked.has(row.check_id), attrs: { "data-checks-pick": row.check_id } })}${row.display_name === row.command ? "" : `<span>${escapeHtml(whenWords(row))}</span>`}`;
+  return `<section class="checks-ask" aria-labelledby="checks-import-title"><header><h3 id="checks-import-title">${text("workbench.checks.import.title")}</h3><p>${text("workbench.checks.import.note")}</p></header>
+    <ul>${rows.map(row => asked(row, screen.scripts, head(row), row.problem ? renderNote({ text: word(WORDS.problem[row.problem.code], row.problem.args), tone: "warning" }) : "")).join("")}</ul>
     <div class="checks-actions">${renderButton({ label: word("workbench.checks.import.bring", { count: chosen }), variant: "primary", disabled: screen.busy || !chosen, attrs: act("take", "picked") })}<span class="checks-gap"></span>${renderButton({ label: word("workbench.checks.import.leave"), variant: "ghost", disabled: screen.busy, attrs: act("take", "none") })}</div></section>`;
 }
 

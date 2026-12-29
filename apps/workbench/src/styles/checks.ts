@@ -1,7 +1,7 @@
 /** The person's checks and hooks (115-3): the list's own arrangement; the rows, switches, buttons and fields are the shared ones. */
 export const CHECKS_STYLES = `
 .checks [data-checks-list]>[role=status]{margin:0;padding:12px 0;color:var(--muted);font-size:13px}
-.checks-folder{margin:0 0 12px}
+.checks-folder{margin:14px 0 12px}
 .checks-folder .mw-select{max-width:100%}
 .checks [data-checks-list]>.checks-form{padding-top:16px}
 .checks-code{display:block;box-sizing:border-box;width:100%;margin:0;padding:9px 13px;border-radius:10px;background:var(--control-fill);font:13px/1.65 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -34,6 +34,7 @@ export const CHECKS_STYLES = `
 .checks-ask ul{display:grid;gap:14px;margin:0;padding:0;list-style:none}
 .checks-ask li{display:grid;gap:8px;min-width:0}
 .checks-asked{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:28px;font-size:13px}
+.checks-asked .checks-gap{margin-inline-start:-10px}
 .checks-asked>b{font-weight:600;overflow-wrap:anywhere}
 .checks-asked>span{color:var(--muted)}
 .mw-platform-area.checks-area{display:block;padding:0}

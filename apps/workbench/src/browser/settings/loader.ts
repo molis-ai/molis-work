@@ -71,6 +71,11 @@ globalThis.molisWorkBindProjectManager = (container = document, address) => {
 };
 
 globalThis.molisWorkBindPluginEnableSettings();
+function locateAction(root: ParentNode = document) {
+  const selected = root.querySelector<HTMLElement>(".capability-index .capability-row[aria-current]");
+  if (selected?.checkVisibility()) selected.scrollIntoView({ block: "center" });
+}
+
 globalThis.molisWorkBindProjectIdentity();
 globalThis.molisWorkBindProjectManager();
 globalThis.molisWorkBindProjectGuidance(document);
@@ -86,12 +91,14 @@ document.addEventListener("molis-work:settings-embed", event => {
   globalThis.molisWorkBindSubscriptionSettings(root);
   bindUsage(root);
   bindNotifications(root);
+  locateAction(root);
 });
 const start = () => {
   globalThis.molisWorkBindPluginTrustSettings();
   globalThis.molisWorkBindSubscriptionSettings();
   bindUsage();
   bindNotifications();
+  locateAction();
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

@@ -41,4 +41,5 @@ export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButto
   };
   change(Boolean(editButton));
   toggle.addEventListener("click", () => { change(!area.hidden); if (!area.hidden) area.focus(); });
+  return toggle;
 }

@@ -110,6 +110,8 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
 
     // D-16: the host toast restores the actual prompt that was edited.
     await go("/settings/prompts");
+    await page.click("[data-prompt-body] [data-prompt-open]");
+    await page.wait("!!document.querySelector('.prompt-editor .mw-prose')?.innerText");
     await page.click("[data-prompt-body] [data-prompt-edit]");
     const key = await page.evaluate<string>("document.querySelector('.prompt-editor').closest('[data-key]').dataset.key");
     const readPrompt = async () => (await home.web.get<{ prompt: { body: string } }>(

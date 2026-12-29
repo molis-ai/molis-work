@@ -2,7 +2,7 @@ import type { SkillSceneSetRequest } from "@molis-ai/molis-work-contracts/servic
 import { markdownToggle } from "../settings/markdown.js";
 import { directoryEntries, sceneDirectory, stateFilters } from "./directory.js";
 import { directoryKeys, selectionAction } from "./selection.js";
-import { changeReading, rememberScroll } from "./reading.js";
+import { changeReading, prepareReading, rememberScroll } from "./reading.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
@@ -232,6 +232,7 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     const rail = body.querySelector<HTMLElement>(".kit-rail");
     if (rail) rail.scrollTop = retained;
   }
+  prepareReading(body);
   const skillBox = body.querySelector<HTMLElement>("[data-kit-skill]");
   if (skillBox && entry?.kind === "skill") {
     drawSkill(skillBox, entry, project, notice, () => {
@@ -285,7 +286,7 @@ async function runKitAction(rt: KitRuntime, name: string, value: string | undefi
     const from = origin.closest(".kit-rail") || !view.item ? entry.key : view.from ?? view.item;
     if (!view.item) rt.scroll = rememberScroll(rt.body);
     rt.open(entry.pack, entry.key, from);
-    return changeReading(rt.body, () => rt.draw("detail"), true);
+    return changeReading(rt.body, () => rt.draw("detail"), true, entry.key);
   }
   if (name === "up") {
     if (view.from && view.from !== view.item) {

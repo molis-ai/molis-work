@@ -79,7 +79,7 @@ export function sceneDirectory(kit: Kit, view: View) {
     const summary = skills.length ? globalThis.format.list.text(skills.map(ref => names.get(skillKey(ref)) ?? ref.skill_id)) : readText("workbench.characters.skills-none");
     const name = sceneWord(scene);
     if (needle && ![name, summary].some(field => field.toLocaleLowerCase().includes(needle))) return "";
-    return `<li><button type="button" class="skill-tile" data-kit-act="scene" data-kit-v="${esc(scene)}">${cardFace({ name, summary, label: readText("workbench.kit.scenes"), tone: "project",
+    return `<li><button type="button" class="skill-tile" data-kit-act="scene" data-kit-v="${esc(scene)}">${cardFace({ name, summary, label: readText("workbench.kit.scenes"),
       footer: `<span>${esc(readText("workbench.kit.choose-skills"))}</span>` })}</button></li>`;
   }).join("");
   return `<p class="kit-scene-note">${esc(readText("workbench.kit.scenes-note"))}</p>${cards ? `<ul class="skill-grid">${cards}</ul>` : note(readText("workbench.kit.no-matches"))}`;
@@ -107,7 +107,7 @@ function directoryCard(entry: KitEntry, view: View, number: number) {
   const assigning = view.assignment;
   const picked = assigning && skill ? assigning.refs.some(ref => skillKey(ref) === skillKey(skill.ref)) : view.batch?.has(entry.key);
   const blocked = view.busy || assigning && skill && !picked && !pickable(skill);
-  const face = skill ? skillFace(skill) : { label: view.kind === "all" ? kindName(entry.kind) : sourceTitle(entry), tone: entry.kind };
+  const face = skill ? skillFace(skill) : { label: view.kind === "all" ? kindName(entry.kind) : sourceTitle(entry) };
   const status = skill && entry.availability.available ? `<span class="kit-state" data-mode="${skill.state}">${esc(readText(skill.state === "auto" ? "workbench.kit.on-demand" : skill.state === "manual" ? "workbench.skill-picks.state-manual" : "workbench.skill-picks.state-off"))}</span>` : entryMark(entry);
   const code = entry.kind === "tool" && entry.ref.tool !== entry.name ? `<code class="kit-code">${esc(entry.ref.tool)}</code>` : "";
   const footer = picked === undefined || blocked ? status : assigning ? pickFooter(picked) : `<span>${esc(readText(picked ? "workbench.kit.selected" : "workbench.kit.select"))}</span>`;
@@ -123,10 +123,10 @@ function pager(page: number, total: number) {
 }
 
 function rail(rows: KitEntry[], view: View) {
-  return `<nav class="kit-rail" aria-label="${esc(readText("workbench.kit.location"))}">${rows.map(row => {
-    const label = row.kind === "skill" ? skillFace(row.skill) : { label: kindName(row.kind), tone: row.kind };
+  return `<nav class="kit-rail" data-overflow-fade="block" aria-label="${esc(readText("workbench.kit.location"))}">${rows.map(row => {
+    const label = row.kind === "skill" ? skillFace(row.skill) : { label: view.kind === "all" ? kindName(row.kind) : sourceTitle(row) };
     return `<button type="button" data-kit-act="item" data-kit-v="${esc(row.key)}"${view.item === row.key ? ' aria-current="true"' : ""}>
-      <strong>${esc(row.name)}</strong><small>${esc(label.label)}</small></button>`;
+      <small title="${esc(label.label)}">${esc(label.label)}</small><strong>${esc(row.name)}</strong></button>`;
   }).join("")}</nav>`;
 }
 

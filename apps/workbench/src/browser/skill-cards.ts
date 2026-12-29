@@ -10,14 +10,13 @@ export const pickable = (entry: SkillCatalogEntry) => entry.availability.availab
 
 export function skillFace(entry: SkillCatalogEntry) {
   const text = globalThis.t.text;
-  if (entry.pack.authored_here) return { label: text("workbench.kit.mine"), tone: "mine" };
-  if (entry.pack.scope === "project") return { label: text("workbench.kit.project"), tone: "project" };
-  return { label: entry.pack.title, tone: entry.runs_scripts || entry.state === "manual" ? "method" : "skill" };
+  if (entry.pack.authored_here) return { label: text("workbench.kit.mine") };
+  if (entry.pack.scope === "project") return { label: text("workbench.kit.project") };
+  return { label: entry.pack.title };
 }
 
 interface Card {
   label: string;
-  tone: string;
   name: string;
   summary: string;
   number?: number;
@@ -26,9 +25,9 @@ interface Card {
 }
 
 export function cardFace(card: Card) {
-  const ending = card.picked === undefined ? icon("chevron-right") : icon(card.picked ? "check" : "plus");
-  return `<span class="skill-face" data-tone="${esc(card.tone)}">
-    <span class="skill-face__top"><span title="${esc(card.label)}">${esc(card.label)}</span>${card.number ? `<kbd aria-hidden="true">${card.number}</kbd>` : ""}</span>
+  const ending = card.picked === undefined ? "" : icon(card.picked ? "check" : "plus");
+  return `<span class="skill-face">
+    <span class="skill-face__top">${card.number ? `<kbd aria-hidden="true">${String(card.number).padStart(2, "0")}</kbd>` : ""}<span title="${esc(card.label)}">${esc(card.label)}</span></span>
     <strong>${esc(card.name)}</strong><small>${esc(card.summary)}</small>
     <span class="skill-face__foot">${card.footer}${ending}</span>
   </span>`;

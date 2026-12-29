@@ -26,7 +26,7 @@ const SETTINGS_HELP = {
   },
   scenes: {
     title: "workbench.kit.scenes", what: "workbench.kit.scenes-note",
-    how: "workbench.settings-help.scenes.how", scope: "workbench.settings-help.kit.scope",
+    how: "workbench.settings-help.scenes.how", scope: "workbench.settings-help.scenes.scope",
   },
   kit: {
     title: "workbench.settings-help.kit.title", what: "workbench.settings-help.kit.what",

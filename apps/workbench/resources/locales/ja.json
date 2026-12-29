@@ -15827,6 +15827,7 @@
     "workbench.kit.inherit": "全体設定に戻す",
     "workbench.kit.no-assignments": "関連するロールやシーンはまだありません。",
     "workbench.kit.discard-prompt": "移動すると、このプロンプトへの変更は失われます。",
-    "workbench.kit.all": "すべて"
+    "workbench.kit.all": "すべて",
+    "workbench.settings-help.scenes.scope": "このスペース専用のスキルを選ぶことも、グローバル設定に戻すこともできます。スキルを追加してもツールの権限は付与されません。"
   }
 }

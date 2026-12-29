@@ -17248,6 +17248,7 @@
     "workbench.kit.inherit": "Use global settings",
     "workbench.kit.no-assignments": "No roles or scenes use this skill yet.",
     "workbench.kit.discard-prompt": "Leaving will discard your changes to this prompt.",
-    "workbench.kit.all": "All"
+    "workbench.kit.all": "All",
+    "workbench.settings-help.scenes.scope": "You can choose skills for this space or restore the global selection. Adding a skill grants no tool permissions."
   }
 }

@@ -15907,6 +15907,7 @@
     "workbench.kit.inherit": "恢复全局设置",
     "workbench.kit.no-assignments": "尚未关联角色或场景",
     "workbench.kit.discard-prompt": "离开后，你对这条提示词的修改将丢失。",
-    "workbench.kit.all": "全部"
+    "workbench.kit.all": "全部",
+    "workbench.settings-help.scenes.scope": "本空间可以单独选择技能，也可以恢复使用全局设置。添加技能不会授予工具权限。"
   }
 }

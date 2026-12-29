@@ -9,7 +9,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
+test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and assignments belong to scenes", { timeout: 120_000 }, async t => {
   const site = await serveHomeRuntime(t);
   const profile = await mkdtemp(join(tmpdir(), "skill-wall-"));
   let browser: ChromeHarness | undefined;
@@ -57,6 +57,13 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   assert.equal(await page.evaluate("!!document.querySelector('.kit-detail,.kit-rail,.kit-loadout')"), false);
   await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await page.evaluate("document.documentElement.removeAttribute('data-craft-still')");
+  const clearPaper = await page.evaluate(`[...document.querySelectorAll(".kit-row,.skill-face")].every(el =>
+    [null, "::before", "::after"].every(pseudo => {
+      const style = getComputedStyle(el, pseudo);
+      return (pseudo && style.content === "none") || (style.boxShadow === "none" && style.filter === "none" &&
+        style.borderTopWidth === "0px" && style.backgroundColor === "rgba(0, 0, 0, 0)" && style.clipPath === "none");
+    }))`);
+  assert.ok(clearPaper, "the tiles sit directly on the settings page");
   await capture("wall");
   await page.click('[data-kit-act="state-filter"][data-kit-v="manual"]');
   assert.ok(await page.evaluate("!!document.querySelector('.kit-row') && [...document.querySelectorAll('.kit-row')].every(row => row.querySelector('[data-mode=manual]'))"));
@@ -66,11 +73,12 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
     card.click();
     const title = document.querySelector(".kit-rail [aria-current] strong");
     const flight = document.getAnimations().find(a => a.id === "kit-title" && a.effect.target.textContent === title.textContent);
-    if (!flight) return false;
+    if (!flight || document.getAnimations().filter(a => a.id === "kit-title").length !== 1) return false;
     const halfway = flight.effect.getTiming().duration / 2;
     for (const effect of document.querySelector("[data-kit-body]").getAnimations({ subtree: true })) effect.currentTime = halfway;
     const y = flight.effect.target.getBoundingClientRect().top;
-    return getComputedStyle(title).opacity === "0" && y < start && y > title.getBoundingClientRect().top;
+    const end = title.getBoundingClientRect().top;
+    return getComputedStyle(title).opacity === "0" && y < Math.max(start, end) && y > Math.min(start, end);
   })()`);
   assert.equal(moving, true, "the title only appears once while travelling to the directory");
   await page.click("[data-kit-act=up]");
@@ -82,6 +90,19 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current]').dataset.kitV"), first);
   await page.wait("!document.querySelector('.kit-detail [aria-busy=true]')");
   await capture("directory");
+  assert.ok(await page.evaluate(`(() => {
+    const active = document.querySelector(".kit-rail [aria-current]");
+    const ink = row => getComputedStyle(row.querySelector("strong")).color;
+    return getComputedStyle(active).backgroundColor === "rgba(0, 0, 0, 0)" &&
+      new Set([active, active.nextElementSibling, active.parentElement.lastElementChild].map(ink)).size === 3;
+  })()`), "the current name and its neighbours use different ink on a plain background");
+  const step = async (key: string) => {
+    for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key });
+  };
+  await step("ArrowDown");
+  await page.wait("document.querySelector('.kit-rail button:nth-child(2)')?.matches('[aria-current]:focus')");
+  await step("ArrowUp");
+  assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current]').dataset.kitV"), first);
   const far = ".kit-rail button:nth-child(9)";
   if (await page.evaluate(`!!document.querySelector('${far}')`)) {
     const other = await page.evaluate(`document.querySelector('${far}').dataset.kitV`);
@@ -172,4 +193,32 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   await page.wait("document.querySelector('.kit-prompt-editor .mw-prose strong')?.textContent === 'Same text'");
   await page.click(change);
   assert.equal(await page.evaluate(`document.querySelector('${raw}').value`), "## Draft\n\n**Same text**");
+  await go("/settings/prompts", ".kit-rows [data-prompt-open]");
+  await capture("prompts");
+  const prompt = await page.evaluate("document.querySelector('[data-prompt-open]').dataset.kitV");
+  await page.click("[data-prompt-open]");
+  await page.wait("!!document.querySelector('.prompt-editor .mw-prose')?.innerText");
+  assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current]').dataset.kitV"), prompt);
+  await capture("prompt-reading");
+  await page.click("[data-prompt-edit]");
+  await page.fill(".prompt-editor textarea", "## Draft\n\n**Keep these words**");
+  await page.click(".kit-rail button:nth-child(2)");
+  assert.notEqual(await page.evaluate("document.querySelector('.kit-detail').dataset.key"), prompt);
+  await page.click(".kit-rail button:first-child");
+  await page.wait("document.querySelector('.prompt-editor .mw-prose strong')?.textContent === 'Keep these words'");
+  await page.click("[data-prompt-edit]");
+  assert.equal(await page.evaluate("document.querySelector('.prompt-editor textarea').value"), "## Draft\n\n**Keep these words**");
+  await page.click(".kit-detail > button");
+  assert.equal(await page.evaluate("document.activeElement.dataset.kitV"), prompt);
+
+  await go("/settings/library", ".capability-row");
+  const href = await page.evaluate<string>("document.querySelector('.capability-row').getAttribute('href')");
+  await go(href, ".capability-detail");
+  const selected = ".capability-row[aria-current]";
+  assert.equal(await page.evaluate(`document.querySelector('${selected}').getAttribute('href')`), href);
+  assert.ok(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`));
+  await capture("action");
+  await resize(390);
+  assert.equal(await page.evaluate(`document.querySelector('${selected}').checkVisibility()`), false);
+  assert.ok(await page.evaluate("document.querySelector('.capability-back').checkVisibility()"));
 });

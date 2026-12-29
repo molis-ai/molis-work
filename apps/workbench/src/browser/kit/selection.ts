@@ -1,5 +1,6 @@
 import type { SkillSceneBinding, SkillSceneSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillKey, skillRefOf } from "../skill-cards.js";
+import { stepReading } from "./reading.js";
 import { act, readText, type Kit } from "./common.js";
 import { sceneOf, type View } from "./directory.js";
 import { setState } from "./editor.js";
@@ -113,6 +114,7 @@ export function directoryKeys(root: HTMLElement, search: HTMLInputElement, view:
     if (event.key === "Escape" && view.item) root.querySelector<HTMLElement>('[data-kit-act="up"]')?.click();
     else if (event.key === "/" && search.checkVisibility()) search.focus();
     else if (!view.item && /^[1-8]$/.test(event.key) && cards[Number(event.key) - 1]) cards[Number(event.key) - 1]!.click();
+    else if (view.item && ["ArrowDown", "ArrowUp"].includes(event.key)) return stepReading(root, event);
     else if (index >= 0 && ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"].includes(event.key)) {
       const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
       const cols = vertical && !view.item ? getComputedStyle(root.querySelector(".kit-rows")!).gridTemplateColumns.split(" ").length : 1;

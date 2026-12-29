@@ -1,4 +1,4 @@
-import { t as uiText, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, icon, renderButton, t, renderNote, renderObjectRow } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, icon, renderButton, t, renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
@@ -247,10 +247,9 @@ export function renderPromptSettings({ displayModel }: { displayModel?: AgentDis
       <input class="mw-input prompt-settings-search" type="search" data-prompt-search placeholder="${uiText("workbench.settings-prompts.search-name-purpose-text")}" aria-label="${uiText("workbench.settings-prompts.search-prompts")}">
     </div>
     <div class="prompt-settings-body" data-prompt-body aria-live="polite"><p class="settings-muted mw-loading">${uiText("workbench.settings-prompts.loading")}</p></div>
-    <template data-prompt-row-template>${renderObjectRow({ name: "", icon: "text", className: "prompt-row" })}</template>
     <template data-prompt-sync-note>${renderNote({ text: "", tone: "warning" })}</template>
-    <template data-prompt-group="system">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-system"), body: "", className: "prompt-group" })}</template>
-    <template data-prompt-group="plugin">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-plugins"), body: "", className: "prompt-group" })}</template>
+    <template data-prompt-group="system"><h2>${uiText("workbench.settings-prompts.group-system")}</h2></template>
+    <template data-prompt-group="plugin"><h2>${uiText("workbench.settings-prompts.group-plugins")}</h2></template>
     <p class="prompt-settings-foot" role="note">${icon("info")}<span>${uiText("workbench.settings-prompts.editing-these-texts-never-changes-any-permission-which")}</span></p>
   </section>`;
 }

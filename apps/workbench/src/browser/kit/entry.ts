@@ -1,5 +1,5 @@
 import { CAPABILITY_PACK_STYLES } from "@molis-ai/molis-work-design-system/capability-pack";
-import { SKILL_CARD_STYLES } from "../../styles/skill-cards.js";
+import { addReadingStyles } from "./reading.js";
 import { mountKit } from "./page.js";
 import type { KitSettingsPage } from "./writing.js";
 
@@ -51,7 +51,7 @@ const PAGE_STYLES = `
 .kit-states { display: flex; flex-wrap: wrap; align-items: center; gap: 0 clamp(12px,2cqi,24px); min-width: 0; }
 .kit-states > button { border: none; color: var(--muted); background: none; padding: 9px 0; cursor: pointer; font: inherit; font-size: 13px; }
 .kit-states > button:hover { color: var(--ink); }
-.kit-states > button[aria-pressed=true] { color: var(--ink); font-weight: var(--weight-title); box-shadow: inset 0 -2px var(--ink); }
+.kit-states > button[aria-pressed=true] { color: var(--ink); font-weight: var(--weight-title); }
 .kit-states > button:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; }
 .kit-toolbar .settings-page-heading .settings-heading-title { display: contents; }
 .kit-toolbar [data-kit-count] { order: -1; }
@@ -64,23 +64,11 @@ const PAGE_STYLES = `
 .kit-settings { container: kit / inline-size; }
 .kit-settings [hidden], .kit-settings.kit-reading > :is(.kit-toolbar,.kit-tools), .kit-batching .kit-io, .kit-batching [data-kit-kind] { display: none; }
 .kit-settings [data-kit-body] { position: relative; min-width: 0; }
-.kit-motion { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: clip; }
-.kit-motion > span { position: absolute; transform-origin: left top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kit-related:empty { display: none; }
 .kit-settings .kit-detail { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 18px; align-content: start; scroll-margin-block-start: 12px; }
-.kit-detail > header h3 { font-size: 22px; overflow-wrap: anywhere; margin: 0; width: fit-content; max-width: 100%; }
+.kit-detail > header h3 { font-size: clamp(22px,2.5cqi,28px); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; margin: 0; width: fit-content; max-width: 100%; }
 .kit-detail > header h3:focus-visible { outline-offset: 2px; border-radius: var(--r-row); }
 .kit-detail > header p { margin: 0; color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; }
-.kit-reader { overflow-x: clip; display: grid; grid-template-columns: clamp(174px,26%,252px) minmax(0,1fr); align-items: start; gap: clamp(24px,4cqi,60px); }
-.kit-rail { display: grid; align-content: start; position: sticky; top: 6px; max-height: calc(var(--settings-view-h, 100dvh) - 200px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; gap: 3px; padding: 4px; min-width: 0; }
-.kit-rail > button { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; position: relative; min-width: 0; text-align: start; border: 0; border-radius: var(--r-row); padding: 13px 14px; background: transparent; color: var(--ink-soft); cursor: pointer; font: inherit; }
-.kit-rail strong, .kit-rail small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: var(--weight-control); line-height: 1.5; }
-.kit-rail small { color: var(--muted); font-size: 12px; font-weight: normal; }
-.kit-rail > button:hover { background: var(--nav-hover); }
-.kit-rail > button[aria-current] { background: var(--nav-active); color: var(--ink); }
-.kit-rail > button[aria-current] strong { font-weight: var(--weight-title); }
-.kit-rail > button[aria-current]::before { content: ""; position: absolute; top: 21px; left: 5px; width: 4px; height: 4px; background: var(--accent); border-radius: 50%; }
-.kit-rail > button:focus-visible { outline: var(--focus-stroke); }
 .kit-detail > .kit-associated { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 12px; color: var(--muted); }
 .kit-associated strong { font-weight: var(--weight-control); color: var(--ink); margin-left: 4px; overflow-wrap: anywhere; }
 .kit-settings .kit-detail .au-readonly { padding: 0; background: none; box-shadow: none; color: var(--muted); font-size: 12px; }
@@ -90,7 +78,7 @@ const PAGE_STYLES = `
 .kit-detail p { overflow-wrap: anywhere; }
 .kit-settings .kit-detail .skill-segments { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; }
 .kit-settings .kit-detail .skill-segments label { min-width: max-content; padding: 4px 12px; font-size: 12px; }
-.kit-text-heading { justify-content: space-between; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+.kit-text-heading { justify-content: space-between; margin-top: 12px; }
 .kit-text-heading h4 { margin: 0; font-size: 14px; }
 .kit-detail summary { cursor: pointer; font-size: 13px; padding-block: 8px; color: var(--ink-soft); }
 .kit-detail .mw-facts { margin-top: 12px; }
@@ -98,18 +86,12 @@ const PAGE_STYLES = `
 .kit-pager { margin-top: 18px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .kit-pager > div { margin-inline-start: auto; }
 .kit-pager button > svg { width: 15px; height: 15px; }
-.kit-state::before { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 7px 2px 0; box-shadow: inset 0 0 0 1px var(--muted); border-radius: 50%; }
-.kit-state[data-mode=auto]::before { background: var(--muted); }
-.kit-state[data-mode=off] { color: var(--muted); }
 .kit-row .kit-code { display: block; max-width: 100%; font-size: 11px; flex: 1 0 100%; }
-.kit-row .skill-face__foot { flex-wrap: wrap; }
 .kit-loadout { gap: 16px; margin: 0 0 24px; }
-.kit-recipient { display: grid; gap: 7px; padding: 13px 18px; min-width: 106px; color: var(--paper); background: var(--ink); border-radius: 7px; clip-path: polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%); overflow-wrap: anywhere; }
-.kit-recipient small { opacity: .8; font-size: 12px; }
+.kit-recipient { display: grid; gap: 5px; min-width: 106px; color: var(--ink); overflow-wrap: anywhere; }
+.kit-recipient small { color: var(--muted); font-size: 12px; }
 .kit-recipient strong { font-size: 16px; }
 @container kit (max-width: 620px) {
-  .kit-reader { grid-template-columns: minmax(0,1fr); gap: 0; }
-  .kit-rail { display: none; }
   .kit-toolbar { gap: 8px; }
   .kit-toolbar .kit-search { order: 4; max-width: none; flex-basis: 100%; }
   .kit-tools { flex-wrap: wrap; }
@@ -136,7 +118,7 @@ const PAGE_STYLES = `
 .kit-line > span { flex: 1 1 0; min-width: 0; }
 .kit-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .kit-places.mw-items { box-shadow: none; padding: 0; gap: 4px; background: transparent; }
-.kit-places .mw-item { min-height: 36px; padding: 2px 10px 2px 2px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+.kit-places .mw-item { min-height: 36px; padding: 2px 10px 2px 2px; background: none; box-shadow: none; }
 .kit-places .mw-mark { width: 28px; height: 28px; box-shadow: none; }
 .kit-packhead { display: grid; gap: 6px; }
 .kit-packhead p { margin: 0; }
@@ -153,7 +135,7 @@ const PAGE_STYLES = `
 .kit-file small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .kit-import .mw-item__end { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
 .kit-cards { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.kit-card { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+.kit-card { display: grid; gap: 8px; padding: 12px 0; }
 .kit-card > :not(.kit-card__head) { margin-left: 42px; }
 .kit-card .mw-badge { justify-self: start; height: auto; min-height: 20px; white-space: normal; }
 .kit-card.is-muted strong { color: var(--muted); }
@@ -211,7 +193,8 @@ export function addKitStyles(): void {
   if (document.querySelector("style[data-kit-styles]")) return;
   const style = document.createElement("style");
   style.dataset.kitStyles = "";
-  style.textContent = CAPABILITY_PACK_STYLES + SKILL_CARD_STYLES + PAGE_STYLES;
+  addReadingStyles();
+  style.textContent = CAPABILITY_PACK_STYLES + PAGE_STYLES;
   document.head.append(style);
 }
 

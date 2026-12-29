@@ -915,7 +915,7 @@ test("91-0b pageDialogs sanitizes malformed UiConfirmOptions without poisoning t
   const dialogsEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/dialogs.ts", import.meta.url));
   const bundled = buildSync({
     stdin: {
-      contents: `export { pageDialogs } from ${JSON.stringify(dialogsEntry)}; export { installUiText } from "@molis-ai/molis-work-plugin-sdk/ui";`,
+      contents: `export { pageDialogs } from ${JSON.stringify(dialogsEntry)}; export { installUiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";`,
       resolveDir: fileURLToPath(new URL("../apps/workbench", import.meta.url)),
       loader: "ts",
     },
@@ -924,7 +924,8 @@ test("91-0b pageDialogs sanitizes malformed UiConfirmOptions without poisoning t
   const { document, body } = createMiniDom();
   const ctx: Record<string, unknown> = { document, crypto: { randomUUID: () => "id-1" }, HTMLElement: class {} };
   runInNewContext(bundled, ctx);
-  const { pageDialogs, installUiText } = ctx.frameDialogsMod as {
+  const { pageDialogs, installUiText, t } = ctx.frameDialogsMod as {
+    t: typeof globalThis.t;
     installUiText(config: Record<string, unknown>): void;
     pageDialogs(scope: { alive: boolean; visible: boolean; own(fn: () => void): () => void; whenVisible(fn: () => () => void): () => void }, L: (k: string) => string): {
       confirm(msg: unknown): Promise<boolean>;
@@ -939,6 +940,8 @@ test("91-0b pageDialogs sanitizes malformed UiConfirmOptions without poisoning t
     message: (_o: string, key: string) => ({ "common.control.cancel": "取消", "common.control.confirm": "确定" }[key] ?? null),
   });
   const scope = { alive: true, visible: true, own: () => () => {}, whenVisible: () => () => {} };
+  // Match installLanguageText: the frame gets the SDK reader after the dialog module loads.
+  ctx.t = t;
   const dialogs = pageDialogs(scope, (k) => k);
   // Malformed inputs must return false without rejecting or wedging subsequent confirms
   assert.equal(await dialogs.confirm(null), false);

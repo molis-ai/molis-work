@@ -7329,6 +7329,7 @@
     "workbench.arrange.plan.missing": "本机未安装 {name}，本次将保持关闭。",
     "workbench.arrange.plan.switched-off": "你已在此处停用 {name}，本次不会重新开启。",
     "workbench.arrange.plan.go": "应用设置",
+    "workbench.arrange.plan.changed": "你改了方案，这次没有应用。核对后请再点「应用设置」。",
     "workbench.arrange.plan.tidy": "建议调整以下项目设置：",
     "workbench.arrange.plan.tidy-sub": "停用的插件不会被删除，数据仍会保留；点击带下划线的项目即可修改。",
     "workbench.arrange.plan.tidy-go": "应用更改",

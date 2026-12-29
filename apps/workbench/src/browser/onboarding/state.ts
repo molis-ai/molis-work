@@ -223,6 +223,7 @@ export class Page {
   busy = false;
   /** Counts edits, including typing the original words back while a press is waiting. */
   wishEdits = 0;
+  planEdits = 0;
   error: Problem = "";
   loadError: unknown = "";
   at: At = "ask";

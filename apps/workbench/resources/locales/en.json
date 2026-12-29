@@ -7937,6 +7937,7 @@
     "workbench.arrange.plan.missing": "{name} isn’t installed on this computer, so it will remain off.",
     "workbench.arrange.plan.switched-off": "You disabled {name} here, so it will remain off.",
     "workbench.arrange.plan.go": "Apply settings",
+    "workbench.arrange.plan.changed": "The plan changed, so no settings were applied. Review it and select Apply settings again.",
     "workbench.arrange.plan.tidy": "Suggested project changes:",
     "workbench.arrange.plan.tidy-sub": "Disabled plugins aren’t deleted and their data is kept. Click any underlined item to change it.",
     "workbench.arrange.plan.tidy-go": "Apply changes",

@@ -16,7 +16,7 @@ import { openingWith } from "../../setup-parts.js";
 import type { AskHost, Pack } from "./ask.js";
 import { say, type Render } from "./parts.js";
 import { chosenParts, documentsKeeper, folderTaker, keptDrafts, type Adopting, type PlanHost } from "./plan.js";
-import { api, keepFailure, type Journey, type Requests, type Space } from "./state.js";
+import { api, keepFailure, sameJourney, type Journey, type Requests, type Saves, type Space } from "./state.js";
 import { packAnswer, packWords } from "./talk.js";
 import type { UploadStore } from "./uploads.js";
 
@@ -29,6 +29,7 @@ export interface AdoptionContext extends Pick<AskHost, "selection" | "page" | "p
   readonly choices: PlanHost["choices"];
   readonly render: Render;
   readonly requests: Requests;
+  readonly saves: Saves;
   readonly store: UploadStore;
   readonly packs: () => readonly Pack[];
   readonly space: () => Space | null;
@@ -178,13 +179,16 @@ export function createAdoption(ctx: AdoptionContext) {
     if (!picked && at?.source.kind !== "draft") throw new Error(say("workbench.arrange.plan.gone"));
     const source = picked?.source ?? at!.source;
     const part_ids = picked?.part_ids ?? (source.kind === "draft" ? (await api<{ draft: { blueprint: { parts: { part_id: string }[] } } }>((selection.existing() ? scenes() : "/api/blueprints/") + "draft?id=" + encodeURIComponent(source.draft_id))).draft.blueprint.parts.map(part => part.part_id) : []);
-    preview = await api<BlueprintAdoptionPreviewResult>(scenes() + "preview", { source, target: targetOf(), part_ids });
+    return api<BlueprintAdoptionPreviewResult>(scenes() + "preview", { source, target: targetOf(), part_ids });
+  }
+  function usePreview(next: BlueprintAdoptionPreviewResult) {
+    preview = next;
     applyRequest = crypto.randomUUID();
   }
   async function showPlan() {
     // A preview belongs to one destination. Never offer the previous one while the new one is loading or unavailable.
     page.error = ""; preview = null; render();
-    try { await readPreview(); } catch (error) { page.error = keepFailure(error); }
+    try { usePreview(await readPreview()); } catch (error) { page.error = keepFailure(error); }
   }
   async function openPlan() {
     if (planAt() !== planned) {
@@ -239,11 +243,27 @@ export function createAdoption(ctx: AdoptionContext) {
   async function adopt() {
     page.error = "";
     if (!adopted) {
+      // Only a first confirmation can still be edited. A retry continues the request already in progress.
+      if (adopting.state === "idle") {
+        const { id, project_id, pick, phase } = journeyOf(), edits = page.planEdits;
+        if (pick && phase === "selecting") await ctx.saves.save();
+        if (!sameJourney(selection.journey, { id, project_id })) return;
+        const target = targetOf(), before = preview?.target;
+        const renamed = target.kind === "new_project" && before?.kind === "new_project" && before.display_name !== target.display_name;
+        if (page.planEdits === edits && renamed) {
+          const next = await readPreview();
+          if (!sameJourney(selection.journey, { id, project_id })) return;
+          if (page.planEdits === edits) usePreview(next);
+        }
+        if (page.planEdits !== edits) {
+          page.error = say("workbench.arrange.plan.changed");
+          if (pick && phase === "selecting") await ctx.saves.flush();
+          return;
+        }
+      }
       // Where it goes is settled with the yes, whatever is read of the round from here.
       const { personal: said } = choices;
       choices.personal = personal();
-      const target = targetOf();
-      if (adopting.state === "idle" && target.kind === "new_project" && preview!.target.kind === "new_project" && preview!.target.display_name !== target.display_name) await readPreview();
       setting("scene", new Map()); keepUnderwayAdoption(journeyOf().id, preview, applyRequest, choices); render();
       try { adopted = await applyScene(); }
       catch (error) {
@@ -251,7 +271,7 @@ export function createAdoption(ctx: AdoptionContext) {
         if (made) { setting("stopped"); throw error; }
         if (preview?.target.kind === "new_project" && await projectMayExist(error)) { setting("unconfirmed"); throw error; }
         setting("idle", new Map()); dropUnderwayAdoption(journeyOf().id); choices.personal = said;
-        await readPreview().catch(() => { /* The first refusal is the one that is said. */ });
+        await readPreview().then(usePreview).catch(() => { /* The first refusal is the one that is said. */ });
         throw error;
       }
       putFirstTask(); putOpening();

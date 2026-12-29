@@ -5,6 +5,7 @@ import { bindActions } from "../apps/workbench/src/browser/onboarding/actions.js
 import { askView } from "../apps/workbench/src/browser/onboarding/ask.js";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { materialsView } from "../apps/workbench/src/browser/onboarding/materials.js";
+import { planView } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { modelView, talkView } from "../apps/workbench/src/browser/onboarding/talk.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey } from "../apps/workbench/src/browser/onboarding/state.js";
@@ -18,23 +19,24 @@ function round(t: TestContext, locale = "en", tidy = true) {
   const packs = [shippedPagePack("workbench", locale)], word = pageTextForPacks(locale, packs);
   t.after(installPageClientText(locale, packs));
   const original: Journey = { id: "round", project_id: tidy ? "p" : "", existing: tidy, project_title: "Example", phase: "selecting", sources: [], model: null, summary: null, error: null };
-  const saved: (string | undefined)[] = [], sent: Message[] = [];
+  const saved: (string | undefined)[] = [], sent: Message[] = [], picks: Journey["pick"][] = [];
   const api = {
     save: async () => {}, reopen: async () => structuredClone(original),
     say: async (_body: Message): Promise<Journey> => ({ ...original, phase: "arranging" }),
+    request: async (path: string, _body: Record<string, unknown>): Promise<unknown> => { throw new Error("Unexpected request " + path); },
   };
   const frame = new EventTarget();
   const globals = {
     document: { body: { dataset: { onboardingMode: "new-project" } }, addEventListener() {}, hidden: false },
     window: { addEventListener() {}, setTimeout: () => 1_000_001 },
     location: { search: "?journey=round" + (tidy ? "&project=p&tidy" : "") },
-    molisWorkRequest: Object.assign(async (path: string, { body }: { body: Message & { wish?: string } }) => {
+    molisWorkRequest: Object.assign(async (path: string, { body }: { body: Message & { wish?: string; pick?: Journey["pick"] } }) => {
       if (path === "/api/onboarding/context/round/selection") {
-        saved.push(body.wish); await api.save(); return { ...original, wish: body.wish };
+        saved.push(body.wish); picks.push(body.pick); await api.save(); return { ...original, wish: body.wish, pick: body.pick };
       }
       if (path.endsWith("/say")) { sent.push(body); return api.say(body); }
       if (path === "/api/onboarding/context/round/reopen") return api.reopen();
-      throw new Error("Unexpected request " + path);
+      return api.request(path, body);
     }, { text: (error: Error) => error.message }),
   };
   for (const [key, value] of Object.entries(globals)) {
@@ -47,18 +49,118 @@ function round(t: TestContext, locale = "en", tidy = true) {
   selection.journey = structuredClone(original);
   selection.config.ai_available = true;
   const base = { page, selection, saves, requests: journeyRequests(selection), progress: new Progress(), choices: new Choices(),
-    sources: createSelection(selection, false), render() {}, firstRun: false, installWords: async () => false, sessions: {}, directories: {}, store: {} };
+    sources: createSelection(selection, false), render() {}, firstRun: false, installWords: async () => false,
+    sessions: { async refresh() {} }, directories: { async refreshGrants() {} }, store: { async restoreUploadFiles() {}, async clearJourneyUploads() {} } };
   const flow = createFlow(base as unknown as Parameters<typeof createFlow>[0]);
   const host = { ...base, ...flow, frame, app: frame, flow, welcome: { endTyping: () => false }, uploads: {} };
   bindActions(host as unknown as Parameters<typeof bindActions>[0]);
   const emit = (event: string, target: object) => frame.dispatchEvent(Object.defineProperty(new Event(event), "target", { value: target }));
   const type = (value: string) => emit("input", { id: "ob-wish", value, dataset: {} });
-  const click = (dataset: { action: string } | { wish: string }) => {
+  const click = (dataset: { action: string } | { wish: string } | { part: string }) => {
     const button = { dataset, closest: (selector: string): object | null => selector === "button" ? button : null };
     emit("click", button);
   };
-  return { api, word, selection, page, host, flow, saved, sent, type, click, begin: () => click({ action: "begin" }),
+  const edit = (id: string, textContent: string) => emit("input", { id, textContent, dataset: {} });
+  return { api, word, selection, page, host, flow, saved, picks, sent, type, click, edit, begin: () => click({ action: "begin" }),
     html: () => askView(host, null).left, quick: word("workbench.arrange.tidy.finish"), other: word("workbench.arrange.tidy.slim") };
+}
+
+async function openPlan(t: TestContext, locale: string, stage: "selection" | "preview") {
+  const view = round(t, locale, false);
+  const source = { kind: "package", plugin_id: "11111111-1111-4111-8111-111111111111", version: "1", digest: "d" };
+  const pack = { source, title: { literal: "Project" }, first_task: { literal: "Check" }, part_ids: ["one", "two"], plugins: [] };
+  const parts = pack.part_ids.map(part_id => ({ part_id, decision: "create", proposal: { kind: "plugin", plugin_uuid: part_id, name: { literal: part_id } } }));
+  const names = new Map<string, unknown>(), applied: unknown[] = [], wait = Promise.withResolvers<void>();
+  let pending = false;
+  const hold = () => { pending = true; return wait.promise; };
+  view.api.request = async (path, body) => {
+    if (path === "/api/onboarding/context") return { ai_available: true };
+    if (path === "/api/onboarding/context/round") return view.selection.journey;
+    if (path.endsWith("/library")) return { packs: [pack] };
+    if (path.endsWith("/preview")) {
+      const preview_id = "p" + names.size;
+      names.set(preview_id, body.target);
+      if (stage === "preview" && names.size === 2) await hold();
+      return { preview_id, target: body.target, source, parts };
+    }
+    if (path.endsWith("/apply")) {
+      applied.push([path, names.get(String(body.preview_id)), body.part_ids]);
+      return { target: { kind: "project", project_id: "made" }, adoption_id: "a", steps: [] };
+    }
+    if (path.endsWith("/adopt")) return { ...view.selection.journey, phase: "complete", project_id: "made" };
+    throw new Error("Unexpected request " + path);
+  };
+  await view.flow.load();
+  await view.flow.choosePack(source.plugin_id);
+  assert.equal(view.page.at, "plan");
+  if (stage === "selection") view.api.save = async () => { if (!pending) await hold(); };
+  const apply = async () => { view.click({ action: "adopt" }); await setImmediate(); };
+  view.edit("ob-title-word", "First name");
+  await apply();
+  assert.equal(pending, true);
+  return { view, applied, apply, wait };
+}
+
+for (const stage of ["selection", "preview"] as const) {
+  for (const locale of ["zh", "en", "ja"]) test("edits during " + stage + " need another Apply in " + locale, async t => {
+    const { view, apply, wait, applied } = await openPlan(t, locale, stage);
+    view.edit("ob-title-word", "Next  追記");
+    view.edit("ob-first-word", "My  message");
+    view.click({ part: "one" });
+    wait.resolve(); await setImmediate();
+    assert.deepEqual(applied, []);
+    assert.equal(view.flow.adopting().state, "idle");
+    assert.equal(view.flow.title(), "Next  追記");
+    assert.equal(view.flow.firstTask(), "My  message");
+    assert.equal(view.picks.at(-1)?.title, "Next  追記");
+    assert.equal(view.picks.at(-1)?.first_task, "My  message");
+    assert.ok(planView(view.host).left.includes(view.word("workbench.arrange.plan.changed")));
+    await apply();
+    const target = { kind: "new_project", display_name: "Next  追記" };
+    assert.deepEqual(applied, [
+      ["/api/blueprints/apply", target, ["two"]],
+      ["/projects/made/api/blueprints/apply", target, ["two"]],
+    ]);
+    assert.equal(view.flow.adopting().state, "done");
+  });
+
+  test("an edit back to the same words during " + stage + " still needs confirmation", async t => {
+    const { view, wait, applied } = await openPlan(t, "en", stage);
+    view.edit("ob-first-word", "");
+    view.edit("ob-first-word", "Check");
+    wait.resolve(); await setImmediate();
+    assert.deepEqual(applied, []);
+    assert.equal(view.flow.firstTask(), "Check");
+  });
+
+  test("changing only a plugin during " + stage + " leaves the earlier preview untouched", async t => {
+    const { view, wait, applied, apply } = await openPlan(t, "en", stage);
+    view.click({ part: "one" });
+    wait.resolve(); await setImmediate();
+    assert.deepEqual(applied, []);
+    assert.equal(view.flow.preview()?.preview_id, "p0");
+    await apply();
+    assert.deepEqual(applied[0], ["/api/blueprints/apply", { kind: "new_project", display_name: "First name" }, ["two"]]);
+  });
+
+  test("switching projects during " + stage + " cannot submit an earlier plan", async t => {
+    const { view, wait, applied } = await openPlan(t, "en", stage);
+    const next = { ...view.selection.journey!, project_id: "another" };
+    view.selection.journey = next;
+    wait.resolve(); await setImmediate();
+    assert.deepEqual(applied, []);
+    assert.equal(view.selection.journey, next);
+  });
+
+  test("a failed " + stage + " leaves the new choices ready for an explicit retry", async t => {
+    const { view, wait, apply, applied } = await openPlan(t, "en", stage);
+    view.click({ part: "two" });
+    wait.reject(new Error("Not ready")); await setImmediate();
+    assert.deepEqual(applied, []);
+    assert.ok(planView(view.host).left.includes("Not ready"));
+    await apply();
+    assert.deepEqual(applied[0], ["/api/blueprints/apply", { kind: "new_project", display_name: "First name" }, ["one"]]);
+  });
 }
 
 for (const locale of ["zh", "en", "ja"]) {

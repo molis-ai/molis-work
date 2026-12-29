@@ -7284,6 +7284,7 @@
     "workbench.arrange.plan.missing": "このコンピューターに {name} がインストールされていないため、今回は無効のままにします。",
     "workbench.arrange.plan.switched-off": "{name} はここで無効にされているため、有効にはしません。",
     "workbench.arrange.plan.go": "設定を適用",
+    "workbench.arrange.plan.changed": "内容が変わったため、設定はまだ適用されていません。確認してもう一度「設定を適用」を押してください。",
     "workbench.arrange.plan.tidy": "以下のプロジェクト設定の変更を提案します：",
     "workbench.arrange.plan.tidy-sub": "無効にしたプラグインは削除されず、データも残ります。下線の付いた項目はクリックして変更できます。",
     "workbench.arrange.plan.tidy-go": "変更を適用",

@@ -1,4 +1,5 @@
 import { characterIdOf, characterRefKey, stableRefOf, type CharacterChoiceRef, type CharacterRoleAvailability, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { AssistantNameable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentErrors } from "../errors.js";
 import { handoutChanged } from "./parts.js";
 import type { DispatchTaker } from "./port.js";
@@ -14,16 +15,32 @@ export interface RolePlaces { readonly plugin_id: string; readonly takers: reado
  * and the ones its plugins bring, which say what they are for. A plugin that takes work says itself which of its roles do, and they work there:
  * one it does not take work as, or not now, is not among them, and is never done here in its stead.
  */
-export function catalogueRoles(catalog: CharacterRoleCatalog, places?: RolePlaces): Array<{ role: DispatchRole; purpose?: string } & CharacterRoleAvailability> {
+export function catalogueRoles(catalog: CharacterRoleCatalog, places?: RolePlaces): Array<{ role: DispatchRole; purpose?: string; changes_files?: true } & CharacterRoleAvailability> {
   const own = catalog.in_project ? catalog.members.map(item => ({ ref: item.role.current, title: item.title, availability: item.availability })) : catalog.originals;
   const row = ({ ref, title, availability }: { ref: Parameters<typeof characterIdOf>[0]; title: string; availability: CharacterRoleAvailability }) => ({ role: { ref: stableRefOf(ref), title, character_id: characterIdOf(ref) }, ...availability });
   const { plugin_roles } = catalog, elsewhere = places?.takers.filter(({ plugin_id }) => plugin_id !== places.plugin_id) ?? [];
   return [...own.map(row), ...plugin_roles.filter(({ ref }) => !elsewhere.some(({ plugin_id }) => plugin_id === ref.plugin_id)).map(one => ({ ...row(one), ...(one.purpose ? { purpose: one.purpose } : {}) })),
-    ...elsewhere.flatMap(works => works.roles.map(({ role_id, title, purpose }) => {
+    ...elsewhere.flatMap(works => works.roles.map(({ role_id, title, purpose, changes_files }) => {
       const ref = { kind: "plugin" as const, plugin_id: works.plugin_id, role_id }, kept = plugin_roles.find(one => one.ref.plugin_id === ref.plugin_id && one.ref.role_id === role_id);
       // Turned off in this space by the person, it is off there too.
-      return { role: { ref, title, character_id: characterIdOf(ref), works }, ...(purpose ? { purpose } : {}), ...(kept?.availability ?? { available: true as const }) };
+      return { role: { ref, title, character_id: characterIdOf(ref), works }, ...(purpose ? { purpose } : {}), ...(changes_files ? { changes_files } : {}), ...(kept?.availability ?? { available: true as const }) };
     }))];
+}
+
+/** Whether a name the person picked (`AssistantNamed.id`) means this role: the role itself, or the plugin it is a way of. */
+export const namesRole = (named: string, role: string | null): boolean => role !== null && (role === named || role.startsWith(`${named}/`));
+
+/**
+ * Whom the person can name (@): the roles a round is told it may hand out to, with a plugin that takes work as one name for all its ways, and one
+ * that can take none now with the reason. `takers` were asked for that (`why`).
+ */
+export function nameableRoles(catalog: CharacterRoleCatalog | null, places: RolePlaces): AssistantNameable[] {
+  const rows = catalog ? catalogueRoles(catalog, places).filter(row => row.available) : [];
+  return [...places.takers.flatMap(({ plugin_id, title, idle }): AssistantNameable[] => {
+    const id = `plugin:${plugin_id}`;
+    if (plugin_id === places.plugin_id || !idle && !rows.some(({ role }) => namesRole(id, characterRefKey(role.ref)))) return [];
+    return [{ id, title, plugin: true, ...(idle ? { problem: idle.problem } : {}) }];
+  }), ...rows.flatMap(({ role: { ref, title, works } }) => works ? [] : [{ id: characterRefKey(ref), title }])];
 }
 
 /** One exact id of the current catalogue. A title never stands in for it, and one that cannot be chosen is refused, never replaced. */

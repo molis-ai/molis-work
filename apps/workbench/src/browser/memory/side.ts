@@ -254,11 +254,13 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
       if (back.length) for (const word of back) picked.delete(word); else picked.add(Number(at));
       paint(); },
     "erase-not": () => { const shown = getShown(); if (shown) { shown.erasing = undefined; paint(); root.querySelector<HTMLElement>('[data-memory-act="erase"]')?.focus(); } },
-    "erase-do": () => { const one = target(), choice = getShown()?.erasing, row = one?.view === "one" ? store.row(one.id) : undefined; if (!row || !choice?.picked.size) return;
+    "erase-do": () => { const at = getShown(), choice = at?.erasing, row = at?.target.view === "one" ? store.row(at.target.id) : undefined; if (!row || !choice?.picked.size) return;
       const passage = passages(choice.text, choice.picked); void change({ memory_id: row.memory_id, action: "erase", passage }).then(result => {
         if (!result) return;
         // What is left is a memory of its own: the one with the words in it is gone, with every version of it.
         window.molisToast?.(say("workbench.memory-page.erased"));
+        // Returning to the same memory starts a new visit. Never reopen a closed block or take focus back.
+        if (at !== getShown() || !root.checkVisibility()) return;
         if (result.memory) openSide({ view: "one", id: result.memory.memory_id }); else paint(); }); },
     "new-where": mode => { const guide = guideInFront(); if (guide && guide.everywhere !== (mode === "everywhere")) editCard({ everywhere: mode === "everywhere" }, { everywhere: guide.everywhere }); },
     keep: id => void settle(id, true), decline: id => void settle(id, false),

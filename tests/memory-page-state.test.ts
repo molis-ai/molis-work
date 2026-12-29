@@ -214,6 +214,7 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
   const document = Object.assign(new EventTarget(), { documentElement: { lang: "en" } });
   const events = new Map<string, (event: unknown) => void>(), notices: string[] = [];
   const root = {
+    visible: true, checkVisibility() { return this.visible; },
     addEventListener: (name: string, fn: (event: unknown) => void) => events.set(name, fn),
     querySelector: () => null, contains: () => false, innerHTML: "", scrollTop: 0,
   };
@@ -233,7 +234,7 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
   const press = (memoryAct: string, memoryArg = "") => events.get("click")!({ target: { closest: () => ({ dataset: { memoryAct, memoryArg } }) } });
   const refresh = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed")); await setImmediate(); };
   const edit = (was: string, textContent: string) => events.get("focusout")!({ target: { closest: () => ({ dataset: { memoryEdit: "text", was }, textContent, isConnected: true }) } });
-  return { root, page, notices, press, edit, refresh };
+  return { root, page, notices, press, edit, refresh, show, document };
 }
 
 const memoryRow = (text: string) => ({ memory_id: "m", spaces: ["*"], state: "active", text, cards: [], character: null });
@@ -318,4 +319,56 @@ for (const rejected of [true, false]) test(`a late memory edit keeps the newer $
   assert.ok(root.innerHTML.includes("later"));
   assert.equal(root.innerHTML.includes(t.text("workbench.memory-page.save-again")), rejected);
   assert.ok(page.innerHTML.includes(rejected ? "earlier" : "later"));
+});
+
+for (const visit of ["same", "elsewhere", "back", "closed", "retry"]) test("an erase receipt follows only the original open memory: " + visit, async () => {
+  const gate = Promise.withResolvers<void>();
+  const before = memoryRow("red green blue"), other = { ...memoryRow("Another memory"), memory_id: "another" };
+  const after = { ...memoryRow("red •••• blue"), memory_id: "left" };
+  const opens: string[] = [], writes: string[][] = [];
+  let rows = [before, other];
+  const { root, page, document, show, press, notices } = await memoryViews(async (path, init) => {
+    if (path === "/api/memory/board") return { ...boardOf(""), rows };
+    if (path.startsWith("/api/memory/items/")) {
+      const item = rows.find(row => path.endsWith("/" + row.memory_id));
+      if (!item) throw new Error("gone");
+      return { item: { ...item, evidence: [], version: 1 } };
+    }
+    assert.equal(path, "/api/memory/erase");
+    writes.push([...init!.body.passage]);
+    if (visit === "retry" && writes.length === 1) throw new Error("offline");
+    await gate.promise;
+    rows = [after, other];
+    return { change: { undoable: false }, memory: after };
+  });
+  document.addEventListener("molis:side-open", event => {
+    const { target } = (event as CustomEvent<{ target: { view: "one"; id: string } }>).detail;
+    opens.push(target.id);
+    show(target);
+  });
+  press("erase"); press("pick", "2"); press("erase-do");
+  await setImmediate();
+  assert.deepEqual(writes, [["green"]]);
+  if (visit === "retry") {
+    assert.deepEqual(notices, ["offline"]);
+    assert.ok(root.innerHTML.includes("••••"));
+    press("erase-do"); await setImmediate();
+    assert.deepEqual(writes, [["green"], ["green"]]);
+  }
+  if (visit === "elsewhere" || visit === "back") {
+    show({ view: "one", id: other.memory_id });
+    await setImmediate();
+    assert.ok(root.innerHTML.includes(other.text));
+    if (visit === "back") show({ view: "one", id: before.memory_id });
+  }
+  if (visit === "closed") root.visible = false;
+  gate.resolve();
+  await setImmediate();
+  assert.equal(notices.at(-1), t.text("workbench.memory-page.erased"));
+  assert.ok(page.innerHTML.includes(after.text));
+  const stayed = visit === "same" || visit === "retry";
+  assert.deepEqual(opens, stayed ? [after.memory_id] : []);
+  if (stayed) assert.ok(root.innerHTML.includes(after.text));
+  if (visit === "elsewhere") assert.ok(root.innerHTML.includes(other.text));
+  if (visit === "back") assert.ok(root.innerHTML.includes(t.text("workbench.memory-page.gone")));
 });

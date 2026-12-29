@@ -377,6 +377,32 @@ test("a different memory text invalidates the erase preview before confirmation"
   assert.equal((await f.stored())[0]!.text, "red yellow •••• blue");
 });
 
+test("an erase receipt refreshes the list without reopening a closed memory block", { timeout: 120_000 }, async t => {
+  const f = await opened(t), original = await f.write("red green blue");
+  await f.open(); await f.show(original.memory_id);
+  await f.page.click(f.beside("erase"));
+  await f.page.click('.memory-pieces button[aria-label="green"]');
+  // The Host still does the erase. Hold just its reply until the person has closed the block.
+  await f.page.evaluate(`(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const result = await send(...args);
+      if (new URL(args[0]?.url ?? args[0], location.href).pathname === "/api/memory/erase")
+        await new Promise(resolve => { window.__releaseErase = resolve; });
+      return result;
+    };
+  })()`);
+  await f.page.click(f.beside("erase-do"));
+  await f.until("!!window.__releaseErase");
+  await f.page.click("[data-side-block=memory] [data-side-close]");
+  const closed = `!${f.at("[data-side-memory]")}.checkVisibility()`;
+  await f.until(closed);
+  await f.page.evaluate("window.__releaseErase()");
+  await f.until(`${f.at("[data-memory-page]")}?.textContent.includes("red •••• blue") && !${f.at(f.row(original.memory_id))}`);
+  assert.equal(await f.page.evaluate(closed), true);
+  assert.deepEqual((await f.stored()).map(item => item.text), ["red •••• blue"]);
+});
+
 test("some words erased are gone from every version, shown first as they will be", { timeout: 120_000 }, async t => {
   // The same digits stand in a longer number too: they go there as well, and the person sees that before agreeing.
   const f = await opened(t), kept = await f.write("露台侧门的密码是 2580，备用 25809"), after = "露台侧门的密码是 ••••，备用 ••••9";

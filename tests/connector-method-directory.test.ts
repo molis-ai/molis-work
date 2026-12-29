@@ -167,6 +167,26 @@ test("remote MCP offers a localized bearer credential and states when a token is
   });
 });
 
+test("the one-click guide shows the service's conditions before connecting from settings and from a request", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    for (const id of ["loom", "intercom", "notion"]) {
+      const card = cards.find(row => row.connector_id === id)!;
+      const method = card.method_options!.find(option => option.mcp)!;
+      assert.ok(method.note && method.note !== uiText.text("workbench.connector-methods.mcp-connected"), id);
+      const settings = connectPart(renderDirectory({ connectors: [card] }, locale), id);
+      const request = renderDirectory({ connectors: [card], connector_setup: {
+        id: "setup", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+        setup: { service_id: id, method: "mcp", display_name: card.title, authentication: "oauth", endpoint: method.mcp!.endpoint },
+      } }, locale);
+      for (const page of [settings, request]) {
+        const start = page.indexOf('data-protocol-start="mcp"');
+        assert.ok(start > 0 && page.slice(0, start).includes(method.note), `${locale} ${id}: show prerequisites before the button`);
+      }
+    }
+  });
+});
+
 test("a prepared MCP form keeps the requested address and exposes the selected credential even if OAuth is ready", () => {
   const request = (id: string, authentication: "oauth" | "bearer", address?: string) => {
     const card = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === id)!;
@@ -183,8 +203,10 @@ test("a prepared MCP form keeps the requested address and exposes the selected c
   const remote = request("figma", "oauth", "https://mcp.figma.com/mcp");
   assert.match(remote, /data-protocol-field="endpoint" type="text"[^>]*value="https:\/\/mcp\.figma\.com\/mcp"/);
   assert.match(remote, /data-protocol-field="client_id"/);
-  const local = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "figma")!.method_options!.find(option => option.mcp)!.mcp!;
-  assert.ok(local.note && !remote.includes(local.note));
+  const local = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "figma")!.method_options!.find(option => option.mcp)!;
+  assert.ok(local.mcp!.note && !remote.includes(local.mcp!.note));
+  // The provider guide covers both desktop and cloud. Only the no-login claim belongs to the local address.
+  assert.ok(local.note && remote.includes(local.note));
 });
 
 test("onboarding prefers ready account login and keeps developer configuration optional", () => {

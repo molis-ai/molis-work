@@ -9464,7 +9464,7 @@
     "workbench.settings-connector-account.which-account-should-replace-account-where-used": "{account} を使用中のすべての箇所で、どのアカウントに切り替えますか？",
     "workbench.settings-connector-guide.mcp-bearer-input": "Bearer トークン（Bearer 認証では必須）",
     "workbench.settings-connector-guide.add-address-below-app-s-allowed-callback-urls": "下のアドレスをアプリの許可済みコールバックURLに追加してください。",
-    "workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers": "接続後、提供元のツールを確認して利用できます。ツールの権限は、メールや文書の同期とは別に管理されます。提供元の認可画面で権限を確認してください。",
+    "workbench.settings-connector-guide.tool-permissions": "ツールの権限は、メールや文書を同期する権限とは別です。許可する前に、サービス提供元の画面で権限を確認してください。",
     "workbench.settings-connector-guide.api-key-access-token": "API キーまたはアクセストークン",
     "workbench.settings-connector-guide.app-client-id": "アプリのClient ID",
     "workbench.settings-connector-guide.app-client-id-app-id-enter-if-service": "アプリのClient ID / App ID（サービス側で必要な場合に入力）",

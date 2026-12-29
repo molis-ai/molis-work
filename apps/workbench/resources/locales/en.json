@@ -10388,7 +10388,7 @@
     "workbench.settings-connector-account.which-account-should-replace-account-where-used": "Which account should replace {account} wherever it’s used?",
     "workbench.settings-connector-guide.mcp-bearer-input": "Bearer token (required for bearer authentication)",
     "workbench.settings-connector-guide.add-address-below-app-s-allowed-callback-urls": "Add the address below to the app’s allowed callback URLs.",
-    "workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers": "Once connected, you can view and use the provider’s tools. Access to these tools is separate from mail and document sync. Review the permissions on the provider’s authorization page.",
+    "workbench.settings-connector-guide.tool-permissions": "Tool access is separate from mail and document sync. Review the permissions on the provider’s page before granting access.",
     "workbench.settings-connector-guide.api-key-access-token": "API key or access token",
     "workbench.settings-connector-guide.app-client-id": "App Client ID",
     "workbench.settings-connector-guide.app-client-id-app-id-enter-if-service": "App Client ID / App ID (enter if the service requires it)",

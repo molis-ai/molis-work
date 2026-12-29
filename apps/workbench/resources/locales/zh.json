@@ -9594,7 +9594,7 @@
     "workbench.settings-connector-account.which-account-should-replace-account-where-used": "将使用 {account} 的地方切换到哪个账号？",
     "workbench.settings-connector-guide.mcp-bearer-input": "Bearer 令牌（使用 Bearer 认证时必填）",
     "workbench.settings-connector-guide.add-address-below-app-s-allowed-callback-urls": "将下面的地址添加到应用的允许回调地址中。",
-    "workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers": "连接后可查看并使用服务商提供的工具。工具授权与邮件和文档同步分开管理，请在服务商的授权页核对权限。",
+    "workbench.settings-connector-guide.tool-permissions": "工具权限与邮件、文档同步权限分开管理。授权时，请在服务商页面核对权限。",
     "workbench.settings-connector-guide.api-key-access-token": "API 密钥或访问令牌",
     "workbench.settings-connector-guide.app-client-id": "应用 Client ID",
     "workbench.settings-connector-guide.app-client-id-app-id-enter-if-service": "应用 Client ID / App ID（服务要求时填写）",

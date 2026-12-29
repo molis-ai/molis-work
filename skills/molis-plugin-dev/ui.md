@@ -95,7 +95,7 @@ Declare `presentation.blocks` when people would want one of your figures, a char
 
 | `gives` | What the read returns | Looks |
 | --- | --- | --- |
-| `value` | One figure, or `null`. Optional unit, `max`, and `previous` with a label such as "last week" | figure; progress when there is a `max` |
+| `value` | A number or `null`, with optional unit, `max` and `previous`. For exact digits use `{ decimal: "0.0001" }` with an optional unit only | figure; progress when there is a `max` |
 | `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | columns, list; a line when every point has a day; shares and a total when you give the `total` |
 | `media` | `items`, each a `path` under your own GET routes and an `alt` | a wall, or one picture |
 

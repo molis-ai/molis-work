@@ -55,11 +55,15 @@ const empty = (draw: Drawing) => `${caption(draw)}<p class="mw-block__empty">${e
 const more = (rest: number | undefined, draw: Drawing) => rest ? `<p class="mw-block__rest">${escapeHtml(draw.word(WORDS.rest, { count: rest }))}</p>` : "";
 
 function drawValue(answer: PresentationBlockValue, look: PresentationBlockLook, draw: Drawing): string {
-  if (look === "progress" && answer.value !== null && answer.max !== undefined) {
-    const label = `${figure(answer.value, draw)} / ${withUnit(answer.max, answer.unit, draw)}`;
-    return `${caption(draw)}<p class="mw-block__progress mw-num">${escapeHtml(label)}</p>${renderProgress({ value: Math.min(100, answer.value / answer.max * 100), label: `${draw.title} ${label}` })}`;
+  const { previous, value } = answer;
+  if (value !== null && typeof value === "object") {
+    return caption(draw) + renderFigure({ className: "mw-figure--block", value: value.decimal, unit: draw.owned(answer.unit) });
   }
-  const { previous, value } = answer, moved = previous && value !== null ? value - previous.value : 0;
+  if (look === "progress" && value !== null && answer.max !== undefined) {
+    const label = `${figure(value, draw)} / ${withUnit(answer.max, answer.unit, draw)}`;
+    return `${caption(draw)}<p class="mw-block__progress mw-num">${escapeHtml(label)}</p>${renderProgress({ value: Math.min(100, value / answer.max * 100), label: `${draw.title} ${label}` })}`;
+  }
+  const moved = previous && value !== null ? value - previous.value : 0;
   const direction = moved > 0 ? "up" : "down";
   const change = previous && moved !== 0 ? { direction, ...(previous.better ? { good: previous.better === direction } : {}),
     label: `${figure(Math.abs(moved), draw)} ${draw.owned(previous.label)}`.trim() } as const : undefined;

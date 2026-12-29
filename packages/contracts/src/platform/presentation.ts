@@ -189,7 +189,8 @@ interface PresentationBlockAnswerBase {
 
 /** `null` is a figure the owner does not have. It is never written as 0. */
 export interface PresentationBlockValue extends PresentationBlockAnswerBase {
-  readonly value: number | null;
+  /** A plain decimal preserves every digit in a standalone figure. Only numeric values can have a max or a previous value. */
+  readonly value: number | { readonly decimal: string } | null;
   readonly unit?: TextRef;
   /** What the figure is out of: with it the figure can be drawn as progress. */
   readonly max?: number;
@@ -242,6 +243,8 @@ export const PRESENTATION_BLOCK_OUTPUT_TYPES = {
 } as const satisfies Record<PresentationBlockGives, string>;
 
 const NAMED_FIGURE = { type: "object", required: ["value", "label"], properties: { value: { type: "number" }, label: TEXT_REF_SCHEMA } } as const;
+export const PRESENTATION_DECIMAL = /^-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/u;
+const STANDALONE_FIGURE = { type: ["number", "null", "object"], required: ["decimal"], additionalProperties: false, properties: { decimal: { type: "string", pattern: PRESENTATION_DECIMAL.source } } } as const;
 const FIGURE_OR_NONE = { type: ["number", "null"] } as const;
 const REST = { type: "integer", minimum: 1 } as const;
 const BLOCK_BASE = {
@@ -250,7 +253,7 @@ const BLOCK_BASE = {
 } as const;
 /** Fixed by the platform: a block's action carries exactly these schemas, by what it gives. */
 export const PRESENTATION_BLOCK_OUTPUT_SCHEMAS = {
-  value: { type: "object", required: ["as_of", "value"], properties: { ...BLOCK_BASE, value: FIGURE_OR_NONE, unit: TEXT_REF_SCHEMA, max: { type: "number", exclusiveMinimum: 0 },
+  value: { type: "object", required: ["as_of", "value"], properties: { ...BLOCK_BASE, value: STANDALONE_FIGURE, unit: TEXT_REF_SCHEMA, max: { type: "number", exclusiveMinimum: 0 },
     previous: { ...NAMED_FIGURE, properties: { ...NAMED_FIGURE.properties, better: { enum: ["up", "down"] } } } } },
   series: { type: "object", required: ["as_of", "points"], properties: { ...BLOCK_BASE, unit: TEXT_REF_SCHEMA, total: { type: "number", minimum: 0 }, reference: NAMED_FIGURE, rest: REST,
     points: { type: "array", items: { type: "object", required: ["name", "value"], properties: { name: TEXT_REF_SCHEMA, value: FIGURE_OR_NONE, at: { type: "string", format: "date" }, subject: ACTION_SUBJECT_SCHEMA } } } } },

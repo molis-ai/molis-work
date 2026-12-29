@@ -33,6 +33,8 @@ import { prepareIsolatedTestEnv, testArguments } from "./ci-linux-probe/run.mjs"
 // Any other `--` option is handed to `node --test` (e.g. `--test-name-pattern=…`).
 // One file: one `node --test` process, as before. Several files: each file runs alone in its own process with its own
 // MOLIS_WORK_HOME and secret store (this script again, with that one file), several at once (scripts/run-tests/pool.mjs).
+// Each file also gets its own TMPDIR, removed when it ends, whatever its result; a test that writes something to look at afterwards
+// writes it to MOLIS_WORK_TEST_OUTPUT (default: the temporary directory of whoever runs this).
 // Heavy local batches (4+ files, any browser test, sharded runs, or `--gate-rules`) share the global machine slot
 // with builds and health checks. Under Decision 85 (T0 fast loop), 1..3 explicit non-browser unit test files without `--shard` or
 // `--gate-rules` skip that queue so inner-loop tests finish in seconds, a few at a time per checkout (machine-slot.mjs acquireLight).
@@ -227,6 +229,6 @@ if (targets.length > 1 || options.shard || options.retries > 0 || options.hasExp
       process.off("SIGTERM", terminate);
     }
   } finally {
-    await isolated.cleanup();
+    await isolated.cleanup().catch((error) => console.error(`run-tests: ${isolated.temporary} could not be removed: ${error.message}`));
   }
 }

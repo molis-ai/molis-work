@@ -7,7 +7,7 @@ import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-
 import type { PushDerivedFrom, PushPreview, PushPublication, PushPublished, PushPublishInput, PushPublishResult, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
-import { actionReferenceOf, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, sha256Json, sqlPlaceholders, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import type { PlacementScope } from "./operations.js";
 
 /**
@@ -226,7 +226,7 @@ export function publishingRows(db: PublishingDatabase) {
 
 /** Which of `versionUuids` have ever been published from this partition's library (staying anchored in personal space when the original moves). */
 export function publishedVersionUuids(db: PublishingDatabase, versionUuids: readonly string[]): Set<string> {
-  if (!versionUuids.length || !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'push_targets'").get()) return new Set();
+  if (!versionUuids.length || !sqliteTableExists(db, "push_targets")) return new Set();
   const exists = db.prepare("SELECT 1 FROM push_targets WHERE version_uuid = ? LIMIT 1");
   const kept = new Set<string>();
   for (const versionUuid of versionUuids) if (exists.get(versionUuid) !== undefined) kept.add(versionUuid);

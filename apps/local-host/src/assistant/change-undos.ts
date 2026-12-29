@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type ActionReference, type ActionView, declaredUndo, type ExactActionReference, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -75,7 +76,7 @@ export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider
 export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
   const undo = view.action.undo;
   if (!undo || view.operation !== "command" || view.action.effect === "exec" || isIrreversible(view.action.effect)) return false;
-  if (confirmAlways.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) return false;
+  if (confirmAlways.has(actionKey(actionReferenceOf(view)))) return false;
   return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available && undoesHere(row));
 }
 /** An undo that changes something here and nothing else: it sends nothing out, deletes nothing for good and runs no program. */

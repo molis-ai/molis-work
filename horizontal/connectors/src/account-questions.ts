@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 
 /** An account of the person's that can stand in for a kind of work (`connector_categories`). */
 export interface CategoryAccount {
@@ -22,6 +22,6 @@ export function accountQuestion(category: string, accounts: readonly CategoryAcc
   const names = ordered.map(accountName);
   const choices = ordered.map((row, index) => ({ connection_id: row.connection_id,
     label: names.indexOf(names[index]!) === names.lastIndexOf(names[index]!) ? names[index]! : `${names[index]} · ${index + 1}` }));
-  const revision = createHash("sha256").update(JSON.stringify([category, choices])).digest("hex").slice(0, 20);
+  const revision = sha256Json([category, choices]).slice(0, 20);
   return { id: `connection_${revision}`, choices };
 }

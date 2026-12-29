@@ -70,7 +70,7 @@ type MemberRole = Extract<CharacterRole, { layer: "project" }>;
 export interface DrawerHost {
   q: Part;
   scope: "project" | "personal";
-  storage: string;
+  api: string;
   request: CharacterRequest;
   actions: ActionClient;
   skills: SkillClient;
@@ -100,7 +100,7 @@ function paint(part: HTMLElement, html: string): void {
 
 /** The role drawer in three layers: what it is editing (here), how it is drawn (`RoleDrawerView`) and what it does (`RoleDrawer`). */
 class RoleDrawerState {
-  protected readonly dialog: HTMLDialogElement;
+  protected readonly panel: HTMLElement;
   protected target: DrawerTarget | null = null;
   protected original: CharacterRoleContent | null = null;
   protected baseline: CharacterRoleContent = { title: "", instructions: "", host_tools: null };
@@ -117,8 +117,8 @@ class RoleDrawerState {
   protected readonly editor: RoleEditor;
   protected readonly drafts: WindowDrafts;
   constructor(protected readonly host: DrawerHost) {
-    this.dialog = host.q<HTMLDialogElement>("drawer");
-    this.drafts = createWindowDrafts(host.storage);
+    this.panel = host.q("drawer");
+    this.drafts = createWindowDrafts("molis.characters.drafts:" + host.api);
     this.editor = new RoleEditor(host.q);
   }
 
@@ -174,16 +174,16 @@ class RoleDrawerState {
     if (target.kind === "new") return target.from ? (target.sourceId ? "new:" + target.sourceId : "new:copy") : "new";
     return target.kind + ":" + target.id;
   }
-  protected drawerNotice(): HTMLElement | null { return this.dialog.querySelector<HTMLElement>("[data-character-drawer-notice]"); }
+  protected drawerNotice(): HTMLElement | null { return this.panel.querySelector<HTMLElement>("[data-character-drawer-notice]"); }
   protected clearNotice(): void { this.drawerNotice()?.replaceChildren(); }
   protected showNote(text: string): void {
     const box = this.drawerNotice();
-    if (box && this.dialog.open) { box.dataset.tone = "info"; box.setAttribute("role", "status"); box.textContent = text; return; }
+    if (box && !this.panel.hidden) { box.dataset.tone = "info"; box.setAttribute("role", "status"); box.textContent = text; return; }
     this.host.note(text);
   }
   protected showFailure(error: unknown): void {
     const box = this.drawerNotice();
-    if (box && this.dialog.open) { delete box.dataset.tone; box.setAttribute("role", "alert"); molisWorkRequest.show(box, error, say("workbench.characters.failure-kept")); return; }
+    if (box && !this.panel.hidden) { delete box.dataset.tone; box.setAttribute("role", "alert"); molisWorkRequest.show(box, error, say("workbench.characters.failure-kept")); return; }
     this.host.failure(error);
   }
   protected keep(): void {
@@ -201,8 +201,8 @@ class RoleDrawerView extends RoleDrawerState {
     this.host.actions.controls(locked);
     this.host.skills.controls(locked);
     // Following a section reloads the entire member. Keep other unsaved changes intact.
-    this.dialog.querySelectorAll<HTMLButtonElement>("[data-roles-drawer=follow]").forEach(button => { button.disabled = locked || this.dirty(); });
-    this.dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools], [data-character-drawer-foot] button")
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-roles-drawer=follow]").forEach(button => { button.disabled = locked || this.dirty(); });
+    this.panel.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools], [data-character-drawer-foot] button")
       .forEach(control => { control.disabled = locked || control.dataset.rolesDisabled === "true"; });
   }
   protected syncImported(): void {
@@ -234,8 +234,8 @@ class RoleDrawerView extends RoleDrawerState {
     const title = say(creating ? "workbench.roles.new-role" : "workbench.roles.edit-role");
     const caption = this.dirty() ? say(this.host.scope === "project" ? "workbench.roles.new-caption-project" : "workbench.roles.new-caption")
       : creating ? "" : this.caption();
-    const heading = `<div class="roles-opening"><h2 id="roles-drawer-title">${esc(title)}</h2>${caption ? `<span>${esc(caption)}</span>` : ""}</div>`;
-    paint(this.part("drawer-head"), heading + renderButton({ variant: "ghost", size: "sm", iconOnly: true, icon: "x", label: say("common.control.close"), className: "mw-dialog__close", attrs: { "data-roles-drawer": "close" } }));
+    this.part("heading").textContent = title;
+    this.part("caption").textContent = caption;
   }
   protected sectionState(name: CharacterRoleSection): string {
     const member = this.member();
@@ -284,9 +284,10 @@ class RoleDrawerView extends RoleDrawerState {
   }
 }
 
-/** The drawer opened over the roles page: reads a role, edits it and saves, restores or follows as the person asks. */
+/** The editor replaces the roster in Settings. */
 export class RoleDrawer extends RoleDrawerView {
   private pendingOriginal: { id: string; content: string } | null = null;
+  private listScroll = 0;
   constructor(host: DrawerHost) {
     super(host);
     this.bind();
@@ -308,14 +309,27 @@ export class RoleDrawer extends RoleDrawerView {
     this.fill(initial);
     if (target.kind === "new") this.phase = kept || target.from ? "dirty" : "clean";
     this.render();
-    if (!this.dialog.open) this.dialog.showModal();
-    this.editor.size();
+    const scroller = this.panel.closest(".settings-content");
+    this.listScroll = scroller?.scrollTop ?? 0;
+    this.editor.reveal(row);
+    if (scroller) scroller.scrollTop = 0;
     if (kept) this.showNote(say("workbench.characters.draft-restored"));
-    if (row) this.editor.enterFrom(row);
+    // Copy and import can finish after focus has left the role page.
+    const surface = this.panel.closest("[data-characters]");
+    const back = this.part("back");
+    if (this.canRestoreFocus(surface ?? this.panel)) back.focus({ preventScroll: true });
     if (target.kind !== "new") await this.loadContent(seq, true);
     requestAnimationFrame(() => {
-      if (this.readSeq === seq && !this.loadFailed) this.part(target.kind === "new" ? "title" : "instructions").focus();
+      if (this.readSeq === seq && !this.loadFailed && document.activeElement === back) {
+        this.part(target.kind === "new" ? "title" : "instructions").focus();
+      }
     });
+  }
+
+  // Disabling a control or replacing Retry can leave focus on the document.
+  // A response must not move it back from the composer or another workbench control.
+  private canRestoreFocus(region: Element = this.panel): boolean {
+    return !this.panel.hidden && (document.activeElement === document.body || region.contains(document.activeElement));
   }
 
   private async loadContent(seq: number, restoreDraft: boolean): Promise<void> {
@@ -330,10 +344,10 @@ export class RoleDrawer extends RoleDrawerView {
       retry.textContent = say("common.control.retry");
       retry.onclick = async () => {
         await this.loadContent(seq, restoreDraft);
-        if (this.readSeq === seq && !this.loadFailed) this.part("instructions").focus();
+        if (this.readSeq === seq && !this.loadFailed && this.canRestoreFocus()) this.part("instructions").focus();
       };
       this.drawerNotice()?.append(" ", retry);
-      retry.focus();
+      if (this.canRestoreFocus()) retry.focus();
     } finally {
       if (this.loadingSeq === seq) { this.loadingSeq = 0; this.renderFoot(); this.controls(); }
     }
@@ -372,28 +386,21 @@ export class RoleDrawer extends RoleDrawerView {
       this.part("tools-field").hidden = this.part<HTMLInputElement>("inherit").checked;
       this.changed();
     };
-    this.dialog.addEventListener("focusin", event => {
+    this.panel.addEventListener("focusin", event => {
       if (event.target === this.part("instructions")) this.editor.write();
     });
-    this.dialog.addEventListener("input", onEdit);
-    this.dialog.addEventListener("change", onEdit);
+    this.panel.addEventListener("input", onEdit);
+    this.panel.addEventListener("change", onEdit);
     this.part("editor").addEventListener("submit", event => event.preventDefault());
-    this.dialog.addEventListener("close", () => { if (!this.dialog.open) this.editor.stop(); });
-    this.dialog.addEventListener("compositionend", event => {
+    this.panel.addEventListener("compositionend", event => {
       if (this.editor.active && event.target === this.part("title")) this.editor.typeName();
     });
-    const escape = () => {
-      if (this.busy) return;
-      if (this.ask) this.resume();
-      else if (!this.editor.back()) this.askOrClose();
-    };
-    this.dialog.addEventListener("cancel", event => { event.preventDefault(); escape(); });
-    this.dialog.addEventListener("keydown", event => {
+    this.panel.addEventListener("keydown", event => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         if (event.target === this.part("skill-search") && this.part<HTMLInputElement>("skill-search").value) return;
         event.preventDefault();
-        if (!event.repeat) escape();
+        if (!event.repeat) this.escape();
       } else if (!this.ask && !this.busy && event.key === "Enter" && !this.editor.receipt) {
         if (this.editor.active && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
@@ -405,7 +412,7 @@ export class RoleDrawer extends RoleDrawerView {
         }
       }
     });
-    this.dialog.addEventListener("click", event => {
+    this.panel.addEventListener("click", event => {
       if (this.busy) return;
       const mode = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-role-mode]") : null;
       if (mode && this.editor.active && !this.ask && !this.editor.receipt) {
@@ -439,25 +446,39 @@ export class RoleDrawer extends RoleDrawerView {
     this.editor.resume();
   }
 
+  escape(): void {
+    if (this.busy) return;
+    if (this.ask) this.resume();
+    else if (!this.editor.back()) this.askOrClose();
+  }
+
   private askOrClose(): void {
     if (this.dirty() && !(this.target?.kind === "new" && !this.values().title.trim() && !this.values().instructions.trim() && !this.edited().tools)) {
       this.ask = { kind: "close" }; this.render();
-      requestAnimationFrame(() => this.dialog.querySelector<HTMLElement>("#roles-ask-title")?.focus());
+      requestAnimationFrame(() => {
+        if (this.canRestoreFocus()) this.panel.querySelector<HTMLElement>("#roles-ask-title")?.focus();
+      });
       return;
     }
     this.close();
   }
 
   private close(): void {
+    const restoreFocus = this.canRestoreFocus();
     this.readSeq++; this.loadingSeq = 0; this.pendingOriginal = null;
     this.target = null; this.ask = null; this.clearNotice();
     this.host.imported(null, false);
     const created = this.editor.receipt;
     this.editor.stop();
-    this.dialog.close();
+    const scroller = this.panel.closest(".settings-content");
+    if (scroller) scroller.scrollTop = this.listScroll;
+    if (!restoreFocus) return;
     const row = this.focusRow ? document.getElementById(this.focusRow) : null;
     const focus = created ? row : row?.querySelector<HTMLElement>(".roles-name") ?? row;
-    (focus ?? this.opener)?.focus({ preventScroll: true });
+    // Undoing a creation refreshes the roster and replaces the original button.
+    const opener = this.opener?.isConnected ? this.opener
+      : this.part("body").querySelector<HTMLElement>("[data-roles-act=open][data-roles-arg=new], [data-roles-act=add]");
+    (focus ?? opener)?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest" });
     if (created) row?.classList.add("is-created");
   }
@@ -466,14 +487,14 @@ export class RoleDrawer extends RoleDrawerView {
     switch (name) {
       case "close": this.askOrClose(); return;
       case "skills": case "tools": this.editor.detail(name); return;
-      case "back": this.editor.back(); return;
+      case "back": this.escape(); return;
       case "ask-keep": this.resume(); return;
       case "ask-drop": this.ask = null; this.phase = "clean"; this.fill(this.baseline); this.keep(); this.close(); return;
       case "where": this.where = control.dataset.rolesWhere === "mine" ? "mine" : "project"; this.renderFoot(); this.controls(); return;
       case "save": await this.saveNow(); return;
       case "undo":
         if (this.undoSave) await this.guard(this.undoSave);
-        if (this.dialog.open && this.phase === "clean" && !this.loadFailed) this.editor.resume();
+        if (this.phase === "clean" && !this.loadFailed && this.canRestoreFocus()) this.editor.resume();
         return;
       case "follow": await this.guard(() => this.follow(control.dataset.rolesSection as CharacterRoleSection)); return;
     }
@@ -511,7 +532,7 @@ export class RoleDrawer extends RoleDrawerView {
       await this.host.request("PUT", path, changeOriginal ? { original: patch(values, touched), follow: touched } : patch(values, touched));
       this.done(() => this.host.request("PUT", path, undo));
     }
-    this.editor.back();
+    this.editor.back(false);
     this.render();
     await this.host.reload(); await this.read();
   }
@@ -577,7 +598,7 @@ export class RoleDrawer extends RoleDrawerView {
         if (created) window.molisToast?.(say("workbench.roles.creation-undone"), { tone: "success" });
       } catch (error) {
         claimed = false;
-        if (this.dialog.open && target === this.target) this.showFailure(error); else this.host.failure(error);
+        if (!this.panel.hidden && target === this.target) this.showFailure(error); else this.host.failure(error);
       }
     };
     this.undoSave = reverse;
@@ -586,7 +607,7 @@ export class RoleDrawer extends RoleDrawerView {
 
   isDirty(): boolean { return this.dirty(); }
   flushDraft(): boolean {
-    if (!this.dialog.open || !this.dirty()) return false;
+    if (this.panel.hidden || !this.dirty()) return false;
     this.keep();
     return true;
   }
@@ -601,13 +622,15 @@ export class RoleDrawer extends RoleDrawerView {
     this.clearNotice();
     this.host.imported(null, false);
     this.editor.stop();
-    if (this.dialog.open) this.dialog.close();
   }
   async saveNow(): Promise<boolean> {
     if (this.ask || this.editor.receipt || !this.canSave()) return false;
     let ok = false;
     await this.guard(async () => { await this.save(); ok = true; });
-    if (ok && this.phase === "saved" && this.dialog.open) this.part("drawer-foot").querySelector<HTMLElement>("[data-roles-drawer=close]")?.focus();
+    if (this.canRestoreFocus()) {
+      if (ok && this.phase === "saved") this.part("drawer-foot").querySelector<HTMLElement>("[data-roles-drawer=close]")?.focus();
+      else if (!ok && document.activeElement === document.body) this.editor.resume();
+    }
     return ok;
   }
 }

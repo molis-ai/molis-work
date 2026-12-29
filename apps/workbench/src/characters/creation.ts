@@ -16,7 +16,6 @@ export const creationDetail = () => `
   <div class="roles-detail" data-character-detail hidden>
     <div class="roles-mini" translate="no" data-character-mini-name></div>
     <div class="roles-detail-nav">
-      <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon" data-roles-drawer="back" aria-label="${t("common.control.back")}">${icon("chevron-left")}</button>
       <h3 tabindex="-1" data-character-detail-title></h3>
       <button type="button" class="roles-link" data-roles-drawer="back">${t("common.control.done")}</button>
     </div>

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError,
   actionErrorFromAvailability,
@@ -106,7 +106,7 @@ export function isLocalReport(view: Pick<ActionView, "operation" | "action">): b
 /** The report has its own one-action catalog. The round's ordinary gateway and child rounds cannot use it. */
 async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project: LocalHostProjectReference, actor: ActionCallContext, report: PluginRoundReport) {
   const ref = report.reference;
-  const source = scopedRoundHost(host, view => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id
+  const source = scopedRoundHost(host, view => isExactAction(view, ref)
     && view.provider.kind === "plugin" && view.provider.plugin_id === owner.plugin_id && view.provider.plugin_install_id === owner.install_id
     && view.provider.project_id === project.project_id && isLocalReport(view));
   const authorize = (signal?: AbortSignal) => authorizeMcpAction(source, { ...actor, signal }, ref, project, report.beforeEffect, report.assertCurrent);
@@ -210,7 +210,7 @@ export async function startAuthority(
       generation: record.installation_generation,
       ...(localHost.assistantStore ? {
         async childSlot(session, subject, grant) {
-          const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+          const reservation = sha256Json([subject, session, grant.version]);
           return localHost.assistantStore!().dispatchSlots(LOCAL_PERSON_ACTOR_ID).slot(session, reservation, () => {
             caller.assertActive();
             grant.assertCurrent();

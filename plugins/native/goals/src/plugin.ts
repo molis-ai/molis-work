@@ -190,7 +190,8 @@ export function createGoalsPlugin(): PluginDefinition {
     handlers.push(...goalsDecisionOfferHandlers(id => application.goalEvents.readState(projectId, id),
       id => application.goalTree.readNative(projectId, id), id => goalForDecisionRequest(sqlite, id),
       { kind: "plugin", scope: "project", project_id: projectId, plugin_id: context.plugin_id,
-        install_id: context.install_id, installation_generation: context.installation_generation, provider_id: context.provider_id ?? context.plugin_id }));
+        install_id: context.install_id, installation_generation: context.installation_generation, provider_id: context.provider_id ?? context.plugin_id },
+      id => goals.query.getGoal(projectId, id)?.title));
 
     // What drifted while the project was closed catches up once: the board of a library the platform made with its root row alone,
     // and the decision reminders. It runs as the installation's own job, the one place a write outside an action may reach Attention.

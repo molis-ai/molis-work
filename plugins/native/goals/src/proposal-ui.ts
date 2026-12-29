@@ -2,6 +2,7 @@ import { type GoalsDecisionPresentationPrimitives, createGoalsDecisionPresentati
 import { t as uiText, format, say, storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalTreeGoalCreatePayload, GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 import { goalRelationLabel } from "./relation-ui.js";
+import { proposalGoalName, proposalRelationChange } from "./proposal-words.js";
 import { GOALS_PLUGIN_ID } from "./identity.js";
 import { goalTreeProposalNeedsDecision } from "./decision-ui.js";
 
@@ -30,14 +31,7 @@ function proposedGoalName(
   view: GoalsProposalView,
   proposal?: GoalTreeProposalRecord,
 ): string {
-  const goalId = String(value ?? "");
-  if (!goalId) return uiText.text("goals.proposal-presentation.unspecified-goal");
-  const proposed = proposal?.items
-    .filter((item) => item.kind === "goal")
-    .map((item) => item.payload)
-    .find((goal) => String(goal.goal_id ?? "") === goalId);
-  if (proposed?.title) return String(proposed.title);
-  return findGoalView(view, goalId)?.goal.title ?? goalId;
+  return proposalGoalName(value, proposal, id => findGoalView(view, id)?.goal.title);
 }
 
 /** One relation per item: its payload is the relation. */
@@ -100,38 +94,6 @@ export function createProposalRenderer(primitives: GoalsProposalUiPrimitives) {
 const { translate: readText, escapeHtml, icon } = primitives;
 const { renderNewDecisionBadge, renderDecisionGuidance, renderDecisionScenario, proposedGoalNextStage } = createGoalsDecisionPresentation(primitives);
 const { proposedGoalName, goalTreeRelationPayloads, goalTreeProposalItemCopy } = createGoalsProposalPresentation(readText);
-function goalTreeRelationScenario(
-  item: GoalTreeProposalRecord["items"][number],
-  view: GoalsProposalView,
-  proposal: GoalTreeProposalRecord,
-  subjectGoalId?: string,
-): string | null {
-  const relation = goalTreeRelationPayloads(item.payload)[0];
-  if (!relation) return null;
-  const fromGoalId = String(relation.from_goal_id ?? "");
-  const from = proposedGoalName(relation.from_goal_id, view, proposal);
-  const to = proposedGoalName(relation.to_goal_id, view, proposal);
-  const type = String(relation.type ?? "");
-  if (item.operation === "deactivate") {
-    if (type === "part_of") return uiText.text("goals.proposal-ui.remove-parent", { child: from, parent: to });
-    if (type === "depends_on") return uiText.text("goals.proposal-ui.remove-dependency", { goal: from, dependency: to });
-    return uiText.text("goals.proposal-ui.remove-relationship", { from, to });
-  }
-  if (type === "part_of") {
-    if (subjectGoalId && fromGoalId === subjectGoalId) {
-      return uiText.text("goals.proposal-ui.becomes-child-parent", { parent: to });
-    }
-    return uiText.text("goals.proposal-ui.goal-child-becomes-child-parent", { child: from, parent: to });
-  }
-  if (type === "depends_on") {
-    if (subjectGoalId && fromGoalId === subjectGoalId) {
-      return uiText.text("goals.proposal-ui.waits-dependency-finish-first", { dependency: to });
-    }
-    return uiText.text("goals.proposal-ui.goal-goal-waits-dependency-finish-first", { goal: from, dependency: to });
-  }
-  const relationLabel = goalRelationLabel(type, "out") ?? uiText.text("goals.proposal-ui.create-relation");
-  return uiText.text("goals.proposal-ui.goal-get-relation-relationship", { from, to, relation: relationLabel });
-}
 
 function renderGoalTreeProposalScenario(
   proposal: GoalTreeProposalRecord,
@@ -149,7 +111,7 @@ function renderGoalTreeProposalScenario(
     ? uiText.text("goals.proposal-ui.goal-title-added", { title: goalTitle })
     : uiText.text("goals.proposal-ui.goal-title-has-its-relationships-updated-proposed", { title: goalTitle });
   const relationEffect = relationItem
-    ? goalTreeRelationScenario(relationItem, view, proposal, goalId)
+    ? proposalRelationChange(relationItem, proposal, id => findGoalView(view, id)?.goal.title, goalId)
     : uiText.text("goals.proposal-ui.proposal-does-not-automatically-change-goal-title-ownership", { title: goalTitle });
   const nextStage = goal ? proposedGoalNextStage() : uiText.text("goals.proposal-ui.whether-existing-goals-can-start-still-depends-their");
   return renderDecisionScenario({

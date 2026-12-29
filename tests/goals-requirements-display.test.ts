@@ -3,7 +3,10 @@ import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { escapeHtml, t as text } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { webGoalReviews } from "./fixtures/project-review-entry.js";
+import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { pageText } from "./fixtures/page-text.js";
+import { prepareGoalReview, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { goalParts, goalsFirstPaint, readGoalsStage, type GoalStagePage } from "./fixtures/goals-stage.js";
 import { withGoalLocale } from "./goals-page-mount.js";
@@ -121,13 +124,18 @@ test("GREV-06 child progress counts only completed goals and keeps cancelled and
   await verify(0, ["POSTER"]);
 });
 
-test("GREV-07 the plan shows each undecided goal's own requirements even when the first goal has none", async t => {
+async function planProject(t: Parameters<typeof openTestHome>[0]) {
   const served = await openTestHome(t);
   const { reference, project_id } = await served.createProject("Print run", [GOALS_PLUGIN_ID]);
   const actions = bindActionClient(served.host.actionClient(reference), () => ({
     project_id, actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session",
     audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"],
   }));
+  return { actions, project_id, served };
+}
+
+test("GREV-07 the plan shows each undecided goal's own requirements even when the first goal has none", async t => {
+  const { actions, project_id, served } = await planProject(t);
   const goal = (id: string, title: string, requirements: { statement: string; human_decision_required?: boolean }[] = []) =>
     ({ item_id: id, kind: "goal" as const, operation: "create" as const, payload: { goal_id: id, title, requirements }, reason: "Print run", confidence: 1 });
   const setup = goal("SETUP", "Prepare paper");
@@ -170,4 +178,72 @@ test("GREV-07 the plan shows each undecided goal's own requirements even when th
   const partial = await read();
   assert.deepEqual(partial.data!.collection.goals.map(item => item.goal.goal_id), [proof.payload.goal_id]);
   verify(partial, [print]);
+});
+
+test("GREV-08 a review names the proposed changes when reasons are absent and never records its labels as reasons", async t => {
+  const { actions, project_id, served } = await planProject(t);
+  const parent = "Print & deliver", child = "Sign the <proof>", reason = "Keep  the original text";
+  const { proposal } = await actions.invoke(goalsActions.treeSubmit, {
+    summary: "Organize the print run", idempotency_key: "plan-printing", items: [
+      { item_id: "print", kind: "goal", operation: "create", payload: { goal_id: "PRINT", title: parent }, confidence: 1 },
+      { item_id: "sign", kind: "goal", operation: "create", payload: { goal_id: "SIGN", title: child }, confidence: 1, reason },
+      { item_id: "link", kind: "relation", operation: "create",
+        payload: { from_goal_id: "SIGN", to_goal_id: "PRINT", type: "part_of" }, confidence: 1 },
+    ],
+  });
+  const draft = { proposal_id: proposal.proposal_id, confirm_all_pending: true, idempotency_key: "accept-printing" };
+  const reviews = (locale: "zh" | "en" | "ja") => webGoalReviews(new LocalHostHttpClient({
+    origin: served.origin, controlToken: served.controlToken, fetch: (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("cookie", LOCALE_COOKIE + "=" + locale);
+      return fetch(url, { ...init, headers });
+    },
+  }), project_id);
+  const locales = ["zh", "en", "ja"] as const;
+  for (const locale of locales) {
+    const request = await reviews(locale).read(prepareGoalReview(goalsActions.treeDecide, draft));
+    const words = pageText(locale, "goals");
+    assert.deepEqual(request.requirements.map(row => row.id), ["print", "sign", "link"]);
+    assert.ok(request.requirements.every(row => row.requires_person));
+    assert.deepEqual(request.choices[0]!.accepts, ["print", "sign", "link"]);
+    const [goal, explained, link] = request.requirements;
+    assert.ok(goal!.statement.includes(parent));
+    assert.ok(goal!.statement.includes(words("goals.proposal-presentation.no-reason")));
+    assert.equal(explained!.statement, reason);
+    assert.ok(link!.statement.includes(words("goals.proposal-ui.goal-child-becomes-child-parent", { child, parent })));
+    assert.ok(link!.statement.includes(words("goals.proposal-presentation.no-reason")));
+  }
+  const snapshot = () => actions.invoke(goalsActions.snapshot, {});
+  assert.deepEqual((await snapshot()).goals, []);
+  const review = reviews("ja");
+  await review.submit(await review.prepare(goalsActions.treeDecide, draft));
+  const saved = (await actions.invoke(goalsActions.treeRead, { proposal_id: proposal.proposal_id })).proposals[0]!;
+  assert.deepEqual(saved.items.map(item => item.reason), ["", reason, ""]);
+  assert.deepEqual(saved.items.map(item => item.decision?.reason), ["", "", ""]);
+  const state = await snapshot();
+  assert.deepEqual(state.goals.map(goal => goal.title).sort(), [parent, child].sort());
+  const relation = state.relations.find(row => row.from_goal_id === "SIGN" && row.to_goal_id === "PRINT");
+  assert.ok(relation);
+  assert.equal(relation.state, "active");
+  assert.equal(relation.reason, "");
+  const removal = await actions.invoke(goalsActions.treeSubmit, {
+    summary: "Remove the link", idempotency_key: "plan-remove", items: [
+      { item_id: "unlink", kind: "relation", operation: "deactivate", payload: { relation_id: relation.relation_id }, confidence: 1 },
+    ],
+  });
+  const reject = { proposal_id: removal.proposal.proposal_id, decisions: [{ item_id: "unlink", decision: "reject" }], idempotency_key: "keep-link" };
+  for (const locale of locales) {
+    const request = await reviews(locale).read(prepareGoalReview(goalsActions.treeDecide, reject));
+    const words = pageText(locale, "goals");
+    const [item] = request.requirements;
+    assert.ok(item!.statement.includes(words("goals.proposal-ui.remove-parent", { child, parent })));
+    assert.ok(item!.statement.includes(words("goals.proposal-presentation.no-reason")));
+    assert.deepEqual(request.choices[0]!.returns, ["unlink"]);
+  }
+  await review.submit(await review.prepare(goalsActions.treeDecide, reject));
+  const rejected = (await actions.invoke(goalsActions.treeRead, { proposal_id: reject.proposal_id })).proposals[0]!.items[0]!;
+  assert.equal(rejected.decision?.decision, "rejected");
+  assert.equal(rejected.decision.reason, "");
+  assert.equal(rejected.reason, "");
+  assert.deepEqual((await snapshot()).relations, state.relations);
 });

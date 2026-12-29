@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { proposalRelationChange } from "./proposal-words.js";
 import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 
 export const goalDecisionAction = goalEntryActions.decide;
@@ -114,7 +115,18 @@ function eventOffer(input: Request, readState: (id: string) => GoalEventStateVie
       conclusion: row.conclusion, idempotency_key: request.request_id, scope: request.scope }])) : {} };
 }
 
-function treeOffer(input: Request, readProposal: (id: string) => GoalTreeProposalRecord, owner: Owner): TrustedReviewOffer {
+type ReadTitle = (id: string) => string | undefined;
+
+/** A proposal may omit its reason. Describe the operation on the card without supplying a reason in the decision. */
+function reviewStatement(item: GoalTreeProposalRecord["items"][number], proposal: GoalTreeProposalRecord, readTitle: ReadTitle): string {
+  if (item.reason.trim()) return item.reason;
+  const change = item.kind === "goal"
+    ? t.text("goals.proposal-ui.goal-title-added", { title: String(item.payload.title) })
+    : proposalRelationChange(item, proposal, readTitle);
+  return change + " " + t.text("goals.proposal-presentation.no-reason");
+}
+
+function treeOffer(input: Request, readProposal: (id: string) => GoalTreeProposalRecord, owner: Owner, readTitle: ReadTitle): TrustedReviewOffer {
   const draft = input.draft as (TreeDraft & { observed_version?: string }) | undefined;
   const proposalId = draft?.proposal_id ?? input.request_id;
   if (typeof proposalId !== "string" || !proposalId.trim()) throw missing();
@@ -126,7 +138,7 @@ function treeOffer(input: Request, readProposal: (id: string) => GoalTreeProposa
   const requirements = undecided.map(item => ({
     id: item.item_id, version: version(item),
     target: { owner, subject: { kind: "goal-tree-item", id: item.item_id }, version: version(item) },
-    statement: item.reason, requires_person: true, evidence: [],
+    statement: reviewStatement(item, proposal, readTitle), requires_person: true, evidence: [],
   }));
   if (draft) {
     if (draft.observed_version !== undefined && draft.observed_version !== target.version) throw stale();
@@ -152,9 +164,9 @@ function treeOffer(input: Request, readProposal: (id: string) => GoalTreeProposa
 }
 
 export function goalsDecisionOfferHandlers(readState: (id: string) => GoalEventStateView,
-  readProposal: (id: string) => GoalTreeProposalRecord, goalForRequest: (id: string) => string | null, owner: Owner): ActionHandlerBinding[] {
+  readProposal: (id: string) => GoalTreeProposalRecord, goalForRequest: (id: string) => string | null, owner: Owner, readTitle: ReadTitle): ActionHandlerBinding[] {
   return [
     bindActionHandler(goalEntryActions.eventReview, input => eventOffer(input, readState, goalForRequest)),
-    bindActionHandler(goalEntryActions.treeReview, input => treeOffer(input, readProposal, owner)),
+    bindActionHandler(goalEntryActions.treeReview, input => treeOffer(input, readProposal, owner, readTitle)),
   ];
 }

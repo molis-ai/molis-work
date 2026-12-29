@@ -1147,11 +1147,20 @@ async function editableDeck(t: test.TestContext, initial = slides) {
   t.after(() => db.close());
   const store = new PptStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, "p");
   const deck = store.update(store.create({ title: "季度" }).id, { slides: initial });
-  const handlers = createPptActionHandlers(ownPartitionStores(run => run(store)));
+  const modelInputs: unknown[] = [];
+  const handlers = createPptActionHandlers({
+    ...ownPartitionStores(run => run(store)),
+    async complete(prompt, { beforeDispatch }) {
+      await beforeDispatch?.();
+      modelInputs.push(prompt.materials);
+      const value = { title: "Deck", slides: [{ title: "Plan", bullets: [], notes: "" }] };
+      return { text: JSON.stringify(value), value, validateResult() {} };
+    },
+  });
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: "owner", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS },
     plugins: [{
-      id: PPT_PLUGIN_ID, actions: [actions.update, actions.outline].map(action => ({ ...action, provider: { provider_id: PPT_PLUGIN_ID, kind: "plugin", title: pptManifest.name }, availability: { available: true } })),
+      id: PPT_PLUGIN_ID, actions: [actions.update, actions.outline, actions.outlineAi].map(action => ({ ...action, provider: { provider_id: PPT_PLUGIN_ID, kind: "plugin", title: pptManifest.name }, availability: { available: true } })),
       invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
     }],
   });
@@ -1162,19 +1171,19 @@ async function editableDeck(t: test.TestContext, initial = slides) {
   const client = await openPptClient(t, deck.id, async ({ pathname }, init) => {
     if (pathname === "/ppt" && init.method === "GET") return { items: store.list(), next_cursor: null, ai_available: true };
     const presentation = init.method === "GET" && store.list().find(item => pathname === "/ppt/" + item.id);
-    const outline = pathname === route + "/outline";
+    const outline = pathname === route + "/outline" ? actions.outline : pathname === route + "/outline-ai" ? actions.outlineAi : null;
     assert.ok(presentation || (init.method === "POST" && (pathname === route || outline)), pathname);
     if (fault.offline) throw new Error("Offline");
     if (presentation) return { presentation };
     const { project_id: _project, ...data } = structuredClone(init.body!);
     posts.push(data);
-    if (fault.refused) { fault.refused = false; throw Object.assign(new Error("Refused"), { status: 413 }); }
     if (outline) {
       assert.ok(init.key);
       outlines.push({ key: init.key, input: data });
       if (replies.has(init.key)) return replies.get(init.key);
     }
-    const result = await boundActions.invoke(outline ? actions.outline : actions.update, { id: deck.id, ...data });
+    if (fault.refused) { fault.refused = false; throw Object.assign(new Error("Refused"), { status: 413 }); }
+    const result = await boundActions.invoke(outline ?? actions.update, { id: deck.id, ...data });
     if (outline) replies.set(init.key!, result);
     if (fault.lost) { fault.lost = false; throw Object.assign(new Error("Interrupted"), { recovery: "check_result" }); }
     return result;
@@ -1183,7 +1192,7 @@ async function editableDeck(t: test.TestContext, initial = slides) {
     client.field("[data-ppt-outline-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await client.settle();
   };
-  return { ...client, store, deck, posts, fault, read, outlines, submitOutline };
+  return { ...client, store, deck, posts, fault, read, outlines, submitOutline, modelInputs };
 }
 
 test("PPT sends the space kept at the end of a deck or slide title once, not again with the next save", async t => {
@@ -1266,9 +1275,11 @@ for (const change of ["addition", "rename", "pending edit"]) test(`PPT outline r
   if (change === "rename") assert.equal(read().title, "Renamed");
 });
 
-for (const visit of ["background refresh", "another deck"]) test(`PPT retries an appended outline after ${visit} without duplicating slides`, async t => {
-  const { click, field, refresh, stop, submitOutline, fault, outlines, read, deck, store } = await editableDeck(t);
+for (const visit of ["background refresh", "another deck", "a refused edit", "a refused AI edit"]) test(`PPT retries an appended outline after ${visit} without duplicating slides`, async t => {
+  const { click, field, refresh, stop, submitOutline, fault, outlines, read, deck, store, modelInputs } = await editableDeck(t);
+  const ai = visit === "a refused AI edit", edited = ai || visit === "a refused edit";
   await click("[data-ppt-outline-open]");
+  if (ai) await click('[data-ppt-outline-mode="ai"]');
   field("[data-ppt-outline-text]").value = "## Plan";
   fault.lost = true;
   await submitOutline();
@@ -1286,15 +1297,25 @@ for (const visit of ["background refresh", "another deck"]) test(`PPT retries an
       assert.equal(field("[data-ppt-outline-text]").value, id === deck.id ? "## Plan" : "");
     }
   }
+  if (edited) {
+    field("[data-ppt-outline-text]").value = "## Budget";
+    fault.refused = true;
+    await submitOutline();
+    assert.equal(field("[data-ppt-outline-error]").textContent, "Refused");
+    assert.notEqual(outlines[1]!.key, outlines[0].key);
+    field("[data-ppt-outline-text]").value = "## Plan";
+  }
   await submitOutline();
+  assert.deepEqual(modelInputs, ai ? [{ source: "text", text: "## Plan" }] : []);
   assert.deepEqual(read().slides.map(slide => slide.title), ["开场", "后续计划", "Plan"]);
-  assert.deepEqual(outlines, [outlines[0], outlines[0]]);
+  assert.equal(outlines.length, edited ? 3 : 2);
+  assert.deepEqual(outlines.at(-1), outlines[0]);
   assert.equal(field("[data-ppt-title]").value, "Renamed elsewhere");
   assert.equal(field("[data-ppt-outline-dialog]").open, false);
   await click("[data-ppt-outline-open]");
   field("[data-ppt-outline-text]").value = "## Plan";
   await submitOutline();
-  assert.notEqual(outlines[2]?.key, outlines[0].key, "an explicit repeat after success is a new request");
+  assert.notEqual(outlines.at(-1)!.key, outlines[0].key, "an explicit repeat after success is a new request");
   assert.deepEqual(read().slides.map(slide => slide.title), ["开场", "后续计划", "Plan", "Plan"]);
 });
 

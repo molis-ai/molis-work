@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { collectPages, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sameDeckContent } from "./editor.js";
 import type { OutlineDocument } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
@@ -19,7 +19,7 @@ interface OutlineContext {
   reviewed: Ppt | null;
   sourceRead: number;
   lastChoice: string;
-  asked: { readonly fingerprint: string; readonly key: string; readonly version: number } | null;
+  readonly pending: Map<string, { key: string; version: number }>;
 }
 
 const endOutline = (page: PptPage): void => {
@@ -39,23 +39,28 @@ const showOutlineError = (ctx: OutlineContext, text: string): void => {
 };
 
 /** A failure as the platform shows one: its words, its diagnostic ID, and checking when whether slides were added is not known. */
-const showOutlineFailure = (ctx: OutlineContext, error: unknown, reply?: string): void => {
+const showOutlineFailure = (ctx: OutlineContext, error: unknown, fingerprint?: string): void => {
   if (isAbort(error)) return;
   const errorBox = ctx.q<HTMLElement>("[data-ppt-outline-error]");
   if (!errorBox) return;
   errorBox.hidden = false;
-  // Checking reads the open deck again (its slides and version), as a manual refresh does; once read, the next ask is a new one.
+  // Checking one submission leaves the other unconfirmed outlines available for retry.
   molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), { check_result: () => {
     const turn = ++ctx.session;
     endOutline(ctx.page);
     void ctx.page.refresh({ trigger: "manual", signal: ctx.page.host.scope.signal })
-      .then(() => { if (ctx.session === turn && ctx.box.open) { ctx.asked = null; ctx.box.close(); } },
-        (next: unknown) => { if (ctx.session === turn && ctx.box.open) showOutlineFailure(ctx, next); });
+      .then(() => {
+        if (ctx.session !== turn || !ctx.box.open) return;
+        if (fingerprint) ctx.pending.delete(fingerprint);
+        ctx.box.close();
+      }, (next: unknown) => { if (ctx.session === turn && ctx.box.open) showOutlineFailure(ctx, next, fingerprint); });
   } });
-  if (reply !== undefined) {
+  const failure = error as Failure;
+  const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
+  if ((details?.truncated === true || details?.json_invalid === true) && typeof details.text === "string") {
     const original = document.createElement("span");
     original.className = "ppt-outline-reply";
-    original.textContent = reply;
+    original.textContent = details.text;
     errorBox.append(original);
     errorBox.scrollIntoView({ block: "nearest" });
   }
@@ -167,21 +172,25 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
   const attempt: OutlineAttempt = { controller: new AbortController(), submit, label, id: open.id, revision: s.editRev, mode: s.outlineMode, source: s.outlineKind, text: textarea?.value || "" };
   s.outline = attempt;
   submit.textContent = s.outlineMode === "ai" ? uiText.text("ppt.outline.working") : label;
+  let fingerprint: string | undefined, fresh = false;
   try {
     await page.save();
     if (s.outline !== attempt || !box.open || s.selected?.id !== attempt.id || s.editRev !== attempt.revision) return;
     const record = page.open();
     const input = { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace };
-    const fingerprint = JSON.stringify([record.id, attempt.mode, input]);
-    // A refresh can already include this request's slides. Retry the same request, including its original version.
-    if (ctx.asked?.fingerprint !== fingerprint) {
+    fingerprint = JSON.stringify([record.id, attempt.mode, input]);
+    // A refresh may already include these slides. Keep each request and its original version across edits and deck switches.
+    let asked = ctx.pending.get(fingerprint);
+    if (!asked) {
       const changed = replace && reviewed.version !== record.version && !sameDeckContent(reviewed, record);
-      ctx.asked = { fingerprint, key: crypto.randomUUID(), version: changed ? reviewed.version : record.version };
+      asked = { key: crypto.randomUUID(), version: changed ? reviewed.version : record.version };
+      ctx.pending.set(fingerprint, asked);
+      fresh = true;
     }
     const payload = await page.request<OutlineReply>("POST", deckUrl(page, record.id, attempt.mode === "ai" ? "/outline-ai" : "/outline"),
-      { ...input, read_version: ctx.asked.version }, attempt.controller.signal, ctx.asked.key);
+      { ...input, read_version: asked.version }, attempt.controller.signal, asked.key);
     if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
-    ctx.asked = null;
+    ctx.pending.delete(fingerprint);
     // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
     s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
     // A replay can return the original receipt after a newer edit has already reached the page.
@@ -194,12 +203,8 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
   } catch (error) {
     if (s.outline === attempt && !attempt.controller.signal.aborted) {
-      const failure = error as Failure;
-      const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
-      const truncated = details?.truncated === true;
-      const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
-      // The failure says itself which it was (the output limit before a format error); the reply it kept is shown under it.
-      showOutlineFailure(ctx, error, reply);
+      if (fresh && fingerprint && !isAbort(error) && stepOf(error) !== "check_result") ctx.pending.delete(fingerprint);
+      showOutlineFailure(ctx, error, fingerprint);
     }
   } finally {
     if (s.outline === attempt) endOutline(page);
@@ -221,11 +226,10 @@ export function installOutline(page: PptPage): void {
     reviewed: null,
     sourceRead: 0,
     lastChoice: "",
-    asked: null,
+    pending: new Map(),
   } : null;
 
-  // An unconfirmed submission belongs to its deck, including when the source was a document with no pasted text.
-  const drafts = new Map<string, { text: string; asked: OutlineContext["asked"] }>();
+  const drafts = new Map<string, string>();
   let draftId: string | undefined;
   page.closeOutline = () => {
     if (!ctx) return;
@@ -260,10 +264,8 @@ export function installOutline(page: PptPage): void {
     ctx.reviewed = page.liveRecord();
     if (draftId !== open.id) {
       const text = ctx.q<HTMLTextAreaElement>("[data-ppt-outline-text]");
-      if (draftId && (text?.value || ctx.asked)) drafts.set(draftId, { text: text?.value ?? "", asked: ctx.asked });
-      const draft = drafts.get(open.id);
-      if (text) text.value = draft?.text ?? "";
-      ctx.asked = draft?.asked ?? null;
+      if (draftId && text?.value) drafts.set(draftId, text.value);
+      if (text) text.value = drafts.get(open.id) ?? "";
       drafts.delete(open.id);
       draftId = open.id;
       s.outlineKind = "text";

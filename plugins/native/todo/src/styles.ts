@@ -10,7 +10,7 @@ export const TODO_STYLES = `
     .todo-review-toggle { grid-column: 1 / -1; }
   }
   @media (pointer: coarse) {
-    .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
+    .todo-views .mw-toggle, .todo-archived-only { min-height: 44px; min-width: 44px; }
   }
   .todo-list > .mw-page-head { margin-block-end: 6px; }
   [data-todo-scope].is-current { background: var(--nav-active); color: var(--ink); }
@@ -33,6 +33,10 @@ export const TODO_STYLES = `
   .todo-chip-remove svg { width: 12px; height: 12px; }
   .todo-quick-hint, .todo-hint, .todo-muted { font-size: 12px; color: var(--muted); margin: 0; }
 
+  .todo-archived-only { align-self: flex-start; }
+  .todo-archived-only[hidden] { display: none; }
+  .todo-archived-mark { display: grid; place-items: center; color: var(--muted); }
+  .todo-archived-mark svg { width: 16px; height: 16px; }
   .todo-summary { white-space: pre-line; margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
   .todo-reminders { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-card, 12px); box-shadow: var(--lift-1); }
   .todo-reminders[hidden] { display: none; }
@@ -51,6 +55,7 @@ export const TODO_STYLES = `
   .todo-dock { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; pointer-events: none; }
   .todo-dock > * { pointer-events: auto; }
   .todo-note { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); font-size: 13px; color: var(--ink-soft); }
+  [data-todo-note-text], [data-todo-toast-text] { min-width: 0; overflow-wrap: anywhere; }
   .todo-note[hidden] { display: none; }
   .todo-note.is-error { color: var(--red, var(--ink)); }
   .todo-loading { display: flex; flex-direction: column; gap: 8px; padding: 4px; }

@@ -16,11 +16,11 @@ export interface Group {
 
 const EMPTY_TITLE: Record<string, string> = {
   today: "todo.empty.today-title", waiting: "todo.empty.waiting-title", unscheduled: "todo.empty.unscheduled-title",
-  upcoming: "todo.empty.upcoming-title", all: "todo.empty.all-title", closed: "todo.empty.closed-title", search: "todo.empty.search-title",
+  upcoming: "todo.empty.upcoming-title", all: "todo.empty.all-title", closed: "todo.empty.closed-title", archived: "todo.empty.archived-title", search: "todo.empty.search-title",
 };
 const EMPTY_TEXT: Record<string, string> = {
   today: "todo.empty.today-text", waiting: "todo.empty.waiting-text", unscheduled: "todo.empty.unscheduled-text",
-  upcoming: "todo.empty.upcoming-text", all: "todo.empty.all-text", closed: "todo.empty.closed-text", search: "todo.empty.search-text",
+  upcoming: "todo.empty.upcoming-text", all: "todo.empty.all-text", closed: "todo.empty.closed-text", archived: "todo.empty.archived-text", search: "todo.empty.search-text",
 };
 
 /** The summary over the list: what the view holds, in the person's terms. */
@@ -97,6 +97,22 @@ function metaFor(page: TodoPage, item: TodoRow): [string, string][] {
   return meta;
 }
 
+function rowMark(item: TodoRow): HTMLElement {
+  if (item.archived_at) {
+    // Opening an archived row leads to Restore, which keeps its completed or cancelled status.
+    const archived = make("span", "todo-archived-mark");
+    archived.innerHTML = iconSvg("archive");
+    return archived;
+  }
+  const done = make("button", `todo-done${item.status === "done" ? " is-done" : ""}`);
+  done.type = "button";
+  done.tabIndex = -1;
+  done.dataset.todoDone = item.id;
+  done.setAttribute("aria-label", uiText.text(item.status === "done" ? "todo.row.reopen" : "todo.row.complete", { title: item.title }));
+  done.innerHTML = iconSvg(item.status === "done" ? "check" : "circle");
+  return done;
+}
+
 /** One todo as an option of the multi-select listbox. */
 export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElement {
   const { state } = page, closed = item.status === "done" || item.status === "cancelled";
@@ -111,12 +127,6 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
   pick.tabIndex = -1;
   pick.dataset.todoPick = item.id;
   pick.setAttribute("aria-hidden", "true");
-  const done = make("button", `todo-done${item.status === "done" ? " is-done" : ""}`);
-  done.type = "button";
-  done.tabIndex = -1;
-  done.dataset.todoDone = item.id;
-  done.setAttribute("aria-label", uiText.text(item.status === "done" ? "todo.row.reopen" : "todo.row.complete", { title: item.title }));
-  done.innerHTML = iconSvg(item.status === "done" ? "check" : "circle");
   const entry = make("span", "mw-stage-entry directory-list-row todo-entry");
   entry.dataset.todoId = item.id;
   const title = make("strong", "todo-title", item.title);
@@ -136,7 +146,7 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
     if (!name || saidByGroup[group] === flag) continue;
     trail.append(make("span", `mw-status mw-status--${flag === "overdue" ? "blocked" : "quiet"}`, name));
   }
-  if (item.status === "doing" || item.status === "cancelled" || (item.status === "waiting" && !byPerson(page, item))) {
+  if (item.archived_at || item.status === "doing" || item.status === "cancelled" || (item.status === "waiting" && !byPerson(page, item))) {
     const status = make("span", `mw-status mw-status--${item.status === "doing" ? "progress" : "quiet"}`, page.statusName(item.status));
     status.dataset.mwState = STATUS_RINGS[item.status] ?? "idle";
     trail.append(status);
@@ -159,7 +169,7 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
     row.setAttribute("aria-labelledby", `${row.getAttribute("aria-labelledby")} ${waited.id}`);
     entry.append(waited);
   }
-  row.append(pick, done, entry);
+  row.append(pick, rowMark(item), entry);
   return row;
 }
 
@@ -188,7 +198,7 @@ function personHead(page: TodoPage, person: TodoWaitingPerson, head: HTMLElement
 }
 
 const markView = (page: TodoPage) => (button: HTMLElement) => {
-  const on = button.dataset.todoView === page.state.view;
+  const on = button.dataset.todoView === (page.state.view === "archived" ? "closed" : page.state.view);
   button.classList.toggle("is-current", on);
   button.setAttribute("aria-pressed", String(on));
   const bar = button.parentElement;
@@ -202,6 +212,10 @@ const markView = (page: TodoPage) => (button: HTMLElement) => {
 export function installList(page: TodoPage): void {
   const { el, state } = page, mark = markView(page);
   page.paintListChrome = () => {
+    const archive = page.$("[data-todo-archived-only]"), archived = state.view === "archived";
+    archive.hidden = !archived && state.view !== "closed";
+    archive.classList.toggle("is-current", archived);
+    archive.setAttribute("aria-pressed", String(archived));
     page.$("[data-todo-more]").hidden = state.listCursor === null;
     el.summary.textContent = state.listCursor === null ? summaryText(page) : uiText.text("todo.summary.page", { shown: state.items.length, total: state.listTotal });
     el.summary.hidden = !el.summary.textContent;
@@ -300,13 +314,14 @@ export function installList(page: TodoPage): void {
     el.reviewEl.hidden = !reviewing;
     el.rowsEl.hidden = reviewing;
     if (reviewing) {
+      page.$("[data-todo-archived-only]").hidden = true;
       page.$("[data-todo-more]").hidden = true;
       el.empty.hidden = el.loading.hidden = el.summary.hidden = el.batchBar.hidden = true;
       el.bench.querySelectorAll<HTMLElement>(".todo-views [data-todo-view]").forEach(mark);
       lastQuery = "";
       return;
     }
-    const params = new URLSearchParams({ view: todoQueryView(state.view, state.query) });
+    const params = new URLSearchParams(state.view === "archived" ? { archived: "1" } : { view: todoQueryView(state.view, state.query) });
     if (state.query) params.set("q", state.query);
     const query = params.toString(), sameView = query === lastQuery;
     if (more) { if (!sameView || state.listCursor === null) return; params.set("cursor", state.listCursor); }

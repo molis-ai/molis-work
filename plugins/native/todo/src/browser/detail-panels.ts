@@ -90,10 +90,12 @@ export function paintDraft(page: TodoPage): void {
   complete.hidden = closed;
   complete.className = `mw-btn mw-btn--${needsYou ? "secondary" : "primary"}`;
   page.$("[data-todo-reopen]").hidden = !closed;
-  page.$("[data-todo-archive-here]").hidden = item.status !== "done" || Boolean(item.archived_at);
   const archivable = closed || Boolean(item.archived_at);
+  const archiveLabel = uiText.text(item.archived_at ? "todo.action.restore" : "todo.action.archive");
+  page.$("[data-todo-archive-here]").hidden = !archivable;
+  page.$("[data-todo-archive-here-label]").textContent = archiveLabel;
   page.$<HTMLButtonElement>("[data-todo-archive-menu]").disabled = !archivable;
-  page.$("[data-todo-archive-label]").textContent = uiText.text(item.archived_at ? "todo.action.restore" : "todo.action.archive");
+  page.$("[data-todo-archive-label]").textContent = archiveLabel;
   page.$("[data-todo-archive-hint]").textContent = uiText.text(item.archived_at ? "todo.archive.restore-hint" : archivable ? "todo.archive.hint" : "todo.archive.needs-closed");
   page.$("[data-todo-waiting]").hidden = item.status !== "waiting";
   const follow = dateOf(page, "follow").date;

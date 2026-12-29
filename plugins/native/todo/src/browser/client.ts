@@ -1,4 +1,4 @@
-import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage, renderPageHead, renderToggle } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installComplete } from "./complete.js";
 import { installDetail } from "./detail.js";
@@ -41,6 +41,7 @@ const listPaneHtml = () => `
         </div>
       </form>
       <section class="todo-reminders" data-todo-reminders aria-label="${uiText("todo.reminder.due-title")}" hidden><h2 data-todo-reminders-title></h2><div data-todo-reminder-rows></div></section>
+      ${renderToggle({ label: uiText.text("todo.archive.only"), className: "todo-archived-only", attrs: { "data-todo-archived-only": true, hidden: true } })}
       <p class="todo-summary" data-todo-summary aria-live="polite"></p>
       <div class="todo-loading" data-todo-loading><span class="mw-skeleton"></span><span class="mw-skeleton"></span><span class="mw-skeleton"></span></div>
       <div class="mw-empty todo-empty" data-todo-empty hidden>
@@ -59,6 +60,7 @@ const listPaneHtml = () => `
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="today">${uiText("todo.batch.today")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="unplan">${uiText("todo.batch.unplan")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="archive" hidden>${uiText("todo.action.archive")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="restore" hidden>${uiText("todo.action.restore")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="clear">${uiText("todo.batch.clear")}</button>
         </div>
       </div>
@@ -92,7 +94,7 @@ const detailPaneHtml = () => `
               <button class="mw-btn mw-btn--secondary todo-delegate" type="button" data-todo-delegate>${icon("sparkles")}<span>${uiText("todo.detail.delegate")}</span></button>
               <button class="mw-btn mw-btn--primary" type="button" data-todo-complete data-todo-status="done">${icon("check")}<span>${uiText("todo.action.complete")}</span></button>
               <button class="mw-btn mw-btn--ghost" type="button" data-todo-reopen data-todo-status="open" hidden>${icon("undo")}<span>${uiText("todo.action.reopen")}</span></button>
-              <button class="mw-btn mw-btn--secondary" type="button" data-todo-archive data-todo-archive-here hidden>${icon("archive")}<span>${uiText("todo.action.archive")}</span></button>
+              <button class="mw-btn mw-btn--secondary" type="button" data-todo-archive data-todo-archive-here hidden>${icon("archive")}<span data-todo-archive-here-label>${uiText("todo.action.archive")}</span></button>
               <details class="plugin-stage-more todo-more">
                 <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("todo.detail.more-actions")}" title="${uiText("todo.detail.more-actions")}">${icon("more")}</summary>
                 <div class="mw-menu todo-more-menu" role="menu" aria-label="${uiText("todo.detail.more-actions")}">
@@ -200,7 +202,10 @@ function installBatch(page: TodoPage): void {
   page.renderBatch = () => {
     el.batchBar.hidden = state.picked.size === 0;
     page.$("[data-todo-batch-count]").textContent = uiText.text("todo.batch.selected", { count: state.picked.size });
-    page.$('[data-todo-batch-action="archive"]').hidden = state.view !== "closed";
+    for (const button of actions) {
+      const action = button.dataset.todoBatchAction;
+      button.hidden = state.view === "archived" ? action !== "restore" : action === "restore" || (action === "archive" && state.view !== "closed");
+    }
     el.bench.setAttribute("data-todo-picking", state.picked.size ? "true" : "false");
   };
   let submitting = false;

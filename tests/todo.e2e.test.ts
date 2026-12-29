@@ -219,6 +219,36 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await idle();
   await noOverflow();
   await screenshot("after-delete");
+
+  // Even after the last closed to-do leaves the list, it can be found by the same query and restored.
+  const report = rowOf("今天交周报");
+  await click("[data-todo-view=today]");
+  await waitFor(`document.querySelector('${report} [data-todo-done]')?.checkVisibility()`);
+  await click(`${report} [data-todo-done]`);
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(zh("todo.note.completed", { title: "今天交周报" }))}`);
+  await click("[data-todo-view=closed]");
+  await waitFor(`document.querySelector('${report} [data-todo-pick]')?.checkVisibility()`);
+  await click(`${report} [data-todo-pick]`);
+  await click("[data-todo-batch-action=archive]");
+  await waitFor("!document.querySelector('[data-todo-empty]').hidden && document.querySelector('[data-todo-archived-only]').checkVisibility()");
+  assert.ok(byTitle("今天交周报")!.archived_at);
+  await type("[data-todo-search]", "周报");
+  await waitFor("!document.querySelector('[data-todo-search-clear]').hidden");
+  await click("[data-todo-archived-only]");
+  await waitFor(`document.querySelector('${report}')?.checkVisibility() && document.querySelector('[data-todo-archived-only]').getAttribute('aria-pressed') === 'true'`);
+  assert.equal(await evaluate("document.querySelector('[data-todo-search]').value"), "周报");
+  await noOverflow();
+  await click(`${report} .todo-title`);
+  await waitFor(`document.querySelector('[data-todo-archive-here]')?.checkVisibility() && document.querySelector('[data-todo-archive-here-label]').textContent === ${JSON.stringify(zh("todo.action.restore"))}`);
+  await click("[data-todo-archive-here]");
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(zh("todo.note.restored"))}`);
+  await click("[data-todo-back]");
+  await waitFor("document.querySelector('[data-todo-archived-only]')?.checkVisibility()");
+  await click("[data-todo-archived-only]");
+  await waitFor(`document.querySelector('${report}')?.checkVisibility() && document.querySelector('[data-todo-archived-only]').getAttribute('aria-pressed') === 'false'`);
+  const restored = byTitle("今天交周报")!;
+  assert.deepEqual([restored.status, restored.archived_at], ["done", null]);
+  await noOverflow();
 });
 
 test("Todo protects an edit made while a confirmed deletion is in flight", { timeout: 120_000 }, async t => {

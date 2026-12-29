@@ -235,6 +235,46 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal(undone.status, 200, JSON.stringify(undone.body));
   assert.equal(((await call("project", "GET", `/items/${ours.item.id}`)).body as { item: { status: string } }).item.status, "open");
 
+  // Closing the editor after archiving the last two rows must not strand them.
+  const ids = [ours.item.id, second.item.id];
+  await call("project", "POST", `/items/${ids[0]}/status`, { status: "done" });
+  await call("project", "POST", `/items/${ids[1]}/status`, { status: "cancelled" });
+  await call("project", "POST", `/items/${ids[1]}`, { notes: "核对  A+B" });
+  assert.equal((await call("project", "POST", "/batch", { ids, change: { archive: true } })).status, 200);
+  const bundle = buildSync({ entryPoints: ["plugins/native/todo/src/browser/list-rows.ts"],
+    bundle: true, platform: "browser", format: "iife", globalName: "list", write: false }).outputFiles[0]!.text;
+  const list = runInNewContext(bundle + "\nlist", { t: { text: pageText("zh", "todo") }, URLSearchParams });
+  const state = { view: "closed", query: "", listSeq: 0, items: [] as { id: string; status: string }[] };
+  const page = {
+    state, el: { reviewEl: {}, rowsEl: {} }, settled() {},
+    request: async (method: "GET", path: string) => {
+      const answer = await call("project", method, path);
+      assert.equal(answer.status, 200, path);
+      return answer.body;
+    },
+    loadList: async () => assert.fail("list handler was not installed"),
+  };
+  list.installList(page);
+  const matches = async (view: string, query = "") => {
+    Object.assign(state, { view, query });
+    await page.loadList();
+    return Array.from(state.items, item => [item.id, item.status]).sort();
+  };
+  const closed = [[ids[0], "done"], [ids[1], "cancelled"]].sort();
+  assert.deepEqual(await matches("closed"), []);
+  assert.deepEqual(await matches("all", "项目"), []);
+  assert.deepEqual(await matches("archived", "项目"), closed);
+  assert.deepEqual(await matches("archived", "核对  A+B"), [[ids[1], "cancelled"]]);
+  const restored = await call("project", "POST", "/batch", { ids, change: { archive: false } });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(await matches("archived"), []);
+  assert.deepEqual(await matches("closed"), closed);
+  assert.equal((await call("project", "POST", "/revert", { batch_id: (restored.body as { batch_id: string }).batch_id })).status, 200);
+  assert.deepEqual(await matches("archived"), closed);
+  const again = (await call("project", "GET", `/items/${ids[1]}`)).body as { item: { notes: string }; history: { items: { kind: string }[] } };
+  assert.equal(again.item.notes, "核对  A+B");
+  assert.deepEqual(again.history.items.slice(0, 3).map(entry => entry.kind), ["revert", "unarchive", "archive"]);
+
   const current = await call("personal", "POST", `/items/${mine.item.id}`, { title: "改过一次" });
   assert.equal(current.status, 200, "a write lands on the todo as it is now");
   const invalid = await call("personal", "POST", "/items", { title: "" });

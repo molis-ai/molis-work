@@ -38,7 +38,13 @@ const listControls: Command = async (page, button) => {
     return true;
   }
   if (button.matches("[data-todo-closed-fold]")) { await page.showClosed(state.closed === null); return true; }
-  if (button.matches("[data-todo-view]")) { page.closeSide(); state.view = data.todoView ?? "all"; state.picked.clear(); await page.load(); return true; }
+  if (button.matches("[data-todo-view],[data-todo-archived-only]")) {
+    page.closeSide();
+    state.view = data.todoView ?? (state.view === "archived" ? "closed" : "archived");
+    state.picked.clear();
+    await page.load();
+    return true;
+  }
   if (button.matches("[data-todo-quick-drop]")) { state.dropped.add(data.todoQuickDrop ?? ""); page.renderQuick(); el.quickInput.focus(); return true; }
   if (button.matches("[data-todo-note-view]") && state.noteView) {
     const target = state.noteView;
@@ -121,6 +127,7 @@ const batchControls: Command = async (page, button) => {
   if (action === "shift") await page.runBatch({ shift_days: 1 }, count => uiText.text("todo.note.batch-shift", { count }));
   if (action === "today") await page.runBatch({ planned_date: page.state.today }, count => uiText.text("todo.note.batch-today", { count }));
   if (action === "unplan") await page.runBatch({ planned_date: null }, count => uiText.text("todo.note.batch-unplan", { count }));
+  if (action === "restore") await page.runBatch({ archive: false }, count => uiText.text("todo.note.batch-restore", { count }));
   if (action === "archive") await page.runBatch({ archive: true }, count => uiText.text("todo.note.batch-archive", { count }));
   return true;
 };

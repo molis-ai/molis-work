@@ -3,19 +3,19 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryStorePlace, type AgentMemoryDirectory, type AgentRecalledMemory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  MEMORY_EVERYWHERE, MEMORY_UNFILED, memorySceneOfCaller,
+  MEMORY_EVERYWHERE, MEMORY_LAST_AFTER_DAYS, MEMORY_UNFILED, memorySceneOfCaller,
   type MemoryCardAccess, type MemoryChange, type MemoryClearResult, type MemoryExportPackage, type MemoryHistoryResponse,
   type MemoryItem, type MemoryLedgerPort, type MemoryListRequest, type MemoryListResponse,
   type MemoryMetaRecord, type MemoryPageRequest, type MemoryPageResponse, type MemoryRecallRequest,
   type MemoryRecallResponse, type MemoryRecalled, type MemorySpaces, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { readChangeContent } from "./change-content.js";
-import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, revisionView, useTitle } from "./facts.js";
+import { applies, changeView, EXPLICIT_SOURCES, fromEntryMeta, isExpired, isMergedAway, LOOKED_BY_PERSON, revisionView, useTitle } from "./facts.js";
 import type { MemoryCardsApi } from "./cards.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import { belongsToMemorySession, checkFirst } from "./policy.js";
+import { belongsToMemorySession, checkFirst, isAlways } from "./policy.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, readableBy, spaceOf, usedIn, type MemoryReaderAccess } from "./spaces.js";
 import { memoryErrors, optSignal, personOnly, refusedAsNothing, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
@@ -44,7 +44,7 @@ export interface ScopeCommandsPorts {
   backend: MemoryBackendPort;
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
-  conversations: Pick<MemoryConversationsApi, "gives" | "opened">;
+  conversations: Pick<MemoryConversationsApi, "gives" | "opened" | "skipped">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -112,6 +112,10 @@ interface ScopeReadContext {
   shown(caller: MemoryCaller, item: MemoryItem): MemoryItem;
 }
 
+/** 本次对话不用: what the person keeps out of the conversation this AI works in. */
+const skippedHere = (ports: Pick<ScopeCommandsPorts, "conversations">, caller: MemoryCaller): ReadonlySet<string> =>
+  new Set(caller.person || !caller.session_id ? [] : ports.conversations.skipped(caller.actor_id, caller.session_id));
+
 async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> {
   const { ports } = ctx;
   const wanted = caller.person ? viewedSpaces(caller, request.spaces) : request.spaces;
@@ -119,7 +123,12 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
   // only what applies to it.
   const reading = ctx.located(caller, { deciding: caller.purpose !== "task" });
   const read = (await (caller.person ? reading : refusedAsNothing(reading))).filter(one => usedIn(one.meta.spaces, wanted));
-  const all = read.map(one => ctx.shown(caller, ctx.item(caller, one))), named = request.card_id !== undefined || !!request.query?.trim();
+  const out = skippedHere(ports, caller), oldest = new Date(ports.now().getTime() - MEMORY_LAST_AFTER_DAYS * 86_400_000).toISOString(), last = new Set<string>();
+  const all = read.filter(one => !out.has(one.entry.memory_id)).map(one => {
+    const item = ctx.item(caller, one);
+    if (!item.always && item.looked_at !== null && item.looked_at < oldest) last.add(item.memory_id);
+    return ctx.shown(caller, item);
+  }), named = request.card_id !== undefined || !!request.query?.trim();
   // An AI finds its way by the directory first: only a card it names, or words it looks for, bring the memories themselves. All of it is
   // from where the person lets memories come up by themselves, unless they ask about those they have.
   const automatic = caller.person || request.asked_for ? undefined : bindableSpaces(caller, ctx.rule, true), byItself = (one: MemoryItem) => usedIn(one.spaces, automatic);
@@ -129,7 +138,8 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
     && (!request.sources?.length || request.sources.includes(view.source)) && (!request.states?.length || request.states.includes(view.state))
     && byItself(view) && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
-  items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
+  // What nobody looked at for long comes after the rest.
+  items.sort((a, b) => Number(last.has(a.memory_id)) - Number(last.has(b.memory_id)) || compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
   // An AI is told where two of them say otherwise and the person has not settled which holds.
   if (!caller.person) for (const { a, b } of ports.ledger.pairs(caller.actor_id).filter(one => one.kind === "conflict" && one.state === "pending"))
     for (const [one, other] of [[a, b], [b, a]] as const) {
@@ -169,9 +179,9 @@ async function recallScopedMemories(
       reason: caller.consumer === "mcp" ? "memory.off" : tryUiText("workbench.memory.off.consumer", { consumer: consumerLabel(caller.consumer) }) ?? `You turned off ${consumerLabel(caller.consumer)} access to memories here`,
     };
   }
-  const now = ports.now();
+  const now = ports.now(), out = skippedHere(ports, caller);
   const candidates = (await refusedAsNothing(ctx.located({ ...caller, facts: situationFacts(caller, request.situation) }))).filter(({ entry, meta }) =>
-    ctx.allowed(reader, meta, bound, access(entry.memory_id)) && meta.state === "active" && !isExpired(meta, now)
+    !out.has(entry.memory_id) && ctx.allowed(reader, meta, bound, access(entry.memory_id)) && meta.state === "active" && !isExpired(meta, now)
     && (!request.kinds?.length || request.kinds.some(kind => kind === meta.kind)) && applies(meta.applies, request.situation, now));
   await options.beforeEffect?.();
   caller.signal?.throwIfAborted();
@@ -220,7 +230,8 @@ function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, re
 }
 
 /**
- * What a round starts with: the cards with something this reader may read here (`directory`), and what its conversation opened before (`pinned`).
+ * What a round starts with: the cards with something this reader may read here (`directory`), and `pinned`: what the person has every round given,
+ * then what its conversation opened before.
  * Only from the spaces the person lets come up by themselves; what is used elsewhere stays bound, so the AI can still open it when they name it.
  * The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened come first:
  * the runtime carries as many as the round has room for.
@@ -228,13 +239,13 @@ function buildRunRecipe(rule: ScopeReadContext["rule"], caller: MemoryCaller, re
 async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<Pick<MemoryRunRecipe, "pinned" | "directory">> {
   const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
   if (!automatic.length) return { pinned: [] };
-  const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader);
-  const readable = (await refusedAsNothing(ctx.located(reader))).filter(({ meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic));
+  const reader = { ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) }, cardsOf = ctx.ports.cards.of(reader), out = skippedHere(ctx.ports, caller);
+  const readable = (await refusedAsNothing(ctx.located(reader))).filter(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic) && !out.has(entry.memory_id));
   const { cards, unfiled } = ctx.ports.cards.directory(reader, readable.map(({ entry }) => ({ cards: cardsOf(entry.memory_id) })));
   // Without the counts: one more memory on a card would have the whole directory said again.
   const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when })), unfiled: unfiled > 0 };
-  const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], there = new Set(readable.map(({ entry }) => entry.memory_id));
-  return { pinned: opened.filter(id => there.has(id)).map(memory_id => ({ ...place!, memory_id })), ...(readable.length ? { directory } : {}) };
+  const opened = caller.session_id ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [], always = new Set(readable.flatMap(({ entry }) => isAlways(entry.meta) ? [entry.memory_id] : [])), there = new Set(readable.map(({ entry }) => entry.memory_id));
+  return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(readable.length ? { directory } : {}) };
 }
 
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
@@ -329,9 +340,10 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
-      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}),
+      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
-      last_used: use ? { at: use.at, consumer: use.consumer, title: use.title, ...(use.work_id ? { work_id: use.work_id } : {}) } : null,
+      last_used: use && use.work !== LOOKED_BY_PERSON ? { at: use.at, consumer: use.consumer, title: use.title, ...(use.work_id ? { work_id: use.work_id } : {}) } : null,
+      looked_at: [use?.at, meta.updated_at, meta.created_at].reduce<string | null>((last, at) => at && !(last && last > at) ? at : last, null),
     };
   };
 
@@ -341,7 +353,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     // Kept in this project alone, its evidence is this project's. Otherwise only the person's own words are, and no work or object of another one.
     const own = one.spaces.length === 1 && one.spaces[0] === here;
     return {
-      ...one, spaces: one.spaces.filter(space => bound.includes(space)), last_used: null,
+      ...one, spaces: one.spaces.filter(space => bound.includes(space)), last_used: null, looked_at: null,
       evidence: own ? one.evidence : one.evidence.filter(entry => entry.kind === "said").map(({ ref: _ref, ...entry }) => entry),
     };
   };

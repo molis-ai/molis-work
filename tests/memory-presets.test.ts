@@ -209,7 +209,7 @@ test("off preserves removal undo and prevents upkeep from changing disabled scop
   savePrefs(service, person, "personal", "off"); savePrefs(service, person, "project", "off");
   const before = await backend.list();
   const report = await service.upkeep(person, { objectState: async () => { throw new Error("closed scope must not be inspected"); } });
-  assert.deepEqual([report.expired, report.unused, report.merged, report.basis_gone, report.resumed], [0, 0, 0, 0, 0]);
+  assert.deepEqual([report.expired, report.merged, report.basis_gone, report.resumed], [0, 0, 0, 0]);
   assert.deepEqual(await backend.list(), before);
   await service.undo(person, auto.change_id);
   assert.equal((await backend.list()).length, 0);

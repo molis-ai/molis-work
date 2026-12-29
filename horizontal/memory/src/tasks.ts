@@ -26,7 +26,7 @@ export interface MemoryTaskBodies {
   "project-delete": { operation_id: string; complete: boolean };
   "upkeep-step": UpkeepStep;
   /** The last daily upkeep and when this Home began its log, the session its queued tasks hang on, and what tidying last saw of what is used in the same places. */
-  upkeep: MemoryUpkeepReport & { since: string };
+  upkeep: MemoryUpkeepReport;
   "upkeep-session": { session_id: string };
   tidy: { fingerprint: string };
 }
@@ -60,7 +60,7 @@ export function isSpaceClearPlan(value: unknown): value is SpaceClearPlan {
 
 export interface UpkeepStep {
   operation_id: string; change_id: string; spaces: string[]; memory_id: string; expected_version: number;
-  kind: "disable" | "resume" | "merge"; count: "expired" | "unused" | "basis_gone" | "resumed" | "merged"; reason: string; change: MemoryChangeKind;
+  kind: "disable" | "resume" | "merge"; count: "expired" | "basis_gone" | "resumed" | "merged"; reason: string; change: MemoryChangeKind;
   undo: MemoryUndoPlan | null; trigger_evidence?: MemoryEvidence[]; at: string;
   authority: { actor_id: string; project_id: string | null; consumer: string; plugin_id: string | null; character_id: string | null; session_id: string | null;
     current_scene: string | null; person: boolean; purpose: string };

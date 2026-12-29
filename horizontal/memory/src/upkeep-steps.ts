@@ -22,7 +22,6 @@ export type UpkeepStateAction = "disable" | "resume";
 
 const DISABLED_BY: Partial<Record<UpkeepStepCount, MemoryDisabledReason>> = {
   expired: "expired",
-  unused: "unused",
   basis_gone: "basis-gone",
 };
 
@@ -63,6 +62,7 @@ const MISSED_CHANGE: Partial<Record<string, MemoryChangeKind>> = {
   disable: "disabled",
   enable: "enabled",
   spaces: "spaces",
+  always: "edited",
 };
 
 const authorityOf = (caller: MemoryCaller): Step["authority"] => ({
@@ -301,7 +301,6 @@ export async function setUpkeepMemoryState(
   reason: string,
   change: MemoryChangeKind,
   undo: Step["undo"],
-  lastUsedAt?: string | null,
 ): Promise<boolean> {
   assertCapacity(ctx, caller, aside);
   const operation = ctx.ports.operations.child(caller, `${count}:${one.entry.memory_id}`), existing = readStep(ctx, caller, operation.operation_id!);
@@ -309,8 +308,7 @@ export async function setUpkeepMemoryState(
   const at = ctx.ports.now().toISOString();
   const trigger_evidence: MemoryEvidence[] = count === "expired"
     ? [{ kind: "expiry", text: one.meta.expires_at ? tryUiText("workbench.memory.upkeep.expiry-evidence", { expiry: one.meta.expires_at }) ?? `Expires at ${one.meta.expires_at}` : tryUiText("workbench.memory.upkeep.expired-evidence") ?? "Expired", at }]
-    : count === "unused" ? [{ kind: "unused", text: reason, at: lastUsedAt ?? at }]
-      : one.meta.evidence.filter(item => item.kind === "object" && item.ref).map(({ text: _text, ...item }) => item);
+    : one.meta.evidence.filter(item => item.kind === "object" && item.ref).map(({ text: _text, ...item }) => item);
   let step: Step = existing ?? {
     operation_id: operation.operation_id!, change_id: ctx.ports.newId(), spaces: one.meta.spaces,
     memory_id: one.entry.memory_id, expected_version: one.entry.version, kind: action, count, reason, change, undo,

@@ -191,7 +191,7 @@ async function applyMemoryChange(
   ports.operations.flush();
   const at = stamp.at, by = memoryActor(caller);
   switch (request.action) {
-    case "renew": case "reclassify": case "update": case "restore": case "spaces": return helpers.edits.apply(caller, located, request, at, undoing);
+    case "renew": case "reclassify": case "update": case "restore": case "spaces": case "always": return helpers.edits.apply(caller, located, request, at, undoing);
     case "disable": case "enable": {
       const assistant = by === "assistant";
       const meta: MemoryMetaRecord = { ...located.meta, state: request.action === "disable" ? "disabled" : "active",

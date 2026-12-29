@@ -11,7 +11,7 @@ import { ERASED_MARK, withoutPassages } from "@molis-ai/molis-work-contracts/ser
 import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
-import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./policy.js";
+import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta, givenAlways, isAlways } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { reachedFrom, viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { covers, sameSpaces } from "./spaces.js";
@@ -26,10 +26,10 @@ export function memoryDuplicateState(item: Pick<MemoryMetaRecord, "expires_at" |
 
 /* ---- Single-memory edits (update, restore, renew, reclassify, where it is used) ---- */
 
-/** One version's facts with the spaces and the Character of another. */
+/** One version's facts with where it is used, for whom and whether every round is given it, of another. */
 function placedAs(meta: AgentMemoryMeta, now: AgentMemoryMeta): AgentMemoryMeta {
   const { spaces: _spaces, characters: _characters, ...when } = meta.applies_when ?? {}, { spaces, characters } = now.applies_when ?? {};
-  return { ...meta, applies_when: { ...(spaces ? { spaces } : {}), ...(characters ? { characters } : {}), ...when } };
+  return givenAlways({ ...meta, applies_when: { ...(spaces ? { spaces } : {}), ...(characters ? { characters } : {}), ...when } }, isAlways(now));
 }
 
 export function createMemoryEdits(ports: {
@@ -133,6 +133,22 @@ export function createMemoryEdits(ports: {
               undo: { action: "restore", version: before, spaces: located.entry.version === before ? located.meta.spaces : [] } });
           });
           return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
+        }
+        case "always": {
+          if (typeof request.always !== "boolean") throw memoryErrors.invalid("Whether every round is given a memory is on or off", { key: "common.error.invalid" });
+          const before = ports.operations.find(caller, `always:${located.entry.memory_id}`)?.expected_version ?? located.entry.version, meta = givenAlways(located.entry.meta, request.always);
+          if (meta === located.entry.meta && located.entry.version === before) throw memoryErrors.conflict("Memory changed since it was read", { key: "workbench.memory.error.memory-changed" });
+          const entry = await ports.backend.withCaller(caller).update({ memory_id: located.entry.memory_id, ...ports.operations.formal(caller, located, "always", before), change: { text: located.entry.text, meta } });
+          const mark = ports.operations.find(caller, `always:${entry.memory_id}`)!, facts = fromEntryMeta(entry)!;
+          await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+          const change = ports.ledger.transaction(() => {
+            ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
+            ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
+            disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
+            return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null,
+              applied_version: entry.version, undo: { action: "restore", version: before } });
+          });
+          return { memory: ports.scopes.item(caller, { entry, meta: facts }), change: changeView(change) };
         }
         case "update": {
           const text = typeof request.text === "string" ? request.text.trim() : null;

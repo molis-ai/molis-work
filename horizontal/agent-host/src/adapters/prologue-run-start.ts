@@ -1,7 +1,7 @@
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentRoundOver, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, carriedMemories, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -233,7 +233,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const view: AgentRunView = {
     ref,
     ...(original ? { original_input: original } : {}),
-    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene, ...(role.memory.pinned.length ? { memory_carried: role.memory.pinned.map(one => one.memory_id) } : {}) } : {}),
+    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene, ...(carriedMemories(role.memory).length ? { memory_carried: carriedMemories(role.memory) } : {}) } : {}),
     phase: "starting",
     frozen,
     turns: [{ turn_id: "user-1", kind: "user", text: request.task, at, sequence: 0 }],
@@ -252,7 +252,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     control: started.control,
     model,
     ...(role.memory ? { memory_context: { consumer: role.memory.consumer, current_scene: role.memory.current_scene, spaces: [...role.memory.spaces],
-      ...(role.memory.pinned.length ? { carried: role.memory.pinned.map(one => one.memory_id) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
+      ...(carriedMemories(role.memory).length ? { carried: carriedMemories(role.memory) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
     unsubscribe: () => {},
     listeners: new Set(),
   };

@@ -5,7 +5,7 @@ import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/pl
 import { isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
-import { type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { carriedMemories, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
@@ -62,7 +62,7 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
     spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, ...(input.memory.for_plugin ? { for_plugin: input.memory.for_plugin } : {}), current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
-    ...(input.memory.pinned.length ? { carried: input.memory.pinned.map(one => one.memory_id) } : {}),
+    ...(carriedMemories(input.memory).length ? { carried: carriedMemories(input.memory) } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
   await input.beforeStart?.(); requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous");

@@ -1,5 +1,6 @@
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import type { SideShown } from "../side-tools/reviews.js";
+import type { MountLooked } from "./looked.js";
 import { carrierOf, openSide, type RoundTarget, type SideTarget } from "./open.js";
 
 /** The memory block of the right side: the page's program is fetched when the block is first opened, from wherever that was asked. */
@@ -12,6 +13,12 @@ const load = () => loading ??= globalThis.molisMemorySide ? Promise.resolve() : 
   script.onerror = () => { loading = undefined; script.remove(); reject(new Error(globalThis.t.text("common.child.view-code-not-fetched"))); };
   document.head.append(script);
 });
+/** Opened in a conversation, the memories an answer was given are drawn where its line stands (`looked.ts`). */
+declare global { var molisLookedMemories: ((...given: Parameters<MountLooked>) => void) | undefined }
+globalThis.molisLookedMemories = (place, about, signal, opened) => {
+  place.textContent = globalThis.t.text("workbench.memory-page.reading");
+  void load().then(() => { if (!signal.aborted) globalThis.molisMemoryLooked!(place, about, signal, opened); }, error => { place.textContent = molisWorkRequest.text(error); });
+};
 // A memory named in a conversation opens in the block beside it.
 document.addEventListener("click", event => { const named = (event.target as Element | null)?.closest?.<HTMLElement>("[data-memory-open]"); if (named) openSide({ view: "one", id: named.dataset.memoryOpen! }); });
 let last: SideTarget | undefined;

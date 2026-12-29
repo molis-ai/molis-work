@@ -192,12 +192,15 @@ export function diffPage(host: Host): void {
       let group = chosen, at = index;
       let state = await ask(group, at);
       if (!state) return;
-      if (chosen && !readySources(state).some(source => source.group === chosen)) {
+      const ready = readySources(state);
+      const lostSource = chosen !== undefined && !ready.some(source => source.group === chosen);
+      if (lostSource) {
         chosen = undefined;
-        at = 0;
+        index = at = 0;
       }
-      const latest = [...readySources(state)].sort((a, b) => (b.pinned_at ?? "").localeCompare(a.pinned_at ?? ""))[0]?.group;
-      if (!chosen && latest && latest !== state.view.group) {
+      const latest = [...ready].sort((a, b) => (b.pinned_at ?? "").localeCompare(a.pinned_at ?? ""))[0]?.group;
+      // With nothing else ready, show what the project's default is missing on this same refresh.
+      if (!chosen && (latest ? latest !== state.view.group : lostSource)) {
         group = latest;
         state = await ask(group, at);
         if (!state) return;

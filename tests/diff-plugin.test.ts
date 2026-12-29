@@ -425,14 +425,14 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
   };
 
   const snapView: DiffView = {
-    ...compareSnapshots([snapshotInput("old\n"), snapshotInput("new\n")]),
+    ...compareSnapshots([snapshotInput("first saved draft\n"), snapshotInput("revised draft\n")]),
     group: "snapshots",
   };
   const edits = [
     { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v1", before_text: "a\n", after_text: "proposal one\n", decision: "rejected", execution: "not-applied" } },
     { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v2", before_text: "a\n", after_text: "proposal two\n", decision: "approved", execution: "applied" } },
   ] as const;
-  let fileCount: number = edits.length, changeSetReady = true, newestSnapshot = false, copied = "";
+  let fileCount: number = edits.length, changeSetReady = true, snapshotsReady = true, newestSnapshot = false, copied = "";
   const changeSetView = (index: number): DiffView => compareRunChangeSet({
     content: {
       scope: "run-frozen", run_id: "r1", applied: false, coverage: "text-reviews",
@@ -444,7 +444,7 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
   let hold: Promise<void> | undefined;
   const requests: string[] = [];
   const sourcesNow = (): DiffSource[] => [
-    { group: "snapshots", ready: true, pinned: ["before", "after"], pinned_at: newestSnapshot ? "2026-12-20T02:00:00.000Z" : "2026-12-20T00:00:00.000Z" },
+    { group: "snapshots", ready: snapshotsReady, pinned: snapshotsReady ? ["before", "after"] : ["before"], pinned_at: newestSnapshot ? "2026-12-20T02:00:00.000Z" : "2026-12-20T00:00:00.000Z" },
     { group: "change-set", ready: changeSetReady, pinned: changeSetReady ? ["changeset"] : [], ...(changeSetReady ? { pinned_at: "2026-12-20T01:00:00.000Z" } : {}) },
   ];
   const request = Object.assign(async (url: string) => {
@@ -456,7 +456,7 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
       return JSON.parse(JSON.stringify({ view, sources: sourcesNow() }));
     }
     if (hold) await hold;
-    return JSON.parse(JSON.stringify({ view: snapView, sources: sourcesNow() }));
+    return JSON.parse(JSON.stringify({ view: snapshotsReady ? snapView : emptyDiff("snapshots"), sources: sourcesNow() }));
   }, { show: (_node: unknown, error: unknown) => { throw error; } });
 
   const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -554,6 +554,19 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
     assert.equal(sourcesEl.hidden, true, "single remaining ready source hides switcher");
     assert.match(lastHtml, /data-group="snapshots"/, "falls back to remaining ready snapshots source");
     assert.match(lastHtml, /data-phase="ready"/, "not trapped on empty waiting page");
+
+    // No other source is ready. Return to the project's default on this refresh, with its specific next step.
+    changeSetReady = true;
+    snapshotsReady = false;
+    await refresh();
+    secondFile();
+    await checkSecond();
+    changeSetReady = false;
+    await refresh();
+    assert.ok(lastHtml.includes(text("diff.empty.need-after")));
+    snapshotsReady = true;
+    await refresh();
+    assert.ok(lastHtml.includes("first saved draft") && lastHtml.includes("revised draft"));
 
     // Aborting lifetime.signal removes the fold click listener on body.
     lifetimeController.abort();

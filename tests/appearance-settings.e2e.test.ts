@@ -190,18 +190,37 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
   await b.waitFor(`${pageSkin} === '${standard}' && document.querySelector('[data-appearance-notice]').hidden`);
   assert.equal(await b.evaluate("appearanceWrites"), 2, "restore is also acknowledged by the reread");
 
-  // A write that really failed says so and offers nothing it cannot do.
+  // Hold the read after an unsuccessful write. Only the stored choice can establish that the save failed.
   await b.evaluate(`(() => {
     const original = window.fetch;
+    const gate = new Promise(resolve => { window.resumeAppearanceRead = resolve; });
+    window.failedAppearanceWrites = 0;
+    window.checkingAppearance = false;
     window.fetch = async (input, options) => {
       const url = new URL(input, location.href);
-      if (url.pathname === '/api/ui/appearance' && options?.method === 'POST') throw new TypeError('the Home did not answer');
+      if (url.pathname === '/api/ui/appearance') {
+        if (options?.method === 'POST') {
+          failedAppearanceWrites++;
+          throw new TypeError('the Home did not answer');
+        }
+        if (failedAppearanceWrites) {
+          checkingAppearance = true;
+          await gate;
+        }
+      }
       return original(input, options);
     };
   })()`);
   await b.click(candidate);
-  await b.waitFor("document.querySelector('[data-appearance-notice]').hidden === false");
+  await b.waitFor("checkingAppearance && document.querySelector('[data-appearance-notice]').hidden === false");
+  const entry = "document.querySelector('[data-appearance-message]').textContent";
+  const checking = await b.evaluate(entry);
+  assert.equal(checking, await b.evaluate("globalThis.t.text('workbench.appearance-entry.checking-save')"));
+  assert.equal(await b.evaluate("document.querySelector('[data-appearance-read]').hidden"), true);
+  await b.evaluate("resumeAppearanceRead()");
+  await b.waitFor(`${entry} !== ${JSON.stringify(checking)} && !document.querySelector('[data-appearance-notice]').hidden`);
   assert.equal(await b.evaluate("document.querySelector('[data-appearance-message]').textContent"), "外观未保存，可以再试一次。");
+  assert.equal(await b.evaluate("failedAppearanceWrites"), 1, "rereading never submits another write");
   assert.equal(await b.evaluate(pageSkin), standard, "the page keeps what the Home holds");
   assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "garden-pottery");
 });

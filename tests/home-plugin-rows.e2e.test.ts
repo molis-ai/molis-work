@@ -72,8 +72,12 @@ test("retrying an unreadable homepage preview keeps its origin and cannot reopen
     await b.click(close);
     await b.waitFor(`document.activeElement.matches('${title}')`);
     if (dismiss) {
+      await b.click('[data-home-control="adjust"]');
+      const editing = `document.querySelector('[data-home-control="layout:done"]')?.checkVisibility()`;
+      await b.waitFor(editing);
       await b.evaluate("window.releasePreview(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
       assert.equal(await b.evaluate(`!!document.querySelector('${preview}')`), false);
+      assert.equal(await b.evaluate(editing), true);
     }
   }
 });

@@ -30,6 +30,8 @@
 | BL-017 | 历史已结，清除重复待办 | 2026-12-26，[已接受侧栏验证，私人站点未登录](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-105 | 委托验收通过 | 2026-12-26，[项目选择、开场、引导与更新页](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-delete-files-writer-worktrees | 已完成 | 2026-12-28，删项目并选连同文件删除时，默认输出文件夹旁边写手用过的副本一起删，不动别的项目的；仓库登记随文件夹里的 `.git` 一起没有了。路上遇到链接就不删、留着重试，见 [S-102](system/security-invariants/S-102.md)。本人自己关联的文件夹旁边的副本不在此列，那些文件夹不随项目删。 |
+| BL-test-install-pty-permissions | 已完成 | 2026-12-29：`node-pty` 自带的 `spawn-helper` 没有执行位，终端首次启动会给安装来源里的那份补上，而安装摘要把权限算在内，同一份安装因此被判为 refreshed。现在安装出来的那份一律带执行位，摘要也按带执行位算；`tests/install.test.ts` 有用例。 |
+| BL-item-contents-type-names | 已完成 | 2026-12-29 核对：随 [#4302](https://github.com/molis-ai/molis-work/pull/4302) 改为按插件自己的名字分组（`work-item-contents.ts` 的 `renderContentsEntries`），不再显示类型代号。 |
 | BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
 | BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
 | BL-532 | 不再需要 | 2026-12-28 核对：保留了哪些规则已在卸载结果里说明（BL-915）；插件带来的规则只能用在它自己声明的用途上，别处选不到（`judgment-uses.ts` 的 `other_use`），卸载时没有另外的绑定会丢。确认框已说明数据会一并删除。 |

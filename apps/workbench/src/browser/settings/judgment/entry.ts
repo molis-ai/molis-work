@@ -126,6 +126,8 @@ function fillRecordEditor(
   editor.sel = rec;
   if (switching) {
     editor.dirty = false;
+    // A kind the settings no longer list is shown only on the rule that has it.
+    bench.querySelectorAll("[data-functions-unlisted-kind]").forEach((label) => label.remove());
     bench.querySelector<HTMLDetailsElement>("[data-functions-subject-details]")!.open = Boolean(rec.subject_kinds?.length);
     paletteInfo.open = false;
     view.setStep("look");

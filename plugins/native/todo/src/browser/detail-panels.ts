@@ -1,4 +1,4 @@
-import { renderRunState, listArg, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRunState, listArg, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, type TodoChange, type TodoItem, type TodoLink, type TodoSource } from "../contract.js";
 import { iconSvg, isoDay, make, monthDay, weekday, type AssistantWork, type TodoPage } from "./page.js";
 
@@ -101,7 +101,7 @@ export function paintDraft(page: TodoPage): void {
   const since = dateOf(page, "since").date;
   page.$("[data-todo-since-label]").textContent = since ? uiText.text("todo.wait.since", { when: nearDay(page, since), count: Math.max(0, -page.dayDiff(since)) }) : uiText.text("todo.field.since");
   const repeats = page.$("[data-todo-repeat-value]");
-  repeats.textContent = item.repeat ? recurrenceText(item.repeat.rule) : uiText.text("todo.repeat.none");
+  repeats.textContent = item.repeat ? recurrenceTimingText({ rule: item.repeat.rule }) : uiText.text("todo.repeat.none");
   repeats.title = repeats.textContent;
   repeats.classList.toggle("is-unset", !item.repeat);
   page.$("[data-todo-repeat-here]").hidden = closed;

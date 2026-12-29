@@ -1,5 +1,5 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { isObjectPutter, isObjectRemover } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultKind, isObjectPutter, isObjectRemover } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type OwnedTextRef, type UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { schemaFields, schemaPathExists } from "./action-cross-references.js";
@@ -219,7 +219,12 @@ function namesItsObject(action: Record<string, unknown>): boolean {
   if (!kinds.length || action.result_subject === false) return true;
   // The platform's own move and copy call these two, with the object in hand.
   if (isObjectPutter(action) || isObjectRemover(action)) return true;
-  if (kinds.length > 1) return false;
+  if (kinds.length > 1) {
+    const result = record(action.result_subject);
+    return typeof result?.id === "string" && typeof result.kind === "string" && Boolean(actionResultKind({
+      subject_kinds: kinds.filter((kind): kind is string => typeof kind === "string"), result_subject: { id: result.id, kind: result.kind },
+    }));
+  }
   return Boolean(action.result_subject || action.input_subject) || schemaPathExists(input, "id") || schemaPathExists(output, "id")
     || schemaFields(output).properties.filter(field => schemaPathExists(output, `${field}.id`)).length === 1;
 }

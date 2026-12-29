@@ -46,6 +46,8 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-knowledge--knowledge-organize.description" } },
   "system.knowledge/knowledge.receipts": { title: { key: "workbench.capability-library.system-knowledge--knowledge-receipts.title" },
     description: { key: "workbench.capability-library.system-knowledge--knowledge-receipts.description" } },
+  "system.mainline/mainline.elsewhere.read": { title: { key: "workbench.capability-library.system-mainline--mainline-elsewhere-read.title" },
+    description: { key: "workbench.capability-library.system-mainline--mainline-elsewhere-read.description" } },
   "system.mainline/relations.find": { title: { key: "workbench.capability-library.system-mainline--relations-find.title" },
     description: { key: "workbench.capability-library.system-mainline--relations-find.description" } },
   "system.mainline/relations.decide": { title: { key: "workbench.capability-library.system-mainline--relations-decide.title" },

@@ -199,13 +199,13 @@ export class ImagesStore {
     return job;
   }
 
-  editCopy(id: string, prompt: string): ImageJob {
+  editCopy(id: string, prompt: string): { job: ImageJob; changed: boolean } {
     const job = this.getJob(id);
     if (job.status !== "saved") throw imagesErrors.invalid("Only saved image copies are editable", { key: "images.error.copy-required" });
-    if (job.prompt === prompt) return job;
+    if (job.prompt === prompt) return { job, changed: false };
     this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
     this.changedJobs?.push(id);
-    return { ...job, prompt };
+    return { job: { ...job, prompt }, changed: true };
   }
 
   private insert(job: ImageJob, inputHash: string): void {

@@ -148,3 +148,30 @@ test('a packaged page keeps public object keys and prototype setters even when o
     assert.deepEqual({ ...row }, { savedDocumentSelectionTitle: i, savedDocumentSelectionIndex: 20 - i });
   }
 });
+
+test('an installed client passes complete dictionary keys and original arguments while sharing their common prefix', async () => {
+  const keys = Array.from({ length: 24 }, (_, i) => `sample.documents.confirmation.action-${i}`);
+  const labels = keys.map(key => `words?.t(${JSON.stringify(key)}, text)`).join(',');
+  const source = `export default (words, text) => {
+    const labels = [${labels}];
+    return { "sample.documents.confirmation.first": labels[0], labels };
+  };`;
+  const minified = transformSync(source, { format: 'esm', target: 'es2022', minify: true }).code;
+  const code = compactPluginModule(source);
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(minified));
+  const { default: draw } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const input = '  A+B.文件名 / 記録 🙂\nnext.line  ';
+  const seen = [];
+  const words = {
+    t(key, value) {
+      assert.equal(this, words);
+      seen.push([key, value]);
+      return key;
+    },
+  };
+  assert.equal(draw(undefined, input).labels.every(value => value === undefined), true);
+  const result = draw(words, input);
+  assert.equal(result["sample.documents.confirmation.first"], keys[0]);
+  assert.deepEqual(result.labels, keys);
+  assert.deepEqual(seen, keys.map(key => [key, input]));
+});

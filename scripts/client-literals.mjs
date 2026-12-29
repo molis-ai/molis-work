@@ -110,7 +110,7 @@ function applyEdits(source, edits) {
  * directive prologue and only wrap it if there are keys to share. */
 export function poolModuleLiterals(file, result, valueLiteral) {
   const edits = [];
-  poolScope(file, { byBytes: true, members: true, names: identifierNames(file), edits, valueLiteral });
+  poolScope(file, { byBytes: true, members: true, sharePrefixes: true, names: identifierNames(file), edits, valueLiteral });
   if (!edits.length) return;
   edits.push(result);
   return 'export default (()=>{' + applyEdits(file.text, edits) + '\n})();';

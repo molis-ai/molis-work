@@ -100,7 +100,9 @@ interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "end
 export function followWork(reader: WorkReader) {
   const { session } = reader;
   let personal: ReturnType<typeof followPersonalWork> | undefined, read: AbortController | undefined, disposed = false;
-  const ongoing = (view: View) => reader.live(view.work.state)
+  // A plugin's runtime can finish learning after its last answer. Reuse the page's event stream for that later change.
+  const needsShell = (view: View) => (view.work.executor.kind === "plugin" && !!view.work.executor.runtime_session_id)
+    || reader.live(view.work.state)
     || ["starting", "running", "compacting"].includes(view.rounds.at(-1)?.phase ?? "")
     || view.delegated?.some(child => !child.taken_back && reader.live(child.state))
     || view.sdk_subtasks?.children?.some(child => child.state === "running") || false;
@@ -109,7 +111,7 @@ export function followWork(reader: WorkReader) {
     // Before the list resolves, Home can resolve a person's own work by id.
     return reader.api<View>(path, "GET", undefined, reader.get() ? undefined : "/api/assistant" + path, signal);
   };
-  const shell = createFollower({ read: readView, current: () => session.curId, followed: ongoing, onMissing: id => reader.removed(id),
+  const shell = createFollower({ read: readView, current: () => session.curId, followed: needsShell, onMissing: id => reader.removed(id),
     show: view => reader.adoptView(view.work.work_id, view) });
   const stop = () => {
     read?.abort(); read = undefined;
@@ -128,7 +130,7 @@ export function followWork(reader: WorkReader) {
     if (!work || disposed) { stop(); return; }
     if (work.executor.kind === "assistant" && work.session_id) { void stream(work); return; }
     if (personal) stop();
-    if (session.view?.work.work_id === work.work_id && ongoing(session.view)) shell.follow(work.work_id);
+    if (session.view?.work.work_id === work.work_id && needsShell(session.view)) shell.follow(work.work_id);
     else shell.stop();
   }
   const reload = async () => {

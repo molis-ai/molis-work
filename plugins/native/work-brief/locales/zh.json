@@ -161,7 +161,7 @@
     "work-brief.proposal.pick-all": "请为每处差异各选一种写法。",
     "work-brief.proposal.ready": "请核对后合并草稿",
     "work-brief.proposal.removed": "（无此句）",
-    "work-brief.proposal.reread": "尚未合并。请核对标出的句子，其他选择已保留。",
+    "work-brief.proposal.reread": "还没合并。标出的句子有新修改，请重新选择。其他选择已保留。",
     "work-brief.proposal.take": "采用新草稿",
     "work-brief.proposal.theirs": "新草稿",
     "work-brief.proposal.title": "新草稿还有 {count} 处差异需要你选择",

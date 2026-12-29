@@ -256,12 +256,12 @@ test("JPRV-05 work events point at the upcoming occurrence, including a moved on
   assert.equal(state.note.body, "随手记 " + occurrence, "an unqualified note link still opens the note");
 });
 
-async function sameIdPage(t: TestContext) {
+async function sameIdPage(t: TestContext, eventTitle?: string) {
   const { call } = calendar(t);
   t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh"), pagePack("jelly", "zh")] }));
   const id = "repeat", same = id + "@" + monday, moved = "2027-07-07";
   await call.invoke(a.createSeries, { series: { id, title: "周会", start_date: start, time_zone: "UTC", rule: daily } });
-  await call.invoke(a.updateSeries, { id, scope: "onlyThis", original_date: monday, patch: { start_date: moved, title: "改期" } });
+  await call.invoke(a.updateSeries, { id, scope: "onlyThis", original_date: monday, patch: { start_date: moved, title: eventTitle ?? "改期" } });
   await call.invoke(a.saveNote, { id: same, title: "纪要", body: "确认议题" });
   const { events } = await call.invoke(jellyWorkEventsAction, {
     from: "2027-07-07T00:00:00Z", now: "2027-07-07T00:00:00Z", to: "2027-07-08T00:00:00Z",
@@ -325,6 +325,18 @@ async function sameIdPage(t: TestContext) {
     recall: () => { assert.ok(event); assert.ok(openings.recall(plugin, event.id, event.view, event.title)); return pending(); },
     mount: (visible: boolean) => { mounted = visible; } };
 }
+
+test("JPRV-09 an explicit event title equal to its ID replaces the note title in the saved tab", async t => {
+  const title = "repeat@" + monday;
+  const { ops, loaded, openNote, openEvent, draft } = await sameIdPage(t, title);
+  await openNote();
+  const before = ops.activeTab(loaded());
+  assert.equal(before.title, "纪要");
+  await openEvent();
+  const after = ops.activeTab(loaded());
+  assert.equal(draft()?.occurrence?.id, title);
+  assert.deepEqual([after.id, after.title, after.view], [before.id, title, "calendar"]);
+});
 
 test("JPRV-07 a directory note and a same-ID work event reuse the tab without borrowing each other's view", async t => {
   const { state, ops, workspace, moved, same, draft, reads, loaded, openNote, openEvent, unreadable, call } = await sameIdPage(t);

@@ -722,6 +722,49 @@ test('a late sync receipt cannot replace an offline indicator until another chec
   assert.equal(label.textContent, pageText('ja')('workbench.sync-indicator.synced-last-check'));
 });
 
+test('PCSYNC-27 reconnect checks immediately and keeps the previous completion time until a current result arrives', async () => {
+  for (const locale of ['zh','en','ja'] as const) {
+    const text = pageText(locale), events = new EventTarget(), online = { onLine: true };
+    const indicator = Object.assign(new Element(), { title: '' });
+    const label = indicator.querySelector('[data-sync-indicator-label]');
+    const last = '2026-12-13T08:00:00.000Z';
+    const stamp = text('workbench.sync-indicator.last-completed', { time: { kind: 'date', at: last, style: 'datetime-with-seconds' } });
+    const requests: ReturnType<typeof Promise.withResolvers<unknown>>[] = [];
+    let refresh!: () => void;
+    browserModule('settings/sync/indicator', {
+      document: { hidden: false, querySelector: () => indicator, querySelectorAll: () => [indicator], addEventListener() {} },
+      window: events, navigator: online, AbortController, t: { text }, numberArg,
+      molisWorkSubscribeShellEvents({ frame }: { frame: (value: object) => void }) {
+        refresh = () => frame({ kind: 'platform', topic: 'sync' });
+      },
+      molisWorkRequest() { const read = Promise.withResolvers<unknown>(); requests.push(read); return read.promise; },
+    });
+    requests[0]!.resolve({ available: true, lastSuccess: last, progress: { complete: true } });
+    await settle();
+    for (const late of ['done','failed','paused']) {
+      refresh();
+      const old = requests.at(-1)!;
+      online.onLine = false;
+      events.dispatchEvent(new Event('offline'));
+      assert.equal(label.textContent,text('workbench.sync-indicator.offline'));
+      assert.ok(indicator.title.includes(stamp));
+      online.onLine = true;
+      events.dispatchEvent(new Event('online'));
+      const current = requests.at(-1)!;
+      assert.notEqual(current,old);
+      if (late === 'failed') old.reject(Error('Late'));
+      else old.resolve(late === 'paused' ? { available: false, expired: true } : { available: true, progress: { complete: true } });
+      await settle();
+      assert.equal(label.textContent,text('workbench.settings-sync.loading'));
+      assert.ok(indicator.title.includes(stamp));
+      current.resolve({ available: true, lastSuccess: last, progress: { conflicts: 1 } });
+      await settle();
+      assert.equal(label.textContent,text('workbench.sync-indicator.sync-conflict'));
+    }
+    assert.equal(requests.length,7);
+  }
+});
+
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
   assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT + settingsClientAsset("/assets/molis-work-settings-sync.js"), /\bsetInterval\s*\(/);
   const document = Object.assign(new EventTarget(), {

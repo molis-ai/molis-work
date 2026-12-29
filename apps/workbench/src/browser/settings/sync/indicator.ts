@@ -3,9 +3,8 @@ import type { Indicator } from "./dialogs.js";
   if (!document.querySelector<HTMLElement>("[data-sync-indicator]")!) return;
   const readText = globalThis.t.text,
     control = new AbortController();
-  let busy = false,
-    again = false,
-    running = false;
+  let pending: AbortController | undefined;
+  let again = false, lastCompleted = "";
   const megabytes = (bytes: number) => globalThis.numberArg(Number((bytes / 1e6).toFixed(1)), "decimal");
   const paint = (phase: string, label: string, detail?: string) => {
     for (const el of document.querySelectorAll<HTMLElement>("[data-sync-indicator]")) {
@@ -15,32 +14,35 @@ import type { Indicator } from "./dialogs.js";
       el.title = readText("workbench.sync-indicator.view-synchronization-details") + " · " + (detail || label);
     }
   };
+  const waiting = (phase: string, label: string) => paint(phase, label, lastCompleted ? label + " · " + lastCompleted : label);
+  const offline = () => {
+    pending?.abort();
+    pending = undefined;
+    again = false;
+    waiting("offline", readText("workbench.sync-indicator.offline"));
+  };
   const load = async () => {
     if (control.signal.aborted || document.hidden) return;
-    if (busy) {
+    if (!navigator.onLine) return offline();
+    if (pending) {
       again = true;
       return;
     }
-    busy = true;
+    const read = new AbortController();
+    pending = read;
     again = false;
     try {
-      if (!navigator.onLine) {
-        running = false;
-        paint("offline", readText("workbench.sync-indicator.offline"));
-        return;
-      }
       const value = await molisWorkRequest<Indicator>("/api/sync?view=indicator", {
-        signal: control.signal,
+        signal: read.signal,
         fallback: readText("workbench.sync-indicator.sync-temporarily-unavailable"),
       });
-      if (control.signal.aborted || document.hidden) return;
-      if (!navigator.onLine) {
-        running = false;
-        paint("offline", readText("workbench.sync-indicator.offline"));
-        return;
-      }
-      const available = Boolean(value.available) || value.expired === true;
-      running = value?.running === true;
+      if (read.signal.aborted || document.hidden) return;
+      if (!navigator.onLine) return offline();
+      lastCompleted = value.available && value.lastSuccess
+        ? readText("workbench.sync-indicator.last-completed", {
+            time: { kind: "date", at: value.lastSuccess, style: "datetime-with-seconds" },
+          })
+        : "";
       if (value.expired === true) {
         paint(
           "paused",
@@ -49,11 +51,12 @@ import type { Indicator } from "./dialogs.js";
         );
         return;
       }
-      if (!available) {
+      if (!value.available) {
         document.querySelectorAll<HTMLElement>("[data-sync-indicator]").forEach((el) => (el.hidden = true));
         return;
       }
-      const p = value.progress,
+      const running = value.running === true,
+        p = value.progress,
         tx = value.transfer;
       const state = running
         ? ["syncing", readText("workbench.sync-indicator.syncing")]
@@ -77,29 +80,16 @@ import type { Indicator } from "./dialogs.js";
               total: megabytes(tx.total),
             })
           : "";
-      paint(
-        state[0],
-        state[1],
-        value.error ||
-          xfer ||
-          (value.lastSuccess
-            ? readText("workbench.sync-indicator.last-completed", {
-                time: { kind: "date", at: value.lastSuccess, style: "datetime-with-seconds" },
-              })
-            : ""),
-      );
+      paint(state[0], state[1], value.error || xfer || lastCompleted);
     } catch {
-      running = false;
-      if (!control.signal.aborted)
-        paint(
-          navigator.onLine ? "failed" : "offline",
-          navigator.onLine
-            ? readText("workbench.sync-indicator.sync-temporarily-unavailable")
-            : readText("workbench.sync-indicator.offline"),
-        );
+      if (read.signal.aborted || document.hidden) return;
+      if (!navigator.onLine) return offline();
+      waiting("failed", readText("workbench.sync-indicator.sync-temporarily-unavailable"));
     } finally {
-      busy = false;
-      if (again) void load();
+      if (pending === read) {
+        pending = undefined;
+        if (again) void load();
+      }
     }
   };
   // The Home says when the sync status changed (a cycle started or ended, bytes moved, a local change waits, a setting was saved):
@@ -117,10 +107,11 @@ import type { Indicator } from "./dialogs.js";
       }
     },
   });
-  window.addEventListener("online", load, { signal: control.signal });
-  window.addEventListener("offline", () => paint("offline", readText("workbench.sync-indicator.offline")), {
-    signal: control.signal,
-  });
+  window.addEventListener("online", () => {
+    waiting("loading", readText("workbench.settings-sync.loading"));
+    void load();
+  }, { signal: control.signal });
+  window.addEventListener("offline", offline, { signal: control.signal });
   document.addEventListener(
     "visibilitychange",
     () => {
@@ -132,6 +123,7 @@ import type { Indicator } from "./dialogs.js";
     "pagehide",
     () => {
       control.abort();
+      pending?.abort();
       stream?.close();
     },
     { once: true },

@@ -9065,6 +9065,7 @@
     "workbench.roles.save-to-label": "変更の保存先",
     "workbench.roles.save-use": "変更を保存",
     "workbench.roles.saved": "ロールを保存しました",
+    "workbench.roles.saved-refresh-failed": "ロールを保存しました。最新の情報を読み込めませんでした。",
     "workbench.roles.see-difference": "差分を見る",
     "workbench.roles.this-project": "このプロジェクト版",
     "workbench.roles.tools": "ツールと機能",

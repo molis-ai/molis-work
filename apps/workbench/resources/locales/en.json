@@ -9929,6 +9929,7 @@
     "workbench.roles.save-to-label": "Where changes are saved",
     "workbench.roles.save-use": "Save changes",
     "workbench.roles.saved": "Role saved",
+    "workbench.roles.saved-refresh-failed": "Role saved. Couldn’t refresh the role details.",
     "workbench.roles.see-difference": "View differences",
     "workbench.roles.this-project": "Project version",
     "workbench.roles.tools": "Tools and capabilities",

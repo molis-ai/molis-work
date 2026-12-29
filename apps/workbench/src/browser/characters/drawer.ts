@@ -112,6 +112,7 @@ class RoleDrawerState {
   protected readSeq = 0;
   protected loadingSeq = 0;
   protected loadFailed = false;
+  protected refreshPending = false;
   protected opener: HTMLElement | null = null;
   protected focusRow: string | null = null;
   protected undoSave: (() => Promise<void>) | null = null;
@@ -202,12 +203,13 @@ class RoleDrawerView extends RoleDrawerState {
     this.host.actions.controls(locked);
     this.host.skills.controls(locked);
     // Following a section reloads the entire member. Keep other unsaved changes intact.
-    this.panel.querySelectorAll<HTMLButtonElement>("[data-roles-drawer=follow]").forEach(button => { button.disabled = locked || this.dirty(); });
+    this.panel.querySelectorAll<HTMLButtonElement>("[data-roles-drawer=follow]").forEach(button => { button.disabled = locked || this.dirty() || this.refreshPending; });
     this.panel.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools], [data-character-drawer-foot] button")
       .forEach(control => { control.disabled = locked || control.dataset.rolesDisabled === "true"; });
   }
   protected syncImported(): void {
     if (!this.target) return;
+    if (this.refreshPending) { this.host.imported(null, false); return; }
     const entry = this.originalEntry(), member = this.member();
     const content = this.target.kind === "original" ? this.baseline
       : member && SECTIONS.every(name => member.role.sections[name].mode === "follow") ? this.original ?? undefined : undefined;
@@ -296,7 +298,7 @@ export class RoleDrawer extends RoleDrawerView {
 
   async open(target: DrawerTarget, opener: HTMLElement | null): Promise<void> {
     const seq = ++this.readSeq;
-    this.loadingSeq = 0; this.pendingOriginal = null; this.loadFailed = false;
+    this.loadingSeq = 0; this.pendingOriginal = null; this.loadFailed = false; this.refreshPending = false;
     this.target = target; this.opener = opener; this.undoSave = null;
     const row = target.kind === "new" ? null : opener?.closest<HTMLElement>(".roles-row");
     this.focusRow = row?.id || null;
@@ -366,9 +368,32 @@ export class RoleDrawer extends RoleDrawerView {
     if (this.target !== target || this.readSeq !== seq) return;
     this.original = source; this.baseline = current;
     const kept = restore ? this.drafts.get(this.roleKey() ?? "") : undefined;
-    this.fill(kept?.content ?? current);
+    // A retry can refresh the underlying role while the person has already continued editing.
+    if (!this.dirty()) this.fill(kept?.content ?? current);
     if (kept) { this.phase = "dirty"; this.showNote(say("workbench.characters.draft-restored")); }
     this.render();
+  }
+
+  private async refreshSaved(): Promise<boolean> {
+    const seq = ++this.readSeq;
+    try {
+      await this.host.reload();
+      if (seq !== this.readSeq) return false;
+      this.refreshPending = false;
+      if (!this.editor.receipt) await this.read(false, seq);
+      return seq === this.readSeq;
+    } catch {
+      if (seq !== this.readSeq) return false;
+      this.refreshPending = true;
+      this.syncImported();
+      this.showNote(say("workbench.roles.saved-refresh-failed"));
+      const retry = document.createElement("button");
+      retry.type = "button"; retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
+      retry.textContent = say("common.control.retry");
+      retry.onclick = () => this.guard(async () => { if (seq === this.readSeq) await this.refreshSaved(); });
+      this.drawerNotice()?.append(" ", retry);
+      return false;
+    }
   }
 
   private async guard(action: () => Promise<void>): Promise<void> {
@@ -533,9 +558,10 @@ export class RoleDrawer extends RoleDrawerView {
       await this.host.request("PUT", path, changeOriginal ? { original: patch(values, touched), follow: touched } : patch(values, touched));
       this.done(() => this.host.request("PUT", path, undo));
     }
+    this.baseline = { ...previous, ...values };
     this.editor.back(false);
     this.render();
-    await this.host.reload(); await this.read();
+    await this.refreshSaved();
   }
 
   private async create(values: CharacterRoleContent): Promise<void> {
@@ -574,7 +600,7 @@ export class RoleDrawer extends RoleDrawerView {
     }, true);
     this.editor.saved(data, data.skills.length ? this.host.skills.describe(data.skills) : "");
     this.render();
-    await this.host.reload();
+    await this.refreshSaved();
   }
 
   private done(undo: () => Promise<unknown>, created = false): void {
@@ -592,7 +618,7 @@ export class RoleDrawer extends RoleDrawerView {
         if (target === this.target) {
           if (created) { this.focusRow = null; this.close(); }
           else if (!this.dirty()) {
-            this.phase = "clean"; this.undoSave = null;
+            this.phase = "clean"; this.undoSave = null; this.refreshPending = false;
             await this.loadContent(++this.readSeq, false);
           }
         }
@@ -627,7 +653,10 @@ export class RoleDrawer extends RoleDrawerView {
   async saveNow(): Promise<boolean> {
     if (this.ask || this.editor.receipt || !this.canSave()) return false;
     let ok = false;
-    await this.guard(async () => { await this.save(); ok = true; });
+    await this.guard(async () => {
+      if (this.refreshPending && !await this.refreshSaved()) return;
+      await this.save(); ok = true;
+    });
     if (this.canRestoreFocus()) {
       if (ok && this.phase === "saved") this.part("drawer-foot").querySelector<HTMLElement>("[data-roles-drawer=close]")?.focus();
       else if (!ok && document.activeElement === document.body) this.editor.resume();

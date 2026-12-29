@@ -22,6 +22,72 @@ const asks = (job: string, title: string, ask: string, who: string, hours: numbe
   serves: [{ kind: "homebg_task", id: job }], scope: "project", commands: [], open: null, decisions: [{ id: "d-" + job, ask, changes: [{ label: "Gate", value: "South → East" }],
     answers: [{ role: "approve", action: { capability_id: "homebg.answer" }, input: { job, verdict: "yes" }, summary: `Agree to ${title}` }, { role: "revise", action: { capability_id: "homebg.answer" }, input: { job, verdict: "change" }, summary: `Revise ${title}` }, { role: "reject", action: { capability_id: "homebg.answer" }, input: { job, verdict: "no" }, summary: `Refuse ${title}` }] }] });
 
+const takeShot = ({ command, sessionId }: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>) => async (file: string) => {
+  if (!process.env.MATTERS_SHOTS) return;
+  const { data } = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+  writeFileSync(join(process.env.MATTERS_SHOTS, file + ".png"), Buffer.from(data, "base64"));
+};
+
+test("the bottom menu switches workbenches, searches projects and creates only in the chosen project", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["todo"], requireChrome: true });
+  assert.ok(b);
+  const { origin, projectId, web, navigate, command, sessionId, click, waitFor, evaluate } = b;
+  await startProjectPlugins(b.localHost!, molisWorkHostProjectReference({ projectId: projectId!, databasePath: b.databasePath }));
+  const add = async (display_name: string) => (await web.post<{ project: { project_id: string } }>("/api/settings/projects", { display_name, user_confirmed: true })).project.project_id;
+  const others = [await add("城市放映计划"), await add("冬季影展")];
+  await web.post(`/api/settings/projects/${projectId}/rename`, { display_name: "露天电影周" });
+  const names = async (id: string) => (await web.post<{ mainline: Mainline }>(`/projects/${id}/api/mainline/items/view`, {})).mainline.items.map(item => item.name);
+  for (const [i, name] of ["确认周六放映的场地", "发出嘉宾邀请函", "交付第二版海报", "整理观众来信"].entries()) {
+    await web.post(`/projects/${projectId}/api/mainline/items/create`, { create_as: { kind: "todo_item", name, date: day(i - 1) }, request_id: "screening-" + i });
+  }
+  const shot = takeShot(b);
+  const panel = "document.querySelector('[data-project-panel]')";
+  await b.setViewport(1280, 860);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
+  await foldConversation(b);
+  await click("[data-bar-menu=projects]");
+  await waitFor(`${panel}.querySelectorAll('[data-project-step]').length === 2 && ${panel}.querySelector('.mt-line')?.textContent.includes('整理观众来信')`);
+  await waitFor(`!${panel}.getAnimations({subtree:true}).some(a => a.playState === 'running')`);
+  const inSight = `[...document.querySelectorAll('[data-ml-path] .mt-row')].filter(row => row.getBoundingClientRect().bottom <= document.querySelector('.ml-foot').getBoundingClientRect().top).length`;
+  assert.ok(await evaluate(`${inSight} >= 2`), "the expanded item leaves space for the next two titles");
+  await shot("projects-desktop");
+  await b.setViewport(390, 844, true);
+  await waitFor(`${panel}.getBoundingClientRect().right <= innerWidth && ${panel}.scrollWidth <= ${panel}.clientWidth`);
+  assert.ok(await evaluate(`${inSight} >= 2`), "the next steps are readable before scrolling on a phone");
+  await shot("projects-phone");
+  await click("[data-ml-path] [data-mt-details]");
+  await waitFor("document.querySelector('[data-ml-path] .mt-inside')?.checkVisibility()");
+  await click("[data-ml-path] [data-mt-details]");
+  await click("[data-project-choose]");
+  await waitFor("document.activeElement.matches('[data-project-find]')");
+  await shot("projects-picker");
+  await command("Input.insertText", { text: "没有这个项目" }, sessionId);
+  await waitFor("document.querySelector('[data-project-empty]').checkVisibility()");
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+  await waitFor("document.activeElement.matches('[data-project-choose]')");
+  const next = '[data-project-step="1"]';
+  const target = await evaluate<string>(`document.querySelector('${next}').pathname.split('/')[2]`);
+  assert.ok(others.includes(target));
+  await navigate(() => click(next));
+  await waitFor(`location.pathname === '/projects/${target}/' && !location.search && ${panel}?.checkVisibility() && ${panel}.querySelector('.mt-line')?.checkVisibility()`);
+  await shot("projects-empty");
+  await click("[data-ml-create-open]");
+  await waitFor("document.activeElement.matches('[data-mainline-create-input]')");
+  await command("Input.insertText", { text: "试映清单" }, sessionId);
+  await click("[data-ml-create-submit]");
+  await waitFor(`${panel}.querySelector('.mt-line').textContent.includes('试映清单')`);
+  assert.deepEqual(await names(target), ["试映清单"]);
+  assert.equal((await names(projectId!)).includes("试映清单"), false);
+  await click("[data-project-choose]");
+  await command("Input.insertText", { text: "露天电影" }, sessionId);
+  assert.equal(await evaluate("document.querySelectorAll('[data-project-choice]:not([hidden])').length"), 1);
+  await navigate(() => click("[data-project-choice]:not([hidden])"));
+  await waitFor(`location.pathname === '/projects/${projectId}/' && ${panel}?.checkVisibility() && ${panel}.querySelector('.mt-line')?.textContent.includes('整理观众来信')`);
+  await click("[data-project-more]");
+  await waitFor("document.querySelector('[data-project-home]').checkVisibility()");
+  await shot("projects-actions");
+});
+
 test("MLN-08: the project menu keeps the name and the current matter through creation, switching only when asked", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["todo"], requireChrome: true });
   assert.ok(b);
@@ -113,10 +179,7 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
         return box.top >= title.bottom && box.left >= panel.left && box.right <= panel.right && box.width >= 44;
       });
     })()`));
-    if (process.env.MATTERS_SHOTS) {
-      const { data } = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
-      writeFileSync(join(process.env.MATTERS_SHOTS, "0-menu-request.png"), Buffer.from(data, "base64"));
-    }
+    await takeShot(b)("0-menu-request");
     await click("[data-mainline-all]");
     await waitFor(closed);
     await waitFor(`document.querySelector('.mt-face ${field}')?.checkVisibility()`);
@@ -186,6 +249,8 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
     assert.equal(matches.length, 1);
     await waitFor(`document.querySelector('[data-ml-pick="${matches[0]!.item_id}"]')?.checkVisibility()`);
     assert.equal(await evaluate("document.querySelectorAll('[data-ml-pick]').length"), 1);
+    await click("[data-mainline-all]");
+    await waitFor("document.querySelector('[data-mt-face=all][aria-pressed=true]')?.checkVisibility() && document.querySelector('[data-project-panel]').hidden");
   });
 });
 
@@ -202,15 +267,11 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const guide = await item({ name: "Update the guide" });
   await web.post(api("holds/bind"), { subject: { kind: "homebg_task", id: "gate" }, target: { kind: "work_item", id: guide.item_id } });
   const reminder = await item({ create_as: { kind: "todo_item", name: "Finish the reminder", date: day(0) }, request_id: "t1" });
-  const venue = "Follow up with the venue about the delivery entrance and weekend opening hours";
+  const venue = "Follow up with the venue about the delivery entrance, the side gate and weekend opening hours";
   await item({ create_as: { kind: "todo_item", name: venue, date: day(3) }, request_id: "t2" });
   await item({ name: "Book the celebration dinner venue" });
   await browser.setViewport(1280, 860);
-  const shot = async (name: string) => {
-    if (!process.env.MATTERS_SHOTS) return;
-    const { data } = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
-    writeFileSync(join(process.env.MATTERS_SHOTS, name + ".png"), Buffer.from(data, "base64"));
-  };
+  const shot = takeShot(browser);
   const title = (stop: string) => `document.querySelector('.mt-face [data-stop="${stop}"] .mt-title')?.textContent`, rail = (stop: string) => `document.querySelector('[data-matters-rail] [data-stop="${stop}"] .mt-title')?.textContent`;
   const menuTitle = "document.querySelector('[data-ml-path] [data-stop=now] .mt-title')?.textContent";
   const said = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(one => one.textContent)`);
@@ -234,7 +295,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
       if (!label || !time?.textContent.trim()) return false;
       const title = label.getBoundingClientRect(), date = time.getBoundingClientRect(), style = getComputedStyle(label);
       const panel = menu.getBoundingClientRect();
-      return panel.width === 364 && menu.scrollWidth <= menu.clientWidth &&
+      return panel.width === 584 && menu.scrollWidth <= menu.clientWidth &&
         title.height > parseFloat(style.lineHeight) && label.scrollWidth <= label.clientWidth &&
         style.paddingBlockStart === "0px" && style.paddingBlockEnd === "0px" &&
         title.width > 0 && date.width > 0 && panel.left <= title.left && title.right <= date.left && date.right <= panel.right &&
@@ -242,9 +303,31 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     })()`), "a dated matter keeps the title and date side by side inside the open project menu");
     const line = await said("[data-ml-path] .mt-title, [data-ml-path] .mt-row [data-mt-text]");
     assert.deepEqual(line, ["Open at the east gate?", "Download two packages?", "Finish the reminder", venue, "Book the celebration dinner venue"]);
+    await atRest();
     await shot("0-project-line");
+    assert.ok(await evaluate("document.querySelector('[data-ml-path] [data-stop=far] [data-mt-text]').getBoundingClientRect().bottom <= document.querySelector('.ml-foot').getBoundingClientRect().top"), "a decision with a change preview still leaves both following questions in view");
+    assert.deepEqual(await said("[data-ml-index-open] span"), [en("workbench.project-menu.pending", { n: 3 })]);
+    const priority = async () => (await web.post<{ mainline: Mainline }>(api("items/view"), {})).mainline.first;
+    const before = await priority();
+    assert.ok(await evaluate("document.querySelector('[data-ml-path] [data-mt-preview] time')?.textContent.trim()"));
+    await click("[data-ml-path] [data-stop=next] [data-mt-preview]");
+    await waitFor(`${menuTitle} === 'Download two packages?'`);
+    await atRest();
+    assert.deepEqual(await said("[data-ml-path] .mt-title, [data-ml-path] .mt-row [data-mt-text]"), line);
+    assert.equal(await evaluate("document.querySelectorAll('[data-ml-path] [data-stop=now]').length"), 1);
+    assert.deepEqual(await priority(), before, "reading a decision must not prioritize it");
+    await shot("0-project-second");
+    await click("[data-mainline-all]");
+    await waitFor(`${title("now")} === 'Download two packages?'`);
+    await waitFor("document.querySelector('[data-project-panel]').hidden");
+    await click("[data-bar-menu=projects]");
+    await waitFor(`${menuTitle} === 'Download two packages?'`);
+    await click("[data-ml-path] [data-stop=next] [data-mt-preview]");
+    await waitFor(`${menuTitle} === 'Open at the east gate?'`);
+    await atRest();
     await click("[data-mainline-all]");
     await waitFor(`${title("now")} === 'Open at the east gate?'`);
+    assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=matters]').length"), 1, "reuse the same tab");
     assert.deepEqual(await said(".mt-face .mt-title, .mt-face .mt-row [data-mt-text]"), line);
     await waitFor("!document.querySelector('[data-ml-path] [data-task-decision]')");
     assert.match(await evaluate("document.querySelector('.mt-face [data-stop=now] .mt-lead').textContent"), /Update the guide.*Editor/s, "why it is first: whose it is and who stands still");
@@ -337,6 +420,12 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await click("[data-choice]");
     await waitFor(`${title("now")} === 'Download two packages?' && ${menuTitle} === ${title("now")} && ${waits} === false`);
     assert.equal(await evaluate("document.querySelector('[data-project-panel]').hidden"), false);
+    await atRest();
+    await evaluate("[...document.querySelectorAll('[data-ml-path] [data-mt-ahead]')].find(one => one.textContent.includes('Update the guide')).click()");
+    await waitFor("document.querySelector('[data-ml-path] [data-mt-revisit]')?.checkVisibility()");
+    assert.equal(await evaluate(waits), false, "opening a deferred step does not resume it");
+    await click("[data-ml-path] [data-stop=next] [data-mt-preview]");
+    await waitFor(`${menuTitle} === 'Download two packages?'`);
     await click("[data-bar-menu=projects]");
     await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.closest('[data-stop]').textContent.includes('Update the guide')).click()");
     await waitFor(`${title("now")} === 'Open at the east gate?' && ${waits} === true`);

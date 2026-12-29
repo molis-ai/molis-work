@@ -64,6 +64,7 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     hooks.get(id)?.opened?.();
     place();
     const first =
+      node.querySelector<HTMLElement>("[data-project-choose]") ??
       node.querySelector<HTMLElement>("textarea") ??
       node.querySelector<HTMLElement>("input, [aria-current], a[href], button");
     first?.focus({ preventScroll: true });

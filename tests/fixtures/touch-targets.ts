@@ -143,7 +143,9 @@ const POPOVER_CONTENTS: Array<[string, string, string, string[]]> = [
   ["the strip", "[data-assistant-composer] .mw-composer__input", "[data-assistant-context-strip]", [".assistant-strip-act[aria-label^='加入：']", ".assistant-strip-act[aria-label^='移除：']"]],
   ["the notices", "[data-bar-notices]", "[data-notifications]", ["[data-notice-open]", "[data-notice-more]", "[data-notice-mute]", "[data-notice-settings]"]],
   ["the plugin switcher", "[data-bar-menu=plugins]", "[data-plugin-panel]", ["[data-plugin-toggle]", "[data-plugin-find]"]],
-  ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-home]", "[data-directory-open=project-settings]"]],
+  ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-choose]", "[data-ml-create-open]", "[data-mainline-all]", "[data-project-more]"]],
+  ["project actions", "[data-bar-menu=projects]", "[data-project-actions]", ["[data-project-home]", "[data-directory-open=project-settings]", "[data-work-surface-open=artifacts]"]],
+  ["project picker", "[data-bar-menu=projects]", "[data-project-picker]", ["[data-project-find]", "[data-project-choice]"]],
   ["the account menu", "[data-bar-you]", "#mw-account-menu", ["[data-personal-action]", "[data-unified-account-link]", "[data-bar-notices]"]],
   ["work overview", "[data-work-state]", "[data-work-pop]", []],
   ["a suggestion", "", "[data-assistant-next-row]", ["[data-step-offer]"]],
@@ -192,6 +194,8 @@ const popoversScript = (floor: number) => `(async () => {
     // Its program is fetched the first time.
     if (name === "the notices") for (let tries = 0; tries < 50 && !document.querySelector(popover)?.checkVisibility(); tries++) await wait(100);
     if (name === "the plugin switcher") ${findOwnedPlugin};
+    if (name === "project actions") document.querySelector("[data-project-more]").click();
+    if (name === "project picker") document.querySelector("[data-project-choose]").click();
     const pop = document.querySelector(popover);
     const shown = !!pop && !pop.hidden && pop.checkVisibility();
     const controls = shown ? [...pop.querySelectorAll("button, summary, a[href], input, select, textarea, [role=menuitem], [role=option]")].filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) : [];

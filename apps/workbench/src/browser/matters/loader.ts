@@ -65,6 +65,6 @@ export function installMatters(host: MattersHost) {
     },
     /** The line of matters is before the person now, on its page or in the project's panel. */
     showing: () => menu !== null || Boolean(!document.hidden && seen?.isConnected && seen.checkVisibility()),
-    expand() { void program().then(matters => matters.wide()).catch(failed); },
+    expand(face: "line" | "all") { void program().then(matters => matters.wide(face)).catch(failed); },
   };
 }

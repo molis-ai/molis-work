@@ -774,7 +774,7 @@ test("118-2 writing is never interrupted: the field stays the same one through a
   assert.deepEqual(await evaluate("[window.field.isConnected, document.activeElement === window.field, window.field.value]"), [true, true, "十二月mo"]);
 });
 
-test("118-2 retrying a lost final adoption response opens the original project exactly once", { timeout: 90_000 }, async t => {
+for (const lost of ["creation", "final adoption"]) test(`118-2 retrying a lost ${lost} response opens the original project exactly once`, { timeout: 90_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
   const { go, waitFor, evaluate, click } = page;
@@ -786,7 +786,8 @@ test("118-2 retrying a lost final adoption response opens the original project e
     const send = window.fetch;
     window.fetch = async (at, ...rest) => {
       const reply = await send(at, ...rest);
-      if (reply.ok && new URL(reply.url).pathname.endsWith("/adopt")) {
+      const path = new URL(reply.url).pathname;
+      if (reply.ok && (${lost === "creation"} ? path === "/api/blueprints/apply" : path.endsWith("/adopt"))) {
         window.fetch = send;
         await reply.arrayBuffer();
         throw new TypeError("lost response");
@@ -796,14 +797,21 @@ test("118-2 retrying a lost final adoption response opens the original project e
   })()`);
   await click("[data-action=adopt]");
   await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
-  const completed = page.round(id);
-  assert.equal(completed.phase, "complete");
   const created = await page.projects();
   assert.equal(created.length, before.length + 1);
-  assert.ok(created.some(project => project.id === completed.project_id));
+  const added = created.find(project => !before.some(old => old.id === project.id));
+  assert.ok(added);
+  if (lost === "creation") {
+    assert.notEqual(page.round(id).phase, "complete");
+    await page.everyWidth("creation-unconfirmed");
+  } else {
+    assert.equal(page.round(id).phase, "complete");
+    assert.equal(page.round(id).project_id, added.id);
+  }
   await click("[data-action=adopt]");
   await enter(page);
-  assert.equal(await evaluate("location.pathname"), `/projects/${completed.project_id}/`);
+  assert.equal(page.round(id).project_id, added.id);
+  assert.equal(await evaluate("location.pathname"), `/projects/${added.id}/`);
   assert.deepEqual(await page.projects(), created);
 });
 

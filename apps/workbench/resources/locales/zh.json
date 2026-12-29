@@ -7364,6 +7364,7 @@
     "workbench.arrange.adopt.folder-not-default": "未能将所选文件夹设为默认文件夹，代码仍保存在原默认文件夹中。进入工作台后可在项目设置中修改。",
     "workbench.arrange.adopt.leaving": "资料导入后将自动打开工作台。",
     "workbench.arrange.adopt.part-way": "设置已中断",
+    "workbench.arrange.adopt.unconfirmed": "还没确认项目是否建好。重试会继续设置同一个项目。",
     "workbench.arrange.adopt.part-way-sub": "已保留完成的设置。可重试或跳过剩余步骤。",
     "workbench.arrange.adopt.tidied-mostly": "整理已完成，但部分更改未能生效。",
     "workbench.arrange.adopt.undone-except": "已撤销其余更改，以下项目未能恢复：{names}。",

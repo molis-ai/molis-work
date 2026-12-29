@@ -7972,6 +7972,7 @@
     "workbench.arrange.adopt.folder-not-default": "Couldn’t set the chosen folder as default, so code remains in the previous default folder. You can change it later in Project settings.",
     "workbench.arrange.adopt.leaving": "Workbench will open automatically once your materials finish importing.",
     "workbench.arrange.adopt.part-way": "Setup interrupted",
+    "workbench.arrange.adopt.unconfirmed": "We couldn’t confirm whether the project was created. Retry to continue setting up the same project.",
     "workbench.arrange.adopt.part-way-sub": "Completed settings have been kept. Try again to resume or skip the remaining steps.",
     "workbench.arrange.adopt.tidied-mostly": "Tidy-up finished, though some changes couldn’t be applied.",
     "workbench.arrange.adopt.undone-except": "Other changes were undone. Couldn’t restore: {names}.",

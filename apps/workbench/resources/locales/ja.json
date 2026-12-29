@@ -7319,6 +7319,7 @@
     "workbench.arrange.adopt.folder-not-default": "選択したフォルダーを既定に設定できませんでした。コードは従来の既定フォルダーに保存されます。あとでプロジェクト設定から変更できます。",
     "workbench.arrange.adopt.leaving": "資料の取り込みが完了すると、自動的にワークベンチが開きます。",
     "workbench.arrange.adopt.part-way": "設定が中断されました",
+    "workbench.arrange.adopt.unconfirmed": "プロジェクトが作成されたか確認できません。再試行すると同じプロジェクトの設定を続けます。",
     "workbench.arrange.adopt.part-way-sub": "完了した設定は保持されています。再試行して続行するか、残りの手順をスキップできます。",
     "workbench.arrange.adopt.tidied-mostly": "整理は終了しましたが、一部の変更を適用できませんでした。",
     "workbench.arrange.adopt.undone-except": "その他の変更を元に戻しました。復元できなかった項目：{names}。",

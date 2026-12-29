@@ -18,7 +18,8 @@ const PACKS = [
 ];
 
 /** `named`: the page was opened for a new project the person named. */
-function openRound(t: test.TestContext, named = "") {
+function openRound(t: test.TestContext, named = "", apply?: (body: Record<string, unknown>) => unknown) {
+  const storage = new Map<string, string>(), opened: string[] = [];
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
   let rejectPreview = false;
@@ -37,6 +38,10 @@ function openRound(t: test.TestContext, named = "") {
     }
     if (path.endsWith("/preview") && rejectPreview) { rejectPreview = false; throw new Error("preview unavailable"); }
     if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
+    if (apply && path === "/api/blueprints/apply") return apply(body!);
+    if (apply && path === "/api/blueprints/library?preview=p") return { adoptions: [] };
+    if (apply && path === "/projects/made/api/blueprints/apply") return { target: { kind: "project", project_id: "made" }, adoption_id: "a", steps: [] };
+    if (apply && path.endsWith("/adopt")) return host = { ...host, phase: "complete", project_id: "made" };
     if (path.endsWith("/apply")) throw new Error("not now");
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
     if (path.includes("/assistant/works/")) return talk;
@@ -45,8 +50,9 @@ function openRound(t: test.TestContext, named = "") {
   };
   const listeners = () => {}, told = { text: (key: unknown) => typeof key === "string" ? key : "" };
   const globals = {
-    document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
-    location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
+    document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } },
+    sessionStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
+    location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (named && "&name=" + encodeURIComponent(named)), assign: (path: string) => opened.push(path) }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
     molisWorkRequest: Object.assign(async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(answer(path, body)), { text: (error: Error) => error.message }),
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -65,7 +71,7 @@ function openRound(t: test.TestContext, named = "") {
   };
   const { flow, page, selection, choices } = open();
   return {
-    flow, page, selection, choices, previews, said, open,
+    flow, page, selection, choices, previews, said, open, opened,
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
       Object.assign(selection.source(kind)!, { selected: true, metadata: { files: [{ path, size: 1, modified_ms: 0, identity: path }], skipped: 0, truncated: false }, staged_digests: { [path]: "d" } });
@@ -91,6 +97,46 @@ function openRound(t: test.TestContext, named = "") {
   };
 }
 const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as ArrangementProposal["source"];
+
+for (const resume of ["retry", "reload"]) test(`ONB-28 ${resume} after a lost creation reply finishes the original project`, async t => {
+  const requests: Record<string, unknown>[] = [];
+  const round = openRound(t, "春季  计划", body => {
+    requests.push(body);
+    if (requests.length === 1) throw new TypeError("lost reply");
+    return { target: { kind: "project", project_id: "made" }, adoption_id: "a", steps: [] };
+  });
+  const { flow, previews } = round;
+  await flow.load(); await flow.choosePack(CODE);
+  await assert.rejects(flow.adopt(), /lost reply/);
+  assert.equal(previews.length, 1);
+  const continued = resume === "reload" ? round.open().flow : flow;
+  if (resume === "reload") { await continued.load(); await round.read(); }
+  else await continued.adopt();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], requests[0]);
+  assert.deepEqual(requests[1]!.part_ids, [CODING]);
+  assert.equal(continued.adopting().state, "done");
+  continued.land();
+  assert.deepEqual(round.opened, ["/projects/made/"]);
+});
+
+test("ONB-45 skipping an unconfirmed creation opens the workbench without starting a blank project", async t => {
+  const { flow, opened } = openRound(t, "", () => { throw new TypeError("lost reply"); });
+  await flow.load(); await flow.choosePack(CODE);
+  await assert.rejects(flow.adopt(), /lost reply/);
+  await flow.skipAction().run();
+  assert.deepEqual(opened, ["/projects/personal/"]);
+});
+
+test("ONB-45 a refused project with no adoption lets the person adjust the plan", async t => {
+  const { flow, previews } = openRound(t, "", () => { throw Object.assign(new Error("refused"), { status: 409 }); });
+  await flow.load(); await flow.choosePack(CODE);
+  await assert.rejects(flow.adopt(), /refused/);
+  assert.equal(flow.adopting().state, "idle");
+  assert.equal(previews.length, 2);
+  await flow.where();
+  assert.equal(flow.preview()?.target.kind, "current_project");
+});
 
 test("ONB-50 changing where to apply a setup requires a new preview, even when the first read fails", async t => {
   const round = openRound(t), { flow, selection, page, choices } = round;

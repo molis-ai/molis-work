@@ -358,7 +358,7 @@ type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_
   | { kind: "picture-keep"; content: Uint8Array } | { kind: "picture"; asset: string };
 
 /** What is to be done, by the drawn block that asks or by its place on a card the person kept. */
-type HomeActionAsk = { reference: Required<ActionReference>; input: unknown } | { piece_id: string; place: number };
+type HomeActionAsk = { reference: Required<ActionReference>; input: unknown } | { piece_id: string; place: number; preview?: unknown };
 type HomeCardAction = Extract<HomeCardItem, { kind: "action" }>;
 
 const invalidHome = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
@@ -400,7 +400,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
     const ask = body.prepare ?? body.run;
     if (Object.keys(body).length !== 1 || !isRecord(ask)) throw invalidHome();
     let asked: HomeActionAsk;
-    if (typeof ask.piece_id === "string" && Number.isSafeInteger(ask.place)) asked = { piece_id: ask.piece_id, place: Number(ask.place) };
+    if (typeof ask.piece_id === "string" && Number.isSafeInteger(ask.place)) asked = { piece_id: ask.piece_id, place: Number(ask.place), preview: ask.preview };
     else if (isRecord(ask.reference) && typeof ask.reference.provider_id === "string" && typeof ask.reference.capability_id === "string") asked = { reference: { provider_id: ask.reference.provider_id, capability_id: ask.reference.capability_id }, input: ask.input };
     else throw invalidHome();
     return { kind: body.prepare ? "prepare" : "run", ask: asked };
@@ -624,6 +624,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         const { card, view, input } = await draftHomeAction(context.homeDirectory, client, caller, asked, activeLocale(), { onCard: "piece_id" in ask });
         requireSynchronous(transport.assert_authority_current?.());
         if (intent.kind === "prepare") { deliver(card); return true; }
+        if ("piece_id" in ask && (!card.preview || ask.preview !== card.preview)) throw homeCardChanged();
         const output = await exactClickClient(client, caller, view).invoke({ ...asked.reference, operation: view.operation, action: view.action }, input, { ...transport, signal });
         deliver({ output: output ?? null });
         return true;

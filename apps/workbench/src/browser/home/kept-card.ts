@@ -1,6 +1,6 @@
 import type { HomeCardItem, HomePieceContent } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeActionCard, HomeFiguresAnswer } from "@molis-ai/molis-work-design-system";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as e, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PositionObjects } from "../project-position.js";
 import type { WorkCardPort, WorkCardThing, WorkCardView } from "./work-card.js";
@@ -37,11 +37,12 @@ export function createKeptCards(port: KeptCardPort) {
     const body = slot.ownerDocument.createElement("div"); slot.replaceChildren(body);
     const ask = async (id: string, run: boolean) => {
       const place = card.content.items.findIndex(item => item.kind === "action" && actionId(item) === id), held = pressed.get(id), of = { piece_id: card.piece, place };
-      if (place < 0) return;
+      const preview = held?.state === "asked" ? held.card?.preview : undefined;
+      if (place < 0 || run && !preview) return;
       pressed.set(id, run ? { ...held, state: "running" } : { state: "reading" }); card.view.redraw();
       try {
         if (run) {
-          await port.read({ run: of }, life.signal);
+          await port.read({ run: { ...of, preview } }, life.signal);
           if (life.signal.aborted) return;
           pressed.delete(id); card.view.close(id);
           // Kept with the card, so it says so after the page was left, and on the person's other devices.
@@ -54,7 +55,7 @@ export function createKeptCards(port: KeptCardPort) {
       } catch (error) {
         if (life.signal.aborted) return;
         const reason = port.reason(error);
-        pressed.set(id, !run ? { state: "failed", reason } : stepOf(error) === "check_result" ? { state: "unsure", reason } : { state: "asked", card: held?.card, reason });
+        pressed.set(id, !run || codeOf(error) === "actions.provider_changed" ? { state: "failed", reason } : stepOf(error) === "check_result" ? { state: "unsure", reason } : { state: "asked", card: held?.card, reason });
       }
       if (!life.signal.aborted) card.view.redraw();
     };

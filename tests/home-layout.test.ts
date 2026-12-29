@@ -12,7 +12,11 @@ import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@mo
 import {
   createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, homePiecesOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
 } from "@molis-ai/molis-work-service-surfaces";
+import { todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // The person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
 // step, 「恢复默认」 brings the default back). Each person's row is theirs: another person in the same project, another project and the
@@ -232,6 +236,33 @@ test("Home preserves the last distinct layout on repeated requests through the p
     assert.deepEqual((await change({ change: "undo" })).layout, arranged);
     assert.deepEqual((await change({ change: "undo" })).layout, null);
   });
+});
+
+test("a kept card runs only the action the person previewed, even when a piece id is used again", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), project = await home.createProject("Card", [builtinPluginUuid("todo")]);
+  const client = home.host.actionClient(project.reference), me = await home.host.localPersonContext(project.reference);
+  const capability_id = todoActions.create.capability_id;
+  const provider_id = (await client.discover(me)).find(view => view.capability_id === capability_id)!.provider.provider_id;
+  const path = "/projects/" + project.project_id + "/api/host/surface-home", where = { piece_id: "tasks", place: 0 };
+  const save = (title: string) => home.web.post(path, { layout: { change: "save", layout: { blocks: [{ id: "my-card", kind: "piece", piece_id: where.piece_id }] },
+    pieces: [{ piece_id: where.piece_id, content: { kind: "card", items: [
+      { kind: "action", title: "Add", summary: "", reference: { provider_id, capability_id }, input: { title } },
+    ] } }] } });
+  const prepare = () => home.web.post<{ preview: string }>(path, { prepare: where });
+  const titles = async () => (await typedActionClient(client).invoke(me, todoActions.list, { view: "all" })).items.map((item: { title: string }) => item.title);
+  await save("Check the venue");
+  const before = await prepare();
+  // A piece stays immutable while it exists. Two distinct layouts can release it from both the page and its one undo step.
+  await home.web.post(path, { layout: { change: "save", layout: { blocks: [] } } });
+  await home.web.post(path, { layout: { change: "reset" } });
+  await save("Check the date");
+  await assert.rejects(home.web.post(path, { run: { ...where, preview: before.preview } }), { code: "actions.provider_changed" });
+  await assert.rejects(home.web.post(path, { run: where }), { code: "actions.provider_changed" });
+  assert.deepEqual(await titles(), []);
+  const after = await prepare();
+  assert.notEqual(after.preview, before.preview);
+  await home.web.post(path, { run: { ...where, preview: after.preview } });
+  assert.deepEqual(await titles(), ["Check the date"]);
 });
 
 test("a queued save uses the layout at submission", async () => {

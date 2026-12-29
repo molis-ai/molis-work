@@ -156,8 +156,8 @@ export interface HomePageSource { html: string; css: string; js: string }
 export interface HomePageData { items: { plugin: string; plugin_id: string; kind: string; id: string; title: string; values: Record<string, unknown> }[] }
 export interface HomeDrawAsk { request: string; current?: HomePageSource; problem?: string; page_data?: HomePageData }
 export interface HomeDrawing extends HomePageSource { name: string }
-/** What a drawn block asked to do, drawn by the Host from the action itself; `input` is exactly what runs. */
-export interface HomeActionCard { html: string; reference: Required<ActionReference>; input: unknown }
+/** What the Host showed. A drawn block runs `input` directly. A kept card sends `preview` for comparison with its current action. */
+export interface HomeActionCard { html: string; reference: Required<ActionReference>; input: unknown; preview?: string }
 /** The figures of the home, read after the page itself and again when their plugin says something changed. By block id. */
 export interface HomeFiguresAnswer { figures: Record<string, SurfaceBlockResult>; surface_text?: readonly SurfaceHomeText[] }
 /** What the plugins here offer to put on the page. */

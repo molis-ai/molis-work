@@ -722,6 +722,8 @@
     "coding.mcp-config.resource": "资料：{uri}",
     "coding.mcp-config.save": "保存",
     "coding.mcp-config.saved": "MCP 配置已保存，未连接。启用服务后，展开服务并选择「连接」。",
+    "coding.mcp-config.saved-newer": "已保存「{name}」。你刚改的内容还没保存。",
+    "coding.mcp-config.saved-other": "已保存之前提交的「{name}」。",
     "coding.mcp-config.unreadable": "MCP 状态暂不可读。",
     "coding.mcp.configure": "配置 MCP 服务",
     "coding.mcp.none": "没有可用的 MCP 资料来源。请在 Coding 设置中确认已连接提供资料的服务。",

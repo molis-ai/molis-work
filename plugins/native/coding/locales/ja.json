@@ -752,6 +752,8 @@
     "coding.mcp-config.resource": "資料：{uri}",
     "coding.mcp-config.save": "保存",
     "coding.mcp-config.saved": "MCP 設定を保存しました。まだ接続していません。サーバーを有効にし、展開して「接続」を選んでください。",
+    "coding.mcp-config.saved-newer": "「{name}」を保存しました。その後の変更はまだ保存していません。",
+    "coding.mcp-config.saved-other": "先ほど送信した「{name}」の設定を保存しました。",
     "coding.mcp-config.unreadable": "MCP の状態を読み込めませんでした。",
     "coding.mcp.configure": "MCP サーバーを設定",
     "coding.mcp.none": "MCP 資料の提供元がありません。Coding の設定で、資料を提供するサーバーに接続しているか確認してください。",

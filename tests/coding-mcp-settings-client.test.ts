@@ -43,7 +43,12 @@ class FakeElement {
   readonly attrs: Record<string, string> = {};
   setAttribute(name: string, value: string) { this.attrs[name] = value; }
   prepend(...strings: string[]) { this.#text = strings.join("") + this.#text; }
-  reset() {}
+  get options() { return this.children; }
+  reset() {
+    for (const [key, field] of this.#parts) if (key.startsWith("field:")) {
+      field.value = ""; field.checked = false;
+    }
+  }
   focus() {}
 }
 
@@ -111,8 +116,8 @@ function hostEnableFixture(answers: (url: string, method: string) => Answer, loc
 }
 
 function codingSrcdocFixture(
-  answers: (url: string, method: string) => Answer,
-  locale: "zh" | "en" = "zh",
+  answers: (url: string, method: string) => Answer | Promise<Answer>,
+  locale: "zh" | "en" | "ja" = "zh",
   options: { confirm?: (input: unknown) => Promise<boolean> } = {},
 ) {
   const settingsRoot = new FakeElement();
@@ -125,8 +130,9 @@ function codingSrcdocFixture(
   const requests: RequestLog[] = [];
   const confirmCalls: unknown[] = [];
   const rawFetch = async (input: string, init: { method: string; body?: BodyInit | null }) => {
-    const url = new URL(input, "http://127.0.0.1:1").pathname, found = answers(url, init.method);
+    const url = new URL(input, "http://127.0.0.1:1").pathname;
     requests.push({ url, method: init.method, ...(typeof init.body === "string" ? { body: JSON.parse(init.body) } : {}) });
+    const found = await answers(url, init.method);
     return new Response(JSON.stringify(found.body), { status: found.status });
   };
   let intervalStarts = 0;
@@ -169,7 +175,9 @@ function codingSrcdocFixture(
   const status = mcpRoot.part("[data-mcp-status]");
   const serverList = mcpRoot.part("[data-mcp-servers]");
   const settled = () => new Promise<void>(resolve => setImmediate(resolve));
-  return { status, serverList, confirmCalls, requests, settled, intervalStarts: () => intervalStarts, triggerRefresh: () => refreshHandler?.(), invalidations: () => invalidations };
+  const form = mcpRoot.part("[data-mcp-config]");
+  return { form, field: form.elements.namedItem, reset: mcpRoot.part("[data-mcp-reset]"), formTitle: mcpRoot.part("[data-mcp-form-title]"),
+    status, serverList, confirmCalls, requests, settled, intervalStarts: () => intervalStarts, triggerRefresh: () => refreshHandler?.(), invalidations: () => invalidations };
 }
 
 test("Coding srcdoc settings client uses only its own pluginRoute and host.onRefresh (no polling, no /api/settings/*)", async () => {
@@ -305,4 +313,67 @@ test("3C #30: deleting any Coding MCP server always asks for confirmation regard
       `${scenario.name}: confirming sends remove request`,
     );
   }
+});
+
+const savedServer = { id: "one", version: 1, label: "Notes", transport: "http", endpoint: "https://example.invalid/notes",
+  enabled: false, connect_timeout_ms: 10_000, idle_timeout_ms: 300_000, health: "disconnected", credential: "none", tools: [], resources: [] };
+
+type SettingsPage = ReturnType<typeof codingSrcdocFixture>;
+const saves = (page: SettingsPage) => page.requests.filter(row => row.method === "POST").map(row => row.body);
+function fill(page: SettingsPage, label: string) {
+  for (const [name, value] of Object.entries({ label, transport: "http", endpoint: savedServer.endpoint, auth: "none", connect_timeout_ms: "10000", idle_timeout_ms: "300000" }))
+    page.field(name).value = value;
+  return page.form.fire("input");
+}
+const posted = (label: string) => ({ expected_version: 0, label, transport: "http", enabled: false, endpoint: savedServer.endpoint, auth: { kind: "none" },
+  connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 });
+
+for (const locale of ["zh", "en", "ja"] as const) test("MCP settings keep edits after Save and update the same server on the next press — " + locale, async () => {
+  const words = pageText(locale, "coding"), first = Promise.withResolvers<Answer>();
+  let writes = 0;
+  const page = codingSrcdocFixture((_url, method) => {
+    if (method === "GET") return answer(200, { mcp: writes ? [savedServer] : [], workspaces: [] });
+    return ++writes === 1 ? first.promise : answer(200, { server: { ...savedServer, label: "Next  title", version: 2 } });
+  }, locale);
+  await page.settled();
+  await fill(page, "Notes");
+  await page.form.fire("submit");
+  await fill(page, "Next  title");
+  await page.form.fire("submit");
+  assert.deepEqual(saves(page), [posted("Notes")]);
+  first.resolve(answer(200, { server: savedServer }));
+  await page.settled();
+  assert.equal(page.field("label").value, "Next  title");
+  assert.equal(page.formTitle.textContent, words("coding.mcp-config.edit-title", { name: "Notes" }));
+  assert.equal(page.status.textContent, words("coding.mcp-config.saved-newer", { name: "Notes" }));
+  assert.equal(saves(page).length, 1);
+  await page.form.fire("submit");
+  await page.settled();
+  assert.deepEqual(saves(page), [posted("Notes"), { ...posted("Next  title"), id: "one", expected_version: 1 }]);
+  assert.equal(page.field("label").value, "");
+  assert.equal(page.status.textContent, words("coding.mcp-config.saved"));
+});
+
+for (const next of ["reset", "edit", "revert", "failed"] as const) test("MCP settings keep the current form when a save returns — " + next, async () => {
+  const reply = Promise.withResolvers<Answer>(), other = { ...savedServer, id: "two", version: 8, label: "Other" };
+  const page = codingSrcdocFixture((_url, method) => method === "POST" ? reply.promise : answer(200, { mcp: [savedServer, other], workspaces: [] }));
+  const edit = (row: number) => page.serverList.children[row]!.children.find(child => child.className === "mw-form__actions")!.children[0]!.fire("click");
+  await page.settled();
+  await edit(0);
+  await fill(page, "First change");
+  await page.form.fire("submit");
+  if (next === "reset") await page.reset.fire("click");
+  if (next === "edit") await edit(1);
+  await fill(page, "Current words");
+  if (next === "revert") await fill(page, "First change");
+  reply.resolve(next === "failed" ? answer(409, { code: "actions.conflict" }) : answer(200, { server: { ...savedServer, version: 2, label: "First change" } }));
+  await page.settled();
+  const latest = next === "revert" ? "First change" : "Current words";
+  assert.equal(page.field("label").value, latest);
+  if (next === "reset" || next === "edit") assert.equal(page.status.textContent, pageText("zh", "coding")("coding.mcp-config.saved-other", { name: "First change" }));
+  assert.equal(saves(page).length, 1);
+  await page.form.fire("submit");
+  await page.settled();
+  const target = next === "reset" ? {} : next === "edit" ? { id: "two", expected_version: 8 } : { id: "one", expected_version: next === "failed" ? 1 : 2 };
+  assert.deepEqual(saves(page), [{ ...posted("First change"), id: "one", expected_version: 1 }, { ...posted(latest), ...target }]);
 });

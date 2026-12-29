@@ -22,7 +22,7 @@ interface Mcp {
   readonly field: <Kind extends Field = HTMLInputElement>(name: string) => Kind;
   servers: McpServer[];
   workspaces: Workspace[];
-  editing: { id: string; version: number } | null;
+  draft: { editing: { id: string; version: number } | null; revision: number };
   readonly pending: Map<string, Control>;
   inFlight: boolean;
 }
@@ -47,10 +47,13 @@ const transport = (state: Mcp) => {
   state.q("[data-mcp-stdio]").hidden = kind !== "stdio";
   state.q("[data-mcp-http]").hidden = kind !== "http";
 };
+function targetForm(state: Mcp, server?: McpServer) {
+  state.draft = { editing: server ? { id: server.id, version: server.version } : null, revision: 0 };
+  state.q("[data-mcp-form-title]").textContent = server ? uiText.text("coding.mcp-config.edit-title", { name: server.label }) : uiText.text("coding.mcp-config.add");
+}
 const reset = (state: Mcp) => {
-  state.editing = null;
+  targetForm(state);
   state.form.reset();
-  state.q("[data-mcp-form-title]").textContent = uiText.text("coding.mcp-config.add");
   transport(state);
 };
 
@@ -67,8 +70,7 @@ function chooseWait(select: HTMLSelectElement, ms: number) {
 /** Puts a server in the form to change it. */
 function edit(state: Mcp, server: McpServer) {
   const { field } = state;
-  state.editing = { id: server.id, version: server.version };
-  state.q("[data-mcp-form-title]").textContent = uiText.text("coding.mcp-config.edit-title", { name: server.label });
+  targetForm(state, server);
   field("label").value = server.label;
   field<HTMLSelectElement>("transport").value = server.transport;
   field("enabled").checked = server.enabled;
@@ -207,7 +209,7 @@ async function control(state: Mcp, server: McpServer, action: Control) {
 
 /** What the form holds, as the Host's save route takes it. */
 function formBody(state: Mcp) {
-  const { field, editing } = state, kind = field<HTMLSelectElement>("transport").value;
+  const { field, draft: { editing } } = state, kind = field<HTMLSelectElement>("transport").value;
   const body: Record<string, unknown> = { ...(editing ? { id: editing.id } : {}), expected_version: editing?.version ?? 0, label: field("label").value, transport: kind, enabled: field("enabled").checked,
     connect_timeout_ms: Number(field<HTMLSelectElement>("connect_timeout_ms").value), idle_timeout_ms: Number(field<HTMLSelectElement>("idle_timeout_ms").value) };
   if (kind === "stdio") {
@@ -227,13 +229,20 @@ async function submit(state: Mcp, event: Event) {
   const button = state.form.querySelector<HTMLButtonElement>("[type=submit]");
   if (!button || button.disabled) return;
   button.disabled = true;
+  const { draft } = state, revision = draft.revision;
   try {
-    await api(state, "/mcp", formBody(state));
+    const { server } = await api<{ server: McpServer }>(state, "/mcp", formBody(state));
     if (!state.host.scope.alive) return;
     state.host.invalidate?.();
-    reset(state);
+    const moved = draft !== state.draft, newer = draft.revision !== revision;
+    // Keep typing in the same form after an add: the next Save edits this server. Never rebind a different form.
+    if (!moved) {
+      if (newer) targetForm(state, server);
+      else reset(state);
+    }
+    status(state, moved ? uiText.text("coding.mcp-config.saved-other", { name: server.label })
+      : newer ? uiText.text("coding.mcp-config.saved-newer", { name: server.label }) : uiText.text("coding.mcp-config.saved"));
     await refresh(state);
-    if (state.host.scope.alive) status(state, uiText.text("coding.mcp-config.saved"));
   } catch (error) {
     if (!state.host.scope.alive) return;
     showFailure(state.q("[data-mcp-status]"), error);
@@ -253,8 +262,9 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
     if (!found) throw new Error("mcp settings: " + name);
     return found as Kind;
   };
-  const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], editing: null, pending: new Map(), inFlight: false };
+  const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], draft: { editing: null, revision: 0 }, pending: new Map(), inFlight: false };
   const listenOptions = { signal: host.scope.signal };
+  for (const event of ["input", "change"]) form.addEventListener(event, () => { state.draft.revision++; }, listenOptions);
   form.addEventListener("submit", event => void submit(state, event), listenOptions);
   field<HTMLSelectElement>("auth_connection_id").addEventListener("change", () => {
     const select = field<HTMLSelectElement>("auth_connection_id");

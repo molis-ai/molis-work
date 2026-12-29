@@ -197,6 +197,8 @@ export const GATEWAY_GUIDES = {
       "Open this card, by card_id from the directory; \"unfiled\" opens what is on no card."),
     query: internalPrompt("system:agent-host", "tool.memories.query",
       "Exact words to look for across all cards, such as a port number or a code name."),
+    asked: internalPrompt("system:agent-host", "tool.memories.asked",
+      "True only when the person asks what is remembered, or to change or forget it: looks also where they keep memories from coming up by themselves."),
   },
   [MEMORY_TOOLS.forget]: {
     description: internalPrompt("system:agent-host", "tool.forget",

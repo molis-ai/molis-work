@@ -9,7 +9,6 @@ import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { STORE } from "./fixtures/memory-service-home.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
@@ -30,23 +29,22 @@ async function start(f: Fixture, task: string, definition: MemorySearchAction = 
   });
   assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.run;
 }
-function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>) {
+function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>, asked: { asked_for?: true } = {}) {
   return async (given: CodingProviderRequest) => {
     const request = given as Request;
-    const selection = memorySelectionAnswer(request);
-    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(request);
     if (seen.length === 1) await beforeFirst?.();
     if (seen.length <= count) {
-      return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: definition.capability_id === memoryActions.list.capability_id
-        ? { query: "EXPLICIT_PAYLOAD" } : { query: "EXPLICIT_PAYLOAD" } } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { ...actionRef(definition), input: { query: "EXPLICIT_PAYLOAD", ...asked } } });
     }
     return cogniaScriptedResponse(undefined, "已核对完成。");
   };
 }
 
 for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${definition.capability_id}: what is kept from coming up by itself is selected through the actual SDK and only Context records use`, { timeout: 40_000 }, async t => {
-  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition)), manager = person(f);
+  // The person asked what is remembered: only then does the list look where nothing comes up by itself.
+  const asked = definition.capability_id === memoryActions.list.capability_id ? { asked_for: true as const } : {};
+  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition, 1, undefined, asked)), manager = person(f);
   const kept = await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: BODY_ONLY_FROM_CONTEXT" });
   assert.ok(kept.memory);
   await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });
@@ -63,7 +61,7 @@ for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${
   const read = await manager.invoke(memoryActions.list, {}); assert.match(read.items[0]!.text, /BODY_ONLY_FROM_CONTEXT/);
 });
 
-test("C1 actual task + test-selected resident + expansion share one budget and repeated refs spend zero again", { timeout: 40_000 }, async t => {
+test("C1 what a conversation opened and what the round opens share one budget and repeated refs spend zero again", { timeout: 40_000 }, async t => {
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, memoryActions.list, 2, async () => { reached.resolve(); await release.promise; }));
   const manager = person(f);
@@ -72,7 +70,7 @@ test("C1 actual task + test-selected resident + expansion share one budget and r
   const forRun = MemoryService.prototype.forRun;
   t.mock.method(MemoryService.prototype, "forRun", async function(this: MemoryService, ...args: Parameters<typeof forRun>) {
     const recipe = await forRun.apply(this, args); if (!recipe) return recipe;
-    return { ...recipe, budget_tokens: 800, pinned: [{ ...STORE, memory_id: resident.memory!.memory_id, version: resident.memory!.version }] };
+    return { ...recipe, pinned: [task, resident].map(({ memory }) => ({ ...STORE, memory_id: memory!.memory_id, version: memory!.version })) };
   });
   const starting = start(f, "发布 检查 共享 预算"); await reached.promise;
   assert.match(JSON.stringify(seen[0]), /TASK_SHARED_ALLOWANCE/); assert.match(JSON.stringify(seen[0]), /RESIDENT_SHARED_ALLOWANCE/);
@@ -86,7 +84,7 @@ test("C1 actual task + test-selected resident + expansion share one budget and r
   const expansion = view.memory_recalled!.contexts!.filter(one => one.references.some(ref => ref.receipt_id.includes("expand")));
   assert.ok(expansion.length, "actual explicit Context dispatch is recorded");
   const initial = view.memory_recalled!.contexts![0]!.tokens;
-  assert.ok(initial > 0 && first.tokens > 0); assert.equal(initial + first.tokens + first.remainingTokens, 800);
+  assert.ok(initial > 0 && first.tokens > 0); assert.equal(initial + first.tokens + first.remainingTokens, view.memory_recalled!.contexts![0]!.budget_tokens);
   assert.equal(second.outcome, "none"); assert.equal(second.tokens, 0); assert.equal(second.remainingTokens, first.remainingTokens);
   for (const request of seen.slice(1)) assert.doesNotMatch(JSON.stringify(receipts(request)), /largeA|largeB|EXPLICIT_PAYLOAD/);
 });

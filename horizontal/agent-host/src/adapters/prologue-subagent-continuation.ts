@@ -7,7 +7,8 @@ import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
-import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
+import { MEMORY_TOOLS } from "../gateway-prompts.js";
+import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
@@ -235,6 +236,7 @@ async function continueSubagentAttempt(
   prepareToolClauses(child.tools ?? [], dispatch?.select);
   const labels = new Map<string, ActionLabels>();
   if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
+  if (child.tools?.includes(MEMORY_TOOLS.list)) dispatch?.select(CHILD_MEMORY);
   const { opening, directive } = childAttempt(input, dispatch);
   const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
   const { compaction } = parentAttempt.frozen, words = compaction && dispatch?.summary(compaction.prompt_id);
@@ -288,7 +290,7 @@ async function continueSubagentAttempt(
       timeoutMs: parentAttempt.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       messages: [
         ...(directive ? [{ role: "system" as const, zone: "dynamic" as const, text: directive }] : []),
-        ...childTail(role, child.character ? undefined : delivery.instructions), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
+        ...childTail(role, child.character ? undefined : delivery.instructions, child.tools), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
       ],
       ...cache,
     },
@@ -302,7 +304,7 @@ async function continueSubagentAttempt(
     },
   }));
   const continued = await (!child.character && parentAttempt.memory_context
-    ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, authority.prepare, undefined, child.session)
+    ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, undefined, child.session)
     : resume()).catch(error => { childCleanup.abort(); bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();
   try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }

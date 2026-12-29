@@ -234,12 +234,13 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         // A part of a larger work goes by the word its own conversation got; one nobody asked for has nobody to answer it.
         if (!work.delegated_by) await assertNotInTheWay(ports.homeDirectory, caller, view, input, beforeEffect, { there: () => !nobodyAsked(store.rounds(work.work_id), step?.run_id, origin), told: id => store.relateInRound(work.work_id, step?.run_id, id) });
       }),
+      sceneSkills: autoSkills !== false ? definitions().skills.scene(workPartition(work) ?? "home", "assistant").skills : [],
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
       openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
-      memory: task => service.memory.memoryForRound(work, task),
+      memory: () => service.memory.memoryForRound(work),
       // The person's role for the round: a new choice resolved now, or the session's pinned version (the Host checks it again at dispatch).
       ...await roleResolvers(ports, workReference(work)) });
     },

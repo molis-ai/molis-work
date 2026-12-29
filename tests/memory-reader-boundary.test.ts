@@ -15,8 +15,9 @@ test("what is kept from coming up by itself is left out of the opening and still
   const worker = { ...owner, consumer: "agent" as const, person: false, current_scene: "common" };
   const saved = await service.write(owner, { spaces: ["*"], text: "每次发布先核对发布清单", kind: "convention" });
   assert.ok(saved.memory);
+  assert.deepEqual((await service.forRun(worker, {}))?.directory, { cards: [], unfiled: true });
   savePrefs(service, owner, "personal", { task_recall: false });
-  assert.equal((await service.forRun(worker, { query: "发布清单" }))?.task, false);
+  assert.equal((await service.forRun(worker, {}))?.directory, undefined);
   assert.deepEqual((await service.recall({ ...worker, purpose: "task" }, { query: "发布清单" }, { readMode: "task" })).items, []);
   assert.equal((await service.recall({ ...worker, context_selection: true }, { query: "发布清单" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
   assert.equal((await service.recall(owner, { query: "发布清单" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);

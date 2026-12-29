@@ -11,6 +11,16 @@ export interface SettingsPage {
   replaced?(before: HTMLElement, after: HTMLElement): void;
 }
 
+export interface PanelLifetime {
+  dispose(): void;
+  beforeReplace?(): Promise<boolean>;
+  onShow?(): void;
+}
+
+export interface RetainedSettingsPage extends SettingsPage {
+  retain(lifetime: PanelLifetime): void;
+}
+
 export interface ModelOptions {
   saved?(status: { first: boolean; ready: boolean }): void | Promise<void>;
 }

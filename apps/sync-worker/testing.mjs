@@ -45,7 +45,7 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     if(user==='redirect')return new Response(null,{status:302,headers:{Location:'https://other.example.test/token-leak'}});
     if(user==='auth-503')return Response.json({error:'upstream'},{status:503});
     if(user==='auth-429')return Response.json({error:'rate_limit'},{status:429});
-    if(!['alice','bob','wrong-app'].includes(user))return Response.json({error:'invalid'},{status:401});
+    if(!(teamAuth && user==='owner') && !['alice','bob','wrong-app'].includes(user))return Response.json({error:'invalid'},{status:401});
     // Auth v1 identity shape: the Worker reads data.user.{userId,issuer} and data.session.applicationId.
     return Response.json({data:{user:{issuer:new URL(authOrigin).origin,userId:user,displayName:user,email:null},session:{applicationId:user==='wrong-app'?'other':'work'}}});
   }};
@@ -64,9 +64,10 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     ].map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})));
     options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true},AI_BILLING_GUARDS:{className:'AIBillingGuard',useSQLite:true}};
     options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';
+    options.bindings.BILLING_INTERNAL_SECRET="fixture-billing-secret";
     options.serviceBindings={
       AuthInternal:request=>teamAuth.policy(request,Response),
-      BillingInternal:request=>managedAI&&new URL(request.url).pathname.startsWith('/internal/')
+      BillingInternal:request=>managedAI&&new URL(request.url).pathname.startsWith('/internal/v1/credits/')
         ? managedAI.billing(request,Response):billingRead(request),
     };
     if(managedAI){

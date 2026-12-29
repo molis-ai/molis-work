@@ -402,6 +402,10 @@ export const CHART_STYLES = `
   .mw-block__progress { margin: 0; font-size: 20px; line-height: 28px; font-weight: var(--weight-title, 600); }
   .mw-block--titled .mw-columns__plot { margin-block-start: 26px; }
   .mw-block .mw-columns__label { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; padding-inline: 2px; }
+  /* With no current one to point out, all of them are what is said: each in full ink with its value over it, while there is room to read them. */
+  .mw-block .mw-columns__plot:not(:has(> li[data-current="true"])) .mw-columns__bar { background: color-mix(in srgb, var(--ink) 62%, var(--paper)); }
+  .mw-block .mw-columns__plot > li:is(:hover, :focus-visible) .mw-columns__bar.mw-columns__bar { background: var(--accent); }
+  .mw-block .mw-columns__plot:not(:has(> li:nth-child(8))) { .mw-columns__bar { inline-size: clamp(16px, 34%, 40px); } .mw-columns__value { opacity: 1; } }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__bar { background: none; }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__value { color: var(--muted); font-weight: var(--weight-body, 400); }
   .mw-block__rows { margin: 0; padding: 0; list-style: none; li + li { box-shadow: inset 0 1px 0 var(--hairline, var(--line)); } }

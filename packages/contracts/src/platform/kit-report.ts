@@ -1,11 +1,12 @@
-import { objectSchema } from "./shared-helpers.js";
+import type { SkillRef } from "../services/agent-definitions.js";
+import { objectSchema, skillRefSchema } from "./shared-helpers.js";
 import { ACTION_REFERENCE_SCHEMA, type ActionAudience, type ActionDefinition, type ActionReference, type ActionSchema } from "./actions.js";
 import type { TextRef } from "./ui-surface-types.js";
 import { inputSchemaFor } from "./action-types-meta.js";
 import type { ExternalToolId } from "./external-tools.js";
 import type { AgentRoleExecution } from "./plugin-agent.js";
 import type { PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
-import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, type SkillCatalogEntry, type SkillSceneChoice } from "../services/skills.js";
+import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, SKILL_SCENE_BINDING_SCHEMA, type SkillSceneBinding, type SkillCatalogEntry, type SkillSceneChoice } from "../services/skills.js";
 
 /** Closed on purpose (S-kit-catalog, C-02): one undeclared field voids the reporter's whole answer. */
 const object: typeof objectSchema = (properties, required) => ({ ...objectSchema(properties, required), additionalProperties: false }) as never;
@@ -136,11 +137,11 @@ export type KitReportedEntry =
   | (KitReportedCommon & { kind: "skill"; skill: SkillCatalogEntry })
   | (KitReportedCommon & { kind: "prompt"; ref: { owner_id: string; prompt_id: string };
       /** The roles it belongs to (§4.2); empty means the personal assistant. */
-      prompt: { use: "agent" | "instruction"; edited: boolean; roles: KitRoleRef[] } })
+      prompt: { use: "agent" | "instruction"; edited: boolean; roles: KitRoleRef[]; skills?: SkillRef[] } })
   // A role, like a Character, is always its current declaration: it has no version.
   | (Omit<KitReportedCommon, "version"> & { version?: never; kind: "role"; ref: KitRoleRef;
       /** `host_tools` as declared: the pack's tools are computed from these (§4.3). */
-      role: { subagent: boolean; execution?: AgentRoleExecution; host_tools: string[] } })
+      role: { subagent: boolean; execution?: AgentRoleExecution; host_tools: string[]; skills?: SkillRef[] } })
   | (KitReportedCommon & { kind: "tool"; ref: { tool: string }; tool: { origin: KitToolOrigin; writes: boolean } })
   | (KitReportedCommon & { kind: "mcp"; ref: KitMcpRef; mcp: KitMcpState });
 
@@ -170,7 +171,7 @@ export interface KitReportedPack {
   /** Its content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
   exportable?: true;
 }
-export interface KitReport { entries: KitReportedEntry[]; packs?: KitReportedPack[]; scenes?: SkillSceneChoice[] }
+export interface KitReport { entries: KitReportedEntry[]; packs?: KitReportedPack[]; scenes?: SkillSceneChoice[]; bindings?: SkillSceneBinding[] }
 
 const id = { type: "string", minLength: 1 } as const;
 const text = { type: "string" } as const;
@@ -218,8 +219,8 @@ const availability = { oneOf: [object({ available: { const: true } }),
 const KINDS = {
   skill: { skill: SKILL_CATALOG_ENTRY_SCHEMA },
   prompt: { ref: object({ owner_id: id, prompt_id: id }), prompt: object({ use: { enum: ["agent", "instruction"] }, edited: { type: "boolean" },
-    roles: { type: "array", items: roleRef } }) },
-  role: { ref: roleRef, role: object({ subagent: { type: "boolean" }, execution: { enum: Object.keys(executions) }, host_tools: words }, ["subagent", "host_tools"]) },
+    roles: { type: "array", items: roleRef }, skills: { type: "array", items: skillRefSchema } }, ["use", "edited", "roles"]) },
+  role: { ref: roleRef, role: object({ subagent: { type: "boolean" }, execution: { enum: Object.keys(executions) }, host_tools: words, skills: { type: "array", items: skillRefSchema } }, ["subagent", "host_tools"]) },
   tool: { ref: object({ tool: id }), tool: object({ origin: { enum: [...KIT_TOOL_ORIGINS] }, writes: { type: "boolean" } }) },
   mcp: { ref: mcpRef, mcp: mcpState },
 } satisfies Record<KitKind, Record<string, unknown>>;
@@ -253,6 +254,7 @@ export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
   packs: { type: "array", items: object({ source: pluginSource, description: text,
     status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true } }, ["source", "description", "status"]) },
   scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
+  bindings: { type: "array", items: SKILL_SCENE_BINDING_SCHEMA },
 }, ["entries"]));
 
 /**

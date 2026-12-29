@@ -1,10 +1,10 @@
-import { objectSchema as object, skillSelectionSchema as skillSelection } from "../platform/shared-helpers.js";
+import { objectSchema as object, skillSelectionSchema as skillSelection, skillRefSchema } from "../platform/shared-helpers.js";
 import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
 import { PLUGIN_INSTALL_WRITE } from "../platform/plugin-trust.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
 import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/characters.js";
-import type { SkillSelection } from "./agent-definitions.js";
+import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 
 /*
  * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
@@ -79,7 +79,7 @@ export const SKILL_EXCERPT_CHARS = 200;
 
 /**
  * A Skill's state in one scope (§7). `auto` is the default and has no settings row: any AI may pick the Skill when it helps. `manual` is
- * used only when the person names it in this round, and a known exact reference does not get past that. `off` is the person's: nobody reads it.
+ * used when named in a message or assembled by the host for the current role or scene. `off` is the person's: nobody reads it.
  */
 export const SKILL_STATES = ["off", "auto", "manual"] as const;
 export type SkillState = (typeof SKILL_STATES)[number];
@@ -102,7 +102,7 @@ export const SKILL_SETTINGS_LOCKED_REASONS = ["plugin_disabled", "resource_inval
 
 /**
  * A reference missing from the current catalog returns `not_current`. A disabled setting returns `off`.
- * A manual Skill or a round with automatic Skills turned off needs a frozen selection from the person (`not_named`).
+ * Manual Skills need a named or assembled reference. With automatic Skills turned off, only named selections apply.
  * An `auto` Skill that would take the round's own picks past their text budget (`skill_round.auto_chars`) returns `over_limit`.
  */
 export const SKILL_READ_REFUSALS = [...SKILL_UNAVAILABLE_REASONS, "not_current", "off", "not_named", "over_limit"] as const;
@@ -138,6 +138,20 @@ export interface SkillSceneChoice {
   scope?: SkillScope;
 }
 
+/** The effective selection for one registered consumer. An empty project selection masks the Home default. */
+export interface SkillSceneBinding {
+  scene: string;
+  scope: SkillScope;
+  revision: number;
+  skills: SkillRef[];
+}
+
+export interface SkillSceneSetRequest {
+  scene: string;
+  expected_revision: number;
+  skills: SkillRef[] | "inherit";
+}
+
 export type SkillAvailability = { available: true } | { available: false; reason: SkillUnavailableReason; detail?: string };
 
 /** A file a Skill ships besides its body, as the catalog and the install preview list it. */
@@ -170,7 +184,7 @@ export interface SkillCatalogEntry {
   excerpt: string;
   pack: { plugin_id: string; title: string; publisher_label: string; authored_here?: true; scope: SkillScope };
   state: SkillState;
-  /** Only on a round's own view: the round's role works with it (`ActionSkillRound.assembled`), so the round may read it. */
+  /** Only on a round's own view: the round's role or scene works with it (`ActionSkillRound.assembled`), so the round may read it. */
   assembled?: true;
   /** The requested layer's own choice, absent when this entry inherits. */
   local_state?: SkillState;
@@ -543,6 +557,9 @@ const availability = { oneOf: [object({ available: { const: true } }),
 /** `SkillSceneChoice`, closed: one active plugin scene offered in Skill settings and install/import previews. */
 export const SKILL_SCENE_CHOICE_SCHEMA: ActionSchema = object({ scene: PLUGIN_SCENE_SCHEMA, name: { type: "string", minLength: 1 }, scope }, ["scene", "name"]);
 
+const sceneRefs = { type: "array", uniqueItems: true, items: skillRefSchema } as const;
+export const SKILL_SCENE_BINDING_SCHEMA = object({ scene: SKILL_ENTRY_SCHEMA, scope, revision: count, skills: sceneRefs });
+
 export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   ref: SKILL_SELECTION_SCHEMA, name: text, description: text, when_to_use: text, when_not_to_use: text, applies_to: appliesTo,
   user_invocable: { type: "boolean" }, argument_hint: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
@@ -595,6 +612,11 @@ export const skillCatalogActions = {
     input_schema: inputSchemaFor<SkillResourceReadRequest>()(object({ ref: skillSelection, path: resourcePath })),
     output_schema: object({ ref: SKILL_SELECTION_SCHEMA, name: text, path: text, role, media_type: text, bytes: { type: "integer", minimum: 0, maximum: SKILL_RESOURCE_READ_MAX_BYTES },
       sha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, encoding: { enum: ["utf8", "base64"] }, content: text }) } } as ActionDefinition<SkillResourceReadRequest, SkillResourceContent>,
+  setScene: { capability_id: "skills.scenes.set", operation: "command", action: { ...person,
+    title: "Choose skills for a scene", description: "Replace the person's selection for one active scene in the current scope. Inherit removes a project override. This grants no permissions.",
+    description_text: { key: "workbench.skill-catalog.set-scene.description" },
+    input_schema: inputSchemaFor<SkillSceneSetRequest>()(object({ scene: SKILL_ENTRY_SCHEMA, expected_revision: count, skills: { oneOf: [sceneRefs, { const: "inherit" }] } })),
+    output_schema: SKILL_SCENE_BINDING_SCHEMA } } as ActionDefinition<SkillSceneSetRequest, SkillSceneBinding>,
   setState: { capability_id: "skills.settings.set", operation: "command", action: { ...person,
     title: "Change skill activation", description: "Set a Skill for this partition (project) or for the person (home). A partition setting overrides the personal setting. Use inherit to clear this layer’s choice.",
     description_text: { key: "workbench.skill-catalog.set-state.description" },

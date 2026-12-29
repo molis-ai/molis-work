@@ -147,6 +147,16 @@ export interface AgentMemoryCandidateEntry {
 /** A memory the Host chose for one run, by the Prologue scope and owner it lives in. */
 export interface AgentPinnedMemory { scope: "user" | "project" | "character"; owner: string; memory_id: string; version?: number }
 
+/**
+ * The cards with something a Run may read here, for it to open the ones its work is about: what each is called and when to open it, never what is
+ * on it. Said as the round opens, as data (S-13).
+ */
+export interface AgentMemoryDirectory {
+  cards: Array<{ card_id: string; category: string; name: string; open_when: string }>;
+  /** Some of what may be read here is on no card. */
+  unfiled: boolean;
+}
+
 /** App-owned reading recipe. Selection, current authorization and final token accounting belong to the SDK. */
 export interface AgentRecalledMemory {
   /**
@@ -158,20 +168,18 @@ export interface AgentRecalledMemory {
   character_id?: string;
   /** What the conversation opened in an earlier round and may still be read: given again as each of its rounds starts, in the words it has now. */
   pinned: AgentPinnedMemory[];
+  /** Absent where nothing may be read, or the person keeps memories from coming up by themselves: the AI still opens what they name. */
+  directory?: AgentMemoryDirectory;
+  /** What is kept could not be read as the Run began, so it is told of no card. It may still look. */
+  unread?: true;
   consumer: string;
   /** The plugin whose piece of work this Run of the Assistant's does: its answer goes there, so it is given only what both of them may have. */
   for_plugin?: string;
   current_scene: string;
   scopes: Array<{ scope: "user" | "project" | "character"; owner: string }>;
-  task: boolean;
-  /** The caller's complete opening search query, when supplied. */
-  task_text?: string;
-  skip: boolean;
-  budget_tokens?: number;
-  budget_chars?: number;
   /** Trusted applicability facts, independently of model/search query input. */
   facts?: { plugins?: string[]; object_kinds?: string[]; objects?: Array<{ plugin_id: string; kind: string; id: string }> };
-  /** The namespaces this Run reads (`null`: entries without one), narrowing its opening recall and in-Run expansion. */
+  /** The namespaces this Run reads (`null`: entries without one), at its opening and as it opens cards. */
   namespaces?: Array<string | null>;
   /** Host display provenance, persisted with the attempt and never sent as model input. */
   usage?: { title: string; work_id?: string };

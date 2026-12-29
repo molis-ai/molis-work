@@ -130,9 +130,11 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ? { notifications: notificationSettings(home, pageChoices(await installedPagesPort(composition.withCatalog, home)(), home)) } : {},
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
-  projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => ({
-    can_create_project: !!homeDirectory && (await readCatalogAccess(homeDirectory)).allows("createProject"),
-  }),
+  projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => {
+    const access = homeDirectory ? await readCatalogAccess(homeDirectory) : undefined;
+    return { can_create_project: access?.allows("createProject") ?? false,
+      ...(access?.status && { team_projects: { pluginCount: access.status.projectTemplate.plugins.length, teamId: access.status.teamId, role: access.status.role, grants: access.status.projectAccess, readOnly: access.status.readOnly } }) };
+  },
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory, localWorkbench }, url }, contextProject }) => ({
     local_connections: localWorkbench === true,
     plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),

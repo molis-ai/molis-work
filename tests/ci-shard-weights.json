@@ -1044,7 +1044,6 @@
   "tests/memory-promotion.test.ts": 12,
   "tests/memory-read-authority.test.ts": 6,
   "tests/memory-reader-boundary.test.ts": 14,
-  "tests/memory-recall-breadth.test.ts": 7,
   "tests/memory-renewal-http.test.ts": 9,
   "tests/memory-renewal.test.ts": 11,
   "tests/memory-retention-roundtrip.test.ts": 14,

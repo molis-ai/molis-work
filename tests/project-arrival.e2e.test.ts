@@ -57,7 +57,7 @@ test("native navigation keeps the window buttons on the same center line as each
 
 const LONG_NAME = "一个名字特别特别长的项目——用来确认目录里的名字不会顶到右边的计数和状态，也不会把整行撑破";
 /** Words the page itself says, in Chinese: none of them may show in English. */
-const CHINESE_CHROME = ["新建项目", "还未打开过", "仅自己可见", "后台任务", "个人空间", "在做", "正在进行", "接下来", "最近", "重试"];
+const CHINESE_CHROME = ["新建项目", "还未打开过", "仅自己可见", "后台任务", "我的工作台", "在做", "正在进行", "接下来", "最近", "重试"];
 /** What someone might look for and not find: long enough to test how the dialog wraps it. */
 const LONG_QUERY = "没有这个项目的名字，也没有任何和它沿着相近的叫法".repeat(2);
 const zh = pageText("zh");
@@ -160,8 +160,8 @@ test("the list opens on the project last opened, says where it stands, and Enter
   await waitFor(`${JSON.stringify(routes)}.every(route => performance.getEntriesByType("resource").some(entry => new URL(entry.name).pathname.endsWith(route)))`);
   assert.deepEqual(reads.sort(), routes.map(route => "/projects/" + encodeURIComponent(projectId) + route).sort(),
     "the first assistant reads use the selected project exactly once, including canceled attempts");
-  // The one last opened, the personal space, then by when each was opened; the one never opened comes after the rest.
-  assert.deepEqual(await evaluate<string[]>(rowIds), [projectId, "personal", others[0], others[1], others[2]]);
+  // The pinned workbench, the one last opened, then by when each was opened; the one never opened comes after the rest.
+  assert.deepEqual(await evaluate<string[]>(rowIds), ["personal", projectId, others[0], others[1], others[2]]);
   assert.deepEqual([await evaluate(selected), await evaluate(shown)], [projectId, projectId]);
   await settled();
   assert.equal(await evaluate("document.querySelector('#chooser-line .credits-now .mt-title').textContent"), FRONT, "what is before the person there");
@@ -322,8 +322,8 @@ test("the arrow keys bring another name into focus and the line follows; what th
   await view(1440);
   await open("/");
   await settled();
-  await press("ArrowDown");
-  assert.equal(await evaluate(shown), "personal", "down moves to the next name, from anywhere on the page");
+  await press("ArrowUp");
+  assert.equal(await evaluate(shown), "personal", "up moves to the workbench, from anywhere on the page");
   assert.equal(await evaluate("document.activeElement.dataset.id"), "personal", "and the focus is there");
   await waitFor(`${lineText}.includes('不属于任何项目的资料与临时工作')`);
   assert.equal(await evaluate(selected), projectId, "looking is not choosing");
@@ -363,7 +363,7 @@ test("the pointer brings a name into focus by stopping on it, not by passing ove
   await waitFor(`${shown} === ${JSON.stringify(others[0])}`);
   assert.equal(await evaluate(selected), projectId);
   // The keyboard's place goes along, so Enter opens the one that says ↵ and not the one the arrows left.
-  await press("Home");
+  await press("Home"); await press("ArrowDown");
   assert.equal(await evaluate("document.activeElement.dataset.id"), projectId);
   await move("resting");
   await waitFor(`${shown} === ${JSON.stringify(others[0])}`);
@@ -387,12 +387,12 @@ test("going down the names asks the Host for nothing: each brings its line with 
   const burst = await evaluate<{ shown: string; down: string; back: string }>(`(() => {
     document.querySelector('.credit[aria-current]').focus();
     const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
-    for (let step = 0; step < 4; step++) press('ArrowDown');
+    for (let step = 0; step < 3; step++) press('ArrowDown');
     const shown = ${shown}, down = ${lineText};
-    press('Home');
+    press('Home'); press('ArrowDown');
     return { shown, down, back: ${lineText} };
   })()`);
-  assert.equal(burst.shown, others[2], "four names down");
+  assert.equal(burst.shown, others[2], "three names down");
   assert.ok(emptyProjectLines.includes(burst.down.trim()), burst.down);
   assert.ok(burst.back.includes(FRONT), "and back at the first, its own again");
   await new Promise(resolve => setTimeout(resolve, 400));
@@ -494,7 +494,7 @@ test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, th
   await waitFor(opened);
   assert.equal(await evaluate("document.querySelector('[data-chooser-search-error]').hidden"), true, "the retry clears the failure");
   assert.equal(await evaluate("document.querySelector('[data-global-search-dialog]').getAttribute('aria-label')"), "搜索已打开的项目和个人内容");
-  assert.deepEqual(await evaluate(hits), ["目录交互验证", "个人空间", "Coding 开发沙盒", LONG_NAME, "Footballnia"], "before anything is typed: the names, as the list has them");
+  assert.deepEqual(await evaluate(hits), ["我的工作台", "目录交互验证", "Coding 开发沙盒", LONG_NAME, "Footballnia"], "before anything is typed: the names, as the list has them");
   // BLIND-21: from the project list the person searches every open project and their own content, or their own content only.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-global-search-scope-option]')].filter(option => !option.hidden).map(option => option.dataset.globalSearchScopeOption)"), ["everywhere", "personal"]);
   await press("k", 4);
@@ -608,11 +608,25 @@ test("everything on the list can be reached with the Tab key, in the order it is
 test("the personal space opens from the list with one click", { timeout: 60_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, navigate, click, view, open } = chooser;
+  const { evaluate, navigate, click, view, open, settled, press, waitFor } = chooser;
   await view(1440);
   await open("/");
+  const when = "document.querySelector('#row-personal .credit-when').textContent";
+  const preview = "document.querySelector('#chooser-line').textContent.trim()";
+  assert.equal(await evaluate(when), zh("workbench.chooser.not-opened-yet"));
   await navigate(() => click("#row-personal"));
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
+  await open("/");
+  await settled();
+  assert.equal(await evaluate(rowIds + "[0]"), "personal");
+  assert.equal(await evaluate(when), zh("workbench.chooser-client.just-now"));
+  assert.equal(await evaluate(preview), zh("workbench.project-line.begin-personal"));
+  await press("ArrowDown");
+  await waitFor(`${shown} !== "personal"`);
+  assert.notEqual(await evaluate(preview), zh("workbench.project-line.begin-personal"));
+  await press("ArrowUp");
+  await waitFor(`${shown} === "personal"`);
+  assert.equal(await evaluate(preview), zh("workbench.project-line.begin-personal"));
 });
 
 test("a live project shows its running indicator beside the name when nothing is waiting", { timeout: 90_000 }, async t => {
@@ -654,7 +668,7 @@ test("reading the open projects again fails quietly over what was kept; a line t
   await open("/", "fail");
   await press("End");
   await waitFor(`${lineText}.includes(${JSON.stringify(lineFailure)}) && document.querySelector('#chooser-line [data-act=retry-line]')?.checkVisibility()`);
-  await press("Home");
+  await press("Home"); await press("ArrowDown");
   assert.ok((await evaluate<string>(lineText)).includes(FRONT), "the one that was kept stands as it was");
   assert.equal(await evaluate("document.querySelector('.credit[aria-current] [data-waiting]').textContent"), "2");
   assert.equal(await evaluate("document.querySelector('.credit[aria-current] [data-running]').checkVisibility()"), false, "the count takes precedence");
@@ -666,7 +680,7 @@ test("reading the open projects again fails quietly over what was kept; a line t
   await waitFor(`${lineText}.includes(${JSON.stringify(zh("workbench.project-line.begin"))})`, 20_000);
   assert.equal(await evaluate("document.activeElement.dataset.id"), others[2], "the button that was pressed is gone, and the keyboard is on the name it was about");
   // From the line straight to the thing it names.
-  await press("Home");
+  await press("Home"); await press("ArrowDown");
   await navigate(() => click("#chooser-line .credits-now"));
   assert.equal(await evaluate("location.pathname"), `/projects/${projectId}/`);
 });
@@ -688,10 +702,10 @@ test("in English the list lays out cleanly too: longer words, the same room", { 
     // What a person wrote (project names, goals, their introduction) stays as written; the page's own words are English.
     assert.deepEqual(CHINESE_CHROME.filter(word => bodyText.includes(word)), [], "no word of the page is left in Chinese");
     await assertLayoutClean(evaluate, where("project in focus"));
-    await press("ArrowDown");
+    await press("ArrowUp");
     await waitFor(`${shown} === "personal" && ${lineText}.includes(${JSON.stringify(pageText("en")("workbench.project-line.begin-personal"))})`);
     await assertLayoutClean(evaluate, where("personal space in focus"));
-    await press("ArrowDown"); await press("ArrowDown");
+    await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown");
     assert.equal(await evaluate(shown), others[1]);
     await settled();
     await assertLayoutClean(evaluate, where("long name in focus"));
@@ -721,7 +735,7 @@ test("UIC-14: the input keeps speaking to one space whatever is looked at, and i
   assert.equal(await evaluate(shown), others[0], "and the name comes into focus");
   await write("，先看测试");
   await aimAt(chooser, "personal");
-  await waitFor(`${input}.value === '把周五的发布清单整理出来，先看测试' && (${tag}) === '个人空间'`);
+  await waitFor(`${input}.value === '把周五的发布清单整理出来，先看测试' && (${tag}) === '我的工作台'`);
   // The personal space keeps these; the project they were first written for has none of them left.
   await open("/");
   await settled();
@@ -800,7 +814,7 @@ test("a project list that could not be read still opens on the personal space, a
     await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();`);
     await waitFor("document.querySelector('#row-personal .credit-letter')");
     assert.deepEqual(await evaluate(rowIds), ["personal"], "not a claim that there are no projects");
-    assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，个人空间仍可正常使用。/);
+    assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，我的工作台仍可正常使用。/);
     assert.equal(await evaluate("!!document.querySelector('#chooser-line [data-act=reload-list]')"), true, "with a way to try again");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
   }
@@ -808,7 +822,7 @@ test("a project list that could not be read still opens on the personal space, a
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
 });
 
-test("a Home with no project has making the first one as its first name", { timeout: 60_000 }, async t => {
+test("a Home with no project has the workbench followed by project creation", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { origin, sessionId, command, evaluate, waitFor, click, navigate } = browser;
@@ -825,10 +839,10 @@ test("a Home with no project has making the first one as its first name", { time
   await click("[data-first-run-later]");
   await waitFor("!document.querySelector('[data-first-run]')");
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
-  await waitFor(`document.querySelector('.credit-letter') && ${shown} === 'new'`);
-  assert.deepEqual(await evaluate<string[]>(rowIds), ["new", "personal"]);
+  await waitFor(`document.querySelector('.credit-letter') && ${shown} === 'personal'`);
+  assert.deepEqual(await evaluate<string[]>(rowIds), ["personal", "new"]);
   assert.equal(await evaluate(selected), "personal", "what is written here goes to the personal space");
-  assert.equal(await evaluate(lineText), zh("workbench.chooser.one-project-one-piece-of-work"));
+  assert.equal(await evaluate("document.querySelector('#chooser-line').textContent.trim()"), zh("workbench.project-line.begin-personal"));
   assert.equal(await evaluate("document.querySelectorAll('[data-act=new]').length"), 0, "it is not offered twice");
   await assertLayoutClean(evaluate, "an empty Home at 1440");
   await navigate(() => click("#row-new"));
@@ -855,11 +869,11 @@ test("every state of the project list lays out cleanly at every width, in light 
       await open("/");
       await settled();
       await assertLayoutClean(evaluate, where("project in focus"));
-      await press("ArrowDown");
+      await press("ArrowUp");
       await waitFor(`${lineText}.includes('不属于任何项目的资料与临时工作')`);
       await assertLayoutClean(evaluate, where("personal space in focus"));
       // The long name wraps in its own column.
-      await press("ArrowDown"); await press("ArrowDown");
+      await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown");
       assert.equal(await evaluate(shown), others[1]);
       await settled();
       await assertLayoutClean(evaluate, where("long name in focus"));

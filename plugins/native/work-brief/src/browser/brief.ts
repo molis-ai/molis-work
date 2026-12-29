@@ -16,7 +16,7 @@ export interface Scope extends UiClientScope {
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
   "bindDirectoryPage" | "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
-  & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord">> & {
+  & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord" | "confirm">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 

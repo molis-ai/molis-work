@@ -185,3 +185,27 @@ test("an exact figure preserves all digits and cannot be used for floating point
   }
   for (const decimal of ["", "-", "1e3", "NaN", "3.4.5", "01", "1,000"]) assert.ok(problems({ as_of, value: { decimal } }).length);
 });
+
+test("P2-7 & P2-10: presentation declarations reject array-coerced enums and presentationBlockProblems enforces L5 bounds", () => {
+  // Single-element arrays must not coerce to valid enum strings via String(x).
+  assert.match(problems([{ ...blocks[0]!, gives: ["series"] }]), /gives must be one of value, series, media/);
+  assert.match(problems([{ ...blocks[0]!, look: ["trend"] }]), /look must be one of columns/);
+  assert.match(problems([{ ...blocks[1]!, look: ["figure"] }]), /look must be one of figure/);
+
+  // L5 bounds on choices (<=200), points (<=500), items (<=100), and exact decimal length (<=100).
+  const ask = (gives: PresentationBlockDeclaration["gives"], answer: unknown) => presentationBlockProblems({ gives }, {}, answer as PresentationBlockAnswer).join("\n");
+  const makeChoices = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `c${i}`, label: { literal: `C${i}` } }));
+  assert.equal(ask("value", { as_of, value: 1, choices: makeChoices(200), choice: "c0" }), "");
+  assert.match(ask("value", { as_of, value: 1, choices: makeChoices(201), choice: "c0" }), /choices exceeds the maximum of 200/);
+
+  const makePoints = (count: number) => Array.from({ length: count }, (_, i) => point(`p${i}`, i));
+  assert.equal(ask("series", series(makePoints(500))), "");
+  assert.match(ask("series", series(makePoints(501))), /points exceeds the maximum of 500/);
+
+  const makeItems = (count: number) => Array.from({ length: count }, (_, i) => ({ path: `/p/${i}.png`, alt: { literal: `img ${i}` } }));
+  assert.equal(ask("media", { as_of, items: makeItems(100) }), "");
+  assert.match(ask("media", { as_of, items: makeItems(101) }), /items exceeds the maximum of 100/);
+
+  assert.equal(ask("value", { as_of, value: { decimal: "1" + "0".repeat(99) } }), "");
+  assert.match(ask("value", { as_of, value: { decimal: "1" + "0".repeat(100) } }), /value is missing or has the wrong type/);
+});

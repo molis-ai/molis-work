@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { definePluginSyncErrors, syncFailureCode, syncReasonText, manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, inspectActionDeclarations, syncFailureCode, syncReasonText, manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import {parseSpaceSyncPolicy,parseSyncRound,validateProjectReplicaJournal,validateSyncSections,createProjectReplicaJournal} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -69,6 +69,9 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
     [{ ...declaration, collections: [declaration.collections[1], declaration.collections[1]] }, 'sync.collection_declaration_invalid'],
     [{ ...declaration, collections: [{ ...declaration.collections[0], requires: ["documents"] }] }, 'sync.dependency_cycle'],
     [{ ...declaration, collections: [{ ...declaration.collections[1], schema_version: 0 }] }, 'sync.collection_declaration_invalid'],
+    // P2-7: array-coerced enum values must be rejected instead of coerced via String(x).
+    [{ ...pagesManifest.sync, collections: [{ ...documents, adapter: { ...documents.adapter, projection: ["owner"] } }] }, 'sync.collection_declaration_invalid'],
+    [{ ...pagesManifest.sync, collections: [{ ...documents, adapter: { ...documents.adapter, conflict: ["keep-both"] } }] }, 'sync.collection_declaration_invalid'],
   ] as const) {
     assert.throws(() => parsePluginManifest({ ...legacy, sync }), syncRefusal(reason));
   }
@@ -307,4 +310,47 @@ test("PR-28 / P0-29: sync section journal patterns reject regex/SQL metacharacte
   } finally {
     db.close();
   }
+});
+
+test("P2-7②: source-declarations rejects single-element arrays masquerading as place or attach position strings", () => {
+  const baseCommand = pagesManifest.actions?.find(entry => entry.operation === "command" && entry.action.effect === "local_write")!;
+  assert.ok(baseCommand, "fixture needs a reversible command from pagesManifest");
+  const baseAction = {
+    ...baseCommand.action,
+    input_schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
+  };
+  const badPlaces = inspectActionDeclarations([{
+    ...baseCommand,
+    capability_id: "sample.take",
+    action: {
+      ...baseAction,
+      intake: {
+        intake_id: "take",
+        item_kind: "sample",
+        title: "Take",
+        verb: "Save",
+        describe: "Save text",
+        examples: ["hello"],
+        places: [["main"]],
+      },
+    },
+  }], undefined);
+  assert.ok(badPlaces.some(problem => problem.includes("intake")), `expected array-coerced places to fail: ${badPlaces.join("; ")}`);
+
+  const badPositions = inspectActionDeclarations([{
+    ...baseCommand,
+    capability_id: "sample.append",
+    action: {
+      ...baseAction,
+      attach: {
+        attach_id: "append",
+        item_kind: "sample",
+        title: "Append",
+        verb: "Append",
+        describe: "Append text",
+        positions: [["end"]],
+      },
+    },
+  }], undefined);
+  assert.ok(badPositions.some(problem => problem.includes("attach")), `expected array-coerced positions to fail: ${badPositions.join("; ")}`);
 });

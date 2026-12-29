@@ -40,8 +40,8 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
 type SavedRun = PrologueRestoredSession["runs"][number];
 
 /** One interpretation of persisted progress for the directory, the full history, and a history read on another device (which has no setup of the round). */
-export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: Pick<SavedRun["frozen"], "model_context" | "skills" | "text_materials" | "action_tools"> }, readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
-  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
+export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: Pick<SavedRun["frozen"], "skills" | "text_materials" | "action_tools"> }, readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
+  const state = runStreamState(saved, saved.frozen);
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
   let endedAt: string | null = null;

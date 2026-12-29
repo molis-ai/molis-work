@@ -25,8 +25,26 @@ type StudioDraftCreateResult = { readonly draft: StudioDraft };
 type StudioDraftDeleteResult = { readonly removed: boolean };
 type StudioPackageResult = { readonly bundle: unknown; readonly build_ok: boolean };
 
+type DraftRow = StudioDraft & { readonly marker: string };
+
+function draftRows(drafts: readonly StudioDraft[]): DraftRow[] {
+  const titles = new Map<string, number>(), prefixes = new Map<string, number>();
+  for (const { title, plugin_uuid } of drafts) {
+    const prefix = plugin_uuid.slice(0, 8);
+    titles.set(title, (titles.get(title) ?? 0) + 1);
+    prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
+  }
+  return drafts.map(draft => {
+    const prefix = draft.plugin_uuid.slice(0, 8);
+    const marker = prefixes.get(prefix) === 1 ? prefix : draft.plugin_uuid;
+    return { ...draft, marker: titles.get(draft.title) === 1 ? "" : marker };
+  });
+}
+
+const draftLabel = (draft: DraftRow) => draft.marker ? draft.title + " · " + draft.marker : draft.title;
+
 interface SelectedContext {
-  readonly draft: StudioDraft;
+  readonly draft: DraftRow;
   readonly atSelection: number;
   readonly sameDraft: () => boolean;
 }
@@ -54,7 +72,7 @@ interface StudioDom {
 }
 
 interface StudioState {
-  drafts: StudioDraft[];
+  drafts: DraftRow[];
   selectedId: string | null;
   selectionSeq: number;
   refreshSeq: number;
@@ -132,6 +150,7 @@ function renderDraftRows(dom: StudioDom, state: StudioState, handlers: { select:
       button.dataset.studioDraftRow = draft.build_uuid;
       if (draft.build_uuid === state.selectedId) button.setAttribute("aria-current", "true");
       button.append(createEl("span", "as-draft-name", draft.title));
+      if (draft.marker) button.append(createEl("span", "as-detail-id mw-num", draft.marker));
       button.addEventListener("click", () => handlers.select(draft.build_uuid));
       draftsList.append(button);
     }
@@ -150,7 +169,7 @@ function renderDraftRows(dom: StudioDom, state: StudioState, handlers: { select:
     if (failed) emptyView.dataset.tone = "warn";
     else delete emptyView.dataset.tone;
   } else {
-    if (titleEl) titleEl.textContent = current.title;
+    if (titleEl) titleEl.textContent = draftLabel(current);
     if (uuidEl) uuidEl.textContent = current.plugin_uuid;
   }
   syncButtons(dom, state, current);
@@ -270,7 +289,7 @@ function bindStudioActions(dom: StudioDom, host: StudioHost, state: StudioState,
   bindSelected(deleteBtn, async ({ draft, sameDraft }) => {
     const ok = await host.confirm({
       title: t("plugin-builder.studio.delete-draft"),
-      body: t("plugin-builder.studio.delete-confirm", { title: draft.title }),
+      body: t("plugin-builder.studio.delete-confirm", { title: draftLabel(draft) }),
       confirmLabel: t("plugin-builder.studio.delete-draft"),
       tone: "danger",
     });
@@ -372,7 +391,7 @@ function studioClient(host: StudioHost): void {
       if (host.scope.signal.aborted || seq !== state.refreshSeq) return;
       state.hasLoaded = true;
       state.loadError = null;
-      state.drafts = [...listed.drafts];
+      state.drafts = draftRows(listed.drafts);
       const nextSelected = preferId && state.drafts.some(item => item.build_uuid === preferId)
         ? preferId
         : state.selectedId && state.drafts.some(item => item.build_uuid === state.selectedId)

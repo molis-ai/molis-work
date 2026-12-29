@@ -235,6 +235,7 @@ const resetEditing = (page: FormPage) => {
 };
 
 export const fillEditor = (page: FormPage, record: FormRecord) => {
+  page.bench.removeAttribute("data-stage-new");
   resetEditing(page);
   const switching = page.sel?.id !== record.id;
   if (switching) {
@@ -262,10 +263,10 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
   watchSave(page);
   page.titleInput.value = record.title;
   window.molisFit?.(page.titleInput);
-  paintStatus(page, record);
   page.descriptionInput.value = record.description || "";
   window.molisFit?.(page.descriptionInput);
   renderQuestions(page, record.questions);
+  paintStatus(page, record);
   renderPreview(page, record);
   markSelected(page, record.id);
   if (switching) { page.draft?.resume(); window.molisFit?.(page.aiPrompt); }
@@ -278,20 +279,21 @@ export const closeEditor = (page: FormPage) => {
   page.draft?.suspend();
   page.sel = null;
   page.bench.querySelector("[data-form-kept]")?.setAttribute("data-draft-kept", "");
+  page.bench.removeAttribute("data-stage-new");
   page.bench.setAttribute("data-expanded", "false");
   page.workspace.hidden = true;
   publishContext(page);
 };
 
-/** The open form changed (saved, published, versioned): keep it in the list and repaint; `redraw` refills the editor too. */
-const remember = (page: FormPage, record: FormRecord, redraw: boolean) => {
+/** A saved change, including generated questions, ends the opportunity to discard an untouched form. */
+const remember = (page: FormPage, record: FormRecord) => {
+  page.bench.removeAttribute("data-stage-new");
   page.sel = record;
   page.directory.applyChanges(new Map([[record.id, record]]));
   renderList(page);
   page.titleEl.textContent = formTitle(record);
   paintStatus(page, record);
   markSelected(page, record.id);
-  if (redraw) fillEditor(page, record);
 };
 
 const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
@@ -405,7 +407,7 @@ export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent
   page.titleInput.value = fieldAfterSave(unchangedLines(read.title, page.titleInput.value), read.title, form.title);
   window.molisFit?.(page.titleInput);
   if (unchangedLines(read.description, page.descriptionInput.value) === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
-  remember(page, form, false);
+  remember(page, form);
 };
 
 /**
@@ -501,6 +503,7 @@ export const queueSave = (page: FormPage) => {
   const seq = page.editorSeq;
   // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
   if (page.saveError) page.saveError = null;
+  page.bench.removeAttribute("data-stage-new");
   page.editRev += 1;
   page.autosave?.markDirty();
   if (page.sel) paintStatus(page, page.sel);

@@ -98,7 +98,12 @@ export function createAskingBox(port: AskingBoxPort) {
   function sync(): void {
     const next = port.target(), same = next?.key === now?.key;
     now = next;
-    if (next) labels.input = next.label;
+    if (next) {
+      labels.input = next.label;
+      const cancelling = next.saving && next.queued;
+      labels.stop = homeWord(cancelling ? "workbench.home.ask.cancel-queue" : "workbench.attention.stop");
+      labels.stopTitle = homeWord(cancelling ? "workbench.home.ask.cancel-queue" : "common.conversation.input.stop-title");
+    }
     if (next && same && release) return dress();
     release?.(); release = null; letGo();
     if (!next) { wanted = false; return; }

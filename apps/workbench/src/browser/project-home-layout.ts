@@ -1,4 +1,4 @@
-import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import { homeBlocks, replaceHomePage } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import type { HomeBlock, HomeLayout, HomeLayoutSave, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { rowOverridesOf } from "./home/layout.js";
 
@@ -8,6 +8,7 @@ const proposedLayout = (blocks: HomeBlock[], rows: readonly HomeRowOverride[]): 
 export interface TextChoice { fields?: readonly string[]; copy?: string | null }
 type Recovered =
   | { kind: "saved" }
+  | { kind: "superseded" }
   | { kind: "save"; value: HomeLayoutSave }
   | { kind: "text"; id: string; position: number; removed: boolean }
   | { kind: "check" };
@@ -55,6 +56,13 @@ export function textAfterDiscard(
 export function recoverLayout(
   before: HomeLayout | null, draft: HomeLayoutSave, latest: HomeLayout | null, plugins: readonly string[], choices: ReadonlyMap<string, TextChoice>,
 ): Recovered {
+  if (draft.replacing) {
+    const page = draft.layout.blocks.find(block => block.id === draft.replacing!.block_id);
+    const layout = page && replaceHomePage(latest, draft.replacing, page);
+    if (!layout) return { kind: "superseded" };
+    if (layout === latest) return { kind: "saved" };
+    return { kind: "save", value: { layout, pieces: draft.pieces, replacing: draft.replacing } };
+  }
   const original = homeBlocks(before, plugins), wanted = homeBlocks(draft.layout, plugins), current = homeBlocks(latest, plugins);
   const was = new Map(original.map(block => [block.id, block])), here = new Map(wanted.map(block => [block.id, block]));
   const merged = new Map(current.map(block => [block.id, block]));
@@ -113,5 +121,7 @@ export function recoverLayout(
   if (same(rows, savedRows) && blocks.length === current.length && blocks.every((block, i) => !differences(block, current[i]!).length)) return { kind: "saved" };
   const ids = new Set(blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
   const pieces = draft.pieces?.filter(piece => ids.has(piece.piece_id));
-  return { kind: "save", value: { layout: proposedLayout(blocks, rows), ...(pieces?.length ? { pieces } : {}) } };
+  // A mixed draft must keep the person's other edits too. Only save the merge against the version just read.
+  const drawing = pieces?.some(piece => piece.content.kind === "page");
+  return { kind: "save", value: { layout: proposedLayout(blocks, rows), ...(pieces?.length ? { pieces } : {}), ...(drawing ? { reviewed_layout: latest } : {}) } };
 }

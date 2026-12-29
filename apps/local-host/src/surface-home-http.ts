@@ -380,7 +380,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   if (Object.hasOwn(body, "layout")) {
     const layout = body.layout;
     if (Object.keys(body).length !== 1 || !isRecord(layout)) throw invalidHome();
-    if (layout.change === "save" && Object.keys(layout).every(key => key === "change" || key === "layout" || key === "pieces" || key === "replacing") && isRecord(layout.layout)) {
+    if (layout.change === "save" && Object.keys(layout).every(key => key === "change" || key === "layout" || key === "pieces" || key === "replacing" || key === "reviewed_layout") && isRecord(layout.layout)) {
       return { kind: "layout", change: "save", ...(layout as unknown as HomeLayoutSave) };
     }
     if ((layout.change === "read" || layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
@@ -624,6 +624,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, {
           layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}),
           ...(intent.replacing !== undefined ? { replacing: intent.replacing } : {}),
+          ...(intent.reviewed_layout !== undefined ? { reviewed_layout: intent.reviewed_layout } : {}),
         }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.

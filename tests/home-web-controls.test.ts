@@ -122,7 +122,7 @@ test("a queued drawing waits for a confirmed save and sees each preceding result
     assert.ok(block.kind === "piece");
     return block.piece_id;
   })];
-  assert.deepEqual(structuredClone(view.replacements), originalPages.map(piece_id => ({ block_id: "web", piece_id })));
+  assert.deepEqual(structuredClone(view.replacements), originalPages.map((piece_id, index) => ({ block_id: "web", piece_id, ...(index ? {} : { suggest_name: true }) })));
   assert.equal(await view.draft.read(), "");
 });
 
@@ -154,6 +154,8 @@ test("a failed save leaves the drawing to retry and returns unsent words without
   view.source.save = async () => {};
   view.click("layout:retry"); await setImmediate();
   assert.deepEqual(view.sent, [request]);
+  assert.ok(view.replacements[0]);
+  assert.deepEqual(view.replacements[1], view.replacements[0]);
   const kept = view.piece("web");
   assert.ok(kept?.kind === "page" && kept.html === answer.html);
 });
@@ -193,6 +195,8 @@ test("the completed generation cannot be interrupted while saving, only the queu
   assert.ok(!view.html().includes("ask:stop:web"));
   await view.field.submit({ text: "Wait for the save", delivery: "after-run" });
   assert.ok(view.html().includes(view.word("workbench.home.ask.queued")));
+  assert.equal(view.field.labels.stop, view.word("workbench.home.ask.cancel-queue"));
+  assert.equal(view.field.labels.stopTitle, view.field.labels.stop);
   assert.equal((await view.field.submit({ text: "Redirect", delivery: "interrupt" })).state, "failed");
   view.click("ask:stop:web");
   save.resolve(); await setImmediate();
@@ -252,4 +256,22 @@ for (const reload of ["ordinary", "plugins"]) for (const late of [false, true]) 
   view.source.draw = async ask => { next.push(ask); return answer; };
   await view.receiver()!.submit({ text: "One last change" }); await setImmediate();
   assert.equal(next[1]?.current?.html, "<p>Final</p>");
+});
+
+for (const when of ["before retry", "during retry"]) test("a drawing superseded " + when + " keeps the new page and returns the request", async t => {
+  const view = await drawing(t);
+  view.source.save = async () => { throw new Error("Offline"); };
+  view.reply.resolve(answer); await setImmediate();
+  if (when === "before retry") view.away(layout("updated"));
+  view.source.save = async () => {
+    view.away(layout("updated"));
+    throw Object.assign(new Error("Changed"), { code: "actions.subject_changed", status: 409 });
+  };
+  view.click("layout:retry"); await setImmediate();
+  assert.deepEqual(view.calls, when === "before retry" ? ["save", "read"] : ["save", "read", "save"]);
+  assert.deepEqual(view.piece("web"), page("updated").content);
+  assert.equal(await view.draft.read(), request);
+  assert.ok((view.html() + view.status()).includes(view.word("workbench.home.draw.changed")));
+  assert.ok(!view.html().includes("layout:save-again"));
+  assert.deepEqual(view.sent, [request]);
 });

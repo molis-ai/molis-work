@@ -359,7 +359,7 @@ type LayoutChange = ({ change: "save" } & HomeLayoutSave) | { change: "read" | "
  */
 async function arrangeHomeLayout(
   host: HomeHost, groups: HTMLElement, status: HTMLElement, shared: HomeShared, change: LayoutChange, focus: string | undefined,
-  page: { sync(): Promise<void>; repaint(next: SurfaceHomeDisplay): void; drop(): void; settled(layout: HomeLayoutSave["layout"] | null): boolean; failed(error: unknown): void; drawn?(): void; undone(back: boolean): boolean },
+  page: { sync(): Promise<void>; repaint(next: SurfaceHomeDisplay): void; drop(): void; superseded(change: HomeLayoutSave): void; settled(layout: HomeLayoutSave["layout"] | null): boolean; failed(error: unknown): void; drawn?(): void; undone(back: boolean): boolean },
 ): Promise<void> {
   const before = shared[0];
   if (!before || shared[3]) return;
@@ -396,6 +396,7 @@ async function arrangeHomeLayout(
       // Undo only our optimistic paint. Reconciliation retires the request before the fresh page comes back.
       if (shared[0]) { shared[0] = before; page.repaint(before); }
       await page.sync();
+      page.superseded(change);
       return;
     }
     if ((error as { status?: unknown })?.status === 401 || (error as { status?: unknown })?.status === 403) { page.drop(); captionHomeStatus(status, "workbench.home.refresh-failed", "refresh", error); }
@@ -623,6 +624,13 @@ export function mountHome(host: HomeHost) {
     const line = needsCheck ? layoutWord("workbench.home.layout.read-failed") : sizeError || layoutWord("workbench.home.edit.unsaved");
     tell(line, homeButton("layout:retry", layoutWord(unsaved ? "workbench.home.edit.save-again" : "workbench.home.layout.reload")));
   }
+  function superseded(change: HomeLayoutSave) {
+    const id = change.replacing?.block_id, content = change.pieces?.[0]?.content;
+    if (!id || content?.kind !== "page" || asking.drawing(id)) return;
+    box.giveBack("draw:" + id, content.asked);
+    tell(homeWord("workbench.home.draw.changed"), "");
+    redraw();
+  }
   const arrange = async (change: LayoutChange, focus?: string, drawn?: () => void) => {
     const original = shared[0]?.layout?.layout ?? null;
     if (change.change === "read" && (unsaved || needsCheck)) return;
@@ -630,7 +638,7 @@ export function mountHome(host: HomeHost) {
     holdingText = change.change === "reset" || change.change === "undo" ? new Map() : null;
     drawingWrite = change.change === "save" ? change.replacing : undefined;
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
-      sync: () => sync(), repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
+      sync: () => sync(), repaint, drop: denied, superseded, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
       settled(layout) {
         if (drawingWrite) { drawingRevision++; drawingWrite = undefined; }
         finishTyping();
@@ -722,7 +730,8 @@ export function mountHome(host: HomeHost) {
     shared[0] = read;
     clearDraft();
     undone = false;
-    if (result?.kind === "save") await arrange({ change: "save", ...result.value });
+    if (result?.kind === "superseded" && submitted) superseded(submitted);
+    else if (result?.kind === "save") await arrange({ change: "save", ...result.value });
     else {
       redraw();
       caption(result ? "workbench.home.layout.saved" : undefined);
@@ -754,7 +763,7 @@ export function mountHome(host: HomeHost) {
     }
     let drawn = false;
     const drawnFrom = change.kind === "piece" && added[0]?.content.kind === "page" && blocks().find(block => block.id === change.id);
-    const replacing = drawnFrom && drawnFrom.kind === "piece" ? { block_id: drawnFrom.id, piece_id: drawnFrom.piece_id } : undefined;
+    const replacing = drawnFrom && drawnFrom.kind === "piece" ? { block_id: drawnFrom.id, piece_id: drawnFrom.piece_id, ...(!drawnFrom.name ? { suggest_name: true as const } : {}) } : undefined;
     const saved = arrange({ change: "save", layout, ...(replacing ? { replacing } : {}), ...(pieces.length ? { pieces } : {}) }, focus, () => { drawn = true; });
     stands?.(drawn);
     return saved;
@@ -800,7 +809,8 @@ export function mountHome(host: HomeHost) {
     if (!layout) return;
     if (!unsaved && !needsCheck) base = shown.layout?.layout ?? null;
     rememberFields(id, change);
-    unsaved = { ...unsaved, layout };
+    // This is now a mixed draft: recovery will merge each edited field, not just the drawing.
+    unsaved = { layout, ...(unsaved?.pieces ? { pieces: unsaved.pieces } : {}) };
     shared[0] = withUnsaved(shown);
   }
   /** What is half written where the person still is goes with the page when it leaves: it would be gone on the way back. */

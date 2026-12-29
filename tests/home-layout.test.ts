@@ -408,3 +408,41 @@ test("a generated block is applied to the current order and title through the re
   assert.equal(stale.status, 409);
   assert.equal((await stale.json() as { code?: string }).code, "actions.subject_changed");
 });
+
+test("a drawing cannot restore a title the person removed during generation", async () => {
+  const { first, close } = databases();
+  try {
+    const home = createHomeLayouts(first.db, { actor_id: "first" });
+    const titled = drawingSave("Saturday"), result = drawingSave("Large");
+    for (const input of [titled, result]) Object.assign(input.layout.blocks[0]!, { name: "Old title" });
+    await home.save(titled, active, now);
+    await home.save({ layout: drawingSave("Saturday").layout }, active, now);
+    const updated = await home.save({ ...result, replacing }, active, now);
+    assert.equal(updated.layout?.blocks[0]?.name, undefined);
+    assert.deepEqual(updated.layout, drawingSave("Large").layout);
+  } finally { close(); }
+});
+
+test("a retry that includes manual edits and a drawing can only save the layout just reviewed", async () => {
+  const { first, close } = databases();
+  try {
+    const home = createHomeLayouts(first.db, { actor_id: "first" });
+    const initial = drawingSave("Saturday");
+    await home.save(initial, active, now);
+    const latest = home.read().layout, large = drawingSave("Large");
+    const retry = { ...large, reviewed_layout: latest, layout: { blocks: [...large.layout.blocks, { id: "note", kind: "text" as const, body: "Keep my words" }] } };
+    const waiting = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const pending = home.save(retry, {
+      ...active, beforeEffect: () => { waiting.resolve(); return resume.promise; },
+    }, now);
+    await waiting.promise;
+    const sunday = drawingSave("Sunday");
+    await home.save(sunday, active, now);
+    resume.resolve();
+    await assert.rejects(pending, { code: "actions.conflict" });
+    assert.deepEqual(home.read().layout, sunday.layout);
+    assert.equal(home.piece("Large"), null);
+    assert.deepEqual((await home.undo(active, now)).layout, initial.layout);
+    assert.deepEqual((await home.save(retry, active, now)).layout, retry.layout);
+  } finally { close(); }
+});

@@ -3,6 +3,7 @@ import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/pl
 import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type FormKind, type PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { HOME_BLOCK_FORMS, HOME_BLOCK_WIDTHS, HOME_PICTURE_HEIGHTS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeBlockContent, type HomeLayout, type HomeLayoutSave, type HomeLayoutState,
   type HomePiece, type HomePieceContent, type HomePlatformBlock, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { replaceHomePage } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { nonEmpty, ownerScope, projectJournal, runWriteTransaction, syncInvalid, type SurfaceCorrectionsDatabase, type WriteControl } from "./person-store.js";
 import { invalidInput, isValidTimestamp } from "./ports.js";
@@ -190,26 +191,29 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       });
     },
     /** Capture the layout and all of its new pieces together, before waiting for permission to write. */
-    save: async ({ layout, pieces, replacing }: HomeLayoutSave, control: WriteControl, now: () => string) => {
+    save: async ({ layout, pieces, replacing, reviewed_layout }: HomeLayoutSave, control: WriteControl, now: () => string) => {
       const submitted = homeLayoutOf(layout);
       if (!replacing) {
         const captured = encodeLayout(submitted);
-        return write(control, now, found => ({ layout: captured, previous: found?.layout_json ?? encodeLayout(null) }), structuredClone(pieces));
+        const reviewed = reviewed_layout === undefined ? undefined : encodeLayout(reviewed_layout && homeLayoutOf(reviewed_layout));
+        return write(control, now, found => {
+          if (reviewed !== undefined && encodeLayout(state(found).layout) !== reviewed) {
+            throw new ActionError("actions.conflict", "The layout changed after reviewing the unsaved drawing", { text_key: "workbench.home.layout.check-change" });
+          }
+          return { layout: captured, previous: found?.layout_json ?? encodeLayout(null) };
+        }, structuredClone(pieces));
       }
-      const { block_id, piece_id } = replacing, next = submitted.blocks.find(block => block.id === block_id);
+      const original = { ...replacing }, next = submitted.blocks.find(block => block.id === original.block_id);
       if (next?.kind !== "piece" || pieces?.length !== 1 || pieces[0]?.piece_id !== next.piece_id || pieces[0].content.kind !== "page") {
         throw invalidInput("A drawing must supply the page of the block it replaces");
       }
       // Another window may have saved after generation started, even while this write was waiting.
       return write(control, now, found => {
-        const latest = state(found).layout, current = latest?.blocks.find(block => block.id === block_id);
-        if (!latest || current?.kind !== "piece" || current.piece_id !== piece_id && current.piece_id !== next.piece_id) {
+        const latest = replaceHomePage(state(found).layout, original, next);
+        if (!found || !latest) {
           throw new ActionError("actions.subject_changed", "The original home page block changed", { text_key: "workbench.home.draw.changed" });
         }
-        const blocks = latest.blocks.map(block => block === current
-          ? { ...current, piece_id: next.piece_id, ...(!current.name && next.name ? { name: next.name } : {}) }
-          : block);
-        return { layout: encodeLayout({ ...latest, blocks }), previous: found!.layout_json };
+        return { layout: encodeLayout(latest), previous: found.layout_json };
       }, structuredClone(pieces));
     },
     /** Back one step; pressed again it comes forward to where it was. With nothing to go back to it changes nothing. */

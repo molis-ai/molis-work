@@ -71,6 +71,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     CSS: { escape: (word: string) => word }, queueMicrotask, requestAnimationFrame: (run: () => void) => { queueMicrotask(run); return 1; }, setTimeout, clearTimeout, console,
   }) as {
     barReceivers: { front(): { options: {
+      labels: { stop: string; stopTitle: string };
       notice?(): { text: string; tone: "info" | "readonly" } | null;
       submit(input: { text: string; delivery?: AgentSteerMode }): Promise<{ state: string; message?: string }>;
       delivery?(): Record<AgentSteerMode, { available: boolean }>;

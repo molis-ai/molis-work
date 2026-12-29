@@ -474,7 +474,7 @@ export function bindKnowledgeSettings(root: HTMLElement, retain?: SettingsEmbed[
       setBusy(true);
       try {
         const result = await api<T>(path, body);
-        if (path === "/exclude") void reload().catch(fail);
+        if (path === "/exclude") stale = true;
         return result;
       } finally { setBusy(false); }
     },

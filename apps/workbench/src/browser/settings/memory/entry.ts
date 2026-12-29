@@ -28,7 +28,15 @@ export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void
   /** The switch the keyboard was on when it was pressed: held back while it is saved, it loses it. */
   let on: { memoryPref?: string; memoryReader?: string } | undefined;
 
-  const fail = (error: unknown) => { molisWorkRequest.show(at("error"), error); at("error").hidden = false; };
+  // Refreshing the list can resolve a read error, but cannot confirm a failed change.
+  const errorBox = at("error");
+  let actionFailed = false;
+  const fail = (error: unknown, fromRead = false) => {
+    if (fromRead && actionFailed) return;
+    actionFailed = !fromRead;
+    molisWorkRequest.show(errorBox, error);
+    errorBox.hidden = false;
+  };
   function paint(): void {
     for (const button of root.querySelectorAll<HTMLButtonElement>("[data-memory-export], [data-memory-go-on], [data-memory-inherit], [data-memory-forget-yes]")) button.disabled = busy;
     at("import-to").inert = busy;
@@ -63,12 +71,12 @@ export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void
       const next = await get<Choices>("/choices?scope=" + scope);
       if (mine !== reading) return;
       choices = next;
-      at("error").hidden = true;
+      if (!actionFailed) errorBox.hidden = true;
       failed = false;
     } catch (error) {
       if (mine !== reading) return;
       failed = true;
-      fail(error);
+      fail(error, true);
     }
     if (!busy) paint();
   }
@@ -77,7 +85,8 @@ export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void
     if (busy) return false;
     busy = true;
     reading++;
-    at("error").hidden = true;
+    actionFailed = false;
+    errorBox.hidden = true;
     paint();
     let failure: unknown, done = true;
     try { const words = await work(); if (words) window.molisToast?.(words); } catch (error) { failure = error; done = false; }

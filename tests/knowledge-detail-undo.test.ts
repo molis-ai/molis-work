@@ -188,13 +188,14 @@ async function openCard(request: (path: string, init: { body?: KnowledgeEditRequ
   return { at, state, list, title, field, type, refresh, invalidate, panel, undo: async () => { assert.ok(undo); await undo(); } };
 }
 
-test("project materials resume after a hidden update and stop receiving updates on disposal", async () => {
+for (const refresh of ["notice", "exclude"]) test("project materials keep the editor during a refresh after " + refresh, async () => {
   let reads = 0, saves = 0;
   const pending = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
   const ui = await openCard(async (path, { body }) => {
     const recent = { receipts: [], total: 0 };
     if (path.includes("/receipts?")) return recent;
     const card = { project_id: "one", subject: { kind: "page", id: "a" }, title: "a", brief: "", keywords: [], outline: [], state: "ready", edited: [] };
+    if (path.endsWith("/exclude")) return { ...card, excluded: true };
     if (body) { saves++; await pending.promise; return { ...card, title: body.title }; }
     reads++;
     if (reads === 4) await late.promise;
@@ -207,7 +208,14 @@ test("project materials resume after a hidden update and stop receiving updates 
   assert.equal(ui.title()!.textContent, "2");
   ui.invalidate(); await settle();
   assert.equal(ui.title()!.textContent, "3");
-  ui.invalidate();
+  if (refresh === "notice") ui.invalidate();
+  else {
+    const toggle = ui.list.find(n => "knowledgeExcluded" in n.dataset)!;
+    toggle.checked = true;
+    toggle.dispatch("change");
+    await settle();
+    assert.equal(reads, 4);
+  }
   const editing = ui.field();
   ui.type("Edited");
   late.resolve(); await settle();

@@ -65,11 +65,11 @@ async function settings(request: Request, dataset: Record<string, string> = {}, 
   return { at, auto, click, change, document, notices, file, choose, panel };
 }
 
-test("memory settings catch up once on return and only listen until the panel closes", async () => {
+for (const saved of [true, false]) test("memory settings catch up on return without hiding the result: " + (saved ? "saved" : "refused"), async () => {
   const delayed = Promise.withResolvers<void>();
   let reads = 0, saves = 0;
   const f = await settings(async (_path, init) => {
-    if (init) { saves++; return snapshot(false); }
+    if (init) { saves++; if (!saved) throw new Error("refused"); return snapshot(false); }
     const value = ++reads % 2 === 1;
     if (reads === 4) await delayed.promise;
     return snapshot(value);
@@ -88,6 +88,7 @@ test("memory settings catch up once on return and only listen until the panel cl
   f.panel.hide(); notify(); notify(); f.panel.show();
   delayed.resolve(); await setImmediate();
   assert.deepEqual([saves, reads, f.auto.checked], [1, 5, true], "a change during verification needs one more read, never another save");
+  if (!saved) assert.deepEqual([f.at("error").hidden, f.at("error").textContent], [false, "refused"]);
   f.panel.close(); notify();
   assert.equal(reads, 5);
 });

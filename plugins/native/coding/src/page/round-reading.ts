@@ -125,6 +125,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const outcomeOf = (item: RoundStep, waiting: boolean, over: boolean): ReadingOutcome => {
     if (item.state === "started") return waiting && REVIEWED.has(item.name) ? "waiting" : "running";
     if (item.state === "queued" || item.state === "running") return "running";
+    if (item.ended_by === "round-ended") return "not-run";
     if (item.state === "failed") return item.ended_by === "person-declined" ? "declined" : item.name === "subagent" && item.error_code === "CANCELLED" || item.compaction?.outcome === "cancelled" ? "stopped" : "failed";
     const end = item.state === "completed" ? commandEnd(item) : "unknown";
     // While the round goes on, a command that just finished has its receipt still on the way: that is not a result in doubt.

@@ -116,11 +116,16 @@ export function createCodingExecutionReport(input: {
     return `${state}${output.truncated ? codingText("coding.report.doc.command-truncated") : ""}\n${literal(output.command)}\n${codingText("coding.report.doc.stdout")}\n${literal(output.stdout)}\n${codingText("coding.report.doc.stderr")}\n${literal(output.stderr)}`;
   }).join("\n\n");
   // Model reasoning is not evidence of anything done, so the report's activity lists only operations.
-  const activity = run.activity.filter(item => item.name !== "reasoning").map(item => item.name === "subagent"
-    ? `${codingText("coding.field.subtask")} · ${item.target} · ${childStepLabel(item)}`
-    : `${item.name} · ${capabilityStepName(item) ?? (item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target)} · ${
-    codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.ended_by === "person-declined" ? "coding.timeline.declined" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
-  }`).join("\n");
+  const activity = run.activity.filter(item => item.name !== "reasoning").map(item => {
+    const what = item.name === "subagent" ? `${codingText("coding.field.subtask")} · ${item.target}`
+      : `${item.name} · ${capabilityStepName(item) ?? (item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target)}`;
+    if (item.settled) return codingText(item.settled.outcome === "completed" ? "coding.reading.checked-done" : "coding.reading.checked-failed", { what });
+    const state = item.ended_by === "round-ended" ? codingText("common.reading.step-not-run")
+      : item.ended_by === "person-declined" ? codingText("coding.timeline.declined")
+      : item.name === "subagent" ? childStepLabel(item)
+      : codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown");
+    return `${what} · ${state}`;
+  }).join("\n");
   const outputs = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
   // Judged as the conversation judges it, from the same receipts: what ran since the round's first change, each command by its newest run.
   const checks = roundChecks({ ...run, activity: run.activity.map(item => {

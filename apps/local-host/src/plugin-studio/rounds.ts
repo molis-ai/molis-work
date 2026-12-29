@@ -5,7 +5,7 @@ import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type
 import { type ActionCallContext, ActionError, type ActionReference, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
@@ -446,9 +446,18 @@ export class PluginStudioRounds implements StudioAgentPort {
   }
 }
 
-/** A document goes along as its words, a picture as itself: a model that takes none is refused where the round starts. */
+/**
+ * A document goes along as its words, whole while there is room in one call and else for the round to read as it needs; a picture goes as
+ * itself, and a model that takes none is refused where the round starts.
+ */
 const filesOf = (files: StudioRound["files"]) => {
-  const words = files.flatMap(({ attachment: { ref, title }, text }) => text === undefined ? [] : [{ material_id: ref.subject.id, title, text, read_by_range: true as const }]);
+  let room = AGENT_TEXT_MATERIAL_CHARS;
+  const words = files.flatMap(({ attachment: { ref, title }, text }) => {
+    if (text === undefined) return [];
+    const fits = text.length <= room;
+    if (fits) room -= text.length;
+    return [{ material_id: ref.subject.id, title, text, ...(fits ? {} : { read_by_range: true as const }) }];
+  });
   const pictures = files.filter(({ attachment }) => attachment.kind === "image").map(({ attachment: { ref, title, media_type } }) => ({ material_id: ref.subject.id, title, attachment: ref, media_type }));
   return { ...(words.length ? { text_materials: words } : {}), ...(pictures.length ? { image_materials: pictures } : {}) };
 };

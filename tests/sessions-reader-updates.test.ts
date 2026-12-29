@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { buildSync } from "esbuild";
+import { browserBundle } from "./fixtures/workbench-browser-module.js";
+import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
+import { fakeFailureView } from "./fixtures/page-request.js";
 import { EXTERNAL_SESSION_HISTORY_DEFAULT as pageSize, sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const packs = chinesePagePacks(), text = pageTextForPacks("zh", packs);
-const page = buildSync({
-  entryPoints: ["apps/workbench/src/browser/sessions/entry.ts"], bundle: true, platform: "browser", format: "iife", write: false,
-}).outputFiles[0]!.text;
+const page = browserBundle("browser/sessions/entry");
+const organizeConfig = "/api/onboarding/context?project=alpha&sessions=1";
 
 // Run the mounted surface with its own event handlers. Only the slots used by these actions and the Host are stand-ins.
 class Slot extends EventTarget {
@@ -87,7 +88,7 @@ async function mount(projectId = "", locale = "zh", resume = false) {
   root.add("[data-sources-toggle]");
   document.add("[data-sessions-attribution-dialog]");
   document.add("[data-toast], [data-settings-toast]");
-  const failures: unknown[] = [], visits: string[] = [];
+  const { shown: failures, view: failureView } = fakeFailureView(), visits: string[] = [];
   const calls: Array<PromiseWithResolvers<unknown> & { name: string; body: Record<string, unknown> }> = [];
   const request = (path: string, init: { body: Record<string, unknown> }) => {
     if (path.endsWith("/api/assistant/names")) return Promise.resolve([{ id: "plugin:writer", title: "Writer", plugin: true }]);
@@ -97,14 +98,11 @@ async function mount(projectId = "", locale = "zh", resume = false) {
   };
   const language = locale === "zh" ? packs : [...packs, shippedPagePack("workbench", locale)];
   const words = pageTextScriptForPacks(locale, language);
-  const start = runInNewContext(words + "\n" + page + "\nmolisWorkbenchPluginFactories.sessions", {
+  const start = runInNewContext(words + "\n" + page + ";\nmolisWorkbenchPluginFactories.sessions", {
     document: Object.assign(document, { documentElement: {}, createElement, body }), window: Object.assign(new EventTarget(), { setTimeout: () => 0 }),
     crypto, URLSearchParams, CSS: { escape: (id: string) => id }, location: { assign: (address: string) => visits.push(address) },
     CustomEvent, Event, HTMLButtonElement: Slot, HTMLInputElement: Slot, AbortController, AbortSignal, setTimeout, clearTimeout,
-    molisWorkRequest: Object.assign(request, {
-      show: (target: Slot, error: Error) => { target.textContent = error.message; },
-      text: (error: Error) => error.message,
-      toast: (_: unknown, error: unknown) => failures.push(error) }),
+    molisWorkRequest: Object.assign(request, failureView),
   }) as (host: { root: Slot }) => void;
   const next = async (name: string) => {
     await setImmediate();
@@ -114,7 +112,7 @@ async function mount(projectId = "", locale = "zh", resume = false) {
   };
   root.isConnected = resume;
   start({ root });
-  if (resume) (await next("/api/onboarding/context?project=alpha&sessions=1")).resolve({ resume: { id: "held" } });
+  if (resume) (await next(organizeConfig)).resolve({ resume: { id: "held" } });
   (await next("scope?counts=0")).resolve(scope);
   (await next("list")).resolve({
     sessions: [row], total: 1, sources: [...sources, { state: "complete", entry_id: "claude-code", display_name: "Claude Code", session_count: 1 }],
@@ -168,16 +166,21 @@ test("SRB-04: opening the handoff column cannot undo a later completion from the
   assert.equal(calls.length, 0);
 });
 
-test("SRB-08: an earlier-page response cannot fill a gap after a whole new page arrives", async () => {
+async function readEarlierDuringRefresh(start: number) {
   const { root, detail, poll, next } = await running(pageSize, pageSize * 2 - 1);
   root.clickOn("[data-detail-load-earlier]");
   const pending = await next("history");
   assert.deepEqual(pending.body.from, { before: "turn:" + pageSize });
   poll.resolve(view("idle", 2));
-  (await next("history")).resolve(history(pageSize * 2, pageSize * 3 - 1));
+  (await next("history")).resolve(history(start, start + pageSize - 1));
   await setImmediate();
   pending.resolve(history(0, pageSize - 1));
   await setImmediate();
+  return { root, detail, next };
+}
+
+test("SRB-08: an earlier-page response cannot fill a gap after a whole new page arrives", async () => {
+  const { root, detail, next } = await readEarlierDuringRefresh(2 * pageSize);
   assert.ok(!detail.innerHTML.includes("Reply 0."));
   root.clickOn("[data-detail-load-earlier]");
   const middle = await next("history");
@@ -203,14 +206,7 @@ test("SRB-04: a fresh read after a Host restart accepts the reset revision and k
 });
 
 test("SRB-08: reading back and receiving an overlapping page keeps every entry in order", async () => {
-  const { root, detail, poll, next } = await running(pageSize, pageSize * 2 - 1);
-  root.clickOn("[data-detail-load-earlier]");
-  const pending = await next("history");
-  poll.resolve(view("idle", 2));
-  (await next("history")).resolve(history(pageSize + 1, pageSize * 2));
-  await setImmediate();
-  pending.resolve(history(0, pageSize - 1));
-  await setImmediate();
+  const { detail } = await readEarlierDuringRefresh(pageSize + 1);
   let previous = -1;
   for (let index = 0; index <= pageSize * 2; index++) {
     const message = "Reply " + index + ".", position = detail.innerHTML.indexOf(message);
@@ -226,28 +222,29 @@ const saved = {
   task: "  核对月光\n计划  ", carried: ["要点乙", "要点甲"], whole: false,
 };
 
-async function stalled(project: string, locale = "zh", handoff = saved) {
+// With no saved request supplied, leave the first read pending so the test can finish it after opening.
+async function openHandoff({ project = "alpha", locale = "zh", handoff }: { project?: string; locale?: string; handoff?: typeof saved } = {}) {
   const app = await mount(project, locale);
   const panel = app.root.querySelector("[data-sessions-handoff]")!;
-  panel.add("[data-handoff-body]");
-  panel.add('[data-handoff-slot="items"]');
+  const body = panel.add("[data-handoff-body]"), items = panel.add('[data-handoff-slot="items"]');
   const actions = panel.add('[data-handoff-slot="end"]');
   const press = (action: string) => panel.clickOn("[data-handoff]", { handoff: action });
   app.root.clickOn("[data-session-key]", { sessionKey: row.session_key });
   (await app.next("history")).resolve(history(0, 2));
-  (await app.next("handoff")).resolve({ tools: [], handoff });
-  (await app.next("control")).resolve(view("stuck", 4));
-  const watching = await app.next("control");
-  assert.equal(watching.body.after_revision, 4);
+  const existing = await app.next("handoff"), status = handoff ? view("stuck", 4) : view("idle", 0);
+  if (handoff) existing.resolve({ tools: [], handoff });
+  (await app.next("control")).resolve(status);
+  if (handoff) assert.equal((await app.next("control")).body.after_revision, 4);
+  else await setImmediate();
   app.detail.clickOn("[data-session-handoff]");
-  (await app.next("control")).resolve(view("stuck", 4));
+  (await app.next("control")).resolve(status);
   await setImmediate();
-  return { ...app, press, actions, panel };
+  return { ...app, press, actions, panel, body, items, existing };
 }
 
 for (const original of [saved, { ...saved, whole: true, carried: [] }]) {
   test("SRB-18: a reopened request keeps exactly the selected material when switching to parallel, whole = " + original.whole, async () => {
-    const { press, actions, next, calls } = await stalled("alpha", "zh", original);
+    const { press, actions, next, calls } = await openHandoff({ handoff: original });
     assert.ok(actions.innerHTML.includes('data-handoff="go-parallel"'));
     press("go-parallel");
     press("go-parallel");
@@ -265,7 +262,7 @@ for (const original of [saved, { ...saved, whole: true, carried: [] }]) {
 
 for (const locale of ["zh", "en", "ja"]) {
   test("SRB-18: returning from another project only navigates, without cancelling or submitting (" + locale + ")", async () => {
-    const { actions, press, calls, visits, words } = await stalled("beta", locale);
+    const { actions, press, calls, visits, words } = await openHandoff({ project: "beta", locale, handoff: saved });
     assert.ok(!actions.innerHTML.includes('data-handoff="go-parallel"'));
     assert.ok(actions.innerHTML.includes(words("workbench.sessions.handoff.return-project")));
     press("return-project");
@@ -277,7 +274,7 @@ for (const locale of ["zh", "en", "ja"]) {
 
 for (const again of [false, true]) {
   test("SRB-18: a late cancellation cannot restart the handoff after leaving the session, reopened = " + again, async () => {
-    const { root, press, next, calls } = await stalled("alpha");
+    const { root, press, next, calls } = await openHandoff({ handoff: saved });
     press("go-parallel");
     const cancel = await next("handoff/cancel");
     root.clickOn("[data-sessions-back]");
@@ -293,7 +290,7 @@ for (const again of [false, true]) {
 }
 
 test("SRB-18: an unavailable receiver leaves the saved handoff intact", async () => {
-  const { actions, press, calls } = await stalled("alpha", "zh", { ...saved, to: { kind: "plugin", plugin_id: "unavailable" } });
+  const { actions, press, calls } = await openHandoff({ handoff: { ...saved, to: { kind: "plugin", plugin_id: "unavailable" } } });
   assert.ok(actions.innerHTML.includes(text("workbench.sessions.handoff.receiver-unavailable")));
   assert.ok(!actions.innerHTML.includes('data-handoff="go-parallel"'));
   press("go-parallel");
@@ -302,7 +299,7 @@ test("SRB-18: an unavailable receiver leaves the saved handoff intact", async ()
 });
 
 test("SRB-18: a refused parallel request leaves the original choices available for a manual retry", async () => {
-  const { panel, actions, press, next, calls } = await stalled("alpha");
+  const { panel, items, actions, press, next, calls } = await openHandoff({ handoff: saved });
   press("go-parallel");
   (await next("handoff/cancel")).resolve({});
   (await next("handoff/begin")).reject(Object.assign(new Error("refused"), { status: 409 }));
@@ -311,9 +308,8 @@ test("SRB-18: a refused parallel request leaves the original choices available f
   await setImmediate();
   assert.equal(calls.length, 0);
   assert.ok(panel.innerHTML.includes(saved.task));
-  const items = panel.querySelector('[data-handoff-slot="items"]')!.innerHTML;
-  for (const note of saved.carried) assert.ok(items.includes(note));
-  assert.ok(!items.includes('data-handoff="source:'));
+  for (const note of saved.carried) assert.ok(items.innerHTML.includes(note));
+  assert.ok(!items.innerHTML.includes('data-handoff="source:'));
   assert.ok(actions.innerHTML.includes('data-handoff="begin:parallel"'));
   press("begin:parallel");
   const retry = await next("handoff/begin");
@@ -322,37 +318,15 @@ test("SRB-18: a refused parallel request leaves the original choices available f
   assert.deepEqual(retry.body.carried, saved.carried);
 });
 
-async function quickOpen(locale = "zh") {
-  const app = await mount("alpha", locale);
-  const panel = app.root.querySelector("[data-sessions-handoff]")!;
-  const actions = panel.add('[data-handoff-slot="end"]');
-  const body = panel.add("[data-handoff-body]");
-  const items = panel.add('[data-handoff-slot="items"]');
-  const press = (action: string) => panel.clickOn("[data-handoff]", { handoff: action });
-  app.root.clickOn("[data-session-key]", { sessionKey: row.session_key });
-  (await app.next("history")).resolve(history(0, 2));
-  const existing = await app.next("handoff");
-  (await app.next("control")).resolve(view("idle", 0));
-  await setImmediate();
-  app.detail.clickOn("[data-session-handoff]");
-  (await app.next("control")).resolve(view("idle", 0));
-  await setImmediate();
-  return { ...app, existing, press, actions, body, items };
-}
-
-for (const outcome of ["existing", "new", "closed", "left"]) {
+for (const outcome of ["existing", "closed", "left"]) {
   test("SRB-18: a quick press waits for the saved handoff before preparing notes — " + outcome, async () => {
-    const { existing, calls, root, press, next, body } = await quickOpen();
+    const { existing, calls, root, press, next, body } = await openHandoff();
     assert.equal(calls.length, 0);
     if (outcome === "closed") press("close");
     if (outcome === "left") root.clickOn("[data-sessions-back]");
     existing.resolve({ tools: [], handoff: outcome === "existing" ? { ...saved, stage: "failed" } : null });
     await setImmediate();
     if (outcome === "existing") assert.ok(body.innerHTML.includes(saved.task));
-    if (outcome === "new") {
-      const prepare = await next("handoff/prepare");
-      assert.equal(prepare.body.session_key, saved.session_key);
-    }
     assert.equal(calls.length, 0);
   });
 }
@@ -360,7 +334,7 @@ for (const outcome of ["existing", "new", "closed", "left"]) {
 for (const locale of ["zh", "en", "ja"]) {
   for (const ready of [false, true]) {
     test("SRB-18: retrying the read only reads, " + locale + ", ready = " + ready, async () => {
-      const { existing, calls, press, next, actions, items, words } = await quickOpen(locale);
+      const { existing, calls, press, next, actions, items, words } = await openHandoff({ locale });
       existing.reject(new Error("offline"));
       await setImmediate();
       assert.ok(actions.innerHTML.includes(words("workbench.sessions.handoff.read-again")));
@@ -387,7 +361,7 @@ for (const locale of ["zh", "en", "ja"]) {
 }
 
 test("SRB-18: a normal reopen still resumes the approved handoff under its existing request id", async () => {
-  const { existing, next, calls } = await quickOpen();
+  const { existing, next, calls } = await openHandoff();
   existing.resolve({ tools: [], handoff: { ...saved, stage: "ready" } });
   const send = await next("/projects/alpha/api/assistant/send");
   assert.equal(send.body.request_id, saved.request_id);
@@ -397,9 +371,11 @@ test("SRB-18: a normal reopen still resumes the approved handoff under its exist
 });
 
 test("SRB-18: skipping preparation survives closing the column and a late model reply", async () => {
-  const { existing, detail, next, calls, press, items } = await quickOpen();
+  const { existing, detail, next, calls, press, items } = await openHandoff();
   existing.resolve({ tools: [], handoff: null });
   const request = await next("handoff/prepare");
+  assert.equal(request.body.session_key, saved.session_key);
+  assert.deepEqual(calls, []);
   press("own");
   press("close");
   request.resolve({ task: "Unused", items: [{ text: "Unused", position: "turn:1" }] });
@@ -584,7 +560,13 @@ async function mixedSources(locale: string, resume = false) {
   app.root.clickOn("[data-sessions-view]", { sessionsView: "project" });
   (await app.next("list")).resolve({ sessions, total: 3, sources });
   await setImmediate();
-  return { ...app, allowed };
+  const organizer = async () => {
+    (await app.next("scope?counts=0")).resolve(allowed);
+    (await app.next(organizeConfig)).resolve({ ai_available: true });
+    await setImmediate();
+    return app.documentBody.firstElementChild!.firstElementChild!;
+  };
+  return { ...app, allowed, organizer };
 }
 
 for (const locale of ["zh", "en", "ja"]) {
@@ -596,12 +578,13 @@ for (const locale of ["zh", "en", "ja"]) {
     retry.hidden = false;
     Object.assign(note.parentElement, { querySelector: detail.querySelector.bind(detail) });
     const message = words("workbench.sessions.error.history-unsupported");
+    const unsupported = sessionsErrors.source_unsupported(message, { key: "workbench.sessions.error.history-unsupported" });
     for (const [index, item] of [droid, qwen, supported].entries()) {
       if (!index) root.clickOn("[data-session-key]", { sessionKey: item.session_key });
       else root.clickOn("[data-detail-prev], [data-detail-next]");
       const read = await next("history");
       assert.equal(read.body.session_key, item.session_key);
-      read.reject(index < 2 ? sessionsErrors.source_unsupported(message, { key: "workbench.sessions.error.history-unsupported" }) : new Error("interrupted"));
+      read.reject(index < 2 ? await readRefusedResponse(Response.json({ error: message, code: unsupported.code }, { status: 503 }), "") : new Error("interrupted"));
       await setImmediate();
       assert.ok(detail.innerHTML.includes((index + 1) + " / 3"));
       assert.ok(detail.innerHTML.includes("data-detail-change-attr") && detail.innerHTML.includes("data-detail-origin"));
@@ -624,13 +607,10 @@ for (const locale of ["zh", "en", "ja"]) {
 }
 
 test("SRB-19: a mixed organizer lets the person select the readable session and leaves unavailable tools out", async () => {
-  const { root, documentBody, allowed, next, words, calls } = await mixedSources("zh");
+  const { root, organizer, words, calls } = await mixedSources("zh");
   root.isConnected = true;
   root.clickOn("[data-session-organize]");
-  (await next("scope?counts=0")).resolve(allowed);
-  (await next("/api/onboarding/context?project=alpha&sessions=1")).resolve({ ai_available: true });
-  await setImmediate();
-  const shell = documentBody.firstElementChild!.firstElementChild!;
+  const shell = await organizer();
   const label = words("workbench.sessions.error.history-unsupported");
   for (const key of [droid.session_key, qwen.session_key, supported.session_key]) {
     const choice = shell.innerHTML.split('data-org="' + key + '"')[1]!.split("</label>")[0]!;
@@ -641,17 +621,13 @@ test("SRB-19: a mixed organizer lets the person select the readable session and 
 });
 
 test("SRB-19: the person explicitly clears the unsupported session in a failed selection, keeping the other choice", async () => {
-  const { root, documentBody, allowed, next, calls } = await mixedSources("en", true);
-  const config = "/api/onboarding/context?project=alpha&sessions=1";
+  const { root, organizer, allowed, next, calls } = await mixedSources("en", true);
   root.clickOn("[data-sessions-notes] [data-organize]", { organize: "resume" });
-  (await next(config)).resolve({ ai_available: true });
+  (await next(organizeConfig)).resolve({ ai_available: true });
   (await next("/api/onboarding/context/held?project=alpha")).resolve({
     id: "held", project_id: "alpha", phase: "failed", session_keys: [droid.session_key, supported.session_key],
   });
-  (await next("scope?counts=0")).resolve(allowed);
-  (await next(config)).resolve({ ai_available: true });
-  await setImmediate();
-  const shell = documentBody.firstElementChild!.firstElementChild!;
+  const shell = await organizer();
   for (const key of [droid.session_key, supported.session_key]) {
     const choice = shell.innerHTML.split('data-org="' + key + '"')[1]!.split(">")[0]!;
     assert.ok(choice.includes("checked") && !choice.includes("disabled"));

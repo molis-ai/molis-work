@@ -8589,6 +8589,7 @@
     "workbench.placement.couldn-t-do-that-right-now": "暂时无法处理",
     "workbench.placement.couldn-t-do-that-right-now-try-again": "暂时无法处理，请稍后重试。",
     "workbench.placement.couldn-t-read-targets": "无法加载可关联的对象",
+    "workbench.placement.targets-unread": "部分项目的可关联对象暂时读不到。",
     "workbench.placement.couldn-t-read-project-s-items": "无法读取项目中的内容",
     "workbench.placement.couldn-t-remove-link": "未能移除关联",
     "workbench.placement.count-linked": "关联 {count}",

@@ -226,27 +226,35 @@ async function loadInitialAttachTargets(
     for (const target of added) found.push(target);
     return added;
   };
+  const load = async (projectId: string) => {
+    const { kinds } = await api<{ kinds: PlacementAttachKindView[] }>(
+      "attach-targets",
+      { project_id: projectId, object: view.object },
+      null,
+      signal,
+    );
+    return signal.aborted ? [] : add(projectId, kinds);
+  };
+  const failed = new Map<string, unknown>();
   for (const projectId of places) {
+    if (!projectId) continue;
     try {
-      add(
-        projectId!,
-        (
-          await api<{ kinds: PlacementAttachKindView[] }>(
-            "attach-targets",
-            { project_id: projectId, object: view.object },
-            null,
-            signal,
-          )
-        ).kinds,
-      );
+      await load(projectId);
     } catch (error) {
-      if (projectId === home) {
-        card(readText("workbench.placement.couldn-t-read-targets"), error, [], "error");
-        return null;
-      }
+      failed.set(projectId, error);
+      if (projectId === home) break;
     }
   }
-  return [found, continuations, add] as const;
+  if (!found.length && !continuations.length && failed.size) {
+    card(
+      readText("workbench.placement.couldn-t-read-targets"),
+      failed.values().next().value,
+      [{ label: readText("common.control.retry"), run: () => void bindToTarget(env, view) }],
+      "error",
+    );
+    return null;
+  }
+  return { found, continuations, add, load, failed };
 }
 
 /* ---- 「挂到…」: bind an object to a target its owner declares (placement_relation, M3), or create straight onto one ---- */
@@ -280,7 +288,7 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
   const lifetime = new AbortController();
   const initial = await loadInitialAttachTargets(env, view!, home, places, lifetime.signal);
   if (!initial) return;
-  const [found, continuations, add] = initial;
+  const { found, continuations, add, load, failed } = initial;
   if (!found.length && !continuations.length) {
     card(
       readText("workbench.placement.nothing-to-attach-yet"),
@@ -300,7 +308,7 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
       .map((link) => [link.target.project_id, link.target.object.kind, link.target.object.id].join("|")),
   );
   const several = places.length > 1,
-    kinds = new Set([...found.map((t) => t.kind), ...continuations.map((p) => p.target_kind)]).size > 1;
+    kinds = failed.size > 0 || new Set([...found.map((t) => t.kind), ...continuations.map((p) => p.target_kind)]).size > 1;
   const row = (target: Target) =>
     choiceRow(
       "target",
@@ -317,6 +325,7 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
   const more = ghostButton(readText("workbench.placement.load-more"));
   more.hidden = !continuations.length;
   more.onclick = async () => {
+    if (more.disabled || !continuations.length) return;
     more.disabled = true;
     const page = continuations.shift()!;
     try {
@@ -326,7 +335,7 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
         null,
         lifetime.signal,
       );
-      for (const target of add(page.project_id, result.kinds)) more.before(row(target));
+      if (!lifetime.signal.aborted) for (const target of add(page.project_id, result.kinds)) more.before(row(target));
     } catch (error) {
       continuations.unshift(page);
       if (!lifetime.signal.aborted) card(readText("workbench.placement.couldn-t-read-targets"), error, [], "error");
@@ -335,6 +344,33 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
       more.hidden = !continuations.length;
     }
   };
+  const body: HTMLElement[] = [...found.map(row), more, inputModeFieldset(readText)];
+  if (failed.size) {
+    const note = domNode("div", undefined, "placement-dialog-note");
+    const retry = ghostButton(readText("common.control.retry"));
+    note.setAttribute("role", "status");
+    note.append(domNode("span", readText("workbench.placement.targets-unread")), retry);
+    body.unshift(note);
+    retry.onclick = async () => {
+      if (retry.disabled) return;
+      retry.disabled = true;
+      for (const project of failed.keys()) {
+        try {
+          const added = await load(project);
+          if (lifetime.signal.aborted) return;
+          for (const target of added) more.before(row(target));
+          failed.delete(project);
+        } catch (error) {
+          if (lifetime.signal.aborted) return;
+          failed.set(project, error);
+        }
+      }
+      more.hidden = !continuations.length;
+      retry.disabled = false;
+      if (!failed.size) note.remove();
+      else card(readText("workbench.placement.couldn-t-read-targets"), failed.values().next().value, [], "error");
+    };
+  }
   const where =
     home === PERSONAL_SPACE_PROJECT_ID
       ? readText("workbench.placement.personal-space")
@@ -345,7 +381,7 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
     readText("workbench.placement.listed-as-input-stays-place", {
       place: view!.location ? view!.location.title : where,
     }),
-    [...found.map(row), more, inputModeFieldset(readText)],
+    body,
     readText("workbench.placement.link"),
     async (data) => {
       const target = found.find((entry) => key(entry) === String(data.get("target") || ""));

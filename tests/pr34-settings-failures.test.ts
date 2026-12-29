@@ -735,6 +735,126 @@ test("UXP-13 placement removes an unavailable destination and waits for a fresh 
   assert.deepEqual(calls.map(call => call.destination), ["two", "three"]);
 });
 
+const attachPage = (ids: string[], next_cursor: string | null = null) => ({
+  kinds: [{ kind: "goal", noun: "Goal", targets: ids.map(id => ({ id, title: id + "  # | 🔵", current: false })), next_cursor }],
+});
+
+async function openAttachForm(
+  t: import("node:test").TestContext,
+  locale: string,
+  read: (project: string, cursor?: string) => Promise<unknown>,
+) {
+  const controls = mockPlacementForm(t);
+  const { bindToTarget } = await import("../apps/workbench/src/browser/shell/placement-attach-dialogs.js");
+  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
+  const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  type Action = { label: string; run(): void };
+  const cards: { title: string; actions: Action[] }[] = [], writes: unknown[] = [];
+  await bindToTarget({
+    t: text, here: () => "home", panel: () => ({}), dirty() {}, draw() {},
+    card(title: string, _detail: unknown, actions: Action[]) { cards.push({ title, actions }); },
+    async api(path: string, body: { project_id: string; cursor?: string }) {
+      if (path === "spaces") return { spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] };
+      if (path === "attach-targets") return read(body.project_id, body.cursor);
+      writes.push({ path, body });
+    },
+  } as never, {
+    title: "Meeting notes", object: placementObject, associations: [{ type: "used_in", target: { kind: "project", project_id: "two" } }],
+  } as never);
+  const button = (key: string) => controls.form().querySelectorAll("button").find(button => button.textContent === text(key));
+  return { ...controls, text, cards, writes, button };
+}
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("UXP-13 attachment: a failed linked project does not imply no targets in " + locale, async t => {
+    let offline = true;
+    const page = await openAttachForm(t, locale, async project => {
+      if (project === "two" && offline) throw makeError("offline");
+      return attachPage([]);
+    });
+    assert.equal(page.cards[0]?.title, page.text("workbench.placement.couldn-t-read-targets"));
+    const retry = page.cards[0]?.actions.find(action => action.label === page.text("common.control.retry"));
+    assert.ok(retry);
+    offline = false;
+    retry.run();
+    await flush();
+    assert.equal(page.cards[1]?.title, page.text("workbench.placement.nothing-to-attach-yet"));
+    assert.deepEqual(page.writes, []);
+  });
+
+  test("UXP-13 attachment: retry only missing targets, keep the chosen item and version in " + locale, async t => {
+    const loaded = Promise.withResolvers<unknown>();
+    const reads: string[] = [];
+    const page = await openAttachForm(t, locale, async (project, cursor) => {
+      reads.push(project);
+      if (project === "home") return attachPage(["a", "b"]);
+      if (cursor) { assert.equal(cursor, "p2"); return attachPage(["c"]); }
+      if (reads.length < 4) throw makeError("offline");
+      return loaded.promise;
+    });
+    const retry = () => page.button("common.control.retry");
+    assert.ok(retry());
+    assert.ok(page.form().textContent.includes(page.text("workbench.placement.targets-unread")));
+    retry()!.click();
+    await flush();
+    assert.ok(retry());
+    retry()!.click();
+    page.select("home|goal|b");
+    page.select("fixed");
+    loaded.resolve(attachPage(["b"], "p2"));
+    await flush();
+    assert.deepEqual(reads, ["home", "two", "two", "two"]);
+    assert.equal(retry(), undefined);
+    assert.ok(!page.form().textContent.includes(page.text("workbench.placement.targets-unread")));
+    page.button("workbench.placement.load-more")!.click();
+    await flush();
+    assert.ok(page.form().textContent.includes("c  # | 🔵"));
+    assert.deepEqual(page.writes, []);
+    await page.submit();
+    assert.deepEqual(page.writes, [{ path: "attach", body: {
+      object: placementObject, project_id: "home", target: { kind: "goal", id: "b" }, mode: "fixed",
+    } }]);
+  });
+}
+
+test("UXP-13 attachment: wait for the source project before reading other targets", async t => {
+  const reads: string[] = [];
+  const page = await openAttachForm(t, "en", async project => {
+    reads.push(project);
+    if (reads.length === 1) throw makeError("offline");
+    return attachPage(["a"]);
+  });
+  assert.deepEqual(reads, ["home"]);
+  page.cards[0]?.actions[0]?.run();
+  await flush();
+  assert.deepEqual(reads, ["home", "home", "two"]);
+  page.select("two|goal|a");
+  await page.submit();
+  assert.deepEqual(page.writes, [{ path: "attach", body: {
+    object: placementObject, project_id: "two", target: { kind: "goal", id: "a" },
+  } }]);
+});
+
+test("UXP-13 attachment: late partial-read failure after confirmation leaves only the result", async t => {
+  const late = Promise.withResolvers<unknown>();
+  let retries = 0;
+  const page = await openAttachForm(t, "en", async project => {
+    if (project === "home") return attachPage(["a"]);
+    if (!retries++) throw makeError("offline");
+    return late.promise;
+  });
+  page.button("common.control.retry")!.click();
+  await page.submit();
+  assert.equal(page.form(), null);
+  late.reject(makeError("offline"));
+  await flush();
+  assert.deepEqual(page.writes, [{ path: "attach", body: {
+    object: placementObject, project_id: "home", target: { kind: "goal", id: "a" },
+  } }]);
+  assert.equal(page.cards.length, 1);
+  assert.equal(page.cards[0]?.title, page.text("workbench.placement.linked-to-target", { noun: "Goal", target: "a  # | 🔵" }));
+});
+
 const SAMPLE_WORK = {
   work_id: "w-1",
   revision: 1,

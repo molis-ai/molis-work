@@ -9310,6 +9310,7 @@
     "workbench.placement.couldn-t-do-that-right-now": "Couldn’t complete that right now",
     "workbench.placement.couldn-t-do-that-right-now-try-again": "Couldn’t complete that right now. Try again later.",
     "workbench.placement.couldn-t-read-targets": "Couldn’t load available link targets",
+    "workbench.placement.targets-unread": "Couldn’t load link targets from some projects.",
     "workbench.placement.couldn-t-read-project-s-items": "Couldn’t read this project’s items",
     "workbench.placement.couldn-t-remove-link": "Couldn’t remove link",
     "workbench.placement.count-linked": "{count} linked",

@@ -8464,6 +8464,7 @@
     "workbench.placement.couldn-t-do-that-right-now": "現在処理できません",
     "workbench.placement.couldn-t-do-that-right-now-try-again": "現在処理できません。少し待ってから再試行してください。",
     "workbench.placement.couldn-t-read-targets": "関連付け先を読み込めませんでした",
+    "workbench.placement.targets-unread": "一部のプロジェクトの関連付け先を読み込めませんでした。",
     "workbench.placement.couldn-t-read-project-s-items": "プロジェクト内の項目を読み取れませんでした",
     "workbench.placement.couldn-t-remove-link": "関連付けを解除できませんでした",
     "workbench.placement.count-linked": "{count}件紐付け済み",

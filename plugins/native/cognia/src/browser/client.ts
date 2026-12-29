@@ -352,7 +352,7 @@ export function cogniaClient(host: CogniaClientHost): void {
   host.scope.own(() => {
     document.removeEventListener("molis-work:model-ready", modelReady);
     clearTimeout(page.timer);
-    page.editing?.kept.stop();
+    page.editing?.kept?.stop();
   });
   page.dialog.addEventListener("close", () => stopImport(page));
   void reload(page);

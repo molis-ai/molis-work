@@ -61,7 +61,8 @@ export interface Editing {
   view?: Viewport;
   id: string | null;
   revision?: number;
-  kept: FormDraft;
+  /** Bound once reading this form succeeds so typing cannot replace an unseen draft. */
+  kept?: FormDraft;
   base: Words;
   left?: Words;
   saving: boolean;

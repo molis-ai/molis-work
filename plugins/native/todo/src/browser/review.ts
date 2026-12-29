@@ -54,7 +54,9 @@ function existingText(page: TodoPage, candidate: TodoCandidate): string {
   const changes = Object.entries(existing.changes).map(([field, value]) => `${names[field as FieldName]} ${fieldValue(page, field, value)}`);
   if (existing.relation === "same") return uiText.text("todo.review.existing-same", { title: existing.title });
   if (existing.relation === "update") return uiText.text("todo.review.existing-update", { title: existing.title, changes: listArg(changes) });
-  if (existing.relation === "conflict") return uiText.text("todo.review.existing-conflict", { title: existing.title });
+  if (existing.relation === "conflict") return changes.length
+    ? uiText.text("todo.review.existing-conflict-changes", { title: existing.title, changes: listArg(changes) })
+    : uiText.text("todo.review.existing-conflict", { title: existing.title });
   if (existing.relation === "maybe_done") return existing.reason
     ? uiText.text("todo.review.existing-maybe-done-reason", { title: existing.title, reason: existing.reason })
     : uiText.text("todo.review.existing-maybe-done", { title: existing.title });
@@ -113,7 +115,9 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   if (candidate.why) body.append(make("p", "todo-candidate-why", candidate.why));
   if (candidate.existing) {
     body.append(make("p", `todo-candidate-existing todo-candidate-existing--${candidate.existing.relation}`, existingText(page, candidate)));
-    for (const entry of candidate.existing.protected) {
+    const action = actionFor(candidate);
+    const replacements = action === "update" || action === "reopen" ? candidate.existing.protected : [];
+    for (const entry of replacements) {
       const label = make("label", "mw-check-row todo-candidate-protected"), box = make("input", "mw-check");
       box.type = "checkbox";
       box.dataset.todoAcceptProtected = candidate.candidate_id;

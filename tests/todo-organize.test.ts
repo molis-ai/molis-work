@@ -1,6 +1,8 @@
 // QEA-26: Todo organizer public actions, replay and adopted records after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +19,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { createTextReader, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchNoteRef } from "../plugins/native/todo/dist/shared.js";
-import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 /** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
 const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
@@ -331,6 +333,53 @@ test("an existing todo: the same thing merges sources, a hand-edited date stays 
   await f.me.invoke(organize.apply, { id: second.batch_id, decisions: [{ candidate_id: second.candidates[0]!.candidate_id, action: "complete" }] });
   item = (await f.me.invoke(todoActions.get, { id: existing.id })).item;
   assert.equal(item.status, "done");
+});
+
+test("TDF-05 a conflict shows the other changes that accepting it writes, including when the edited date is kept", async t => {
+  const script = buildSync({ entryPoints: ["plugins/native/todo/src/browser/review.ts"], bundle: true,
+    platform: "browser", format: "iife", globalName: "review", write: false }).outputFiles[0]!.text;
+  class Node {
+    dataset: Record<string, string> = {};
+    textContent = "";
+    append(...nodes: Node[]) { this.textContent += nodes.map(node => node.textContent).join(""); }
+    replaceChildren() { this.textContent = ""; }
+    setAttribute() {}
+  }
+  let answer = "";
+  const f = fixture(t, () => answer);
+  const notes = "Add  Q4 + Q1";
+  for (const relation of ["conflict", "maybe_done"]) {
+    const { item } = await f.me.invoke(todoActions.create, { title: "原方案", notes: "Q4" });
+    await f.me.invoke(todoActions.update, { id: item.id, due_date: "2026-10-06" });
+    answer = JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title: "核对预算", owner: { who: "我", stated: true },
+      due: { phrase: "周五前", when: { kind: "weekday", weekday: 5 } }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }],
+      existing: { id: item.id, relation, changes: { notes } } }] });
+    const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
+    const candidate = batch.candidates[0]!;
+    const updates = relation === "conflict";
+    assert.equal(candidate.existing?.relation, relation);
+    if (updates) assert.equal(candidate.selected, false);
+    const displayed: [string, boolean, boolean][] = [];
+    let decisions: TodoCandidateDecision[] = [];
+    for (const locale of ["zh", "en", "ja"]) {
+      const text = pageTextForPacks(locale, ["workbench", "todo"].map(owner => shippedPagePack(owner, locale)));
+      const review = runInNewContext(script + "\nreview", { t: { text }, format: { list: { text: (parts: string[]) => parts.join(" ") } },
+        document: { createElement: () => new Node() } });
+      const reviewEl = new Node();
+      const page = { state: { batches: [batch], choices: new Map() }, el: { reviewEl }, settled: (draw: () => void) => draw(),
+        dayLabel: (day: string) => day, timeLabel: () => "", renderReview() {} };
+      review.installReview(page);
+      page.renderReview();
+      const option = text("todo.review.protected", { field: text("todo.field.due-date"), value: "2026-10-02" });
+      displayed.push([locale, reviewEl.textContent.includes(notes), reviewEl.textContent.includes(option)]);
+      review.choiceFor(page, batch, candidate).picked = true;
+      decisions = review.keptDecisions(page, batch);
+    }
+    await f.me.invoke(organize.apply, { id: batch.batch_id, decisions });
+    const { item: saved } = await f.me.invoke(todoActions.get, { id: item.id });
+    assert.deepEqual([saved.notes, saved.due_date, saved.status], [updates ? notes : "Q4", "2026-10-06", updates ? "open" : "done"]);
+    assert.deepEqual(displayed, ["zh", "en", "ja"].map(locale => [locale, updates, updates]));
+  }
 });
 
 test("a field the person edits after the review was made stays theirs: the review shows it held back, applying takes the material's value only when they choose, and the decided candidate records what was done", async t => {

@@ -179,6 +179,7 @@ export const TODO_STYLES = `
   .todo-candidate-kind--suggestion, .todo-candidate-unverified { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
   .todo-candidate-unverified { flex: none; padding: 0 6px; border-radius: var(--r-tag); font-size: 11px; line-height: 18px; }
   .todo-candidate-why, .todo-candidate-existing, .todo-candidate-uncertain { margin: 0; font-size: 12px; color: var(--ink-soft); }
+  .todo-candidate-existing, .todo-candidate-protected > span { white-space: pre-wrap; overflow-wrap: anywhere; }
   .todo-candidate-existing--conflict, .todo-candidate-existing--maybe_done { color: var(--tone-attention, var(--ink)); }
   .todo-candidate-uncertain { color: var(--muted); }
   .todo-candidate-evidence { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 2px 10px; border-left: 2px solid var(--line-strong); font-size: 12px; color: var(--ink-soft); }
